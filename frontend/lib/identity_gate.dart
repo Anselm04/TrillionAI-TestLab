@@ -3,12 +3,55 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:trillionai_identity/trillionai_identity.dart';
 
+abstract interface class IdentitySessionClient {
+  Session? get session;
+  Stream<AuthState> get sessionChanges;
+  AuthMFAGetAuthenticatorAssuranceLevelResponse get assurance;
+  Future<AuthMFAListFactorsResponse> listFactors();
+  Future<AuthResponse> signIn(String email, String password);
+  Future<AuthResponse> register(String email, String password, String confirmation);
+  Future<void> requestRecovery(String email);
+  Future<ResendResponse> resendVerification(String email);
+  Future<void> completeRecovery(AuthState recovery, String password, String confirmation);
+  Future<AuthMFAVerifyResponse> verifyTotp(String factorId, String code);
+  Future<void> signOut();
+}
+
+/// A presentation seam around the existing component, with no authentication
+/// implementation or account storage of its own.
+class EmbeddedIdentityClient implements IdentitySessionClient {
+  const EmbeddedIdentityClient(this.identity);
+  final IdentityAuth identity;
+  @override
+  Session? get session => identity.session;
+  @override
+  Stream<AuthState> get sessionChanges => identity.sessionChanges;
+  @override
+  AuthMFAGetAuthenticatorAssuranceLevelResponse get assurance => identity.assurance;
+  @override
+  Future<AuthMFAListFactorsResponse> listFactors() => identity.listFactors();
+  @override
+  Future<AuthResponse> signIn(String email, String password) => identity.signIn(email, password);
+  @override
+  Future<AuthResponse> register(String email, String password, String confirmation) => identity.register(email, password, confirmation);
+  @override
+  Future<void> requestRecovery(String email) => identity.requestRecovery(email);
+  @override
+  Future<ResendResponse> resendVerification(String email) => identity.resendVerification(email);
+  @override
+  Future<void> completeRecovery(AuthState recovery, String password, String confirmation) => identity.completeRecovery(recovery, password, confirmation);
+  @override
+  Future<AuthMFAVerifyResponse> verifyTotp(String factorId, String code) => identity.verifyTotp(factorId, code);
+  @override
+  Future<void> signOut() => identity.signOut();
+}
+
 /// Product presentation only. Identity owns account/session operations; the
 /// TestLab server independently authenticates and authorizes every request.
 class IdentityGate extends StatefulWidget {
   const IdentityGate({super.key, required this.auth, required this.builder});
-  final IdentityAuth auth;
-  final Widget Function(BuildContext, IdentityAuth) builder;
+  final IdentitySessionClient auth;
+  final Widget Function(BuildContext, IdentitySessionClient) builder;
   @override
   State<IdentityGate> createState() => _IdentityGateState();
 }
