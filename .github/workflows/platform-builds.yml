@@ -1,0 +1,84 @@
+name: testlab-platform-builds
+on:
+  pull_request:
+    paths: ['frontend/**', '.github/workflows/platform-builds.yml', '.github/gradle-repositories.init.gradle']
+  push:
+    branches: [main]
+    paths: ['frontend/**', '.github/workflows/platform-builds.yml', '.github/gradle-repositories.init.gradle']
+permissions:
+  contents: read
+concurrency:
+  group: testlab-platforms-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  web-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+          cache: true
+      - name: Prepare disposable platform scaffolding
+        run: |
+          export GRADLE_USER_HOME="$RUNNER_TEMP/testlab-gradle"
+          echo "GRADLE_USER_HOME=$GRADLE_USER_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$GRADLE_USER_HOME/init.d"
+          cp .github/gradle-repositories.init.gradle "$GRADLE_USER_HOME/init.d/testlab-repositories.gradle"
+          flutter create --empty --platforms=web,android --project-name=trillionai_testlab "$RUNNER_TEMP/testlab-build"
+          cp -R frontend/lib/. "$RUNNER_TEMP/testlab-build/lib/"
+          cp frontend/pubspec.yaml "$RUNNER_TEMP/testlab-build/pubspec.yaml"
+      - name: Build web and Android without publishing
+        working-directory: ${{ runner.temp }}/testlab-build
+        run: |
+          flutter pub get
+          flutter build web --release
+          flutter build apk --debug
+  ios-simulator:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+          cache: true
+      - name: Prepare disposable iOS scaffolding
+        run: |
+          flutter create --empty --platforms=ios --project-name=trillionai_testlab "$RUNNER_TEMP/testlab-build"
+          cp -R frontend/lib/. "$RUNNER_TEMP/testlab-build/lib/"
+          cp frontend/pubspec.yaml "$RUNNER_TEMP/testlab-build/pubspec.yaml"
+      - name: Build unsigned simulator application
+        working-directory: ${{ runner.temp }}/testlab-build
+        run: |
+          flutter pub get
+          flutter build ios --simulator --debug --no-codesign
+  linux-desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+          cache: true
+      - name: Install free desktop build dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+      - name: Prepare disposable Linux scaffolding
+        run: |
+          flutter create --empty --platforms=linux --project-name=trillionai_testlab "$RUNNER_TEMP/testlab-build"
+          cp -R frontend/lib/. "$RUNNER_TEMP/testlab-build/lib/"
+          cp frontend/pubspec.yaml "$RUNNER_TEMP/testlab-build/pubspec.yaml"
+      - name: Build Linux without publishing
+        working-directory: ${{ runner.temp }}/testlab-build
+        run: |
+          flutter pub get
+          flutter build linux --release

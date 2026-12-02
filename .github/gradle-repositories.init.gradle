@@ -1,0 +1,12 @@
+// Resolve plugin transitive dependencies from their official repositories.
+// Flutter 3.29's included Gradle build otherwise searches only the plugin portal
+// for some Kotlin plugin dependencies. Keep the pinned SDK source unchanged.
+beforeSettings { settings ->
+    settings.pluginManagement {
+        repositories {
+            google()
+            mavenCentral()
+            gradlePluginPortal()
+        }
+    }
+}
