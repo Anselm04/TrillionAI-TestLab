@@ -17,8 +17,8 @@ export function sourceManifestDigest(entries){
 }
 // Trusted operator-prepared projects only. This establishes immutable input
 // identity; it does not upgrade Docker to isolation for hostile submissions.
-export async function executeImmutableNodeRun({workspaceRoot,reportRoot,snapshotRoot,project,revisionSha256,image,runner,limits={},checkCapacity=async()=>true}={}){
- if(!sha.test(revisionSha256??'')||!pinnedImage.test(image??'')||typeof snapshotRoot!=='string'||!isAbsolute(snapshotRoot))throw Error('Pinned revision, image and private snapshot root required');
+export async function withImmutableSource({workspaceRoot,snapshotRoot,project,revisionSha256,limits={},checkCapacity=async()=>true}={},use){
+ if(!sha.test(revisionSha256??'')||typeof snapshotRoot!=='string'||!isAbsolute(snapshotRoot)||typeof use!=='function')throw Error('Pinned revision and private snapshot root required');
  const source=await resolveProject(workspaceRoot,project),root=resolve(snapshotRoot);
  await mkdir(root,{recursive:true,mode:0o700});
  const stat=await lstat(root);
@@ -44,10 +44,14 @@ export async function executeImmutableNodeRun({workspaceRoot,reportRoot,snapshot
   if(actual!==revisionSha256)throw Error('Submitted revision does not match the approved manifest');
   for(const dir of directories)await chmod(dir,0o555);
   if(await checkCapacity()!==true)throw Error('Source execution resource budget unavailable');
-  return await executeRun({workspaceRoot:temp,reportRoot,project:'source',displayProject:project,image,runner,
+  return await use({workspaceRoot:temp,sourcePath:work,entries:structuredClone(entries),
    sourceRevision:{status:'SNAPSHOT_VERIFIED',sha:actual,algorithm:'sha256',manifestVersion:1,fileCount:entries.length,bytes:entries.reduce((n,e)=>n+e.bytes,0)}});
  }finally{
   for(const dir of directories)await chmod(dir,0o700).catch(()=>{});
   await rm(temp,{recursive:true,force:true});
  }
+}
+export async function executeImmutableNodeRun(options={}){
+ if(!pinnedImage.test(options.image??''))throw Error('Pinned revision, image and private snapshot root required');
+ return withImmutableSource(options,({workspaceRoot,sourceRevision})=>executeRun({workspaceRoot,reportRoot:options.reportRoot,project:'source',displayProject:options.project,image:options.image,runner:options.runner,sourceRevision}));
 }

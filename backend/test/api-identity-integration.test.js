@@ -14,17 +14,21 @@ import {sourceManifestDigest} from '../src/immutable-node-runner.js';
 const a='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const reportA='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab',reportB='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc';
 const token=c=>Buffer.from('{"alg":"ES256"}').toString('base64url')+'.'+Buffer.from(JSON.stringify(c)).toString('base64url')+'.fixture-signature';
-test('actual API enforces provider authentication, MFA, tenant ownership and blocked execution boundaries', {timeout:30000}, async t=>{
+test('actual API enforces provider authentication, MFA, tenant ownership and blocked execution boundaries', {timeout:process.env.TESTLAB_IDENTITY_VM_E2E==='1'?240000:30000}, async t=>{
  const root=await mkdtemp(join(tmpdir(),'identity-api-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const docker=process.env.TESTLAB_IDENTITY_DOCKER_E2E==='1';
+ const vm=process.env.TESTLAB_IDENTITY_VM_E2E==='1',isolated=docker||vm;
  const workspace=join(root,'workspace'),snapshots=join(root,'snapshots');
  const source="const test=require('node:test'); const assert=require('node:assert/strict'); test('observed fixture',()=>assert.equal(2+2,4));";
  const revision=sourceManifestDigest([{path:'fixture.test.js',bytes:Buffer.byteLength(source),sha256:createHash('sha256').update(source).digest('hex')}]);
  let profiles=[];
- if(docker){
-  const image=spawnSync('docker',['image','inspect','node:22-alpine','--format','{{index .RepoDigests 0}}'],{encoding:'utf8',timeout:10000});
-  assert.equal(image.status,0,'Pinned Docker image must be prepared by the real Docker E2E job');
-  profiles=[{project:'approved',revisionSha256:revision,image:image.stdout.trim()}];
+ if(isolated){
+  if(vm)profiles=[{project:'approved',revisionSha256:revision,engine:'qemu-node'}];
+  else{
+   const image=spawnSync('docker',['image','inspect','node:22-alpine','--format','{{index .RepoDigests 0}}'],{encoding:'utf8',timeout:10000});
+   assert.equal(image.status,0,'Pinned Docker image must be prepared by the real Docker E2E job');
+   profiles=[{project:'approved',revisionSha256:revision,image:image.stdout.trim()}];
+  }
   await mkdir(join(workspace,'approved'),{recursive:true});await writeFile(join(workspace,'approved','fixture.test.js'),source);
  }
  const cert=join(root,'authority.pem'),key=join(root,'authority.key');
@@ -55,7 +59,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   child.once('exit',()=>{clearTimeout(timer);no(Error('API failed to start'));});
   child.stdout.on('data',chunk=>{output+=chunk;const match=/http:\/\/127\.0\.0\.1:(\d+)/.exec(output);if(match){clearTimeout(timer);yes(match[0]);}});
  });
- const request=(path,value=tokenA,body)=>fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+value,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(docker?15000:5000)});
+ const request=(path,value=tokenA,body)=>fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+value,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(vm?120000:docker?15000:5000)});
  assert.equal((await request('/runs/'+reportA)).status,200);
  assert.equal((await request('/runs/'+reportA,tokenB)).status,404);
  assert.equal((await request('/runs/'+reportB,tokenB)).status,200);
@@ -66,7 +70,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  assert.equal((await request('/capabilities',token({...claims,sub:a,aud:'other'}))).status,401);
  assert.equal(providerRequests,before,'Wrong audience must not reach the provider');
  assert.equal((await request('/runs',tokenA,{project:'unapproved'})).status,403);
- if(docker){
+ if(isolated){
   const executed=await request('/runs',tokenA,{project:'approved'});
   const report=await executed.json();assert.equal(executed.status,200,JSON.stringify(report));
   assert.equal(report.status,'PASSED');assert.equal(report.sourceRevision.sha,revision);assert.equal(report.execution.cleanupVerified,true);

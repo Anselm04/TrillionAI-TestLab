@@ -79,7 +79,7 @@ ownership are integrated. Do not bypass these restrictions to launch.
 
 | Priority | Remaining engineering or direct acceptance |
 | --- | --- |
-| P0 | Complete hostile-repository VM execution, bounded input/output transport and independent isolation/teardown qualification. |
+| P0 | Complete dedicated-worker/host containment and hostile-upload acceptance. The pinned VM Node execution, bounded input/output transport and named isolation/teardown qualification are engineered in [VM execution](VM_NODE_EXECUTION.md); public activation remains blocked pending the actual host and queue/reviewer boundaries. |
 | P0 | Integrate durable execution, cancellation, signed independent evidence and tenant ownership as one customer workflow; local checksum reports are not signed independent verdicts. |
 | P0 | Complete product access lifecycle, commercial entitlement/usage accounting and distributed worker/storage budgets before commercial activation. Local Identity-mode run/storage admission is bounded and durable. |
 | P0 | Prove backup restoration, external evidence checkpoints, retention/deletion policy and recovery on the intended protected storage. |
