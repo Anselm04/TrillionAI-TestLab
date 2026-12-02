@@ -14,8 +14,6 @@ jobs:
   web-android:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      GRADLE_USER_HOME: ${{ runner.temp }}/testlab-gradle
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -29,6 +27,8 @@ jobs:
           cache: true
       - name: Prepare disposable platform scaffolding
         run: |
+          export GRADLE_USER_HOME="$RUNNER_TEMP/testlab-gradle"
+          echo "GRADLE_USER_HOME=$GRADLE_USER_HOME" >> "$GITHUB_ENV"
           mkdir -p "$GRADLE_USER_HOME/init.d"
           cp .github/gradle-repositories.init.gradle "$GRADLE_USER_HOME/init.d/testlab-repositories.gradle"
           flutter create --empty --platforms=web,android --project-name=trillionai_testlab "$RUNNER_TEMP/testlab-build"
