@@ -44,7 +44,7 @@ export function parseNodeGuestResult(processResult,{challenge,revisionSha256}={}
   return {exitCode:r.exitCode,timedOut:r.timedOut,error:r.truncated?'GUEST_OUTPUT_LIMIT':r.error,
    outputTruncated:r.truncated,output:stdoutBytes.toString('utf8')+stderrBytes.toString('utf8'),
    stdoutBase64:r.stdout,stderrBase64:r.stderr,nodeVersion:r.nodeVersion,cleanupVerified:true};
- }catch{return blocked('GUEST_RESULT_UNVERIFIED');}
+ }catch(e){return {...blocked('GUEST_RESULT_UNVERIFIED'),verificationFailure:String(e.message).slice(0,256)};}
 }
 export async function executeVmNodeRun(options={}){
  const {workspaceRoot,reportRoot,snapshotRoot,project,revisionSha256,kernel,initrd,kernelSha256,initrdSha256,acceleration='tcg',signal,
@@ -71,7 +71,7 @@ export async function executeVmNodeRun(options={}){
    checks:[{name:'VM Node.js built-in test suite',status:observation.status,exitCode:observation.exitCode}],
    scope:'Observed named command inside a pinned VM; not a product certificate or universal isolation guarantee.',
    execution:{engine:'qemu-node-v1',kernelSha256,initrdSha256,network:'disabled',readOnly:true,resourceLimits:true,cleanupVerified:result.cleanupVerified},
-   evidence:{output:observation.evidence.stdoutStderr,error:observation.evidence.executorError,stdoutBase64:result.stdoutBase64??null,stderrBase64:result.stderrBase64??null,serialStderr:raw.stderr?.slice(0,8192)??''},
+   evidence:{output:observation.evidence.stdoutStderr,error:observation.evidence.executorError,verificationFailure:result.verificationFailure??null,stdoutBase64:result.stdoutBase64??null,stderrBase64:result.stderrBase64??null,serialStdout:raw.stdout?.slice(0,131072)??'',serialStderr:raw.stderr?.slice(0,8192)??''},
    observations:[observation],productionReady:false};
  });
  const sealed=sealReport({...report,snapshotCleanupVerified:true});await persistReport(reportRoot,sealed);return sealed;
