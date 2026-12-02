@@ -1,10 +1,10 @@
 name: testlab-platform-builds
 on:
   pull_request:
-    paths: ['frontend/**', '.github/workflows/platform-builds.yml']
+    paths: ['frontend/**', '.github/workflows/platform-builds.yml', '.github/gradle-repositories.init.gradle']
   push:
     branches: [main]
-    paths: ['frontend/**', '.github/workflows/platform-builds.yml']
+    paths: ['frontend/**', '.github/workflows/platform-builds.yml', '.github/gradle-repositories.init.gradle']
 permissions:
   contents: read
 concurrency:
@@ -14,6 +14,8 @@ jobs:
   web-android:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      GRADLE_USER_HOME: ${{ runner.temp }}/testlab-gradle
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -27,6 +29,8 @@ jobs:
           cache: true
       - name: Prepare disposable platform scaffolding
         run: |
+          mkdir -p "$GRADLE_USER_HOME/init.d"
+          cp .github/gradle-repositories.init.gradle "$GRADLE_USER_HOME/init.d/testlab-repositories.gradle"
           flutter create --empty --platforms=web,android --project-name=trillionai_testlab "$RUNNER_TEMP/testlab-build"
           cp -R frontend/lib/. "$RUNNER_TEMP/testlab-build/lib/"
           cp frontend/pubspec.yaml "$RUNNER_TEMP/testlab-build/pubspec.yaml"
