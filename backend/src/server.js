@@ -17,6 +17,7 @@ import {readJsonBody} from './http-boundary.js';
 import {executeImmutableNodeRun} from './immutable-node-runner.js';
 import {executeBudgetedRun} from './budgeted-run.js';
 import {inspectHostCapacity} from './host-resource-gate.js';
+import {executeVmNodeRun,nodeGuestArguments,guestFileDigest} from './vm-node-runner.js';
 
 const host = process.env.TESTLAB_HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
@@ -34,8 +35,17 @@ if(access.mode==='identity'){
 }
 const trustedProjects=new Map();
 for(const p of JSON.parse(process.env.TESTLAB_TRUSTED_PROJECTS||'[]')){
- if(!p||typeof p.project!=='string'||trustedProjects.has(p.project)||!(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/).test(p.project)||!(/^[a-f0-9]{64}$/).test(p.revisionSha256??'')||!(/^[a-zA-Z0-9][a-zA-Z0-9./:_-]{0,200}@sha256:[a-f0-9]{64}$/).test(p.image??''))throw Error('Invalid trusted project profile');
- trustedProjects.set(p.project,Object.freeze({...p}));
+ const engine=p?.engine??'docker-node';
+ if(!p||typeof p.project!=='string'||trustedProjects.has(p.project)||!(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/).test(p.project)||!(/^[a-f0-9]{64}$/).test(p.revisionSha256??'')||!['docker-node','qemu-node'].includes(engine)||(engine==='docker-node'&&!(/^[a-zA-Z0-9][a-zA-Z0-9./:_-]{0,200}@sha256:[a-f0-9]{64}$/).test(p.image??'')))throw Error('Invalid trusted project profile');
+ trustedProjects.set(p.project,Object.freeze({...p,engine}));
+}
+const vmPolicy={kernel:process.env.TESTLAB_VM_KERNEL,initrd:process.env.TESTLAB_VM_INITRD,
+ kernelSha256:process.env.TESTLAB_VM_KERNEL_SHA256,initrdSha256:process.env.TESTLAB_VM_INITRD_SHA256,
+ acceleration:process.env.TESTLAB_VM_ACCELERATION||'tcg',testTimeoutMs:Number(process.env.TESTLAB_VM_TEST_TIMEOUT_MS||30000)};
+if([...trustedProjects.values()].some(p=>p.engine==='qemu-node')){
+ if(!process.env.TESTLAB_SNAPSHOT_ROOT)throw Error('VM profiles require a private snapshot root');
+ nodeGuestArguments({...vmPolicy,payload:'/operator-policy-validation.iso',challenge:'a'.repeat(64),revisionSha256:'b'.repeat(64)});
+ if(await guestFileDigest(vmPolicy.kernel,{maxBytes:32*1024*1024})!==vmPolicy.kernelSha256||await guestFileDigest(vmPolicy.initrd)!==vmPolicy.initrdSha256)throw Error('Pinned VM configuration mismatch');
 }
 const approvedDevices=(process.env.TESTLAB_DEVICE_ALLOWLIST||'').split(',').map(x=>x.trim()).filter(Boolean);
 const farmEnabled=approvedDevices.length>0&&!!process.env.TESTLAB_DEVICE_DB;
@@ -129,10 +139,12 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
       if(!principal.local&&(!profile||!process.env.TESTLAB_SNAPSHOT_ROOT))throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
       const checkCapacity=async()=>{
        const paths=[workspaceRoot,reportRoot,process.env.TESTLAB_SNAPSHOT_ROOT].filter(Boolean);
-       for(const path of paths)if(!(await inspectHostCapacity({path:resolve(path)})).ready)return false;
+       for(const path of paths)if(!(await inspectHostCapacity({path:resolve(path),...(profile?.engine==='qemu-node'?{minFreeMiB:2048,minDiskMiB:3072}:{})})).ready)return false;
        return true;
       };
-      const execute=()=>profile?executeImmutableNodeRun({workspaceRoot,reportRoot,project:body.project,
+      const execute=()=>profile?.engine==='qemu-node'?executeVmNodeRun({...vmPolicy,workspaceRoot,reportRoot,project:body.project,
+       snapshotRoot:process.env.TESTLAB_SNAPSHOT_ROOT,revisionSha256:profile.revisionSha256,checkCapacity})
+       :profile?executeImmutableNodeRun({workspaceRoot,reportRoot,project:body.project,
        snapshotRoot:process.env.TESTLAB_SNAPSHOT_ROOT,revisionSha256:profile.revisionSha256,image:profile.image,
        ...(!principal.local?{checkCapacity}:{})})
        :executeRun({workspaceRoot,reportRoot,project:body.project});

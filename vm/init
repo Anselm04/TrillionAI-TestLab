@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+echo 'TESTLAB_VM_BOOT:initializing'
+mkdir -p /dev /proc /sys /tmp /inputs
+mount -t devtmpfs devtmpfs /dev
+mount -t proc -o nosuid,nodev,noexec proc /proc
+mount -t sysfs -o nosuid,nodev,noexec sysfs /sys
+mount -t tmpfs -o mode=1777,size=64m,nosuid,nodev tmpfs /tmp
+chmod 600 /dev/console /dev/ttyS0
+exec </dev/ttyS0 >/dev/ttyS0 2>&1
+echo 'TESTLAB_VM_BOOT:devices-ready'
+modprobe -q virtio_pci
+modprobe -q virtio_blk
+modprobe -q isofs
+echo 'TESTLAB_VM_BOOT:waiting-input'
+count=0
+while [ ! -b /dev/vda ]; do
+  count=$((count + 1))
+  [ "$count" -lt 100 ] || poweroff -f
+  sleep 0.1
+done
+mount -t iso9660 -o ro,nosuid,nodev /dev/vda /inputs
+echo 'TESTLAB_VM_BOOT:input-mounted'
+/usr/local/bin/node /testlab/guest-runner.mjs || true
+poweroff -f
