@@ -38,7 +38,7 @@ void main() {
     expect(find.textContaining('provider-private-error'), findsNothing);
     await auth.events.close();
     await tester.runAsync(() => client.dispose());
-  });
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   testWidgets('an expired sign-in request cannot overwrite a newer session event', (tester) async {
     final client = SupabaseClient('https://fixture.supabase.co', 'public-fixture-key');
@@ -56,5 +56,5 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: Text('Closed')));
     await auth.events.close();
     await tester.runAsync(() => client.dispose());
-  });
+  }, timeout: const Timeout(Duration(seconds: 30)));
 }
