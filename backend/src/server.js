@@ -156,5 +156,5 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
 });
 server.maxConnections=64;
 server.keepAliveTimeout=5000;
-server.listen(port, host, () => console.log('TestLab local API listening on http://' + host + ':' + port));
+server.listen(port, host, () => console.log('TestLab local API listening on http://' + host + ':' + server.address().port));
 

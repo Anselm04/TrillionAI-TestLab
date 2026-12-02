@@ -25,7 +25,7 @@ Future<void> main() async {
       throw const FormatException('Invalid account configuration');
     }
     final callbacks = AuthCallbacks(verificationUrl: verification, recoveryUrl: recovery);
-    await Supabase.initialize(url: origin, anonKey: key,
+    await Supabase.initialize(url: origin, publishableKey: key,
       authOptions: const FlutterAuthClientOptions(authFlowType: AuthFlowType.pkce));
     final auth = IdentityAuth(supabase: Supabase.instance.client,
       verificationUrl: callbacks.verificationUrl, recoveryUrl: callbacks.recoveryUrl);
