@@ -28,7 +28,7 @@ find "$stage/rootfs" -exec touch -h -d @0 {} +
   node scripts/guest-devices-cpio.mjs
   (
     cd "$stage/rootfs"
-    find . -print0 | LC_ALL=C sort -z | cpio --null -o --format=newc --owner=0:0 --reproducible
+    find . -path './dev/*' -prune -o -print0 | LC_ALL=C sort -z | cpio --null -o --format=newc --owner=0:0 --reproducible
   )
 ) | gzip -n -6 > "$output/initrd.gz"
 chmod 444 "$output/vmlinuz" "$output/initrd.gz"
