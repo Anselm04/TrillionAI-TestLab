@@ -167,6 +167,7 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   }
   if (req.url === '/runs' && req.method === 'POST') {
     requirePermission(principal,'runs:submit');
+    if(executionApi?.paused)return send(res,503,{error:'EXECUTION_RECONCILIATION_REQUIRED'});
     if (active||executionApi?.busy) return send(res, 429, { error: 'Runner busy; concurrency is limited to one' });
     active = true;
     try {

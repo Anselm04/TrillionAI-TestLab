@@ -111,9 +111,8 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
     TextField(controller: project, enabled: !busy, decoration: const InputDecoration(labelText: 'Approved VM project')),
     FilledButton(onPressed: busy || ['QUEUED', 'RUNNING'].contains(job?['state']) ? null : start, child: const Text('Start reviewed job')),
     TextField(controller: jobId, enabled: !busy, onChanged: (_) { generation++; timer?.cancel(); setState(() => job = null); }, decoration: const InputDecoration(labelText: 'Execution job ID')),
-    Row(children: [
+    Wrap(spacing: 12, runSpacing: 8, children: [
       OutlinedButton(onPressed: busy ? null : refresh, child: const Text('Refresh job')),
-      const SizedBox(width: 12),
       OutlinedButton(onPressed: busy ? null : cancel, child: const Text('Cancel job')),
     ]),
     if (busy) const LinearProgressIndicator(),

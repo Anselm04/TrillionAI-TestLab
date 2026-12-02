@@ -43,6 +43,13 @@ signal. A late PASS cannot replace cancellation. The execution slot stays busy
 until execution/review settles. CANCEL_REQUESTED explicitly does not establish
 termination; preserve and inspect uncertain cleanup evidence. Budgets are not
 automatically refunded after cancellation or uncertain work.
+Any interrupted/blocked started job, running cancellation or unverified runtime
+completion durably pauses further execution with NEEDS_RECONCILIATION. This also
+blocks legacy synchronous runs. A disconnected reviewer may still be tearing
+down its guest; an aborted HTTP request is not a termination acknowledgement.
+Stop and inspect the actual worker/reviewer processes and preserved evidence
+before an operator reconciles that admission record. Restart does not clear
+this gate. Queued cancellations/expiry do not claim execution or trigger it.
 
 The Flutter dashboard provides submission, saved-job refresh/polling and
 cancellation. It reads the current account token on every request, stops polling

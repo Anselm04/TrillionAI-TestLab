@@ -36,7 +36,8 @@ export class ApiResources {
  }
  executionJob(jobId){return this.#db.prepare('SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt,state FROM api_execution_jobs WHERE job_id=?').get(jobId)??null;}
  pendingExecutions(){return this.#db.prepare("SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt FROM api_execution_jobs WHERE state='PENDING' ORDER BY created,job_id LIMIT 100").all();}
- blockExecution(jobId){this.#db.prepare("UPDATE api_execution_jobs SET state='BLOCKED' WHERE job_id=? AND state='PENDING'").run(jobId);}
+ hasUnconfirmedExecution(){return !!this.#db.prepare("SELECT 1 FROM api_execution_jobs WHERE state='NEEDS_RECONCILIATION' LIMIT 1").get();}
+ blockExecution(jobId,{unconfirmed=false}={}){this.#db.prepare("UPDATE api_execution_jobs SET state=? WHERE job_id=? AND state='PENDING'").run(unconfirmed?'NEEDS_RECONCILIATION':'BLOCKED',jobId);}
  admit(tenant,{now=Date.now(),limit=60,windowMs=60000}={}){
   if(typeof tenant!=='string'||!id.test(tenant)||!Number.isSafeInteger(now)||now<0||!Number.isInteger(limit)||limit<1||limit>10000||!Number.isInteger(windowMs)||windowMs<1000||windowMs>3600000)throw Error('Invalid admission policy');
   const window=Math.floor(now/windowMs);
