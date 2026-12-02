@@ -16,13 +16,27 @@ export class ApiResources {
    CREATE TABLE IF NOT EXISTS api_run_days(tenant TEXT PRIMARY KEY,day INTEGER NOT NULL,attempts INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS api_run_reservations(id TEXT PRIMARY KEY,tenant TEXT NOT NULL,state TEXT NOT NULL,bytes INTEGER NOT NULL);
    CREATE INDEX IF NOT EXISTS api_run_tenant ON api_run_reservations(tenant);`);
+  this.#db.exec(`CREATE TABLE IF NOT EXISTS api_execution_jobs(job_id TEXT PRIMARY KEY,reservation_id TEXT NOT NULL UNIQUE,expires INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'PENDING',created INTEGER NOT NULL);`);
  }
  bind(kind,resourceId,tenant){
-  if(!['run','mobile'].includes(kind)||![resourceId,tenant].every(x=>typeof x==='string'&&id.test(x)))throw Error('Invalid resource owner');
+  if(!['run','mobile','execution'].includes(kind)||![resourceId,tenant].every(x=>typeof x==='string'&&id.test(x)))throw Error('Invalid resource owner');
   this.#db.prepare('INSERT OR IGNORE INTO api_ownership VALUES (?,?,?)').run(kind,resourceId,tenant);
   if(!this.owns(kind,resourceId,tenant))throw Error('Resource already owned');
  }
  owns(kind,resourceId,tenant){return this.#db.prepare('SELECT tenant FROM api_ownership WHERE kind=? AND id=?').get(kind,resourceId)?.tenant===tenant;}
+ bindExecution({jobId,reservationId,tenant,expiresAt}){
+  if(![jobId,reservationId,tenant].every(x=>typeof x==='string'&&id.test(x))||!Number.isSafeInteger(expiresAt)||expiresAt<=Date.now()||expiresAt>Date.now()+300000)throw Error('Invalid execution admission');
+  this.#db.exec('BEGIN IMMEDIATE');
+  try{
+   if(this.#db.prepare("SELECT COUNT(*) AS n FROM api_execution_jobs WHERE state='PENDING'").get().n>=100)throw new AccessError(429,'QUEUE_BUDGET');
+   if(this.#db.prepare("SELECT tenant FROM api_run_reservations WHERE id=? AND state='RESERVED'").get(reservationId)?.tenant!==tenant)throw Error('Execution reservation unavailable');
+   this.bind('execution',jobId,tenant);
+   this.#db.prepare('INSERT INTO api_execution_jobs(job_id,reservation_id,expires,created) VALUES (?,?,?,?)').run(jobId,reservationId,expiresAt,Date.now());this.#db.exec('COMMIT');
+  }catch(e){this.#db.exec('ROLLBACK');throw e;}
+ }
+ executionJob(jobId){return this.#db.prepare('SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt,state FROM api_execution_jobs WHERE job_id=?').get(jobId)??null;}
+ pendingExecutions(){return this.#db.prepare("SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt FROM api_execution_jobs WHERE state='PENDING' ORDER BY created,job_id LIMIT 100").all();}
+ blockExecution(jobId){this.#db.prepare("UPDATE api_execution_jobs SET state='BLOCKED' WHERE job_id=? AND state='PENDING'").run(jobId);}
  admit(tenant,{now=Date.now(),limit=60,windowMs=60000}={}){
   if(typeof tenant!=='string'||!id.test(tenant)||!Number.isSafeInteger(now)||now<0||!Number.isInteger(limit)||limit<1||limit>10000||!Number.isInteger(windowMs)||windowMs<1000||windowMs>3600000)throw Error('Invalid admission policy');
   const window=Math.floor(now/windowMs);
@@ -43,13 +57,19 @@ export class ApiResources {
    this.#db.exec('COMMIT');return reservationId;
   }catch(e){this.#db.exec('ROLLBACK');throw e;}
  }
- completeRun(reservationId,{runId,bytes}){
+ completeRun(reservationId,{runId,bytes,jobId}){
   if(typeof reservationId!=='string'||!id.test(reservationId)||typeof runId!=='string'||!id.test(runId)||!Number.isSafeInteger(bytes)||bytes<1)throw Error('Invalid run accounting');
   this.#db.exec('BEGIN IMMEDIATE');
   try{
    const reservation=this.#db.prepare("SELECT tenant,bytes FROM api_run_reservations WHERE id=? AND state='RESERVED'").get(reservationId);
    if(!reservation||bytes>reservation.bytes)throw Error('Reservation unavailable or exceeded');
-   this.bind('run',runId,reservation.tenant);
+   if(jobId!==undefined){
+    const job=this.executionJob(jobId);
+    if(!job||job.reservationId!==reservationId||job.state!=='PENDING')throw Error('Execution job unavailable');
+    // Reviewed jobs are read only through their signed job endpoint. A raw
+    // checksum report must not become an alternative verified-result route.
+    this.#db.prepare("UPDATE api_execution_jobs SET state='COMPLETE' WHERE job_id=?").run(jobId);
+   }else this.bind('run',runId,reservation.tenant);
    this.#db.prepare("UPDATE api_run_reservations SET state='COMPLETE',bytes=? WHERE id=?").run(bytes,reservationId);
    this.#db.exec('COMMIT');
   }catch(e){this.#db.exec('ROLLBACK');throw e;}

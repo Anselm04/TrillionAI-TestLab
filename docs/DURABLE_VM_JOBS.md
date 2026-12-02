@@ -1,0 +1,106 @@
+# Durable, independently reviewed VM jobs
+
+This is a trusted-project qualification workflow. Public hostile uploads remain
+disabled. The API still launches its VM worker in its own OS account; moving
+that worker into a separately confined account/host and accepting the actual
+production topology remain release gates. Separate processes and signing keys
+alone do not prove operating-system or administrative independence.
+
+## Execution and evidence
+
+`POST /execution-jobs` accepts exactly `{"project":"<approved project>"}`.
+Existing Identity project grants and `runs:submit` apply. Admission first reserves
+the existing durable daily attempt/report/storage budget, publishes tenant
+ownership, then dispatches that exact journal job. An unowned orphan cannot
+execute. One coordinator owns the journal; stop its predecessor before restart.
+Interrupted running jobs are blocked, never automatically replayed. Queued jobs
+expire after four minutes or at the authenticated session expiry, whichever is
+earlier. Running/review work shares that deadline. Bearer tokens are not saved.
+
+The worker captures approved immutable input, executes the fixed Node command
+in its pinned VM and signs the exact report with Ed25519. The separately
+operated reviewer validates the worker signature and registered job context,
+captures its own approved snapshot and executes another pinned VM. Matching
+PASSED or FAILED statuses **and exit codes** yield a signed EVIDENCE_ACCEPTED
+receipt; a matching failure remains FAILED. Disagreement yields BLOCKED.
+Timing-dependent output is preserved separately, not asserted byte-identical.
+This establishes repeated observations of the named command, not complete test
+coverage or product certification. A compromised common hypervisor, kernel or
+test suite remains outside this independence claim.
+
+Each signature binds the job, profile definition, revision, report digest and
+signing authority. The definition binds guest hashes, project, command, child
+identity, network/resource policy, acceleration and test deadline. Worker and
+reviewer keys must differ. The controller revalidates both reports and signatures
+when publishing and reading VERIFIED jobs, and when stored observations are
+used by the existing coordinator/retest interfaces. Missing or replaced bundles
+cannot satisfy verification. Reviewed raw reports are not published through the
+Identity `/runs/:id` checksum-only route.
+
+`GET /execution-jobs/:id` polls saved jobs; another tenant gets 404.
+`POST /execution-jobs/:id/cancel` fences queued/running work and aborts the runtime
+signal. A late PASS cannot replace cancellation. The execution slot stays busy
+until execution/review settles. CANCEL_REQUESTED explicitly does not establish
+termination; preserve and inspect uncertain cleanup evidence. Budgets are not
+automatically refunded after cancellation or uncertain work.
+
+The Flutter dashboard provides submission, saved-job refresh/polling and
+cancellation. It reads the current account token on every request, stops polling
+on disposal/errors/terminal states and rejects VERIFIED responses missing the
+review context. Cryptographic verification occurs at the authenticated API; the
+client does not claim a separate local signature verification implementation.
+
+## Operator configuration
+
+No account, credential or approval is provisioned by startup. Supply separately
+enrolled worker/reviewer Ed25519 key pairs. Private key/config files must be
+owned by the service account and mode 0600, outside submitted source. Never
+reuse the backup signing key or give the worker the reviewer private key.
+Use private canonical state directories (0700), separate from submitted sources.
+Journal database parents must also be private and outside source. The Node
+services require Linux x64, unprivileged users, pinned read-only guest files,
+QEMU/genisoimage and the existing measured host capacity gate.
+
+Each `profiles` entry has `id`, `project`, `revisionSha256`, `kernel`, `initrd`,
+`kernelSha256`, `initrdSha256`, optional `acceleration` (default tcg), and
+`testTimeoutMs` (default 30000). Source/guest digests and policy must agree on both
+services; host paths can differ. Reconfigure both services explicitly to approve
+a changed revision/policy. Neither request bodies nor repository files can
+choose profiles, images, executable commands, credentials or paths.
+
+Start the reviewer with `TESTLAB_NODE_REVIEW_CONFIG` pointing at its private JSON
+configuration and `node backend/src/node-reviewer-main.js`. Its configuration
+fields are `profiles`, `workspaceRoot`, `snapshotRoot`, `reportRoot`, `database`,
+`workerPublicKey`, `reviewerPrivateKey`, `controllerToken`, and optional `port`.
+The controller token is a separately generated random 64-character hex secret.
+Only its public signing-key fingerprint and loopback listener port are logged.
+
+Set API `TESTLAB_NODE_EXECUTION_CONFIG` to a separate private JSON configuration
+with `profiles`, `snapshotRoot`, `bundleRoot`, `database`, `workerPrivateKey`,
+`reviewerPublicKey`, `reviewerPort`, `controllerToken`. It uses the existing
+`TESTLAB_WORKSPACE_ROOT`, `TESTLAB_REPORT_ROOT`, authentication and
+`TESTLAB_API_DB`. Keep `bundleRoot`, report and snapshot roots mutually separate.
+Legacy synchronous `/runs` profiles remain explicitly configured separately.
+Missing durable configuration returns 503; there is no weaker fallback.
+
+Reviewer transport is authenticated loopback HTTP, with bounded bodies,
+deadlines, one execution slot and no redirects. Cross-host operation needs a
+separately qualified authenticated encrypted transport. The reviewer keeps up
+to 1000 durable review records and refuses new work when full. Exact completed
+requests return the cached signed receipt; changed or interrupted requests are
+blocked rather than executed again. Operator reconciliation/archival must
+preserve evidence and receipt trust before changing retention. The API permits
+at most 100 pending admitted jobs, uses existing tenant hard limits, and accounts
+conservatively for worker report, bundle and journal bytes. Reviewer capacity
+and retained records are controlled separately; this is not distributed billing.
+
+## Qualification and release limits
+
+Unit qualification covers signature/context replacement, disagreement, matching
+failure, durable receipt replay refusal, missing review evidence, admission,
+tenant ownership, expiry, cancellation races and late-result fencing. The VM CI
+lane additionally runs the actual API, HTTPS Identity fixture, worker VM and
+separate reviewer process/VM, including cross-tenant denial and cached review.
+These fixtures are not signed physical-device acceptance, production credentials,
+commercial entitlements, protected-host deployment or separate OS-account proof.
+The existing production readiness record retains those unfulfilled gates.
