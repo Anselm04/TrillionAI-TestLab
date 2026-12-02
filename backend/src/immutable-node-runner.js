@@ -17,7 +17,7 @@ export function sourceManifestDigest(entries){
 }
 // Trusted operator-prepared projects only. This establishes immutable input
 // identity; it does not upgrade Docker to isolation for hostile submissions.
-export async function executeImmutableNodeRun({workspaceRoot,reportRoot,snapshotRoot,project,revisionSha256,image,runner,limits={}}={}){
+export async function executeImmutableNodeRun({workspaceRoot,reportRoot,snapshotRoot,project,revisionSha256,image,runner,limits={},checkCapacity=async()=>true}={}){
  if(!sha.test(revisionSha256??'')||!pinnedImage.test(image??'')||typeof snapshotRoot!=='string'||!isAbsolute(snapshotRoot))throw Error('Pinned revision, image and private snapshot root required');
  const source=await resolveProject(workspaceRoot,project),root=resolve(snapshotRoot);
  await mkdir(root,{recursive:true,mode:0o700});
@@ -29,7 +29,7 @@ export async function executeImmutableNodeRun({workspaceRoot,reportRoot,snapshot
  await mkdir(work,{recursive:true,mode:0o700});
  const store=new HcieSourceStore(objects),entries=[],directories=new Set([work]);
  try{
-  for await(const entry of snapshotSource({...limits,sourceRoot:source,store})){
+  for await(const entry of snapshotSource({maxTotalBytes:256*1024*1024,...limits,sourceRoot:source,store,checkCaptureCapacity:checkCapacity})){
    if(entry.status!=='INDEXED')throw Error('Complete source snapshot required');
    entries.push(entry);
    const dest=join(work,entry.path);
@@ -41,6 +41,7 @@ export async function executeImmutableNodeRun({workspaceRoot,reportRoot,snapshot
   const actual=sourceManifestDigest(entries);
   if(actual!==revisionSha256)throw Error('Submitted revision does not match the approved manifest');
   for(const dir of directories)await chmod(dir,0o500);
+  if(await checkCapacity()!==true)throw Error('Source execution resource budget unavailable');
   return await executeRun({workspaceRoot:temp,reportRoot,project:'source',displayProject:project,image,runner,
    sourceRevision:{status:'SNAPSHOT_VERIFIED',sha:actual,algorithm:'sha256',manifestVersion:1,fileCount:entries.length,bytes:entries.reduce((n,e)=>n+e.bytes,0)}});
  }finally{

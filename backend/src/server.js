@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { resolve } from 'node:path';
+import {mkdir} from 'node:fs/promises';
 import { executeRun, readStoredReport } from './core.js';
 import { compareRunReports } from './report-comparison.js';
 import { catalogCapabilities } from './capability-registry.js';
@@ -14,6 +15,8 @@ import {createApiAccess,requirePermission,AccessError} from './api-access.js';
 import {ApiResources} from './api-resources.js';
 import {readJsonBody} from './http-boundary.js';
 import {executeImmutableNodeRun} from './immutable-node-runner.js';
+import {executeBudgetedRun} from './budgeted-run.js';
+import {inspectHostCapacity} from './host-resource-gate.js';
 
 const host = process.env.TESTLAB_HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
@@ -25,6 +28,10 @@ const access=createApiAccess({mode:process.env.TESTLAB_AUTH_MODE||'local',localT
  grants:JSON.parse(process.env.TESTLAB_ACCESS_GRANTS||'[]')});
 if(access.mode==='identity'&&!process.env.TESTLAB_API_DB)throw Error('Identity mode requires a persistent ownership and admission database');
 const resources=process.env.TESTLAB_API_DB?new ApiResources(resolve(process.env.TESTLAB_API_DB)):null;
+if(access.mode==='identity'){
+ await mkdir(reportRoot,{recursive:true,mode:0o700});
+ if(process.env.TESTLAB_SNAPSHOT_ROOT)await mkdir(resolve(process.env.TESTLAB_SNAPSHOT_ROOT),{recursive:true,mode:0o700});
+}
 const trustedProjects=new Map();
 for(const p of JSON.parse(process.env.TESTLAB_TRUSTED_PROJECTS||'[]')){
  if(!p||typeof p.project!=='string'||trustedProjects.has(p.project)||!(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/).test(p.project)||!(/^[a-f0-9]{64}$/).test(p.revisionSha256??'')||!(/^[a-zA-Z0-9][a-zA-Z0-9./:_-]{0,200}@sha256:[a-f0-9]{64}$/).test(p.image??''))throw Error('Invalid trusted project profile');
@@ -120,10 +127,17 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
       requirePermission(principal,'runs:submit',body.project);
       const profile=trustedProjects.get(body.project);
       if(!principal.local&&(!profile||!process.env.TESTLAB_SNAPSHOT_ROOT))throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
-      const report=profile?await executeImmutableNodeRun({workspaceRoot,reportRoot,project:body.project,
-       snapshotRoot:process.env.TESTLAB_SNAPSHOT_ROOT,revisionSha256:profile.revisionSha256,image:profile.image})
-       :await executeRun({workspaceRoot,reportRoot,project:body.project});
-      resources?.bind('run',report.id,principal.tenantId);
+      const checkCapacity=async()=>{
+       const paths=[workspaceRoot,reportRoot,process.env.TESTLAB_SNAPSHOT_ROOT].filter(Boolean);
+       for(const path of paths)if(!(await inspectHostCapacity({path:resolve(path)})).ready)return false;
+       return true;
+      };
+      const execute=()=>profile?executeImmutableNodeRun({workspaceRoot,reportRoot,project:body.project,
+       snapshotRoot:process.env.TESTLAB_SNAPSHOT_ROOT,revisionSha256:profile.revisionSha256,image:profile.image,
+       ...(!principal.local?{checkCapacity}:{})})
+       :executeRun({workspaceRoot,reportRoot,project:body.project});
+      const report=principal.local?await execute():await executeBudgetedRun({tenantId:principal.tenantId,resources,checkCapacity,execute});
+      if(principal.local)resources?.bind('run',report.id,principal.tenantId);
       return send(res, 200, report);
     } catch (err) { if(err instanceof AccessError)throw err;return send(res,400,{error:'RUN_REJECTED'}); }
     finally { active = false; }
