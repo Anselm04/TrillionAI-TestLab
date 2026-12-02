@@ -6,7 +6,7 @@ import 'package:trillionai_identity/trillionai_identity.dart';
 import 'package:trillionai_testlab/identity_gate.dart';
 
 class FixtureIdentity extends IdentityAuth {
-  FixtureIdentity(superClient) : super(supabase: superClient);
+  FixtureIdentity(SupabaseClient superClient) : super(supabase: superClient);
   final events = StreamController<AuthState>.broadcast();
   final pending = Completer<AuthResponse>();
   Session? active;
@@ -37,7 +37,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.textContaining('provider-private-error'), findsNothing);
     await auth.events.close();
-    await client.dispose();
+    await tester.runAsync(() => client.dispose());
   });
 
   testWidgets('an expired sign-in request cannot overwrite a newer session event', (tester) async {
@@ -55,6 +55,6 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const MaterialApp(home: Text('Closed')));
     await auth.events.close();
-    await client.dispose();
+    await tester.runAsync(() => client.dispose());
   });
 }
