@@ -1,8 +1,45 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:trillionai_identity/trillionai_identity.dart';
+import 'identity_gate.dart';
 
-void main() => runApp(const TestLabApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (!const bool.fromEnvironment('TESTLAB_IDENTITY_ENABLED')) {
+    runApp(const TestLabApp());
+    return;
+  }
+  try {
+    const origin = String.fromEnvironment('TESTLAB_IDENTITY_ORIGIN');
+    const key = String.fromEnvironment('TESTLAB_IDENTITY_PUBLISHABLE_KEY');
+    const api = String.fromEnvironment('TESTLAB_API_ORIGIN');
+    const verification = String.fromEnvironment('TESTLAB_VERIFICATION_URL');
+    const recovery = String.fromEnvironment('TESTLAB_RECOVERY_URL');
+    final authority = Uri.parse(origin);
+    if (authority.scheme != 'https' || authority.userInfo.isNotEmpty ||
+        authority.hasQuery || authority.hasFragment ||
+        authority.host.isEmpty || (authority.path.isNotEmpty && authority.path != '/') ||
+        key.isEmpty || apiUri(api, '/health').scheme != 'https') {
+      throw const FormatException('Invalid account configuration');
+    }
+    final callbacks = AuthCallbacks(verificationUrl: verification, recoveryUrl: recovery);
+    await Supabase.initialize(url: origin, anonKey: key,
+      authOptions: const FlutterAuthClientOptions(authFlowType: AuthFlowType.pkce));
+    final auth = IdentityAuth(supabase: Supabase.instance.client,
+      verificationUrl: callbacks.verificationUrl, recoveryUrl: callbacks.recoveryUrl);
+    runApp(MaterialApp(title: 'TrillionAI TestLab',
+      theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
+      home: IdentityGate(auth: auth, builder: (context, identity) => TestLabHome(
+        apiOrigin: api,
+        accessToken: () => identity.session?.accessToken ?? '',
+        onSignOut: identity.signOut))));
+  } catch (_) {
+    runApp(const MaterialApp(home: Scaffold(body: Center(child:
+      Text('Account access is not configured. Contact the operator.')))));
+  }
+}
 
 class TestLabApp extends StatelessWidget {
   const TestLabApp({super.key});
@@ -120,6 +157,10 @@ class RunReportSnapshot {
     if (revision is Map<String, dynamic> && revision['status'] == 'UNKNOWN') {
       return 'Unknown (mutable workspace)';
     }
+    if (revision is Map<String, dynamic> && revision['status'] == 'SNAPSHOT_VERIFIED' &&
+        revision['sha'] is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(revision['sha'] as String)) {
+      return revision['sha'] as String;
+    }
     return 'Not established by this local runner';
   }
 }
@@ -191,8 +232,11 @@ class QualificationTemplate {
 }
 
 class TestLabHome extends StatefulWidget {
-  const TestLabHome({super.key, this.httpClient});
+  const TestLabHome({super.key, this.httpClient, this.accessToken, this.apiOrigin, this.onSignOut});
   final http.Client? httpClient;
+  final String Function()? accessToken;
+  final String? apiOrigin;
+  final Future<void> Function()? onSignOut;
   @override
   State<TestLabHome> createState() => _TestLabHomeState();
 }
@@ -219,11 +263,17 @@ class _TestLabHomeState extends State<TestLabHome> {
   QualificationTemplate? qualification;
   String? qualificationError;
 
+  @override
+  void initState() {
+    super.initState();
+    if (widget.apiOrigin != null) endpoint.text = widget.apiOrigin!;
+  }
+
   Future<Object?> request(String path, {Map<String, String>? body}) async {
     final uri = apiUri(endpoint.text, path);
     final req = http.Request(body == null ? 'GET' : 'POST', uri)
       ..followRedirects = false
-      ..headers['Authorization'] = 'Bearer ${token.text.trim()}';
+      ..headers['Authorization'] = 'Bearer ${widget.accessToken?.call() ?? token.text.trim()}';
     if (body != null) {
       req.headers['Content-Type'] = 'application/json';
       req.body = jsonEncode(body);
@@ -338,10 +388,17 @@ class _TestLabHomeState extends State<TestLabHome> {
     final visible = snapshot?.devices.where((d) =>
         filter == 'all' || d['platform'] == filter) ?? const <Map<String, dynamic>>[];
     return Scaffold(
-      appBar: AppBar(title: const Text('TrillionAI TestLab')),
+      appBar: AppBar(title: const Text('TrillionAI TestLab'), actions: [
+        if (widget.onSignOut != null) TextButton(onPressed: () async {
+          try { await widget.onSignOut!(); }
+          catch (_) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign out could not be confirmed. Try again.'))); }
+        }, child: const Text('Sign out')),
+      ]),
       body: ListView(padding: const EdgeInsets.all(20), children: [
-        TextField(controller: endpoint, enabled: !running, decoration: const InputDecoration(labelText: 'Backend URL')),
-        TextField(controller: token, enabled: !running, obscureText: true, decoration: const InputDecoration(labelText: 'API token')),
+        if (widget.accessToken == null) ...[
+          TextField(controller: endpoint, enabled: !running, decoration: const InputDecoration(labelText: 'Backend URL')),
+          TextField(controller: token, enabled: !running, obscureText: true, decoration: const InputDecoration(labelText: 'API token')),
+        ],
         const SizedBox(height: 20),
         Text('Phone farm', style: Theme.of(context).textTheme.headlineSmall),
         OutlinedButton.icon(onPressed: running ? null : inspectFarm, icon: const Icon(Icons.refresh), label: const Text('Refresh inventory')),
@@ -421,3 +478,4 @@ class _TestLabHomeState extends State<TestLabHome> {
     );
   }
 }
+

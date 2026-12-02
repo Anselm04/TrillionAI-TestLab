@@ -67,10 +67,32 @@ ownership are integrated. Do not bypass these restrictions to launch.
 | P1 | Connect qualified browser, Flutter, API/database, security, accessibility and resilience collectors; do not advertise helper modules as complete adapters. |
 | P1 | Execute signed Android/iOS builds on dedicated devices and macOS hosts; validate callbacks, key rotation, recovery and worker/reviewer separation. |
 | P1 | Qualify HCIE end to end on real large repositories, including incremental invalidation, distributed workers and measured resource/capacity bounds. Existing local durable modules must be reused. |
-| P1 | Complete production Flutter builds and embedded Identity account/session/recovery flows. |
+| P1 | Qualify configured Identity account/session/recovery flows and signed native callbacks. The client embeds the pinned shared Identity package; CI builds web, Android debug, iOS simulator and Linux from disposable scaffolding. These checks are not signed store releases or physical-device acceptance. |
 | P1 | Execute AppForge's actual selected revision against mapped requirements; the existing checklist alone is not executed evidence. |
 | P1 | Qualify the intended hosted deployment, TLS boundary, monitoring, incident response, migration/rollback and dependency update process. |
 
 Passing CI establishes only the specific checked behavior. Physical hardware,
 owner enrollment, configured shared accounts and actual production topology
 need direct acceptance evidence; they must not be replaced by fabricated values.
+
+## Flutter account configuration
+
+The client defaults to the existing local operator dashboard. To build the
+account-enabled product, set `TESTLAB_IDENTITY_ENABLED=true` and supply
+`TESTLAB_IDENTITY_ORIGIN`, `TESTLAB_IDENTITY_PUBLISHABLE_KEY`,
+`TESTLAB_API_ORIGIN`, `TESTLAB_VERIFICATION_URL` and `TESTLAB_RECOVERY_URL`
+as Flutter `--dart-define` build values. Origins and callbacks must be exact
+HTTPS addresses registered for the product. These are public configuration;
+never embed service-role keys or confidential credentials. Invalid account
+configuration displays an unavailable screen, without falling back to a shared
+operator token. The shared Identity Flutter package is pinned to commit
+`2610270203499dc26e8fc14774681197489f0d0e`.
+
+Identity owns registration, email verification, sign-in, password recovery,
+TOTP verification and session rotation. The product clears its dashboard state
+when session events occur, reads the current token for each request and pins
+the API origin. TOTP-enrolled users must complete verification before entering
+the dashboard. Server grants independently enforce MFA and product access.
+No MFA factor or privileged product grant is invented by the client. Configure
+and qualify native app/universal links and hosted callback routes for the
+intended bundle/package identities before distribution.
