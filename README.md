@@ -6,11 +6,13 @@ Independent, local-first software testing laboratory for TrillionAI products and
 
 ## Locked core architecture — Hierarchical Map-Reduce Analysis
 
-[HCIE authoritative architecture](docs/LOCKED_HCIE_ARCHITECTURE.md) is the foundational large-repository analysis design. TestLab must inventory every submitted file, partition source into bounded units, consolidate assessments through a multi-level evidence hierarchy, and preserve reverse traceability to the original files and actual test runs. The initial in-memory evidence aggregation and regression tests are implemented; streaming ingestion, persistent checkpointing and hundred-million-line validation are future engineering milestones. No claim of unlimited capacity or unexecuted coverage is permitted.
+[HCIE authoritative architecture](docs/LOCKED_HCIE_ARCHITECTURE.md) is the foundational large-repository analysis design. TestLab must inventory every submitted file, partition source into bounded units, consolidate assessments through a multi-level evidence hierarchy, and preserve reverse traceability to the original files and actual test runs. The repository now includes streaming source capture, persistent inventory and chunk storage, durable map queues, reduction storage and a local coordinator. Their bounded local regression evidence does not establish distributed or hundred-million-line production capacity. No claim of unlimited capacity or unexecuted coverage is permitted.
 
-## Current scope: Phase 1 prototype
+## Current scope: bounded trusted-project testing
 
-The initial implementation runs Node.js built-in tests against a **trusted, local** project directory inside a restricted Docker container; records JSON evidence; exposes an authenticated local API; and includes a basic Flutter client.
+The integrated runner executes Node.js built-in tests against **trusted, operator-approved** projects in restricted Docker containers. Local operator mode retains the original directory workflow. Optional embedded Identity mode adds provider-validated sessions, product grants, tenant report ownership, approved immutable source manifests, digest-pinned images and durable run/storage admission. The Flutter client can embed the shared Identity account component.
+
+See [production engineering and acceptance](docs/PRODUCTION_READINESS.md) for configuration, controls and remaining blockers. Source modules, local tests, platform builds and actual product/device qualification are distinct evidence; this README's local-runner examples are not a complete inventory of every engineered component.
 
 **Not production-ready and not a universal certification system yet.** A passing test suite does not establish complete functional, security, integration, infrastructure, or deployment readiness. The runner has not been approved to execute untrusted public code.
 
@@ -55,7 +57,7 @@ On a Linux machine with Docker, the repository integration check can be executed
 TESTLAB_TOKEN="$(openssl rand -hex 32)" node backend/test/e2e.mjs
 ```
 
-The Flutter UI is an initial client only; it requires a reachable local API with valid token and is not yet configured as a production web/mobile build.
+The default Flutter UI uses the local operator token. Account-enabled builds use the embedded Identity component and a pinned HTTPS API origin; see the configuration and qualification limits in the production acceptance record. CI platform compilation is separate from signed releases and native callback acceptance.
 
 ## Critical isolation and cost limitations
 
@@ -67,7 +69,7 @@ The Flutter UI is an initial client only; it requires a reachable local API with
 
 ## Expansion plan
 
-1. Durable job queue, SQLite/PostgreSQL persistence, artifact retention, immutable commit imports, failure recovery.
+1. Integrate the existing durable execution, mobile job, HCIE persistence and evidence modules into a complete tenant-scoped customer workflow, including cancellation, retention and recovery acceptance.
 2. Strongly isolated workers and coverage contracts for Flutter, Node.js, Python, web apps and databases.
 3. Real browser/mobile/API E2E testing, security scans, permission isolation, payments sandbox, load and fault testing.
 4. Repeatable requirements-to-test traceability and tamper-evident factual reports; no release approval or guarantees.

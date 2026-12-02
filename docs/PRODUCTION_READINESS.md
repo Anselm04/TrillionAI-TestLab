@@ -24,7 +24,9 @@ input or user-editable account metadata. Email confirmation is required.
 Every token is checked with the pinned provider's `/auth/v1/user` endpoint,
 subject, issuer, audience, role, expiry and optional MFA assurance. Provider
 outages fail closed. The product never accepts a Supabase service-role token
-as a customer session. Provider access-token expiry still bounds provider
+as a customer session. Public third-party OAuth client tokens and anonymous
+sessions are also rejected; this API accepts the embedded first-party account
+session profile only. Provider access-token expiry still bounds provider
 session revocation; this integration does not promise immediate global JWT
 revocation. Product grant removal takes effect on API restart. Configure short
 provider token lifetimes and requalify account lifecycle behavior before launch.
@@ -34,6 +36,23 @@ per-minute tenant admission limit across restarts. Unknown or another tenant's
 reports return 404. Pre-existing unowned reports are not exposed in Identity
 mode. HTTP header/body/request/connection admission limits are also enforced.
 These limits do not constitute a customer billing or metering implementation.
+
+Identity-mode Node runs also use durable, transactional admission: at most 20
+execution attempts per UTC day, 100 retained/reserved reports, and 128 MiB of
+retained/reserved report bytes per tenant. Each attempt reserves the full 4 MiB
+report ceiling before dispatch; acknowledged completion atomically binds the
+report owner and adjusts to the actual stored byte count. Failed or uncertain
+attempts retain their reservation, so a crash cannot reset quotas or silently
+refund an execution. An operator must reconcile uncertain reservations against
+the stopped worker and preserved evidence before any manual database correction.
+No automatic deletion or quota reset is provided to bypass retention controls.
+These conservative internal limits are not paid credits or subscription prices.
+
+The existing host capacity gate checks memory, load and free disk on source,
+report and snapshot filesystems before admission and during snapshot capture.
+An unavailable measurement refuses work. Immutable snapshot intake is capped at
+256 MiB per run by default, in addition to existing file/count limits. This is
+bounded single-host admission, not distributed commercial storage accounting.
 
 ## Immutable trusted-project execution
 
@@ -62,7 +81,7 @@ ownership are integrated. Do not bypass these restrictions to launch.
 | --- | --- |
 | P0 | Complete hostile-repository VM execution, bounded input/output transport and independent isolation/teardown qualification. |
 | P0 | Integrate durable execution, cancellation, signed independent evidence and tenant ownership as one customer workflow; local checksum reports are not signed independent verdicts. |
-| P0 | Complete product access lifecycle, durable entitlement/usage accounting and hard per-customer worker/storage budgets before commercial activation. |
+| P0 | Complete product access lifecycle, commercial entitlement/usage accounting and distributed worker/storage budgets before commercial activation. Local Identity-mode run/storage admission is bounded and durable. |
 | P0 | Prove backup restoration, external evidence checkpoints, retention/deletion policy and recovery on the intended protected storage. |
 | P1 | Connect qualified browser, Flutter, API/database, security, accessibility and resilience collectors; do not advertise helper modules as complete adapters. |
 | P1 | Execute signed Android/iOS builds on dedicated devices and macOS hosts; validate callbacks, key rotation, recovery and worker/reviewer separation. |
