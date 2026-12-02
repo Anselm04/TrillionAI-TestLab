@@ -1,0 +1,74 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Readable} from 'node:stream';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createApiAccess,requirePermission} from '../src/api-access.js';
+import {ApiResources} from '../src/api-resources.js';
+import {readJsonBody} from '../src/http-boundary.js';
+const userId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const claims={sub:userId,iss:'https://identity.example/auth/v1',aud:'authenticated',role:'authenticated',exp:2000000000,aal:'aal2'};
+const token=c=>'Bearer '+Buffer.from('{"alg":"ES256"}').toString('base64url')+'.'+Buffer.from(JSON.stringify(c)).toString('base64url')+'.signature';
+const grant={userId,tenantId:'tenant-a',projects:['approved'],permissions:['runs:read','runs:submit'],requireMfa:true};
+const options={mode:'identity',identityOrigin:'https://identity.example',publishableKey:'publishable-key-fixture',grants:[grant],now:()=>1000000000000};
+const response=()=>Response.json({id:userId,email:'fixture@example.com',email_confirmed_at:'2026-01-01',user_metadata:{tenantId:'tenant-b',permissions:['farm:read']}});
+test('Identity validates the exact token at the pinned authority and ignores user metadata',async()=>{
+ let called=0;
+ const access=createApiAccess({...options,request:async(url,init)=>{
+  called++;assert.equal(url,'https://identity.example/auth/v1/user');assert.equal(init.headers.authorization,token(claims));assert.equal(init.redirect,'error');return response();
+ }});
+ const principal=await access.authenticate(token(claims));
+ assert.equal(called,1);assert.equal(principal.tenantId,'tenant-a');
+ requirePermission(principal,'runs:submit','approved');
+ assert.throws(()=>requirePermission(principal,'runs:submit','other'));
+ assert.throws(()=>requirePermission(principal,'farm:read'));
+ principal.permissions.push('farm:read');
+ const fresh=await access.authenticate(token(claims));
+ assert.throws(()=>requirePermission(fresh,'farm:read'));
+});
+test('forged, expired, wrong issuer/audience and unconfirmed credentials cannot authenticate',async()=>{
+ const access=createApiAccess({...options,request:async()=>new Response('',{status:401})});
+ await assert.rejects(access.authenticate(token(claims)),e=>e.status===401);
+ for(const changed of [{iss:'https://evil.example/auth/v1'},{aud:'other'},{role:'service_role'},{exp:1},{nbf:2000000000},{sub:'bad'}])await assert.rejects(access.authenticate(token({...claims,...changed})),e=>e.status===401);
+ await assert.rejects(createApiAccess({...options,request:async()=>Response.json({id:userId,email:'fixture@example.com'})}).authenticate(token(claims)),e=>e.status===401);
+ await assert.rejects(createApiAccess({...options,request:async()=>Response.json({id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',email:'fixture@example.com',email_confirmed_at:'yes'})}).authenticate(token(claims)),e=>e.status===401);
+});
+test('MFA and access grants are enforced after provider validation; outages fail closed',async()=>{
+ const access=createApiAccess({...options,request:async()=>response()});
+ await assert.rejects(access.authenticate(token({...claims,aal:'aal1'})),e=>e.status===403);
+ await assert.rejects(createApiAccess({...options,grants:[{...grant,userId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'}],request:async()=>response()}).authenticate(token(claims)),e=>e.status===403);
+ for(const request of [async()=>{throw Error('offline');},async()=>new Response('',{status:500}),async()=>new Response('x'.repeat(65537))])await assert.rejects(createApiAccess({...options,request}).authenticate(token(claims)),e=>e.status===503);
+});
+test('local bearer is bounded and local mode cannot listen publicly',async()=>{
+ const local=createApiAccess({localToken:'a'.repeat(32)});
+ assert.equal((await local.authenticate('Bearer '+'a'.repeat(32))).local,true);
+ await assert.rejects(local.authenticate('Bearer '+'b'.repeat(32)));
+ await assert.rejects(local.authenticate('Bearer '+'a'.repeat(9000)));
+ assert.throws(()=>createApiAccess({localToken:'a'.repeat(32),host:'0.0.0.0'}));
+ assert.throws(()=>createApiAccess({...options,identityOrigin:'http://identity.example'}));
+ assert.throws(()=>createApiAccess({...options,grants:[{...grant,permissions:['admin']}]}));
+});
+test('durable ownership and hard admission limits remain isolated after restart',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'api-resource-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const path=join(dir,'resources.sqlite');let store=new ApiResources(path);
+ store.bind('run','run-a','tenant-a');
+ assert.equal(store.owns('run','run-a','tenant-b'),false);
+ assert.throws(()=>store.bind('run','run-a','tenant-b'));
+ store.admit('tenant-a',{now:1000,limit:1});
+ assert.throws(()=>store.admit('tenant-a',{now:1000,limit:1}),e=>e.status===429);
+ store.admit('tenant-b',{now:1000,limit:1});store.close();
+ store=new ApiResources(path);
+ try{
+  assert.equal(store.owns('run','run-a','tenant-a'),true);
+  assert.throws(()=>store.admit('tenant-a',{now:1000,limit:1}),e=>e.status===429);
+  store.admit('tenant-a',{now:60000,limit:1});
+ }finally{store.close();}
+});
+test('HTTP body limits count bytes and reject arrays, malformed and non-JSON requests',async()=>{
+ const req=(data,type='application/json')=>Object.assign(Readable.from([Buffer.from(data)]),{headers:{'content-type':type}});
+ assert.deepEqual(await readJsonBody(req('{"project":"approved"}')), {project:'approved'});
+ for(const value of ['[]','null','{'])await assert.rejects(readJsonBody(req(value)),e=>e.status===400);
+ await assert.rejects(readJsonBody(req('{}','text/plain')),e=>e.status===415);
+ await assert.rejects(readJsonBody(req('{"x":"éé"}'),{maxBytes:10}),e=>e.status===413);
+});

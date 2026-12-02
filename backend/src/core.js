@@ -80,12 +80,12 @@ export function runProcess(binary, args, { timeoutMs = 120000, outputLimit = 128
   });
 }
 
-export async function executeRun({ workspaceRoot, reportRoot, project, runner = null }) {
+export async function executeRun({ workspaceRoot, reportRoot, project, runner = null, image: configuredImage, sourceRevision, displayProject }) {
   const id = randomUUID();
   const start = new Date().toISOString();
   const projectPath = await resolveProject(workspaceRoot, project);
   // Docker is only for trusted local projects in this phase; hostile code requires VM isolation.
-  const image = process.env.TESTLAB_NODE_IMAGE || 'node:22-alpine';
+  const image = configuredImage || process.env.TESTLAB_NODE_IMAGE || 'node:22-alpine';
   const args = [
     'run', '--rm', '--name', 'testlab-' + id, '--network', 'none', '--read-only',
     '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -104,8 +104,8 @@ export async function executeRun({ workspaceRoot, reportRoot, project, runner = 
   const observation = makeObservation({ checkId: 'node-built-in-tests', command: 'node --test', runnerResult: result, environment: { image, network: 'none', readOnlyRoot: true } });
   const status = observation.status;
   const report = sealReport({
-    schemaVersion: 1, id, project, profile: 'node-built-in-tests',
-    sourceRevision: {status:'UNKNOWN',sha:null,reason:'Local workspace is not an immutable revision snapshot'},
+    schemaVersion: 1, id, project:displayProject??project, profile: 'node-built-in-tests',
+    sourceRevision: sourceRevision??{status:'UNKNOWN',sha:null,reason:'Local workspace is not an immutable revision snapshot'},
     startedAt: start, finishedAt: new Date().toISOString(), status,
     checks: [{ name: 'Node.js built-in test suite', status, exitCode: observation.exitCode }],
     scope: 'Initial Node.js test runner only. NOT a production-readiness certificate.',
@@ -117,3 +117,4 @@ export async function executeRun({ workspaceRoot, reportRoot, project, runner = 
   await persistReport(reportRoot,report);
   return report;
 }
+
