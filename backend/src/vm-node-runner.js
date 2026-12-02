@@ -21,7 +21,7 @@ export function nodeGuestArguments({kernel,initrd,payload,challenge,revisionSha2
   '-m','1024','-smp','1','-display','none','-monitor','none','-serial','stdio','-nic','none','-no-reboot',
   '-sandbox','on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny',
   '-kernel',kernel,'-initrd',initrd,
-  '-append','rdinit=/init console=ttyS0 quiet loglevel=0 panic=-1 oops=panic testlab_challenge='+challenge+' testlab_revision='+revisionSha256+' testlab_timeout='+testTimeoutMs,
+  '-append','rdinit=/init console=ttyS0,115200 quiet loglevel=3 panic=-1 oops=panic testlab_challenge='+challenge+' testlab_revision='+revisionSha256+' testlab_timeout='+testTimeoutMs,
   '-drive','file='+payload+',format=raw,if=virtio,readonly=on'];
 }
 function decode(value){

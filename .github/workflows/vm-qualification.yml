@@ -1,10 +1,10 @@
 name: testlab-vm-qualification
 on:
   pull_request:
-    paths: ['vm/**', 'scripts/build-node-guest.sh', 'backend/**', '.github/workflows/vm-qualification.yml']
+    paths: ['vm/**', 'scripts/build-node-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
   push:
     branches: [main]
-    paths: ['vm/**', 'scripts/build-node-guest.sh', 'backend/**', '.github/workflows/vm-qualification.yml']
+    paths: ['vm/**', 'scripts/build-node-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
 permissions:
   contents: read
 concurrency:
