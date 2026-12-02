@@ -63,72 +63,171 @@ if(jobs){
  const transport=createRackTransport({rack,jobs,hosts:JSON.parse(process.env.TESTLAB_RACK_HOSTS)});
  await transport.listen(Number(process.env.TESTLAB_RACK_PORT||8788));
 }
-const testkube = process.env.TESTLAB_TESTKUBE_ORIGIN ? createTestkubeClient({origin:process.env.TESTLAB_TESTKUBE_ORIGIN,approvedTest…7179 tokens truncated…blicKey:join(root,'worker.pub'),reviewerPrivateKey:join(root,'reviewer.key'),controllerToken:reviewToken}),{mode:0o600});
-  reviewerChild=spawn(process.execPath,[resolve('src/node-reviewer-main.js')],{env:{...process.env,TESTLAB_NODE_REVIEW_CONFIG:reviewConfig},stdio:['ignore','pipe','pipe']});
-  t.after(async()=>{if(reviewerChild.exitCode!==null)return;reviewerChild.kill('SIGTERM');await once(reviewerChild,'exit');});
-  reviewerPort=await new Promise((yes,no)=>{
-   let logs='';const timer=setTimeout(()=>no(Error('Reviewer startup timeout '+logs)),10000);
-   reviewerChild.stderr.on('data',chunk=>{logs+=chunk;});reviewerChild.once('exit',()=>{clearTimeout(timer);no(Error('Reviewer startup failed '+logs));});
-   reviewerChild.stdout.on('data',chunk=>{const match=/"port":(\d+)/.exec(String(chunk));if(match){clearTimeout(timer);yes(Number(match[1]));}});
-  });
-  nodeConfig=join(root,'node-api.json');
-  await writeFile(nodeConfig,JSON.stringify({profiles:vmProfiles,snapshotRoot:join(root,'job-snapshots'),bundleRoot:join(root,'bundles'),database:join(root,'execution.sqlite'),workerPrivateKey:join(root,'worker.key'),reviewerPublicKey:join(root,'reviewer.pub'),reviewerPort,controllerToken:reviewToken}),{mode:0o600});
- }
- const child=spawn(process.execPath,[resolve('src/server.js')],{env:{...process.env,PORT:'0',TESTLAB_HOST:'127.0.0.1',TESTLAB_AUTH_MODE:'identity',TESTLAB_IDENTITY_ORIGIN:issuer.slice(0,-8),TESTLAB_IDENTITY_PUBLISHABLE_KEY:'public-fixture-key',TESTLAB_ACCESS_GRANTS:JSON.stringify(grants),TESTLAB_API_DB:db,TESTLAB_REPORT_ROOT:reports,TESTLAB_TRUSTED_PROJECTS:JSON.stringify(profiles),TESTLAB_WORKSPACE_ROOT:workspace,TESTLAB_SNAPSHOT_ROOT:snapshots,TESTLAB_NODE_EXECUTION_CONFIG:nodeConfig,TESTLAB_RACK_DB:'',TESTLAB_DEVICE_ALLOWLIST:'',TESTLAB_MOBILE_JOB_DB:'',TESTLAB_TESTKUBE_ORIGIN:'',NODE_EXTRA_CA_CERTS:cert},stdio:['ignore','pipe','pipe']});
- t.after(async()=>{if(child.exitCode!==null)return;child.kill('SIGTERM');const timer=setTimeout(()=>child.kill('SIGKILL'),2000);try{await once(child,'exit');}finally{clearTimeout(timer);}});
- const origin=await new Promise((yes,no)=>{
-  let output='';const timer=setTimeout(()=>no(Error('API startup timeout')),5000);
-  child.once('exit',()=>{clearTimeout(timer);no(Error('API failed to start'));});
-  child.stdout.on('data',chunk=>{output+=chunk;const match=/http:\/\/127\.0\.0\.1:(\d+)/.exec(output);if(match){clearTimeout(timer);yes(match[0]);}});
- });
- const request=(path,value=tokenA,body)=>fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+value,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(vm?120000:docker?15000:5000)});
- assert.equal((await request('/runs/'+reportA)).status,200);
- assert.equal((await request('/runs/'+reportA,tokenB)).status,404);
- assert.equal((await request('/runs/'+reportB,tokenB)).status,200);
- assert.equal((await request('/runs/compare/'+reportA+'/'+reportB)).status,404);
- assert.equal((await request('/device-farm')).status,403);
- assert.equal((await request('/capabilities',weak)).status,403);
- const before=providerRequests;
- assert.equal((await request('/capabilities',token({...claims,sub:a,aud:'other'}))).status,401);
- assert.equal(providerRequests,before,'Wrong audience must not reach the provider');
- assert.equal((await request('/runs',tokenA,{project:'unapproved'})).status,403);
- if(isolated){
-  const executed=await request('/runs',tokenA,{project:'approved'});
-  const report=await executed.json();assert.equal(executed.status,200,JSON.stringify(report));
-  assert.equal(report.status,'PASSED');assert.equal(report.sourceRevision.sha,revision);assert.equal(report.execution.cleanupVerified,true);
-  assert.equal((await request('/runs/'+report.id)).status,200);
-  assert.equal((await request('/runs/'+report.id,tokenB)).status,404);
-  await writeFile(join(workspace,'approved','fixture.test.js'),'changed source');
-  assert.equal((await request('/runs',tokenA,{project:'approved'})).status,400);
-  await writeFile(join(workspace,'approved','fixture.test.js'),source);
-  const other=await request('/runs',tokenB,{project:'approved'});
-  assert.equal(other.status,200);const otherReport=await other.json();
-  assert.equal(otherReport.status,'PASSED');assert.equal((await request('/runs/'+otherReport.id)).status,404);
-  if(vm){
-   assert.equal((await request('/execution-jobs',tokenA,{project:'approved',command:'echo fake'})).status,400);
-   const submitted=await request('/execution-jobs',tokenA,{project:'approved'});assert.equal(submitted.status,202);const queued=await submitted.json();
-   assert.equal((await request('/execution-jobs/'+queued.runId,tokenB)).status,404);
-   assert.equal((await request('/execution-jobs/'+queued.runId+'/cancel',tokenB,{})).status,404);
-   let completed;
-   for(let attempt=0;attempt<120;attempt++){
-    const polled=await request('/execution-jobs/'+queued.runId);assert.equal(polled.status,200);completed=await polled.json();
-    if(['VERIFIED','BLOCKED'].includes(completed.state))break;
-    await new Promise(r=>setTimeout(r,1500));
-   }
-   assert.equal(completed.state,'VERIFIED',JSON.stringify(completed));assert.equal(completed.result.observation.status,'PASSED');
-   assert.equal(completed.review.body.decision,'EVIDENCE_ACCEPTED');assert.notEqual(completed.independent.id,completed.report.id);assert.notEqual(completed.review.body.reviewerKeyId,completed.attestation.body.workerKeyId);
-   assert.equal((await request('/runs/'+completed.report.id)).status,404,'Reviewed jobs cannot bypass signed job reader through raw reports');
-   const expected=Object.fromEntries(['runId','profileId','definitionSha256','revisionSha256'].map(k=>[k,completed[k]]));
-   const repeated=await fetch('http://127.0.0.1:'+reviewerPort+'/node-review',{method:'POST',headers:{authorization:'Bearer '+reviewToken,'content-type':'application/json'},body:JSON.stringify({expected,report:completed.report,attestation:completed.attestation})});
-   assert.equal(repeated.status,200);assert.equal((await repeated.json()).independent.id,completed.independent.id,'Completed independent review must not rerun on replay');
-   const unavailable=await request('/execution-jobs',tokenA,{project:'approved'});const cancelled=await unavailable.json();
-   assert.equal((await request('/execution-jobs/'+cancelled.runId+'/cancel',tokenA,{})).status,200);
-   assert.equal((await (await request('/execution-jobs/'+cancelled.runId)).json()).state,'BLOCKED');
+const testkube = process.env.TESTLAB_TESTKUBE_ORIGIN ? createTestkubeClient({origin:process.env.TESTLAB_TESTKUBE_ORIGIN,approvedTests:(process.env.TESTLAB_TESTKUBE_TESTS||'').split(',').map(x=>x.trim()).filter(Boolean)}) : null;
+let active = false;
+let executionApi=null,executionJournal=null;
+if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
+ process.umask(0o077);
+ if(!resources)throw Error('Durable node execution requires persistent API resources');
+ const config=await readProtectedConfig(process.env.TESTLAB_NODE_EXECUTION_CONFIG);
+ if(!Array.isArray(config.profiles)||!config.profiles.length||typeof config.database!=='string'||resolve(config.database)!==config.database)throw Error('Registered node profiles and journal required');
+ await requireProtectedDatabase(config.database,workspaceRoot);
+ const checkCapacity=async()=>{
+  if(active)return false;
+  for(const path of [workspaceRoot,reportRoot,config.snapshotRoot,config.bundleRoot])if(!(await inspectHostCapacity({path,minFreeMiB:2048,minDiskMiB:3072})).ready)return false;
+  return true;
+ };
+ const runtime=await createNodeProfileRuntime({profiles:config.profiles,workspaceRoot,reportRoot,snapshotRoot:config.snapshotRoot,bundleRoot:config.bundleRoot,
+  workerPrivateKey:await loadServiceKey(config.workerPrivateKey,{privateKey:true}),reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey),
+  review:createNodeReviewClient({port:config.reviewerPort,token:config.controllerToken}),checkCapacity});
+ executionJournal=new DurableExecution(config.database,{profiles:runtime.profiles});
+ executionApi=createExecutionApi({journal:executionJournal,runtime,resources,profiles:config.profiles,checkCapacity});
+}
+// Bound admitted HTTP requests while serializing engine submission calls.
+// Kubernetes workloads can execute concurrently after submission returns.
+let testkubeAdmitted = 0;
+let testkubeSubmissionTail = Promise.resolve();
+function send(res, code, data) { if(res.destroyed||res.writableEnded)return;res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store','x-content-type-options':'nosniff' }); res.end(JSON.stringify(data)); }
+const owns=(principal,kind,id)=>principal.local||resources?.owns(kind,id,principal.tenantId)===true;
+let admitted=0;
+const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHeaderSize:12288},async (req, res) => {
+ if(admitted>=32){res.setHeader('retry-after','1');return send(res,503,{error:'API_BUSY'});}
+ admitted++;
+ try{
+  if (req.url === '/health' && req.method === 'GET') return send(res, 200, { ok: true, service: 'TrillionAI-TestLab', version: '0.1.0' });
+  const principal=await access.authenticate(req.headers.authorization);
+  resources?.admit(principal.tenantId);
+  if (req.url === '/capabilities' && req.method === 'GET') {
+    return send(res,200,{schemaVersion:1,scope:'DECLARED_LOCAL_RUNNER',domains:catalogCapabilities(),productionReady:false});
   }
- }else{
-  const mutable=await request('/runs',tokenA,{project:'approved'});
-  assert.equal(mutable.status,403);assert.equal((await mutable.json()).error,'IMMUTABLE_EXECUTION_REQUIRED');
- }
- assert.equal((await request('/mobile-jobs',tokenA,{profileId:'unapproved'})).status,403);
- assert.equal((await request('/capabilities','forged')).status,401);
+  if (req.url === '/qualification/templates/appforge' && req.method === 'GET') {
+    return send(res,200,appForgeQualificationTemplate());
+  }
+  if(req.url==='/execution-jobs'&&req.method==='POST'){
+   requirePermission(principal,'runs:submit');
+   if(!executionApi)return send(res,503,{error:'DURABLE_EXECUTION_NOT_CONFIGURED'});
+   const body=await readJsonBody(req);
+   if(Object.keys(body).length!==1||typeof body.project!=='string')throw new AccessError(400,'PROJECT_REQUIRED');
+   return send(res,202,await executionApi.submit(principal,body.project));
+  }
+  const executionMatch=/^\/execution-jobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/cancel)?$/.exec(req.url||'');
+  if(executionMatch&&((req.method==='GET'&&!executionMatch[2])||(req.method==='POST'&&executionMatch[2]))){
+   requirePermission(principal,executionMatch[2]?'runs:submit':'runs:read');
+   if(!executionApi)return send(res,503,{error:'DURABLE_EXECUTION_NOT_CONFIGURED'});
+   const result=executionMatch[2]?executionApi.cancel(principal,executionMatch[1]):await executionApi.get(principal,executionMatch[1]);
+   return send(res,result?200:404,result??{error:'NOT_FOUND'});
+  }
+  if (req.url === '/device-farm' && req.method === 'GET') {
+    requirePermission(principal,'farm:read');
+    if(rack){try{return send(res,200,{status:'RACK_SNAPSHOT',devices:rack.inventory(),productionReady:false});}catch{return send(res,503,{status:'INFRASTRUCTURE_ERROR',devices:[],productionReady:false});}}
+    if(!farmEnabled)return send(res,200,{status:'NOT_CONFIGURED',devices:[],productionReady:false});
+    try{return send(res,200,await inspectDeviceFarm({approvedDevices,leases}));}
+    catch{return send(res,503,{status:'INFRASTRUCTURE_ERROR',devices:[],productionReady:false});}
+  }
+  if(req.url==='/mobile-jobs'&&req.method==='POST'){
+    requirePermission(principal,'mobile:submit');
+    if(!principal.local)throw new AccessError(403,'MOBILE_PROFILE_GRANTS_REQUIRED');
+    if(!jobs)return send(res,503,{error:'MOBILE_JOBS_NOT_CONFIGURED'});
+    try{
+      const body=await readJsonBody(req);
+      if(!body||Object.keys(body).length!==1||typeof body.profileId!=='string')return send(res,400,{error:'PROFILE_REQUIRED'});
+      const job=jobs.submit(body.profileId);
+      resources?.bind('mobile',job.jobId,principal.tenantId);
+      return send(res,202,job);
+    }catch(e){if(e instanceof AccessError)throw e;return send(res,400,{error:'REQUEST_REJECTED'});}
+  }
+  const mobileMatch=/^\/mobile-jobs\/([0-9a-f-]{36})$/.exec(req.url||'');
+  if(mobileMatch&&req.method==='GET'){
+    requirePermission(principal,'mobile:read');
+    if(!owns(principal,'mobile',mobileMatch[1]))return send(res,404,{error:'NOT_FOUND'});
+    const job=jobs?.get(mobileMatch[1]);return send(res,job?200:404,job??{error:'NOT_FOUND'});
+  }
+  if (req.url === '/testkube/executions' && req.method === 'POST') {
+    requirePermission(principal,'runs:submit');
+    if(!principal.local)throw new AccessError(403,'ENGINE_PROFILE_GRANTS_REQUIRED');
+    if (!testkube) return send(res,503,{error:'TESTKUBE_NOT_CONFIGURED'});
+    if (testkubeAdmitted >= 2) {
+      res.setHeader('retry-after','1');
+      return send(res,429,{error:'TESTKUBE_REQUEST_BUSY'});
+    }
+    testkubeAdmitted++;
+    try {
+      const body=await readJsonBody(req);
+      if(!body||Object.keys(body).length!==1||typeof body.testName!=='string')return send(res,400,{error:'TEST_NAME_REQUIRED'});
+      const previous = testkubeSubmissionTail;
+      let release;
+      testkubeSubmissionTail = new Promise(resolve => { release = resolve; });
+      try {
+        await previous;
+        if (res.destroyed) return;
+        return send(res,202,await testkube.submit(body.testName));
+      } finally { release(); }
+    }catch(e){if(e instanceof AccessError)throw e;return send(res,400,{error:'TESTKUBE_SUBMISSION_UNCONFIRMED'});}
+    finally{testkubeAdmitted--;}
+  }
+  if (req.url === '/runs' && req.method === 'POST') {
+    requirePermission(principal,'runs:submit');
+    if (active||executionApi?.busy) return send(res, 429, { error: 'Runner busy; concurrency is limited to one' });
+    active = true;
+    try {
+      const body=await readJsonBody(req);
+      if(Object.keys(body).length!==1||typeof body.project!=='string')throw new AccessError(400,'PROJECT_REQUIRED');
+      requirePermission(principal,'runs:submit',body.project);
+      const profile=trustedProjects.get(body.project);
+      if(!principal.local&&(!profile||!process.env.TESTLAB_SNAPSHOT_ROOT))throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
+      const checkCapacity=async()=>{
+       const paths=[workspaceRoot,reportRoot,process.env.TESTLAB_SNAPSHOT_ROOT].filter(Boolean);
+       for(const path of paths)if(!(await inspectHostCapacity({path:resolve(path),...(profile?.engine==='qemu-node'?{minFreeMiB:2048,minDiskMiB:3072}:{})})).ready)return false;
+       return true;
+      };
+      const execute=()=>profile?.engine==='qemu-node'?executeVmNodeRun({...vmPolicy,workspaceRoot,reportRoot,project:body.project,
+       snapshotRoot:process.env.TESTLAB_SNAPSHOT_ROOT,revisionSha256:profile.revisionSha256,checkCapacity})
+       :profile?executeImmutableNodeRun({workspaceRoot,reportRoot,project:body.project,
+       snapshotRoot:process.env.TESTLAB_SNAPSHOT_ROOT,revisionSha256:profile.revisionSha256,image:profile.image,
+       ...(!principal.local?{checkCapacity}:{})})
+       :executeRun({workspaceRoot,reportRoot,project:body.project});
+      const report=principal.local?await execute():await executeBudgetedRun({tenantId:principal.tenantId,resources,checkCapacity,execute});
+      if(principal.local)resources?.bind('run',report.id,principal.tenantId);
+      return send(res, 200, report);
+    } catch (err) { if(err instanceof AccessError)throw err;return send(res,400,{error:'RUN_REJECTED'}); }
+    finally { active = false; }
+  }
+  const comparison = /^\/runs\/compare\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(req.url || '');
+  if (comparison && req.method === 'GET') {
+    requirePermission(principal,'runs:read');
+    if(!owns(principal,'run',comparison[1])||!owns(principal,'run',comparison[2]))return send(res,404,{error:'Not found'});
+    let before,after;
+    try { [before,after]=await Promise.all([readStoredReport(reportRoot,comparison[1]),readStoredReport(reportRoot,comparison[2])]); }
+    catch { return send(res,503,{error:'REPORT_UNAVAILABLE'}); }
+    if (!before||!after) return send(res,404,{error:'Not found'});
+    try { return send(res,200,compareRunReports(before,after)); }
+    catch { return send(res,409,{error:'REPORTS_INCOMPATIBLE'}); }
+  }
+  const match = /^\/runs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(req.url || '');
+  if (match && req.method === 'GET') {
+    requirePermission(principal,'runs:read');
+    if(!owns(principal,'run',match[1]))return send(res,404,{error:'Not found'});
+    try {
+      const report = await readStoredReport(reportRoot,match[1]);
+      return report ? send(res,200,report) : send(res,404,{error:'Not found'});
+    } catch { return send(res,503,{error:'REPORT_UNAVAILABLE'}); }
+  }
+  return send(res, 404, { error: 'Not found' });
+ }catch(e){
+  if(e instanceof AccessError){
+   if(e.code==='REQUEST_LIMIT')res.setHeader('retry-after','60');
+   if(e.code==='RUN_BUDGET')res.setHeader('retry-after',String(Math.ceil((86400000-Date.now()%86400000)/1000)));
+   return send(res,e.status,{error:e.code});
+  }
+  return send(res,503,{error:'API_UNAVAILABLE'});
+ }finally{admitted--;}
 });
+server.maxConnections=64;
+server.keepAliveTimeout=5000;
+server.listen(port, host, () => console.log('TestLab local API listening on http://' + host + ':' + server.address().port));
+if(executionApi){
+ executionApi.wake();const timer=setInterval(()=>executionApi.wake(),5000);timer.unref();
+ const stop=()=>{clearInterval(timer);server.close();executionApi.stop().then(()=>{executionJournal.close();resources.close();}).catch(()=>{process.exitCode=1;});};
+ process.once('SIGINT',stop);process.once('SIGTERM',stop);
+}
+
