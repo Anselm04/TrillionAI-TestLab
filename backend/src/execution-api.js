@@ -9,7 +9,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
  journal.recoverInterrupted();
  for(const admission of resources.pendingExecutions()){
   const recovered=journal.get(admission.jobId);
-  if(recovered?.state==='BLOCKED')resources.blockExecution(admission.jobId,{unconfirmed:recovered.result?.executionStarted!==false});
+  if(!recovered||!recovered.integrity||recovered.state==='BLOCKED')resources.blockExecution(admission.jobId,{unconfirmed:!recovered||!recovered.integrity||recovered.result?.executionStarted!==false});
  }
  function pump(){
   if(active)return pending;
@@ -21,7 +21,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     const job=journal.get(admission.jobId);
     if(!job||!job.integrity||job.state==='BLOCKED'||admission.expiresAt<=now()){
      if(job?.state==='QUEUED')journal.cancel(job.runId);
-     resources.blockExecution(admission.jobId,{unconfirmed:job?.state==='BLOCKED'&&job.result?.executionStarted!==false});continue;
+     resources.blockExecution(admission.jobId,{unconfirmed:!job||!job.integrity||job.state==='BLOCKED'&&job.result?.executionStarted!==false});continue;
     }
     if(job.state==='QUEUED'){
      if(await checkCapacity()!==true)break;

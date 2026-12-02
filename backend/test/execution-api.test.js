@@ -39,9 +39,11 @@ test('tampered or missing signed bundle prevents result publication',async t=>{
 });
 test('running cancellation waits for teardown and cannot expose a late pass',async t=>{
  let ready,release,signal;const started=new Promise(r=>{ready=r;});
- const {api}=await fixture(t,{execute:async(c,s)=>{signal=s;ready();await new Promise(r=>{release=r;});return {...c,evidenceId:c.runId,status:'PASSED'};}});
+ const {api,root}=await fixture(t,{execute:async(c,s)=>{signal=s;ready();await new Promise(r=>{release=r;});return {...c,evidenceId:c.runId,status:'PASSED'};}});
  const a=principal('tenant-a'),queued=await api.submit(a,'fixture'),pending=api.pump();await started;
  assert.equal(api.busy,true);assert.equal(api.cancel(a,queued.runId).status,'CANCEL_REQUESTED');assert.equal(signal.aborted,true);assert.equal(api.busy,true);release();await pending;
  const result=await api.get(a,queued.runId);assert.equal(result.state,'BLOCKED');assert.equal(result.result.terminationVerified,false);assert.equal(api.busy,false);
  assert.equal(api.paused,true);await assert.rejects(api.submit(a,'fixture'),/EXECUTION_PAUSED/);
+ const reopened=new ApiResources(join(root,'resources.sqlite'));
+ try{assert.equal(reopened.hasUnconfirmedExecution(),true);}finally{reopened.close();}
 });
