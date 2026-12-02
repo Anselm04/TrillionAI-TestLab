@@ -164,7 +164,11 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   }
   return send(res, 404, { error: 'Not found' });
  }catch(e){
-  if(e instanceof AccessError){if(e.status===429)res.setHeader('retry-after','60');return send(res,e.status,{error:e.code});}
+  if(e instanceof AccessError){
+   if(e.code==='REQUEST_LIMIT')res.setHeader('retry-after','60');
+   if(e.code==='RUN_BUDGET')res.setHeader('retry-after',String(Math.ceil((86400000-Date.now()%86400000)/1000)));
+   return send(res,e.status,{error:e.code});
+  }
   return send(res,503,{error:'API_UNAVAILABLE'});
  }finally{admitted--;}
 });

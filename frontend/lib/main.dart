@@ -31,7 +31,7 @@ Future<void> main() async {
       verificationUrl: callbacks.verificationUrl, recoveryUrl: callbacks.recoveryUrl);
     runApp(MaterialApp(title: 'TrillionAI TestLab',
       theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
-      home: IdentityGate(auth: auth, builder: (context, identity) => TestLabHome(
+      home: IdentityGate(auth: EmbeddedIdentityClient(auth), builder: (context, identity) => TestLabHome(
         apiOrigin: api,
         accessToken: () => identity.session?.accessToken ?? '',
         onSignOut: identity.signOut))));
