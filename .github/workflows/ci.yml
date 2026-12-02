@@ -1,10 +1,17 @@
 name: testlab-ci
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
+concurrency:
+  group: testlab-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -13,6 +20,7 @@ jobs:
       - run: cd backend && npm test
   docker-end-to-end:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,6 +29,7 @@ jobs:
       - run: TESTLAB_TOKEN=$(openssl rand -hex 32) node backend/test/e2e.mjs
   flutter-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -28,3 +37,4 @@ jobs:
           flutter-version: '3.29.3'
           channel: stable
       - run: cd frontend && flutter pub get && flutter analyze && flutter test
+
