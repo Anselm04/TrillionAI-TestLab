@@ -24,7 +24,9 @@ input or user-editable account metadata. Email confirmation is required.
 Every token is checked with the pinned provider's `/auth/v1/user` endpoint,
 subject, issuer, audience, role, expiry and optional MFA assurance. Provider
 outages fail closed. The product never accepts a Supabase service-role token
-as a customer session. Provider access-token expiry still bounds provider
+as a customer session. Public third-party OAuth client tokens and anonymous
+sessions are also rejected; this API accepts the embedded first-party account
+session profile only. Provider access-token expiry still bounds provider
 session revocation; this integration does not promise immediate global JWT
 revocation. Product grant removal takes effect on API restart. Configure short
 provider token lifetimes and requalify account lifecycle behavior before launch.

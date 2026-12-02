@@ -30,7 +30,7 @@ test('Identity validates the exact token at the pinned authority and ignores use
 test('forged, expired, wrong issuer/audience and unconfirmed credentials cannot authenticate',async()=>{
  const access=createApiAccess({...options,request:async()=>new Response('',{status:401})});
  await assert.rejects(access.authenticate(token(claims)),e=>e.status===401);
- for(const changed of [{iss:'https://evil.example/auth/v1'},{aud:'other'},{role:'service_role'},{exp:1},{nbf:2000000000},{sub:'bad'}])await assert.rejects(access.authenticate(token({...claims,...changed})),e=>e.status===401);
+ for(const changed of [{iss:'https://evil.example/auth/v1'},{aud:'other'},{role:'service_role'},{client_id:'third-party-oauth-client'},{is_anonymous:true},{exp:1},{nbf:2000000000},{sub:'bad'}])await assert.rejects(access.authenticate(token({...claims,...changed})),e=>e.status===401);
  await assert.rejects(createApiAccess({...options,request:async()=>Response.json({id:userId,email:'fixture@example.com'})}).authenticate(token(claims)),e=>e.status===401);
  await assert.rejects(createApiAccess({...options,request:async()=>Response.json({id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',email:'fixture@example.com',email_confirmed_at:'yes'})}).authenticate(token(claims)),e=>e.status===401);
 });

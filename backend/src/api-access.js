@@ -34,7 +34,7 @@ export function createApiAccess({mode='local',localToken,host='127.0.0.1',identi
   try{claims=JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString('utf8'));}catch{throw new AccessError(401,'UNAUTHORIZED');}
   // These restrictions do not verify a signature. The provider below must
   // validate this exact token before any claim is used for authorization.
-  if(claims.iss!==origin.origin+'/auth/v1'||claims.aud!=='authenticated'||claims.role!=='authenticated'||!uuid.test(claims.sub??'')||!Number.isSafeInteger(claims.exp)||claims.exp*1000<=now()||(claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf*1000>now())))throw new AccessError(401,'UNAUTHORIZED');
+  if(claims.iss!==origin.origin+'/auth/v1'||claims.aud!=='authenticated'||claims.role!=='authenticated'||Object.hasOwn(claims,'client_id')||claims.is_anonymous===true||!uuid.test(claims.sub??'')||!Number.isSafeInteger(claims.exp)||claims.exp*1000<=now()||(claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf*1000>now())))throw new AccessError(401,'UNAUTHORIZED');
   let response,user;
   try{
    response=await request(origin.origin+'/auth/v1/user',{headers:{authorization:header,apikey:publishableKey},redirect:'error',signal:AbortSignal.timeout(5000)});
