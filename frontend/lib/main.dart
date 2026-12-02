@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:trillionai_identity/trillionai_identity.dart';
 import 'identity_gate.dart';
+import 'reviewed_jobs.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -269,7 +270,7 @@ class _TestLabHomeState extends State<TestLabHome> {
     if (widget.apiOrigin != null) endpoint.text = widget.apiOrigin!;
   }
 
-  Future<Object?> request(String path, {Map<String, String>? body}) async {
+  Future<Object?> request(String path, {Map<String, String>? body, int expectedStatus = 200}) async {
     final uri = apiUri(endpoint.text, path);
     final req = http.Request(body == null ? 'GET' : 'POST', uri)
       ..followRedirects = false
@@ -280,7 +281,7 @@ class _TestLabHomeState extends State<TestLabHome> {
     }
     final response = await client.send(req).then(http.Response.fromStream)
         .timeout(Duration(seconds: body == null ? 30 : 180));
-    if (response.statusCode != 200) {
+    if (response.statusCode != expectedStatus) {
       throw StateError('API request rejected');
     }
     return jsonDecode(response.body);
@@ -446,6 +447,8 @@ class _TestLabHomeState extends State<TestLabHome> {
           for (final requirement in qualification!.requirements)
             ListTile(title: Text('${requirement['id']} — ${requirement['title']}'), subtitle: const Text('NOT_EXECUTED')),
         ],
+        const Divider(height: 32),
+        ReviewedJobs(request: request),
         const Divider(height: 32),
         TextField(controller: project, enabled: !running, decoration: const InputDecoration(labelText: 'Workspace project directory')),
         FilledButton.icon(onPressed: running ? null : runTests, icon: const Icon(Icons.science), label: const Text('Run Node.js test suite')),

@@ -18,6 +18,12 @@ import {executeImmutableNodeRun} from './immutable-node-runner.js';
 import {executeBudgetedRun} from './budgeted-run.js';
 import {inspectHostCapacity} from './host-resource-gate.js';
 import {executeVmNodeRun,nodeGuestArguments,guestFileDigest} from './vm-node-runner.js';
+import {DurableExecution} from './durable-execution.js';
+import {createNodeProfileRuntime} from './node-profile-runtime.js';
+import {createExecutionApi} from './execution-api.js';
+import {createNodeReviewClient} from './node-review-transport.js';
+import {readProtectedConfig,requireProtectedDatabase} from './protected-config.js';
+import {loadServiceKey} from './service-keys.js';
 
 const host = process.env.TESTLAB_HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
@@ -59,6 +65,24 @@ if(jobs){
 }
 const testkube = process.env.TESTLAB_TESTKUBE_ORIGIN ? createTestkubeClient({origin:process.env.TESTLAB_TESTKUBE_ORIGIN,approvedTests:(process.env.TESTLAB_TESTKUBE_TESTS||'').split(',').map(x=>x.trim()).filter(Boolean)}) : null;
 let active = false;
+let executionApi=null,executionJournal=null;
+if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
+ process.umask(0o077);
+ if(!resources)throw Error('Durable node execution requires persistent API resources');
+ const config=await readProtectedConfig(process.env.TESTLAB_NODE_EXECUTION_CONFIG);
+ if(!Array.isArray(config.profiles)||!config.profiles.length||typeof config.database!=='string'||resolve(config.database)!==config.database)throw Error('Registered node profiles and journal required');
+ await requireProtectedDatabase(config.database,workspaceRoot);
+ const checkCapacity=async()=>{
+  if(active)return false;
+  for(const path of [workspaceRoot,reportRoot,config.snapshotRoot,config.bundleRoot])if(!(await inspectHostCapacity({path,minFreeMiB:2048,minDiskMiB:3072})).ready)return false;
+  return true;
+ };
+ const runtime=await createNodeProfileRuntime({profiles:config.profiles,workspaceRoot,reportRoot,snapshotRoot:config.snapshotRoot,bundleRoot:config.bundleRoot,
+  workerPrivateKey:await loadServiceKey(config.workerPrivateKey,{privateKey:true}),reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey),
+  review:createNodeReviewClient({port:config.reviewerPort,token:config.controllerToken}),checkCapacity});
+ executionJournal=new DurableExecution(config.database,{profiles:runtime.profiles});
+ executionApi=createExecutionApi({journal:executionJournal,runtime,resources,profiles:config.profiles,checkCapacity});
+}
 // Bound admitted HTTP requests while serializing engine submission calls.
 // Kubernetes workloads can execute concurrently after submission returns.
 let testkubeAdmitted = 0;
@@ -78,6 +102,20 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   }
   if (req.url === '/qualification/templates/appforge' && req.method === 'GET') {
     return send(res,200,appForgeQualificationTemplate());
+  }
+  if(req.url==='/execution-jobs'&&req.method==='POST'){
+   requirePermission(principal,'runs:submit');
+   if(!executionApi)return send(res,503,{error:'DURABLE_EXECUTION_NOT_CONFIGURED'});
+   const body=await readJsonBody(req);
+   if(Object.keys(body).length!==1||typeof body.project!=='string')throw new AccessError(400,'PROJECT_REQUIRED');
+   return send(res,202,await executionApi.submit(principal,body.project));
+  }
+  const executionMatch=/^\/execution-jobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/cancel)?$/.exec(req.url||'');
+  if(executionMatch&&((req.method==='GET'&&!executionMatch[2])||(req.method==='POST'&&executionMatch[2]))){
+   requirePermission(principal,executionMatch[2]?'runs:submit':'runs:read');
+   if(!executionApi)return send(res,503,{error:'DURABLE_EXECUTION_NOT_CONFIGURED'});
+   const result=executionMatch[2]?executionApi.cancel(principal,executionMatch[1]):await executionApi.get(principal,executionMatch[1]);
+   return send(res,result?200:404,result??{error:'NOT_FOUND'});
   }
   if (req.url === '/device-farm' && req.method === 'GET') {
     requirePermission(principal,'farm:read');
@@ -129,7 +167,8 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   }
   if (req.url === '/runs' && req.method === 'POST') {
     requirePermission(principal,'runs:submit');
-    if (active) return send(res, 429, { error: 'Runner busy; concurrency is limited to one' });
+    if(executionApi?.paused)return send(res,503,{error:'EXECUTION_RECONCILIATION_REQUIRED'});
+    if (active||executionApi?.busy) return send(res, 429, { error: 'Runner busy; concurrency is limited to one' });
     active = true;
     try {
       const body=await readJsonBody(req);
@@ -187,4 +226,9 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
 server.maxConnections=64;
 server.keepAliveTimeout=5000;
 server.listen(port, host, () => console.log('TestLab local API listening on http://' + host + ':' + server.address().port));
+if(executionApi){
+ executionApi.wake();const timer=setInterval(()=>executionApi.wake(),5000);timer.unref();
+ const stop=()=>{clearInterval(timer);server.close();executionApi.stop().then(()=>{executionJournal.close();resources.close();}).catch(()=>{process.exitCode=1;});};
+ process.once('SIGINT',stop);process.once('SIGTERM',stop);
+}
 

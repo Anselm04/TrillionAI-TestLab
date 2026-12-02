@@ -48,7 +48,7 @@ export function createApiAccess({mode='local',localToken,host='127.0.0.1',identi
   if(user.id!==claims.sub||!user.email_confirmed_at||!user.email)throw new AccessError(401,'UNAUTHORIZED');
   const grant=users.get(user.id);
   if(!grant||(grant.requireMfa&&claims.aal!=='aal2'))throw new AccessError(403,'ACCESS_DENIED');
-  return {...structuredClone(grant),local:false};
+  return {...structuredClone(grant),expiresAt:claims.exp*1000,local:false};
  }};
 }
 export function requirePermission(principal,permission,project){
