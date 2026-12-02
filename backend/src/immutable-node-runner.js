@@ -35,12 +35,14 @@ export async function executeImmutableNodeRun({workspaceRoot,reportRoot,snapshot
    const dest=join(work,entry.path);
    await mkdir(dirname(dest),{recursive:true,mode:0o700});
    await copyFile(join(objects,entry.sha256),dest);
-   await chmod(dest,0o400);
+   // The private snapshot parent remains 0700 on the host. Within the
+   // read-only bind mount, Docker's unprivileged UID must be able to read.
+   await chmod(dest,0o444);
    let dir=dirname(dest);while(dir!==temp){directories.add(dir);if(dir===work)break;dir=dirname(dir);}
   }
   const actual=sourceManifestDigest(entries);
   if(actual!==revisionSha256)throw Error('Submitted revision does not match the approved manifest');
-  for(const dir of directories)await chmod(dir,0o500);
+  for(const dir of directories)await chmod(dir,0o555);
   if(await checkCapacity()!==true)throw Error('Source execution resource budget unavailable');
   return await executeRun({workspaceRoot:temp,reportRoot,project:'source',displayProject:project,image,runner,
    sourceRevision:{status:'SNAPSHOT_VERIFIED',sha:actual,algorithm:'sha256',manifestVersion:1,fileCount:entries.length,bytes:entries.reduce((n,e)=>n+e.bytes,0)}});
