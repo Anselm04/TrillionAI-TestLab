@@ -76,3 +76,7 @@ The default Flutter UI uses the local operator token. Account-enabled builds use
 5. Pluggable language/application adapters (including games, desktop, mobile, SaaS, infrastructure and AI agents), with clear *unsupported/untested* results until their test adapters are validated.
 
 Every adapter must report the exact environment, supported test capabilities, evidence and known omissions. **UNTESTED is never PASS.**
+
+## Locked deferred engineering
+
+- [Autonomous Formal Verification and Mathematical Assurance Engine](docs/DEFERRED_FORMAL_VERIFICATION_ENGINE.md) — owner-approved future engineering; not implemented or qualified. Preserve current priorities and tester-only boundary.
