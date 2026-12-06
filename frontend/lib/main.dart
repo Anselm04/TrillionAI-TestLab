@@ -27,7 +27,7 @@ Future<void> main() async {
     }
     final callbacks = AuthCallbacks(verificationUrl: verification, recoveryUrl: recovery);
     await Supabase.initialize(url: origin, publishableKey: key,
-      authOptions: const FlutterAuthClientOptions(authFlowType: AuthFlowType.pkce));
+      authOptions: await identityFlutterAuthOptions(origin));
     final auth = IdentityAuth(supabase: Supabase.instance.client,
       verificationUrl: callbacks.verificationUrl, recoveryUrl: callbacks.recoveryUrl);
     runApp(MaterialApp(title: 'TrillionAI TestLab',
