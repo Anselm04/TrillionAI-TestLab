@@ -59,7 +59,8 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  if(vm)await chmod(reports,0o700);
  const resources=new ApiResources(db);
  resources.bind('run',reportA,'tenant-a');resources.bind('run',reportB,'tenant-b');resources.close();
- const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:['approved'],permissions:['runs:read','runs:submit','mobile:submit'],requireMfa:true}));
+ const submissionProject='12345678-1234-4234-8234-123456789abc';
+ const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:separated?['approved',submissionProject]:['approved'],permissions:['runs:read','runs:submit','mobile:submit'],requireMfa:true}));
  let nodeConfig='',reviewerChild,reviewerPort,reviewToken,workerChild,workerPort,workerToken;
  const reviewRoot=separated?await privateDir('review-state','reviewer'):root;
  const workerRoot=separated?await privateDir('worker-state','worker'):root;
@@ -69,6 +70,11 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   for(const [name,key,kind] of [['worker.key',worker.privateKey,'pkcs8'],['worker.pub',worker.publicKey,'spki'],['reviewer.key',reviewer.privateKey,'pkcs8'],['reviewer.pub',reviewer.publicKey,'spki']])await writeFile(join(root,name),key.export({type:kind,format:'pem'}),{mode:kind==='spki'&&separated?0o644:0o600});
   if(separated){await own(join(root,'worker.key'),'worker');await own(join(root,'reviewer.key'),'reviewer');await chmod(cert,0o644);}
   const vmProfiles=[{id:'approved-suite',project:'approved',revisionSha256:revision,kernel:process.env.TESTLAB_VM_KERNEL,initrd:process.env.TESTLAB_VM_INITRD,kernelSha256:process.env.TESTLAB_VM_KERNEL_SHA256,initrdSha256:process.env.TESTLAB_VM_INITRD_SHA256}];
+  if(separated){
+   await mkdir(join(workspace,submissionProject),{recursive:true});
+   await writeFile(join(workspace,submissionProject,'fixture.test.js'),source);
+   vmProfiles.push({...vmProfiles[0],id:'submission-'+submissionProject,project:submissionProject,tenantId:'tenant-a'});
+  }
   const reviewConfig=join(reviewRoot,'reviewer.json');
   await writeFile(reviewConfig,JSON.stringify({profiles:vmProfiles,workspaceRoot:workspace,snapshotRoot:join(reviewRoot,'review-snapshots'),reportRoot:join(reviewRoot,'review-reports'),database:join(reviewRoot,'review.sqlite'),...(separated?identities:{}),workerPublicKey:join(root,'worker.pub'),reviewerPrivateKey:join(root,'reviewer.key'),controllerToken:reviewToken}),{mode:0o600});
   await own(reviewConfig,'reviewer');
@@ -146,6 +152,24 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
    const expected=Object.fromEntries(['runId','profileId','definitionSha256','revisionSha256'].map(k=>[k,completed[k]]));
    const repeated=await fetch('http://127.0.0.1:'+reviewerPort+'/node-review',{method:'POST',headers:{authorization:'Bearer '+reviewToken,'content-type':'application/json'},body:JSON.stringify({expected,report:completed.report,attestation:completed.attestation})});
    assert.equal(repeated.status,200);assert.equal((await repeated.json()).independent.id,completed.independent.id,'Completed independent review must not rerun on replay');
+   if(separated){
+    assert.equal((await request('/execution-jobs',tokenB,{project:submissionProject})).status,403);
+    const submission=await request('/execution-jobs',tokenA,{project:submissionProject});
+    assert.equal(submission.status,202);const submittedJob=await submission.json();
+    assert.equal((await request('/execution-jobs/'+submittedJob.runId,tokenB)).status,404);
+    assert.equal((await request('/execution-jobs/'+submittedJob.runId+'/cancel',tokenB,{})).status,404);
+    let verified;
+    for(let attempt=0;attempt<120;attempt++){
+     const response=await request('/execution-jobs/'+submittedJob.runId);
+     assert.equal(response.status,200);verified=await response.json();
+     if(['VERIFIED','BLOCKED'].includes(verified.state))break;
+     await new Promise(r=>setTimeout(r,1500));
+    }
+    assert.equal(verified.state,'VERIFIED',JSON.stringify(verified));
+    assert.equal(verified.result.observation.status,'PASSED');
+    assert.equal(verified.review.body.decision,'EVIDENCE_ACCEPTED');
+    assert.notEqual(verified.independent.id,verified.report.id);
+   }
    const unavailable=await request('/execution-jobs',tokenA,{project:'approved'});const cancelled=await unavailable.json();
    assert.equal((await request('/execution-jobs/'+cancelled.runId+'/cancel',tokenA,{})).status,200);
    assert.equal((await (await request('/execution-jobs/'+cancelled.runId)).json()).state,'BLOCKED');
