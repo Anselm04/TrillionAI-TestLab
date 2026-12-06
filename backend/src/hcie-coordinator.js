@@ -12,8 +12,13 @@ export class HcieCoordinator {
  #db;#options;#binding;#busy=false;
  constructor(path,options={}){
   const {revisionSha256,policySha256,expectedInventoryDigest,expectedFileCount,maxChunkBytes=16384,maxChunks=100000,maxTasks=1000000,reductionPath,fanout=32}=options;
+  const {workerMode = 'local', tenantId, maxSourceBytes} = options;
   if(typeof path!=='string'||!path||path===':memory:'||typeof reductionPath!=='string'||!reductionPath||reductionPath===':memory:'||path===reductionPath||![revisionSha256,policySha256,expectedInventoryDigest].every(valid)||!integer(expectedFileCount,1,10000000)||!integer(maxChunkBytes,1,65536)||!integer(maxChunks,1,1000000)||!integer(maxTasks,1,10000000)||!integer(fanout,2,128))throw Error('Invalid coordinator policy');
   this.#binding={revisionSha256,policySha256,expectedInventoryDigest,expectedFileCount,maxChunkBytes,maxChunks,maxTasks,reductionPath,fanout};
+  if (!['local', 'remote'].includes(workerMode) || (workerMode === 'remote' &&
+      (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(tenantId) ||
+       !integer(maxSourceBytes, 1, Number.MAX_SAFE_INTEGER)))) throw Error('Invalid remote coordinator policy');
+  if (workerMode === 'remote') Object.assign(this.#binding, {workerMode, tenantId, maxSourceBytes});
   this.#options={...options,...this.#binding};
   this.#db=new DatabaseSync(path);
   try{
@@ -30,7 +35,14 @@ export class HcieCoordinator {
  status(){const s=this.#state();return {phase:s.phase,cursor:s.cursor,ordinal:s.ordinal,report:s.report?JSON.parse(s.report):null};}
  async step({inventory,store,chunks,queue,analyze,review,checkCapacity,signal,leaseMs=30000}={}){
   if(this.#busy)throw Error('Coordinator busy');
-  if(typeof inventory?.page!=='function'||typeof store?.root!=='function'||typeof chunks?.index!=='function'||typeof chunks?.page!=='function'||!['enqueue','page','claim','complete'].every(k=>typeof queue?.[k]==='function')||typeof analyze!=='function'||typeof review!=='function'||review===analyze||typeof checkCapacity!=='function')throw Error('Invalid coordinator dependencies');
+  const remote = this.#binding.workerMode === 'remote';
+  if(typeof inventory?.page!=='function'||typeof store?.root!=='function'||typeof chunks?.index!=='function'||typeof chunks?.page!=='function'||!['enqueue','page','claim','complete'].every(k=>typeof queue?.[k]==='function')||typeof checkCapacity!=='function')throw Error('Invalid coordinator dependencies');
+  if (remote) {
+   if (typeof inventory.seal !== 'function' || typeof queue.reapExpired !== 'function') throw Error('Invalid remote coordinator dependencies');
+   queue.assertWorkerScope(this.#binding);
+  } else if (typeof analyze !== 'function' || typeof review !== 'function' || review === analyze) {
+   throw Error('Invalid coordinator dependencies');
+  }
   this.#busy=true;
   try{
    const s=this.#state(),o=this.#options;
@@ -38,6 +50,10 @@ export class HcieCoordinator {
    const allowed=async()=>!signal?.aborted&&await checkCapacity()===true&&!signal?.aborted;
    if(!await allowed())return {status:'PAUSED',phase:s.phase};
    if(s.phase==='INDEX'){
+    if (remote && s.cursor === '') {
+     const sealed = inventory.seal({expectedFileCount:o.expectedFileCount, expectedDigest:o.expectedInventoryDigest});
+     if (BigInt(sealed.knownBytes) > BigInt(o.maxSourceBytes)) throw Error('Remote source byte budget exceeded');
+    }
     const p=inventory.page({after:s.cursor,limit:1}),entry=p.entries[0];
     if(!entry){this.#advance('MANIFEST');return {status:'PROGRESS',phase:'MANIFEST'};}
     try{
@@ -66,6 +82,11 @@ export class HcieCoordinator {
     return {status:'PROGRESS',phase:'SCHEDULE'};
    }
    if(s.phase==='ANALYZE'){
+    if (remote) {
+     queue.reapExpired();
+     this.#advance('REDUCE');
+     return {status:'PROGRESS',phase:'REDUCE'};
+    }
     const r=await runMapWorkerOnce({queue,store,chunks,analyze,review,checkCapacity,signal,leaseMs});
     if(r.status==='IDLE'){
      // A queue with no claimable work may still have live leases. Reduction

@@ -1,0 +1,170 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {createHcieDistributedRun} from '../src/hcie-distributed-run.js';
+import {runHcieRemoteWorkerOnce} from '../src/hcie-remote-worker.js';
+import {HcieChunkStore} from '../src/hcie-chunk-store.js';
+import {HcieInventoryStore} from '../src/hcie-inventory-store.js';
+import {HcieMapQueue} from '../src/hcie-map-queue.js';
+import {HcieRunAdmission} from '../src/hcie-run-admission.js';
+import {HcieSourceStore} from '../src/hcie-source-store.js';
+
+const revisionSha256 = 'a'.repeat(64);
+const policySha256 = 'b'.repeat(64);
+const firstWorker = {workerId: 'worker-a', token: 'c'.repeat(64)};
+const nextWorker = {workerId: 'worker-b', token: 'd'.repeat(64)};
+
+async function fixture(t, overrides = {}) {
+ const root = await mkdtemp(join(tmpdir(), 'hcie-distributed-'));
+ const store = new HcieSourceStore(join(root, 'objects'));
+ const inventory = new HcieInventoryStore(join(root, 'inventory.sqlite'), {revisionSha256});
+ const chunks = new HcieChunkStore(join(root, 'chunks.sqlite'), {revisionSha256});
+ const queuePath = join(root, 'queue.sqlite');
+ const queuePolicy = {tenantId: 'test-tenant', revisionSha256, policySha256, maxTasks: 3, maxAttempts: 2};
+ const queue = new HcieMapQueue(queuePath, queuePolicy);
+ const budget = {runs: 1, sourceBytes: 12, tasks: 3, workers: 2};
+ const runAdmission = new HcieRunAdmission(join(root, 'budgets.sqlite'), {tenant: budget, global: budget});
+ t.after(async () => {
+  runAdmission.close();
+  queue.close();
+  chunks.close();
+  inventory.close();
+  await rm(root, {recursive: true, force: true});
+ });
+ const source = join(root, 'source');
+ await writeFile(source, 'one two thrd');
+ inventory.append([{path: 'src/input', ...await store.capture(source), status:'INDEXED', reason:null}]);
+ const expectedInventoryDigest = createHash('sha256')
+  .update(revisionSha256 + '\n' + JSON.stringify(inventory.page().entries[0]) + '\n').digest('hex');
+ const options = {
+  ...queuePolicy, reductionPath: join(root, 'reduction.sqlite'), expectedInventoryDigest,
+  expectedFileCount: 1, maxChunkBytes: 4, maxSourceBytes: 12, fanout: 2, ...overrides
+ };
+ const reviewed = [];
+ const config = {
+  runId: 'run-one', coordinatorPath: join(root, 'coordinator.sqlite'), options, inventory, store, chunks, queue,
+  workers: [firstWorker, nextWorker], maxActive: 2, runAdmission, checkCapacity: () => true,
+  review({scope, bytes, observation, observationSha256}) {
+   reviewed.push(bytes.toString());
+   return {
+    accepted: observation.summary === bytes.toString(),
+    observationSha256, chunkSha256: scope.descriptor.chunkSha256,
+    reviewerId: 'test-reviewer', reviewerDefinitionSha256: 'e'.repeat(64)
+   };
+  }
+ };
+ return {config, queue, queuePath, queuePolicy, reviewed};
+}
+
+async function start(config) {
+ const run = createHcieDistributedRun(config);
+ const address = await run.service.listen();
+ return {
+  run,
+  origin: 'http://127.0.0.1:' + address.port,
+  async close() {
+   run.service.server.closeAllConnections();
+   await new Promise(resolve => run.service.server.close(resolve));
+   run.close();
+  }
+ };
+}
+
+function work(origin, worker, analyze) {
+ return runHcieRemoteWorkerOnce({origin, workerId: worker.workerId, credential: worker.token, revisionSha256, policySha256, analyze});
+}
+
+async function until(run, phase) {
+ for (let i = 0; i < 40 && run.status().phase !== phase; i++) await run.step();
+ assert.equal(run.status().phase, phase);
+}
+
+test('remote workers resume durable scheduling and reduce independently reviewed evidence', async t => {
+ const {config, queue, queuePath, reviewed} = await fixture(t);
+ let server = await start(config);
+ const analyzer = ({bytes}) => ({status: 'ANALYZED', summary: bytes.toString()});
+ try {
+  assert.deepEqual(await work(server.origin, firstWorker, analyzer), {status: 'IDLE'});
+  await until(server.run, 'ANALYZE');
+  await server.run.step();
+  assert.equal((await server.run.step()).status, 'WAITING');
+
+  // Simulate a worker losing its process after receiving the first durable lease.
+  const claim = await fetch(server.origin + '/hcie/claim', {
+   method: 'POST',
+   headers: {'content-type': 'application/json', 'x-worker-id': firstWorker.workerId, authorization: 'Bearer ' + firstWorker.token},
+   body: '{}'
+  });
+  const abandoned = (await claim.json()).result;
+  assert.equal(abandoned.attempt, 1);
+  assert.equal(Buffer.from(abandoned.source.bytes, 'base64').toString(), 'one ');
+  await server.close();
+  server = await start(config);
+  const db = new DatabaseSync(queuePath);
+  try {
+   // Deterministic elapsed-lease fixture.
+   db.prepare('UPDATE map_tasks SET until_ms=0 WHERE id=?').run(abandoned.taskId);
+  } finally { db.close(); }
+  await server.run.step();
+  assert.equal(queue.page().entries[0].state, 'QUEUED');
+  await assert.rejects(work(server.origin, {...firstWorker, token: nextWorker.token}, analyzer), /401/);
+  const recovered = await work(server.origin, nextWorker, analyzer);
+  assert.deepEqual(recovered, {taskId: abandoned.taskId, status: 'RECORDED'});
+  assert.equal(queue.page().entries[0].attempt, 2);
+
+  const results = await Promise.all([
+   work(server.origin, firstWorker, analyzer),
+   work(server.origin, nextWorker, () => ({status: 'ANALYZED', summary: 'unverified interpretation'}))
+  ]);
+  assert.ok(results.every(result => result.status === 'RECORDED'));
+  assert.deepEqual(reviewed.sort(), ['one ', 'thrd', 'two ']);
+  await until(server.run, 'DONE');
+  assert.equal(server.run.status().report.analyzed, 2);
+  assert.equal(server.run.status().report.incomplete, 1);
+  assert.equal(server.run.status().report.testingComplete, false);
+  assert.deepEqual(await work(server.origin, nextWorker, analyzer), {status: 'IDLE'});
+ } finally { await server.close(); }
+});
+
+test('tenant binding and source and task budgets fail closed', async t => {
+ const {config, queue, queuePath, queuePolicy} = await fixture(t, {maxSourceBytes: 11});
+ const wrongScope = {...config.options, tenantId: 'other-tenant'};
+ assert.throws(() => new HcieMapQueue(queuePath, {...queuePolicy, tenantId: 'other-tenant'}), /Queue policy mismatch/);
+ assert.throws(() => createHcieDistributedRun({...config, options: wrongScope}), /scope mismatch/);
+ assert.throws(() => createHcieDistributedRun({...config, options: {...config.options, maxTasks: 4}}), /scope mismatch/);
+ const run = createHcieDistributedRun(config);
+ try {
+  await assert.rejects(run.step(), /source byte budget exceeded/);
+  assert.equal(run.status().phase, 'INDEX');
+  assert.deepEqual(queue.page().entries, []);
+ } finally { run.close(); }
+});
+
+test('per-tenant and fleet reservations survive reopen and reject changed reservations', async t => {
+ const root = await mkdtemp(join(tmpdir(), 'hcie-budget-'));
+ t.after(() => rm(root, {recursive: true, force: true}));
+ const path = join(root, 'budgets.sqlite');
+ const tenant = {runs: 4, sourceBytes: 10, tasks: 10, workers: 4};
+ const global = {runs: 8, sourceBytes: 20, tasks: 20, workers: 8};
+ const request = {
+  runId: 'run-one', tenantId: 'tenant-one', coordinatorPath: join(root, 'coordinator1.sqlite'),
+  revisionSha256, policySha256, maxSourceBytes: 10, maxTasks: 5, maxActive: 2
+ };
+ const initial = new HcieRunAdmission(path, {tenant, global});
+ try { initial.reserve(request); } finally { initial.close(); }
+ const reopened = new HcieRunAdmission(path, {tenant, global});
+ try {
+  reopened.reserve(request);
+  assert.throws(() => reopened.reserve({...request, maxActive: 3}), /reservation mismatch/);
+  const second = {...request, runId: 'run-two', coordinatorPath: join(root, 'coordinator2.sqlite')};
+  assert.throws(() => reopened.reserve(second), /run budget exceeded/);
+  reopened.reserve({...second, tenantId: 'tenant-two'});
+  assert.throws(() => reopened.reserve({
+   ...request, tenantId: 'tenant-three', runId: 'run-three', coordinatorPath: join(root, 'coordinator3.sqlite')
+  }), /run budget exceeded/);
+ } finally { reopened.close(); }
+});

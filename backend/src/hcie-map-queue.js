@@ -9,9 +9,11 @@ const pathOK=p=>typeof p==='string'&&p.length>0&&p.length<=4096&&!p.includes('\\
 // Trusted coordinator, operator-protected DB, one revision and analysis policy.
 // Expired leases are fenced. Map output is analysis, never a test verdict.
 export class HcieMapQueue {
- #db;#revision;#policy;#attempts;#quota;
- constructor(path,{revisionSha256,policySha256,maxAttempts=3,maxTasks=1000000}={}){
+ #db;#revision;#policy;#attempts;#quota;#tenant;
+ constructor(path,{revisionSha256,policySha256,maxAttempts=3,maxTasks=1000000,tenantId}={}){
   if(typeof path!=='string'||!path||path===':memory:'||!valid(revisionSha256)||!valid(policySha256)||!integer(maxAttempts,1,10)||!integer(maxTasks,1,10000000))throw Error('Invalid map queue policy');
+  if (tenantId !== undefined && (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(tenantId))) throw Error('Invalid map queue tenant');
+  this.#tenant = tenantId;
   this.#revision=revisionSha256;this.#policy=policySha256;this.#attempts=maxAttempts;this.#quota=maxTasks;this.#db=new DatabaseSync(path);
   try{
    this.#db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
@@ -19,12 +21,16 @@ export class HcieMapQueue {
     CREATE TABLE IF NOT EXISTS map_tasks(seq INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,descriptor TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('QUEUED','LEASED','ANALYZED','INCOMPLETE')),attempt INTEGER NOT NULL DEFAULT 0,token TEXT,until_ms INTEGER,result TEXT,digest TEXT);
     CREATE INDEX IF NOT EXISTS map_ready ON map_tasks(state,seq);
     CREATE INDEX IF NOT EXISTS map_expiry ON map_tasks(state,until_ms);`);
-   const binding=JSON.stringify({revisionSha256,policySha256,maxAttempts,maxTasks});
+   const binding=JSON.stringify({revisionSha256,policySha256,maxAttempts,maxTasks,tenantId});
    this.#db.prepare('INSERT OR IGNORE INTO map_meta(id,binding) VALUES(1,?)').run(binding);
    if(this.#db.prepare('SELECT binding FROM map_meta WHERE id=1').get().binding!==binding)throw Error('Queue policy mismatch');
   }catch(e){this.#db.close();throw e;}
  }
  #tx(fn){this.#db.exec('BEGIN IMMEDIATE');try{const r=fn();this.#db.exec('COMMIT');return r;}catch(e){this.#db.exec('ROLLBACK');throw e;}}
+ assertWorkerScope({tenantId, revisionSha256, policySha256, maxTasks}) {
+  if (this.#tenant === undefined || tenantId !== this.#tenant || revisionSha256 !== this.#revision ||
+      policySha256 !== this.#policy || maxTasks !== this.#quota) throw Error('Worker queue scope mismatch');
+ }
  enqueue({chunks,path,expectedManifestSha256,after=-1,limit=128}={}){
   if(typeof chunks?.page!=='function'||!pathOK(path)||!valid(expectedManifestSha256)||!integer(after,-1,1000000)||!integer(limit,1,256))throw Error('Invalid map input');
   const page=chunks.page({path,after,limit});
@@ -51,11 +57,17 @@ export class HcieMapQueue {
   if(!integer(leaseMs,100,300000))throw Error('Invalid lease');
   return this.#tx(()=>{
    const now=Date.now();
-   this.#db.prepare("UPDATE map_tasks SET state=CASE WHEN attempt>=? THEN 'INCOMPLETE' ELSE 'QUEUED' END,token=NULL,until_ms=NULL WHERE seq IN (SELECT seq FROM map_tasks WHERE state='LEASED' AND until_ms<=? ORDER BY until_ms,seq LIMIT 256)").run(this.#attempts,now);
+   this.#reapExpired(now);
    const token=randomUUID(),expiresAt=now+leaseMs;
    const row=this.#db.prepare("UPDATE map_tasks SET state='LEASED',attempt=attempt+1,token=?,until_ms=? WHERE seq=(SELECT seq FROM map_tasks WHERE state='QUEUED' ORDER BY seq LIMIT 1) RETURNING id,descriptor,attempt").get(token,expiresAt);
    return row?{taskId:row.id,...JSON.parse(row.descriptor),attempt:row.attempt,token,expiresAt}:null;
   });
+ }
+ #reapExpired(now) {
+  return this.#db.prepare("UPDATE map_tasks SET state=CASE WHEN attempt>=? THEN 'INCOMPLETE' ELSE 'QUEUED' END,token=NULL,until_ms=NULL WHERE seq IN (SELECT seq FROM map_tasks WHERE state='LEASED' AND until_ms<=? ORDER BY until_ms,seq LIMIT 256)").run(this.#attempts,now).changes;
+ }
+ reapExpired() {
+  return this.#tx(() => this.#reapExpired(Date.now()));
  }
  // Extend only a currently valid fenced lease. An expired or reassigned
  // task can never be revived by its previous worker.
