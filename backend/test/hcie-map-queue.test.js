@@ -87,3 +87,27 @@ test('expired lease recovery processes bounded batches without losing tasks',asy
   assert.equal(q.page({after:page.nextCursor}).entries[0].state,'INCOMPLETE');
  }finally{q.close();}
 });
+
+test('renewal survives coordinator reopen and fences stale workers across connections',async t=>{
+ const {q,input,db,options}=await fixture(t,{maxAttempts:2});
+ const peer=new HcieMapQueue(db,options);
+ try{
+  q.enqueue({...input,limit:1});
+  const first=q.claim({leaseMs:30000});
+  assert.equal(peer.renew({...first,token:'wrong',leaseMs:60000}),null);
+  const renewed=peer.renew({...first,leaseMs:60000});
+  assert.ok(renewed.expiresAt>first.expiresAt);
+  assert.ok(q.renew({...first,leaseMs:100}).expiresAt>=renewed.expiresAt);
+  assert.equal(peer.claim(),null);
+  const sql=new DatabaseSync(db);
+  try{sql.prepare('UPDATE map_tasks SET until_ms=0 WHERE id=?').run(first.taskId);}finally{sql.close();}
+  assert.equal(q.renew(first),null);
+  const second=peer.claim({leaseMs:30000});
+  assert.equal(second.taskId,first.taskId);
+  assert.notEqual(second.token,first.token);
+  assert.equal(q.renew(first),null);
+  assert.equal(q.complete({...first,result:result(first)}),false);
+  assert.equal(peer.complete({...second,result:result(second)}),true);
+  assert.equal(q.renew(second),null);
+ }finally{peer.close();q.close();}
+});
