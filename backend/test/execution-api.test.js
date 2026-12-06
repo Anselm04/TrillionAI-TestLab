@@ -1,11 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {DurableExecution} from '../src/durable-execution.js';
 import {ApiResources} from '../src/api-resources.js';
 import {createExecutionApi} from '../src/execution-api.js';
+import {openManagedApiGrants} from '../src/managed-api-grants.js';
 const profile={id:'suite',project:'fixture',revisionSha256:'a'.repeat(64),definitionSha256:'b'.repeat(64)};
 const principal=tenantId=>({tenantId,projects:['fixture'],permissions:['runs:read','runs:submit'],local:false});
 async function fixture(t,extra={}){
@@ -68,4 +69,42 @@ test('submission profile ownership overrides even broad project grants',async t=
  await api.pump();
  assert.equal((await api.get(a,job.runId)).state,'VERIFIED');
  await api.stop();
+});
+
+test('managed authorization survives restart and rechecks queued jobs before dispatch',async t=>{
+ let source,executions=0;
+ const {api,root,journal,resources}=await fixture(t,{
+  mayDispatch:(authority,project)=>source.mayDispatch(authority,project),
+  execute:async c=>{executions++;return {...c,evidenceId:c.runId,status:'PASSED'};}
+ });
+ const workspaceRoot=join(root,'submissions');
+ await mkdir(workspaceRoot);
+ const path=join(root,'grants.json');
+ const first={...principal('tenant-a'),userId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',aal2:false};
+ const second={...principal('tenant-b'),userId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',aal2:true};
+ const grant=({userId,tenantId,projects,permissions},requireMfa=false)=>({userId,tenantId,projects,permissions,requireMfa});
+ async function publish(generation,grants){
+  await writeFile(path+'.next',JSON.stringify({version:1,generation,grants}),{mode:0o600,flag:'wx'});
+  await rename(path+'.next',path);
+ }
+ await publish(1,[grant(first),grant(second)]);
+ source=await openManagedApiGrants({path,workspaceRoot,resources});
+ const revoked=await api.submit(first,'fixture'),unchanged=await api.submit(second,'fixture');
+ assert.deepEqual(resources.executionAuthority(revoked.runId),{userId:first.userId,tenantId:first.tenantId,aal2:false});
+ await writeFile(path,'{invalid');
+ await assert.rejects(api.pump(),/GRANTS_UNAVAILABLE/);
+ assert.equal(journal.get(revoked.runId).state,'QUEUED');
+ assert.equal(journal.get(unchanged.runId).state,'QUEUED');
+ await publish(2,[grant(first,true),grant(second,true)]);
+ await api.pump();
+ assert.equal(journal.get(revoked.runId).result.executionStarted,false);
+ assert.equal(resources.executionJob(revoked.runId).state,'BLOCKED');
+ assert.equal(resources.executionJob(unchanged.runId).state,'COMPLETE');
+ assert.equal(executions,1);
+ const peek=new ApiResources(join(root,'resources.sqlite'));
+ try{
+  assert.throws(()=>peek.assertGrantSource(false),/Managed Identity grants required/);
+  await publish(1,[grant(first),grant(second)]);
+  await assert.rejects(openManagedApiGrants({path,workspaceRoot,resources:peek}),/rollback or conflict/);
+ }finally{peek.close();}
 });

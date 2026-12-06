@@ -61,3 +61,15 @@ Each entry remains pending until it is executed and recorded on the approved fin
 | Reproducible procedure | Pin the admitted Job template in [the supervised profile](INTERNAL_ENGINE_WRAPAROUND.md). Run known pass and fail fixtures. Confirm that same-named Pods with a different controller UID cannot satisfy verification. Interrupt the supervisor after dispatch and resume reconciliation with the observed execution identity. Test cancellation, late replies and the case where an aborted Job disappears before it can be independently observed. |
 | Expected results | Pass and fail follow the witnessed target container exit status. The exact reserved execution is reconciled without re-dispatch. A deleted Job settles only when its UID was witnessed before cleanup and the witness confirms no owned Pods remain. Unknown workload identity stays pending. |
 | Failure and remediation | Retain the ledger reservation and the engine and cluster evidence. Block customer registration for the affected profile. Repair the workload ownership, fixture or termination collector, then repeat the acceptance procedure. |
+
+## TL-ID-GRANTS — managed product access
+
+| Field | Record |
+|---|---|
+| Completed engineering | Protected grant updates, durable monotonic generations, request-time authorization and renewed authorization for queued execution. |
+| Existing evidence | The actual local API tests use an isolated HTTPS Identity fixture with two tenants. Execution tests verify revoked and unchanged job authority, durable generation checks and fail-closed policy outages. |
+| Outstanding physical verification | Rollout on the intended private Identity topology, operator and service identity separation, and provider-driven account lifecycle with the approved session settings. |
+| Required infrastructure | Approved staging Identity authority, two synthetic accounts in separate tenants, protected grant directory and API database, and an isolated worker and reviewer. |
+| Reproducible procedure | Configure the [managed grant file](PRODUCTION_READINESS.md#integrated-api-boundary). Authenticate both accounts, read their reports, and pause dispatch with one queued job for each account. Remove one grant, raise the generation and re-enable dispatch. Verify no cross-tenant access. Try an older generation, a conflicting policy, and an empty grant list. Reopen the API on the retained database and repeat the rollback attempt. Exercise approved provider account revocation separately. |
+| Expected results | The removed account loses product access and its job never dispatches. The unchanged tenant retains access under its current grants. Invalid policies fail closed across restart. Provider-session behavior agrees with the configured Identity policies. |
+| Failure and remediation | Pause authorized admissions, retain the generation ledger and audit outputs, and correct file ownership, policy or Identity configuration. Publish the corrected policy at a fresh generation and repeat the full test. |

@@ -26,17 +26,27 @@ import {createNodeWorkerClient} from './node-worker-transport.js';
 import {readProtectedConfig,requireProtectedDatabase} from './protected-config.js';
 import {loadServiceKey} from './service-keys.js';
 import {requireSeparatedServiceIdentity} from './service-identity.js';
+import {openManagedApiGrants,prepareManagedGrantDatabase} from './managed-api-grants.js';
 
 const host = process.env.TESTLAB_HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
 const workspaceRoot = resolve(process.env.TESTLAB_WORKSPACE_ROOT || '../examples');
 const reportRoot = resolve(process.env.TESTLAB_REPORT_ROOT || './reports');
 const token = process.env.TESTLAB_TOKEN;
-const access=createApiAccess({mode:process.env.TESTLAB_AUTH_MODE||'local',localToken:token,host,
+const authMode=process.env.TESTLAB_AUTH_MODE||'local';
+const grantPath=process.env.TESTLAB_ACCESS_GRANTS_FILE;
+const database=process.env.TESTLAB_API_DB ? resolve(process.env.TESTLAB_API_DB) : null;
+if(authMode==='identity'&&!database)throw Error('Identity mode requires a persistent ownership and admission database');
+if(grantPath && (authMode!=='identity'||process.env.TESTLAB_ACCESS_GRANTS!==undefined)) {
+ throw Error('Managed grants require Identity mode and one grant source');
+}
+if(grantPath)await prepareManagedGrantDatabase(database,workspaceRoot);
+const resources=database?new ApiResources(database):null;
+resources?.assertGrantSource(Boolean(grantPath));
+const managedGrants=grantPath?await openManagedApiGrants({path:grantPath,workspaceRoot,resources}):null;
+const access=createApiAccess({mode:authMode,localToken:token,host,
  identityOrigin:process.env.TESTLAB_IDENTITY_ORIGIN,publishableKey:process.env.TESTLAB_IDENTITY_PUBLISHABLE_KEY,
- grants:JSON.parse(process.env.TESTLAB_ACCESS_GRANTS||'[]')});
-if(access.mode==='identity'&&!process.env.TESTLAB_API_DB)throw Error('Identity mode requires a persistent ownership and admission database');
-const resources=process.env.TESTLAB_API_DB?new ApiResources(resolve(process.env.TESTLAB_API_DB)):null;
+ grants:JSON.parse(process.env.TESTLAB_ACCESS_GRANTS||'[]'),loadGrants:managedGrants?.loadGrants});
 if(access.mode==='identity'){
  await mkdir(reportRoot,{recursive:true,mode:0o700});
  if(process.env.TESTLAB_SNAPSHOT_ROOT)await mkdir(resolve(process.env.TESTLAB_SNAPSHOT_ROOT),{recursive:true,mode:0o700});
@@ -98,7 +108,8 @@ if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
   ...workerOptions,reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey),
   review:createNodeReviewClient({port:config.reviewerPort,token:config.controllerToken}),checkCapacity});
  executionJournal=new DurableExecution(config.database,{profiles:runtime.profiles});
- executionApi=createExecutionApi({journal:executionJournal,runtime,resources,profiles:config.profiles,checkCapacity});
+ executionApi=createExecutionApi({journal:executionJournal,runtime,resources,profiles:config.profiles,
+  checkCapacity,mayDispatch:managedGrants?.mayDispatch});
 }
 // Bound admitted HTTP requests while serializing engine submission calls.
 // Kubernetes workloads can execute concurrently after submission returns.
@@ -199,12 +210,18 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
        for(const path of paths)if(!(await inspectHostCapacity({path:resolve(path),...(profile?.engine==='qemu-node'?{minFreeMiB:2048,minDiskMiB:3072}:{})})).ready)return false;
        return true;
       };
-      const execute=()=>profile?.engine==='qemu-node'?executeVmNodeRun({...vmPolicy,workspaceRoot,reportRoot,project:body.project,
+      const execute=async()=>{
+       if(managedGrants){
+        if(await managedGrants.mayDispatch(principal,body.project)!==true)throw new AccessError(403,'ACCESS_DENIED');
+        if(principal.expiresAt<=Date.now())throw new AccessError(401,'UNAUTHORIZED');
+       }
+       return profile?.engine==='qemu-node'?executeVmNodeRun({...vmPolicy,workspaceRoot,reportRoot,project:body.project,
        snapshotRoot:process.env.TESTLAB_SNAPSHOT_ROOT,revisionSha256:profile.revisionSha256,checkCapacity})
        :profile?executeImmutableNodeRun({workspaceRoot,reportRoot,project:body.project,
        snapshotRoot:process.env.TESTLAB_SNAPSHOT_ROOT,revisionSha256:profile.revisionSha256,image:profile.image,
        ...(!principal.local?{checkCapacity}:{})})
        :executeRun({workspaceRoot,reportRoot,project:body.project});
+      };
       const report=principal.local?await execute():await executeBudgetedRun({tenantId:principal.tenantId,resources,checkCapacity,execute});
       if(principal.local)resources?.bind('run',report.id,principal.tenantId);
       return send(res, 200, report);

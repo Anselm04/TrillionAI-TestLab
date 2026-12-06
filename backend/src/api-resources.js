@@ -17,6 +17,25 @@ export class ApiResources {
    CREATE TABLE IF NOT EXISTS api_run_reservations(id TEXT PRIMARY KEY,tenant TEXT NOT NULL,state TEXT NOT NULL,bytes INTEGER NOT NULL);
    CREATE INDEX IF NOT EXISTS api_run_tenant ON api_run_reservations(tenant);`);
   this.#db.exec(`CREATE TABLE IF NOT EXISTS api_execution_jobs(job_id TEXT PRIMARY KEY,reservation_id TEXT NOT NULL UNIQUE,expires INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'PENDING',created INTEGER NOT NULL);`);
+  this.#db.exec(`
+   CREATE TABLE IF NOT EXISTS api_grant_revision(id INTEGER PRIMARY KEY CHECK(id=1),generation INTEGER NOT NULL,digest TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS api_execution_authority(job_id TEXT PRIMARY KEY,user_id TEXT NOT NULL,aal2 INTEGER NOT NULL);
+  `);
+ }
+ assertGrantSource(managed) {
+  if (!managed && this.#db.prepare('SELECT 1 FROM api_grant_revision WHERE id=1').get()) {
+   throw Error('Managed Identity grants required for this API database');
+  }
+ }
+ pinGrantRevision(generation,digest) {
+  if (!Number.isSafeInteger(generation) || generation < 1 || !/^[a-f0-9]{64}$/.test(digest ?? '')) {
+   throw Error('Invalid grant revision');
+  }
+  this.#db.prepare(`INSERT INTO api_grant_revision VALUES(1,?,?)
+   ON CONFLICT(id) DO UPDATE SET generation=excluded.generation,digest=excluded.digest
+   WHERE excluded.generation>api_grant_revision.generation`).run(generation,digest);
+  const current = this.#db.prepare('SELECT generation,digest FROM api_grant_revision WHERE id=1').get();
+  if (current.generation!==generation || current.digest!==digest) throw Error('Grant revision rollback or conflict');
  }
  bind(kind,resourceId,tenant){
   if(!['run','mobile','execution'].includes(kind)||![resourceId,tenant].every(x=>typeof x==='string'&&id.test(x)))throw Error('Invalid resource owner');
@@ -24,18 +43,29 @@ export class ApiResources {
   if(!this.owns(kind,resourceId,tenant))throw Error('Resource already owned');
  }
  owns(kind,resourceId,tenant){return this.#db.prepare('SELECT tenant FROM api_ownership WHERE kind=? AND id=?').get(kind,resourceId)?.tenant===tenant;}
- bindExecution({jobId,reservationId,tenant,expiresAt}){
+ bindExecution({jobId,reservationId,tenant,expiresAt,authority}){
   if(![jobId,reservationId,tenant].every(x=>typeof x==='string'&&id.test(x))||!Number.isSafeInteger(expiresAt)||expiresAt<=Date.now()||expiresAt>Date.now()+300000)throw Error('Invalid execution admission');
+  if (authority !== undefined && (typeof authority?.userId!=='string' || !id.test(authority.userId) ||
+      typeof authority.aal2!=='boolean')) throw Error('Invalid execution authorization');
   this.#db.exec('BEGIN IMMEDIATE');
   try{
    if(this.#db.prepare("SELECT COUNT(*) AS n FROM api_execution_jobs WHERE state='PENDING'").get().n>=100)throw new AccessError(429,'QUEUE_BUDGET');
    if(this.#db.prepare("SELECT tenant FROM api_run_reservations WHERE id=? AND state='RESERVED'").get(reservationId)?.tenant!==tenant)throw Error('Execution reservation unavailable');
    this.bind('execution',jobId,tenant);
-   this.#db.prepare('INSERT INTO api_execution_jobs(job_id,reservation_id,expires,created) VALUES (?,?,?,?)').run(jobId,reservationId,expiresAt,Date.now());this.#db.exec('COMMIT');
+   this.#db.prepare('INSERT INTO api_execution_jobs(job_id,reservation_id,expires,created) VALUES (?,?,?,?)').run(jobId,reservationId,expiresAt,Date.now());
+   if (authority) this.#db.prepare('INSERT INTO api_execution_authority VALUES(?,?,?)')
+    .run(jobId,authority.userId,Number(authority.aal2));
+   this.#db.exec('COMMIT');
   }catch(e){this.#db.exec('ROLLBACK');throw e;}
  }
  executionJob(jobId){return this.#db.prepare('SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt,state FROM api_execution_jobs WHERE job_id=?').get(jobId)??null;}
  pendingExecutions(){return this.#db.prepare("SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt FROM api_execution_jobs WHERE state='PENDING' ORDER BY created,job_id LIMIT 100").all();}
+ executionAuthority(jobId) {
+  const row = this.#db.prepare(`SELECT a.user_id AS userId,a.aal2,o.tenant AS tenantId
+   FROM api_execution_authority a JOIN api_ownership o ON o.kind='execution' AND o.id=a.job_id
+   WHERE a.job_id=?`).get(jobId);
+  return row ? {...row,aal2:row.aal2===1} : null;
+ }
  hasUnconfirmedExecution(){return !!this.#db.prepare("SELECT 1 FROM api_execution_jobs WHERE state='NEEDS_RECONCILIATION' LIMIT 1").get();}
  blockExecution(jobId,{unconfirmed=false}={}){this.#db.prepare("UPDATE api_execution_jobs SET state=? WHERE job_id=? AND state='PENDING'").run(unconfirmed?'NEEDS_RECONCILIATION':'BLOCKED',jobId);}
  admit(tenant,{now=Date.now(),limit=60,windowMs=60000}={}){
