@@ -81,6 +81,10 @@ if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
   if(Object.hasOwn(config,'workerPrivateKey')||config.workerToken===config.controllerToken)
    throw Error('Exclusive remote worker identity and credentials required');
  }
+ // Customer-submission profiles may only execute under dedicated worker
+ // identities. Local development profiles cannot authorize hostile intake.
+ if(config.profiles.some(p=>typeof p?.id==='string'&&p.id.startsWith('submission-'))&&!remote)
+  throw Error('Customer submission profiles require separated remote workers');
  const workerOptions=remote?{
   workerPublicKey:await loadServiceKey(config.workerPublicKey),
   dispatchWorker:createNodeWorkerClient({port:config.workerPort,token:config.workerToken})
