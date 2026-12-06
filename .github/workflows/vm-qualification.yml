@@ -38,7 +38,7 @@ jobs:
           stage=/tmp/testlab-separated-${GITHUB_RUN_ID}
           sudo cp -R backend "$stage/backend"
           sudo chmod -R a+rX "$stage/backend"
-          sudo install -m 0644 "$TESTLAB_VM_KERNEL" "$stage/vmlinuz"
-          sudo install -m 0644 "$TESTLAB_VM_INITRD" "$stage/initrd.gz"
+          sudo install -m 0444 "$TESTLAB_VM_KERNEL" "$stage/vmlinuz"
+          sudo install -m 0444 "$TESTLAB_VM_INITRD" "$stage/initrd.gz"
           cd "$stage/backend"
           sudo env PATH="$PATH" TESTLAB_IDENTITY_VM_E2E=1 TESTLAB_SEPARATED_VM_E2E=1 TESTLAB_VM_KERNEL="$stage/vmlinuz" TESTLAB_VM_INITRD="$stage/initrd.gz" TESTLAB_VM_KERNEL_SHA256="$TESTLAB_VM_KERNEL_SHA256" TESTLAB_VM_INITRD_SHA256="$TESTLAB_VM_INITRD_SHA256" "$(command -v node)" --test test/api-identity-integration.test.js
