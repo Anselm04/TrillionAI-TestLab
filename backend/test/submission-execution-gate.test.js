@@ -25,7 +25,7 @@ test('reject reserved and uncertain submissions before registry access',async()=
 });
 test('reject mismatched approval, revision and stale admission',async()=>{
  const {options,row,approved}=fixture();
- for(const override of [{tenantId:'other'},{submissionId:randomUUID()},{stagedId:randomUUID()},{profile:{...approved.profile,revisionSha256:'d'.repeat(64)}}]){
+ for(const override of [{tenantId:'other'},{submissionId:randomUUID()},{stagedId:randomUUID()},{profile:{...approved.profile,project:randomUUID()}},{profile:{...approved.profile,revisionSha256:'d'.repeat(64)}}]){
   await assert.rejects(resolveSubmissionExecution({...options,resolveApprovedProfile:async()=>({...approved,...override})}),/Approved submission worker profile required/);
  }
  await assert.rejects(resolveSubmissionExecution({...options,resolveApprovedProfile:async()=>{row.state='UNCERTAIN';return approved;}}),/Submission changed before execution/);
