@@ -47,3 +47,25 @@ test('running cancellation waits for teardown and cannot expose a late pass',asy
  const reopened=new ApiResources(join(root,'resources.sqlite'));
  try{assert.equal(reopened.hasUnconfirmedExecution(),true);}finally{reopened.close();}
 });
+
+
+test('submission profile ownership overrides even broad project grants',async t=>{
+ const project='12345678-1234-4234-8234-123456789abc';
+ const pinned={...profile,id:'submission-'+project,project,tenantId:'tenant-a'};
+ const root=await mkdtemp(join(tmpdir(),'submission-api-'));
+ const resources=new ApiResources(join(root,'resources.sqlite'));
+ const journal=new DurableExecution(join(root,'journal.sqlite'),{profiles:[{...pinned,execute:async c=>({...c,evidenceId:c.runId,status:'PASSED'}),verify:async()=>true}]});
+ const runtime={verifyStored:async()=>true,readBundle:async()=>({report:{id:'submission-report'}})};
+ const deps={journal,runtime,resources,checkCapacity:async()=>true,schedule:()=>{}};
+ t.after(async()=>{journal.close();resources.close();await rm(root,{recursive:true,force:true});});
+ assert.throws(()=>createExecutionApi({...deps,profiles:[{...pinned,tenantId:undefined}]}),/Tenant-bound submission profile/);
+ const api=createExecutionApi({...deps,profiles:[pinned]});
+ const a={...principal('tenant-a'),projects:[project]},b={...principal('tenant-b'),projects:null};
+ await assert.rejects(api.submit(b,project),/ACCESS_DENIED/);
+ const job=await api.submit(a,project);
+ assert.equal(await api.get(b,job.runId),null);
+ assert.equal(api.cancel(b,job.runId),null);
+ await api.pump();
+ assert.equal((await api.get(a,job.runId)).state,'VERIFIED');
+ await api.stop();
+});
