@@ -9,7 +9,12 @@ function limits(raw) {
  if (!raw || dimensions.some(key => !Number.isSafeInteger(raw[key]) || raw[key] < 1)) {
   throw Error('Invalid distributed run budget');
  }
- return Object.fromEntries(dimensions.map(key => [key, raw[key]]));
+ const selected = Object.fromEntries(dimensions.map(key => [key, raw[key]]));
+ if (raw.storageBytes !== undefined) {
+  if (!Number.isSafeInteger(raw.storageBytes) || raw.storageBytes < 1) throw Error('Invalid physical storage budget');
+  selected.storageBytes = raw.storageBytes;
+ }
+ return selected;
 }
 
 // Place this ledger on protected coordinator storage. Reservations account
@@ -24,6 +29,8 @@ export class HcieRunAdmission {
   this.#tenant = limits(tenant);
   this.#global = limits(global);
   if (dimensions.some(key => this.#tenant[key] > this.#global[key])) throw Error('Invalid distributed run budget');
+  if ((this.#tenant.storageBytes === undefined) !== (this.#global.storageBytes === undefined) ||
+      this.#tenant.storageBytes > this.#global.storageBytes) throw Error('Invalid physical storage budget');
   this.#db = new DatabaseSync(path);
   try {
    this.#db.exec(`
@@ -36,6 +43,7 @@ export class HcieRunAdmission {
      binding TEXT NOT NULL, source_bytes INTEGER NOT NULL, tasks INTEGER NOT NULL, workers INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS hcie_runs_tenant ON hcie_runs(tenant);
+    CREATE TABLE IF NOT EXISTS hcie_run_storage(run_id TEXT PRIMARY KEY, bytes INTEGER NOT NULL);
    `);
    const policy = JSON.stringify({tenant: this.#tenant, global: this.#global});
    this.#db.prepare('INSERT OR IGNORE INTO hcie_run_budget VALUES(1,?)').run(policy);
@@ -49,13 +57,18 @@ export class HcieRunAdmission {
  }
 
  reserve({
-  runId, tenantId, coordinatorPath, revisionSha256, policySha256, maxSourceBytes, maxTasks, maxActive
+  runId, tenantId, coordinatorPath, revisionSha256, policySha256, maxSourceBytes, maxTasks, maxActive, maxStorageBytes
  } = {}) {
   if (typeof runId !== 'string' || !id.test(runId) || typeof tenantId !== 'string' || !id.test(tenantId) ||
       typeof coordinatorPath !== 'string' || resolve(coordinatorPath) !== coordinatorPath ||
       typeof revisionSha256 !== 'string' || !sha.test(revisionSha256) ||
       typeof policySha256 !== 'string' || !sha.test(policySha256)) throw Error('Invalid run reservation scope');
-  const requested = limits({runs: 1, sourceBytes: maxSourceBytes, tasks: maxTasks, workers: maxActive});
+  if ((maxStorageBytes === undefined) !== (this.#tenant.storageBytes === undefined)) {
+   throw Error('Physical storage reservation policy mismatch');
+  }
+  const requested = limits({
+   runs: 1, sourceBytes: maxSourceBytes, tasks: maxTasks, workers: maxActive, storageBytes: maxStorageBytes
+  });
   const binding = JSON.stringify({tenantId, coordinatorPath, revisionSha256, policySha256, requested});
 
   this.#db.exec('BEGIN IMMEDIATE');
@@ -71,6 +84,15 @@ export class HcieRunAdmission {
     if (dimensions.some(key => requested[key] > this.#tenant[key] - tenantUsed[key] ||
                                requested[key] > this.#global[key] - globalUsed[key])) {
      throw Error('Distributed run budget exceeded');
+    }
+    if (requested.storageBytes !== undefined) {
+     const used = this.#db.prepare('SELECT COALESCE(SUM(bytes),0) AS bytes FROM hcie_run_storage').get().bytes;
+     const tenantBytes = this.#db.prepare(`
+      SELECT COALESCE(SUM(s.bytes),0) AS bytes FROM hcie_run_storage s JOIN hcie_runs r ON s.run_id=r.run_id
+      WHERE r.tenant=?`).get(tenantId).bytes;
+     if (requested.storageBytes > this.#tenant.storageBytes - tenantBytes ||
+         requested.storageBytes > this.#global.storageBytes - used) throw Error('Physical storage budget exceeded');
+     this.#db.prepare('INSERT INTO hcie_run_storage VALUES(?,?)').run(runId, requested.storageBytes);
     }
     this.#db.prepare('INSERT INTO hcie_runs VALUES(?,?,?,?,?,?,?)')
      .run(runId, tenantId, coordinatorPath, binding, requested.sourceBytes, requested.tasks, requested.workers);

@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {createHash, generateKeyPairSync, sign} from 'node:crypto';
 import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {HcieChunkStore} from '../src/hcie-chunk-store.js';
 import {createHcieDistributedRun} from '../src/hcie-distributed-run.js';
+import {hcieDependencyManifestPayload} from '../src/hcie-incremental-reuse.js';
 import {HcieInventoryStore} from '../src/hcie-inventory-store.js';
 import {HcieMapQueue} from '../src/hcie-map-queue.js';
 import {HcieReductionStore} from '../src/hcie-reduction-store.js';
@@ -107,7 +108,19 @@ test('incremental scheduling reuses only unchanged complete dependency closures 
   chunks: old.chunks, queue: old.queue, dependencies: oldGraph
  };
  const reviewed = [];
+ const {publicKey, privateKey} = generateKeyPairSync('ed25519');
+ const analyzerSha256 = hash('fixture-analyzer-v1');
+ function signed(config, rows) {
+  const {tenantId, revisionSha256, expectedInventoryDigest} = config.options;
+  const payload = hcieDependencyManifestPayload({
+   tenantId, revisionSha256, inventoryDigest: expectedInventoryDigest, policySha256, analyzerSha256
+  }, rows);
+  return sign(null, payload, privateKey).toString('base64');
+ }
+ baseline.signature = signed(old, oldGraph);
+ current.dependencyTrust = {publicKey, analyzerSha256};
  current.incremental = {baseline, dependencies: newGraph};
+ current.incremental.signature = signed(current, newGraph);
  const review = current.review;
  current.review = args => {
   reviewed.push(args.scope.descriptor.sourcePath);
@@ -123,6 +136,15 @@ test('incremental scheduling reuses only unchanged complete dependency closures 
  assert.throws(() => createHcieDistributedRun({
   ...current, incremental: {...current.incremental, baseline: {...baseline, report: {...previousReport, policySha256: hash('other-policy')}}}
  }), /Invalid incremental baseline/);
+ assert.throws(() => createHcieDistributedRun({
+  ...current, dependencyTrust: {...current.dependencyTrust, analyzerSha256: hash('another-analyzer')}
+ }), /signature or scope mismatch/);
+ assert.throws(() => createHcieDistributedRun({
+  ...current, incremental: {...current.incremental, signature: baseline.signature}
+ }), /signature or scope mismatch/);
+ assert.throws(() => createHcieDistributedRun({
+  ...current, incremental: {...current.incremental, dependencies: []}
+ }), /signature or scope mismatch/);
  let run = createHcieDistributedRun(current);
  try {
   await until(run, 'REUSE');
@@ -131,7 +153,7 @@ test('incremental scheduling reuses only unchanged complete dependency closures 
   assert.deepEqual(reviewed, ['a']);
   run.close();
   assert.throws(() => createHcieDistributedRun({
-   ...current, incremental: {...current.incremental, dependencies: []}
+   ...current, incremental: {...current.incremental, dependencies: [], signature: signed(current, [])}
   }), /Coordinator policy mismatch/);
   run = createHcieDistributedRun(current);
   await until(run, 'ANALYZE');

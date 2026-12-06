@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {createServer} from 'node:http';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -168,5 +169,76 @@ test('per-tenant and fleet reservations survive reopen and reject changed reserv
   assert.throws(() => reopened.reserve({
    ...request, tenantId: 'tenant-three', runId: 'run-three', coordinatorPath: join(root, 'coordinator3.sqlite')
   }), /run budget exceeded/);
+ } finally { reopened.close(); }
+});
+
+test('a lost submit response is recovered over a private link after coordinator restart', async t => {
+ const {config, queue, queuePath, queuePolicy, reviewed} = await fixture(t);
+ let server = await start(config);
+ let replacement;
+ let dropped = false;
+ const proxy = createServer(async (req, res) => {
+  try {
+   const payload = [];
+   for await (const bytes of req) payload.push(bytes);
+   const result = await fetch(server.origin + req.url, {
+    method: 'POST',
+    headers: {'x-worker-id': req.headers['x-worker-id'], authorization: req.headers.authorization,
+     'content-type': 'application/json'},
+    body: Buffer.concat(payload)
+   });
+   const body = await result.text();
+   if (req.url === '/hcie/submit' && !dropped && result.ok && JSON.parse(body).result === true) {
+    dropped = true;
+    await server.close();
+    replacement = new HcieMapQueue(queuePath, queuePolicy);
+    server = await start({...config, queue: replacement});
+    res.destroy();
+    return;
+   }
+   res.writeHead(result.status, {'content-type': 'application/json'});
+   res.end(body);
+  } catch { res.destroy(); }
+ });
+ await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+ try {
+  await until(server.run, 'ANALYZE');
+  const outcome = await work('http://127.0.0.1:' + proxy.address().port, firstWorker,
+   ({bytes}) => ({status: 'ANALYZED', summary: bytes.toString()}));
+  assert.equal(outcome.status, 'RECORDED');
+  assert.equal(dropped, true);
+  assert.deepEqual(reviewed, ['one ']);
+  const [entry] = queue.page().entries;
+  assert.equal(entry.taskId, outcome.taskId);
+  assert.equal(entry.attempt, 1);
+  assert.equal(entry.state, 'ANALYZED');
+ } finally {
+  proxy.closeAllConnections();
+  await new Promise(resolve => proxy.close(resolve));
+  await server.close();
+  replacement?.close();
+ }
+});
+
+test('physical quota reservations survive reopen and enforce tenant and fleet limits separately', async t => {
+ const dir = await mkdtemp(join(tmpdir(), 'hcie-physical-budget-'));
+ t.after(() => rm(dir, {recursive: true, force: true}));
+ const path = join(dir, 'ledger.sqlite');
+ const common = {runs: 8, sourceBytes: 100, tasks: 100, workers: 8};
+ const budget = {tenant:{...common, storageBytes:10}, global:{...common, storageBytes:15}};
+ const first = new HcieRunAdmission(path, budget);
+ const scoped = {tenantId:'tenant-a', coordinatorPath:join(dir, 'first.sqlite'), runId:'first',
+  revisionSha256, policySha256, maxSourceBytes:1, maxTasks:1, maxActive:1};
+ try {
+  assert.throws(() => first.reserve(scoped), /reservation policy mismatch/);
+  first.reserve({...scoped, maxStorageBytes: 10});
+ } finally { first.close(); }
+ const reopened = new HcieRunAdmission(path, budget);
+ try {
+  reopened.reserve({...scoped, maxStorageBytes: 10});
+  const next = {...scoped, coordinatorPath:join(dir, 'second.sqlite'), runId:'second'};
+  assert.throws(() => reopened.reserve({...next, maxStorageBytes: 1}), /storage budget exceeded/);
+  assert.throws(() => reopened.reserve({...next, tenantId:'tenant-b', maxStorageBytes: 6}), /storage budget exceeded/);
+  reopened.reserve({...next, tenantId:'tenant-b', maxStorageBytes: 5});
  } finally { reopened.close(); }
 });

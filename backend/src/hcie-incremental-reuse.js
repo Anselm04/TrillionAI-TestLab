@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {createHash, createPublicKey, verify} from 'node:crypto';
 
 const sha = /^[a-f0-9]{64}$/;
 const isDigest = value => typeof value === 'string' && sha.test(value);
@@ -33,6 +33,39 @@ function dependencyGraph(rows) {
  return {graph, digest: digest.digest('hex')};
 }
 
+function manifestPayload({tenantId, revisionSha256, inventoryDigest, policySha256, analyzerSha256}, graphDigest) {
+ if (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(tenantId) ||
+     ![revisionSha256, inventoryDigest, policySha256, analyzerSha256].every(isDigest)) {
+  throw Error('Invalid dependency manifest scope');
+ }
+ return Buffer.from(JSON.stringify({
+  domain: 'testlab-hcie-dependency-manifest-v1', tenantId, revisionSha256, inventoryDigest,
+  policySha256, analyzerSha256, graphDigest
+ }));
+}
+
+export function hcieDependencyManifestPayload(scope, dependencies) {
+ return manifestPayload(scope, dependencyGraph(dependencies).digest);
+}
+
+function verifyGraphs(trust, before, after, baseline, target, signature) {
+ const key = trust.publicKey?.type === 'public' ? trust.publicKey : createPublicKey(trust.publicKey);
+ if (key.asymmetricKeyType !== 'ed25519' || !isDigest(trust.analyzerSha256)) throw Error('Invalid dependency signer policy');
+ const scope = {tenantId: target.tenantId, policySha256: target.policySha256, analyzerSha256: trust.analyzerSha256};
+ const valid = (identity, graph, signed) => typeof signed === 'string' &&
+  /^[A-Za-z0-9+/]{86}==$/.test(signed) &&
+  verify(null, manifestPayload({...scope, ...identity}, graph.digest), key, Buffer.from(signed, 'base64'));
+ if (!valid({revisionSha256: baseline.report.revisionSha256, inventoryDigest: baseline.report.inventoryDigest},
+            before, baseline.signature) ||
+     !valid({revisionSha256: target.revisionSha256, inventoryDigest: target.expectedInventoryDigest}, after, signature)) {
+  throw Error('Dependency manifest signature or scope mismatch');
+ }
+ return {
+  analyzerSha256: trust.analyzerSha256,
+  signerSha256: createHash('sha256').update(key.export({type: 'spki', format: 'der'})).digest('hex')
+ };
+}
+
 function equivalentFiles(path, before, after) {
  const pending = [path];
  const visited = new Set(pending);
@@ -61,7 +94,7 @@ function equivalentFiles(path, before, after) {
 // Only opt in for a reviewed policy whose observation is portable when all
 // declared analysis inputs are unchanged. Existing review remains mandatory.
 export function createHcieIncrementalReuse({
- baseline, dependencies, target, inventory, chunks, queue, reviewObservation
+ baseline, dependencies, target, inventory, chunks, queue, reviewObservation, trust, signature
 }) {
  const {report, runId, maxTasks} = baseline ?? {};
  if (report?.status !== 'REDUCED' || report.mapCoverageComplete !== true ||
@@ -74,12 +107,13 @@ export function createHcieIncrementalReuse({
  baseline.inventory.assertSealed(report);
  const before = {...dependencyGraph(baseline.dependencies), inventory: baseline.inventory};
  const after = {...dependencyGraph(dependencies), inventory};
+ const attestation = trust === undefined ? undefined : verifyGraphs(trust, before, after, baseline, target, signature);
  const digest = hash({
   version: 1, tenantId: target.tenantId, runId: target.runId, baselineRunId: runId,
   baselineRevisionSha256: report.revisionSha256, baselineInventoryDigest: report.inventoryDigest,
   baselineRootId: report.rootId, revisionSha256: target.revisionSha256,
   inventoryDigest: target.expectedInventoryDigest, policySha256: target.policySha256,
-  baselineDependencies: before.digest, dependencies: after.digest
+  baselineDependencies: before.digest, dependencies: after.digest, attestation
  });
  let lastPath;
  let lastMatch;

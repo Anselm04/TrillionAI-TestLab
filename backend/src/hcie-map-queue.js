@@ -22,6 +22,7 @@ export class HcieMapQueue {
    this.#db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS map_meta(id INTEGER PRIMARY KEY CHECK(id=1),binding TEXT NOT NULL,total INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS map_tasks(seq INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,descriptor TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('QUEUED','LEASED','ANALYZED','INCOMPLETE')),attempt INTEGER NOT NULL DEFAULT 0,token TEXT,until_ms INTEGER,result TEXT,digest TEXT);
+    CREATE TABLE IF NOT EXISTS map_submission_receipts(task_id TEXT PRIMARY KEY, receipt TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS map_ready ON map_tasks(state,seq);
     CREATE INDEX IF NOT EXISTS map_expiry ON map_tasks(state,until_ms);`);
    const binding=JSON.stringify({revisionSha256,policySha256,maxAttempts,maxTasks,tenantId,runId});
@@ -134,8 +135,14 @@ export class HcieMapQueue {
   if(!valid(taskId)||typeof token!=='string')throw Error('Invalid map lease');
   return this.#tx(()=>this.#db.prepare("UPDATE map_tasks SET state=CASE WHEN attempt>=? THEN 'INCOMPLETE' ELSE 'QUEUED' END,token=NULL,until_ms=NULL WHERE id=? AND state='LEASED' AND token=? AND until_ms>?").run(this.#attempts,taskId,token,Date.now()).changes===1);
  }
- complete({taskId,token,result}={}){
+ hasSubmissionReceipt(taskId, receipt) {
+  if (!valid(taskId) || !valid(receipt)) return false;
+  return this.#db.prepare('SELECT 1 FROM map_submission_receipts WHERE task_id=? AND receipt=?')
+   .get(taskId, receipt) !== undefined;
+ }
+ complete({taskId,token,result,receipt}={}){
   if(!valid(taskId)||typeof token!=='string'||!result||!['ANALYZED','INCOMPLETE'].includes(result.status)||typeof result.summary!=='string'||result.summary.length>16384||!valid(result.chunkId)||!valid(result.chunkSha256)||!valid(result.policySha256))throw Error('Invalid map result');
+  if (receipt !== undefined && !valid(receipt)) throw Error('Invalid map submission receipt');
   // Store only allowlisted fields. No engine verdict or claimed certification.
   const candidate={status:result.status,summary:result.summary,chunkId:result.chunkId,chunkSha256:result.chunkSha256,policySha256:result.policySha256};
   return this.#tx(()=>{
@@ -145,7 +152,12 @@ export class HcieMapQueue {
    if(result.chunkId!==d.chunkId||result.chunkSha256!==d.chunkSha256||result.policySha256!==d.policySha256)throw Error('Result binding mismatch');
    const reviewEvidence=result.status==='ANALYZED'?canonicalReviewEvidence({taskId,...d},candidate,result.reviewEvidence):null;
    const body=JSON.stringify({...candidate,reviewEvidence});
-   return this.#db.prepare("UPDATE map_tasks SET state=?,result=?,digest=?,token=NULL,until_ms=NULL WHERE id=? AND token=? AND until_ms>?").run(result.status,body,hash(body),taskId,token,Date.now()).changes===1;
+   const changed = this.#db.prepare("UPDATE map_tasks SET state=?,result=?,digest=?,token=NULL,until_ms=NULL WHERE id=? AND token=? AND until_ms>?")
+    .run(result.status,body,hash(body),taskId,token,Date.now()).changes === 1;
+   if (changed && receipt !== undefined) {
+    this.#db.prepare('INSERT INTO map_submission_receipts VALUES(?,?)').run(taskId, receipt);
+   }
+   return changed;
   });
  }
  page({after=0,limit=128}={}){

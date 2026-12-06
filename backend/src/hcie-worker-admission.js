@@ -68,10 +68,13 @@ export function createHcieWorkerAdmission({queue,workers,maxActive=32,leaseMs=30
   },
   async submit(workerId,credential,{taskId,token:leaseToken,observation}={}){
    authenticate(workerId,credential);
-   const task=owned(workerId,taskId,leaseToken);
-   if(!task||reviewing.has(workerId))return false;
-   if(typeof reviewObservation!=='function')throw Error('Independent result review unavailable');
    if (!isHcieWorkerObservation(observation)) throw Error('Invalid worker observation');
+   const receipt = hash(JSON.stringify([workerId, taskId, leaseToken, observation.status, observation.summary])).toString('hex');
+   if (queue.hasSubmissionReceipt?.(taskId, receipt)) return true;
+   const task=owned(workerId,taskId,leaseToken);
+   if (!task) return false;
+   if (reviewing.has(workerId)) throw Error('Worker review in progress');
+   if(typeof reviewObservation!=='function')throw Error('Independent result review unavailable');
    const candidate=Object.freeze({status:observation.status,summary:observation.summary,chunkId:task.chunkId,chunkSha256:task.chunkSha256,policySha256:task.policySha256});
    reviewing.add(workerId);
    try{
@@ -91,7 +94,7 @@ export function createHcieWorkerAdmission({queue,workers,maxActive=32,leaseMs=30
      }
     }
     if(owned(workerId,taskId,leaseToken)!==task)return false;
-    const completed=queue.complete({taskId,token:leaseToken,result:{...result,reviewEvidence:evidence}});
+    const completed=queue.complete({taskId,token:leaseToken,receipt,result:{...result,reviewEvidence:evidence}});
     if(active.get(workerId)===task)active.delete(workerId);
     return completed;
    }finally{reviewing.delete(workerId);}

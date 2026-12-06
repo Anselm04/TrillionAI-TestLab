@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 import {isHcieWorkerObservation} from './hcie-worker-admission.js';
 
 const sha = /^[a-f0-9]{64}$/;
@@ -10,7 +11,9 @@ const maxResponseBytes = 144 * 1024;
 async function readResult(response) {
  if (!response.ok || !response.body) {
   await response.body?.cancel();
-  throw Error('Worker transport request failed: ' + response.status);
+  const error = Error('Worker transport request failed: ' + response.status);
+  error.retryable = [429, 502, 503, 504].includes(response.status);
+  throw error;
  }
  const reader = response.body.getReader();
  const chunks = [];
@@ -97,7 +100,16 @@ export async function runHcieRemoteWorkerOnce({
   return {taskId, status: deferred === true ? 'DEFERRED' : 'STALE'};
  }
  if (stop.aborted || expiresAt <= Date.now()) return {taskId, status: 'INTERRUPTED'};
- const recorded = await request('submit', {taskId, token, observation}, stop);
- if (typeof recorded !== 'boolean') throw Error('Invalid worker submission response');
- return {taskId, status: recorded ? 'RECORDED' : 'STALE'};
+ for (let attempt = 0; ; attempt++) {
+  try {
+   const recorded = await request('submit', {taskId, token, observation}, stop);
+   if (typeof recorded !== 'boolean') throw Error('Invalid worker submission response');
+   return {taskId, status: recorded ? 'RECORDED' : 'STALE'};
+  } catch (error) {
+   // Only repeat the identical, fenced submission. An acknowledged receipt
+   // survives coordinator restart and never invokes the reviewer a second time.
+   if (stop.aborted || attempt === 2 || (!error.retryable && !(error instanceof TypeError))) throw error;
+   await delay(100 * (attempt + 1), undefined, {signal: stop});
+  }
+ }
 }

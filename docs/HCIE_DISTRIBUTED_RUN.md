@@ -8,7 +8,9 @@ Give each operator-approved run a dedicated coordinator, queue, inventory, sourc
 
 Use one protected `HcieRunAdmission` database for the fleet sharing the same capacity. It durably reserves retained run counts, logical source bytes, map task counts and worker slots across tenants and globally. The reservation takes effect before indexing or scheduling. The sealed inventory is checked against the run's source byte limit. The map queue limits its task rows and each result has a fixed size ceiling. Interrupted runs retain their reservations across restarts. Capacity is reclaimed through operator reconciliation after retiring the run and its storage.
 
-The source-byte reservation covers declared input already captured by the trusted intake path. Apply intake admission before materialization. Put physical quotas and free-space monitoring on the source and database volumes, including SQLite journals and retained evidence. The logical reservation does not measure filesystem overhead, physical storage or worker model costs. Pass a fail-closed host capacity check to the supervisor.
+For quota-bound execution use `openQuotaBoundHcieRun` with an operator-provisioned, private Linux filesystem mount. Set `volume.root`, `volume.maxBytes`, and `volume.minFreeBytes`. The entry point checks the mount's capacity and identity, binds it to one tenant, and creates the evidence layout on that volume. This includes captured objects, SQLite journals and the supervisor lock. Configure `storageBytes` on both the tenant and fleet `HcieRunAdmission` policies. The ledger reserves the declared filesystem capacity before intake and scheduling. The kernel enforces the hard limit. The supervisor pauses if the usable reserve is crossed or the mount changes. Keep the fleet ledger on protected storage of its own.
+
+Call the returned `ingest({sourceRoot})` against a trusted, separately admitted source tree. The source-byte reservation is the logical intake budget and the physical reservation covers filesystem overhead. Supply a fail-closed host capacity check for additional memory and worker resources. Drain the private worker listener before closing the run. Keep one dedicated mount per quota allocation.
 
 ## Private worker connections
 
@@ -19,13 +21,15 @@ ssh -N -T -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes \
   -L 127.0.0.1:18787:127.0.0.1:18787 hcie-worker@coordinator.example
 ```
 
-Invoke `runHcieRemoteWorkerOnce` with the local forwarded origin, the approved worker identity and secret, the pinned revision and policy digests, and a read-only analyzer. The worker verifies the descriptor and chunk digest. The coordinator rereads the immutable source independently before reviewing the observation. A rejected observation becomes incomplete. A stale lease cannot complete a task. Interrupted workers can be replaced after lease expiry without resetting the durable attempt count. Keep analyzer workloads within the lease deadline and enforce sandboxing and model budgets at the analyzer boundary.
+Invoke `runHcieRemoteWorkerOnce` with the local forwarded origin, the approved worker identity and secret, the pinned revision and policy digests, and a read-only analyzer. The worker verifies the descriptor and chunk digest. The coordinator rereads the immutable source independently before reviewing the observation. A rejected observation becomes incomplete. A stale lease cannot complete a task. Interrupted workers can be replaced after lease expiry with the durable attempt count intact. The worker can repeat the exact submission after a temporary transport failure. A receipt written with the result lets the original worker recover the acknowledgement after coordinator restart. Keep analyzer workloads within the lease deadline and enforce sandboxing and model budgets at the analyzer boundary.
 
 ## Incremental analysis
 
 An operator can supply `incremental` to `createHcieDistributedRun` for a policy whose observations remain valid across revisions when all analysis inputs are unchanged. Its `baseline` contains the previous run's `runId`, `maxTasks`, completed `report`, sealed `inventory`, `chunks`, `queue`, and `dependencies`. Supply the current revision's dependency manifest as `incremental.dependencies`. Use a completed baseline from the same tenant and analysis policy.
 
 Each dependency manifest contains `{path, dependencies}` rows for that snapshot. The trusted manifest producer includes every direct input to the policy for each eligible path, including configuration and resolution inputs. An explicit empty list declares that a file has no dependencies. Omit the row when inputs are dynamic, external or unknown. A missing row anywhere in the transitive closure, a missing file, a changed edge or file fingerprint, or a closure over 4,096 files sends the task through the normal worker flow.
+
+Quota-bound incremental runs require `dependencyTrust` containing the enrolled producer's Ed25519 `publicKey` and the approved `analyzerSha256`. The producer signs the canonical bytes returned by `hcieDependencyManifestPayload(scope, dependencies)`. The scope contains `tenantId`, `revisionSha256`, `inventoryDigest`, `policySha256` and `analyzerSha256`. Supply Base64 signatures in `incremental.signature` and `incremental.baseline.signature`. Both signatures must verify under the enrolled key. A signer, policy, analyzer, revision, inventory or graph mismatch fails admission.
 
 The coordinator pins both dependency manifests and the baseline in its durable run binding. During the checkpointed reuse phase, it offers the prior observation to the current reviewer with independently read current bytes. Rejection returns the task to normal analysis. An accepted reuse keeps current-revision review evidence and a link to the baseline run, task and observation digest. Reports record the reused task count. Keep the baseline evidence for as long as those links need to resolve.
 
@@ -39,3 +43,17 @@ node backend/test/hcie-repository-qualification.mjs \
 ```
 
 The qualification runs eight separate loopback worker processes and compares source accounting against an independently derived inventory. It records bytes, file and chunk counts, reviewer-backed map coverage, coordinator memory and elapsed time. It exercises source reads and evidence reduction without executing the submitted application. The backend regression suite also runs two revisions to check dependency invalidation, review refusal and reuse checkpoint recovery. Qualify the intended dependency manifest producer, physical host separation, private tunnel access and production quota enforcement on the deployment topology.
+
+To reproduce the hard limit and reserve recovery on an isolated filesystem, run the mounted-volume fixture from the repository root.
+
+```sh
+docker run --rm --network none --read-only \
+  --tmpfs /evidence:rw,noexec,nosuid,nodev,size=8m,mode=0700 \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m \
+  --mount "type=bind,source=$PWD/backend,target=/lab,readonly" -w /lab \
+  -e TESTLAB_HCIE_VOLUME=/evidence \
+  node@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 \
+  node --test test/hcie-evidence-volume.test.js
+```
+
+See the [engineering completion register](ENGINEERING_COMPLETION_REGISTER.md) and [deferred production acceptance register](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md) for the evidence and deployment gates.

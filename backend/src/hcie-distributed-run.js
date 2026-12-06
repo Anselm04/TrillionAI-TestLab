@@ -8,7 +8,7 @@ import {createHcieWorkerService} from './hcie-worker-transport.js';
 // The supervisor supplies dedicated, operator-owned stores for one tenant and
 // revision. Forward the loopback listener only through a trusted tunnel.
 export function createHcieDistributedRun({
- runId, coordinatorPath, options, inventory, store, chunks, queue, workers, runAdmission, incremental,
+ runId, coordinatorPath, options, inventory, store, chunks, queue, workers, runAdmission, incremental, dependencyTrust,
  review, checkCapacity, maxActive = 32, leaseMs, maxRequests
 } = {}) {
  const policy = {...options, runId, maxTasks: options?.maxTasks ?? 1000000, workerMode: 'remote'};
@@ -38,7 +38,7 @@ export function createHcieDistributedRun({
  };
  const reuse = incremental && createHcieIncrementalReuse({
   baseline: incremental.baseline, dependencies: incremental.dependencies,
-  target: policy, inventory, chunks, queue, reviewObservation
+  target: policy, inventory, chunks, queue, reviewObservation, trust: dependencyTrust, signature: incremental.signature
  });
  policy.incrementalSha256 = reuse?.digest;
  const coordinator = new HcieCoordinator(coordinatorPath, policy);
