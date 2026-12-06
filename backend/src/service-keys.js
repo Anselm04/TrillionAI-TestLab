@@ -9,7 +9,7 @@ export async function loadServiceKey(path,{privateKey=false}={}){
  let bytes;
  try{
   const s=await fd.stat();
-  if(!s.isFile()||s.size<1||s.size>16384||(privateKey&&(s.mode&0o077)!==0))throw new Error('Unsafe key file');
+  if(!s.isFile()||(privateKey&&s.nlink!==1)||s.size<1||s.size>16384||(privateKey&&(s.mode&0o077)!==0))throw new Error('Unsafe key file');
   if(privateKey&&typeof process.getuid==='function'&&s.uid!==process.getuid())throw new Error('Unexpected key owner');
   bytes=Buffer.alloc(s.size);
   let offset=0;
