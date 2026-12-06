@@ -57,6 +57,16 @@ export class HcieMapQueue {
    return row?{taskId:row.id,...JSON.parse(row.descriptor),attempt:row.attempt,token,expiresAt}:null;
   });
  }
+ // Extend only a currently valid fenced lease. An expired or reassigned
+ // task can never be revived by its previous worker.
+ renew({taskId,token,leaseMs=30000}={}){
+  if(!valid(taskId)||typeof token!=='string'||!integer(leaseMs,100,300000))throw Error('Invalid map lease renewal');
+  return this.#tx(()=>{
+   const now=Date.now();
+   const row=this.#db.prepare("UPDATE map_tasks SET until_ms=MAX(until_ms,?) WHERE id=? AND state='LEASED' AND token=? AND until_ms>? RETURNING until_ms").get(now+leaseMs,taskId,token,now);
+   return row?{expiresAt:row.until_ms}:null;
+  });
+ }
  defer({taskId,token}={}){
   if(!valid(taskId)||typeof token!=='string')throw Error('Invalid map lease');
   return this.#tx(()=>this.#db.prepare("UPDATE map_tasks SET state=CASE WHEN attempt>=? THEN 'INCOMPLETE' ELSE 'QUEUED' END,token=NULL,until_ms=NULL WHERE id=? AND state='LEASED' AND token=? AND until_ms>?").run(this.#attempts,taskId,token,Date.now()).changes===1);
