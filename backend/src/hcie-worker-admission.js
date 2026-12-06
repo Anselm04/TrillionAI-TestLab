@@ -1,12 +1,15 @@
 import {createHash,timingSafeEqual} from 'node:crypto';
+import {canonicalReviewEvidence} from './hcie-review-evidence.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const token=/^[a-f0-9]{64}$/;
 const hash=v=>createHash('sha256').update(v).digest();
 // Trusted coordinator-side admission. Each instance is scoped to one protected
 // tenant/revision queue. Credentials never come from customer submissions.
 // Restart forgets active sessions; durable queue leases expire naturally.
-export function createHcieWorkerAdmission({queue,workers,maxActive=32,leaseMs=30000,checkCapacity}={}){
+export function createHcieWorkerAdmission({queue,workers,maxActive=32,leaseMs=30000,checkCapacity,reviewObservation}={}){
  if(!['claim','renew','defer'].every(k=>typeof queue?.[k]==='function')||!Array.isArray(workers)||!workers.length||workers.length>1024||!Number.isInteger(maxActive)||maxActive<1||maxActive>1024||!Number.isInteger(leaseMs)||leaseMs<100||leaseMs>300000||typeof checkCapacity!=='function')throw Error('Invalid worker admission policy');
+ if(reviewObservation!==undefined&&(typeof reviewObservation!=='function'||typeof queue.complete!=='function'))throw Error('Independent result review configuration required');
+ const reviewing=new Set();
  const registry=new Map(),credentials=new Set(),active=new Map(),pending=new Set();
  for(const w of workers){
   if(typeof w?.workerId!=='string'||!id.test(w.workerId)||typeof w.token!=='string'||!token.test(w.token)||registry.has(w.workerId)||credentials.has(w.token))throw Error('Unique worker identities and credentials required');
@@ -25,7 +28,7 @@ export function createHcieWorkerAdmission({queue,workers,maxActive=32,leaseMs=30
  return {
   async claim(workerId,credential){
    authenticate(workerId,credential);prune();
-   if(active.has(workerId)||pending.has(workerId)||active.size+pending.size>=maxActive)return null;
+   if(active.has(workerId)||reviewing.has(workerId)||pending.has(workerId)||active.size+pending.size>=maxActive)return null;
    pending.add(workerId);
    try{
     if(await checkCapacity()!==true)return null;
@@ -39,6 +42,31 @@ export function createHcieWorkerAdmission({queue,workers,maxActive=32,leaseMs=30
    const result=queue.renew({taskId,token:leaseToken,leaseMs});
    if(!result){active.delete(workerId);return null;}
    task.expiresAt=result.expiresAt;return {...result};
+  },
+  async submit(workerId,credential,{taskId,token:leaseToken,observation}={}){
+   authenticate(workerId,credential);
+   const task=owned(workerId,taskId,leaseToken);
+   if(!task||reviewing.has(workerId))return false;
+   if(typeof reviewObservation!=='function')throw Error('Independent result review unavailable');
+   if(!observation||!['ANALYZED','INCOMPLETE'].includes(observation.status)||typeof observation.summary!=='string'||observation.summary.length>16384||Buffer.byteLength(observation.summary)>65536||Object.keys(observation).length!==2)throw Error('Invalid worker observation');
+   const candidate=Object.freeze({status:observation.status,summary:observation.summary,chunkId:task.chunkId,chunkSha256:task.chunkSha256,policySha256:task.policySha256});
+   reviewing.add(workerId);
+   try{
+    if(await checkCapacity()!==true||owned(workerId,taskId,leaseToken)!==task)return false;
+    let evidence=null;
+    if(candidate.status==='ANALYZED'){
+     // Only the trusted coordinator's independent reviewer can produce evidence.
+     // The worker supplies neither reviewer identity nor acceptance.
+     const deadline=AbortSignal.timeout(Math.max(1,task.expiresAt-Date.now()));
+     const reviewed=await reviewObservation({task:structuredClone(task),observation:structuredClone(candidate),signal:deadline});
+     if(deadline.aborted||owned(workerId,taskId,leaseToken)!==task)return false;
+     evidence=canonicalReviewEvidence(task,candidate,reviewed);
+    }
+    if(owned(workerId,taskId,leaseToken)!==task)return false;
+    const completed=queue.complete({taskId,token:leaseToken,result:{...candidate,reviewEvidence:evidence}});
+    if(active.get(workerId)===task)active.delete(workerId);
+    return completed;
+   }finally{reviewing.delete(workerId);}
   },
   defer(workerId,credential,{taskId,token:leaseToken}={}){
    authenticate(workerId,credential);if(!owned(workerId,taskId,leaseToken))return false;
