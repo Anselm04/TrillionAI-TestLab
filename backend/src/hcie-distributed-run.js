@@ -10,7 +10,7 @@ export function createHcieDistributedRun({
  runId, coordinatorPath, options, inventory, store, chunks, queue, workers, runAdmission,
  review, checkCapacity, maxActive = 32, leaseMs, maxRequests
 } = {}) {
- const policy = {...options, maxTasks: options?.maxTasks ?? 1000000, workerMode: 'remote'};
+ const policy = {...options, runId, maxTasks: options?.maxTasks ?? 1000000, workerMode: 'remote'};
  if (typeof review !== 'function' || typeof checkCapacity !== 'function' || typeof runAdmission?.reserve !== 'function') {
   throw Error('Distributed run requires review, admission, and capacity policies');
  }

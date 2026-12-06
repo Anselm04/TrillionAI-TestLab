@@ -24,7 +24,7 @@ async function fixture(t, overrides = {}) {
  const inventory = new HcieInventoryStore(join(root, 'inventory.sqlite'), {revisionSha256});
  const chunks = new HcieChunkStore(join(root, 'chunks.sqlite'), {revisionSha256});
  const queuePath = join(root, 'queue.sqlite');
- const queuePolicy = {tenantId: 'test-tenant', revisionSha256, policySha256, maxTasks: 3, maxAttempts: 2};
+ const queuePolicy = {tenantId: 'test-tenant', runId: 'run-one', revisionSha256, policySha256, maxTasks: 3, maxAttempts: 2};
  const queue = new HcieMapQueue(queuePath, queuePolicy);
  const budget = {runs: 1, sourceBytes: 12, tasks: 3, workers: 2};
  const runAdmission = new HcieRunAdmission(join(root, 'budgets.sqlite'), {tenant: budget, global: budget});
@@ -135,9 +135,11 @@ test('tenant binding and source and task budgets fail closed', async t => {
  const wrongScope = {...config.options, tenantId: 'other-tenant'};
  assert.throws(() => new HcieMapQueue(queuePath, {...queuePolicy, tenantId: 'other-tenant'}), /Queue policy mismatch/);
  assert.throws(() => createHcieDistributedRun({...config, options: wrongScope}), /scope mismatch/);
+ assert.throws(() => createHcieDistributedRun({...config, runId: 'other-run'}), /scope mismatch/);
  assert.throws(() => createHcieDistributedRun({...config, options: {...config.options, maxTasks: 4}}), /scope mismatch/);
  const run = createHcieDistributedRun(config);
  try {
+  assert.throws(() => createHcieDistributedRun(config), /coordinator lock unavailable/);
   await assert.rejects(run.step(), /source byte budget exceeded/);
   assert.equal(run.status().phase, 'INDEX');
   assert.deepEqual(queue.page().entries, []);

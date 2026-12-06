@@ -9,25 +9,36 @@ const integer=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 // Single trusted local supervisor. The supplied stores and analyzer must be
 // dedicated to this revision and policy. Never publish test verdicts here.
 export class HcieCoordinator {
- #db;#options;#binding;#busy=false;
+ #db;#options;#binding;#busy=false;#supervisorLock;
  constructor(path,options={}){
   const {revisionSha256,policySha256,expectedInventoryDigest,expectedFileCount,maxChunkBytes=16384,maxChunks=100000,maxTasks=1000000,reductionPath,fanout=32}=options;
-  const {workerMode = 'local', tenantId, maxSourceBytes} = options;
+  const {workerMode = 'local', tenantId, runId, maxSourceBytes} = options;
   if(typeof path!=='string'||!path||path===':memory:'||typeof reductionPath!=='string'||!reductionPath||reductionPath===':memory:'||path===reductionPath||![revisionSha256,policySha256,expectedInventoryDigest].every(valid)||!integer(expectedFileCount,1,10000000)||!integer(maxChunkBytes,1,65536)||!integer(maxChunks,1,1000000)||!integer(maxTasks,1,10000000)||!integer(fanout,2,128))throw Error('Invalid coordinator policy');
   this.#binding={revisionSha256,policySha256,expectedInventoryDigest,expectedFileCount,maxChunkBytes,maxChunks,maxTasks,reductionPath,fanout};
   if (!['local', 'remote'].includes(workerMode) || (workerMode === 'remote' &&
       (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(tenantId) ||
+       typeof runId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(runId) ||
        !integer(maxSourceBytes, 1, Number.MAX_SAFE_INTEGER)))) throw Error('Invalid remote coordinator policy');
-  if (workerMode === 'remote') Object.assign(this.#binding, {workerMode, tenantId, maxSourceBytes});
+  if (workerMode === 'remote') Object.assign(this.#binding, {workerMode, tenantId, runId, maxSourceBytes});
   this.#options={...options,...this.#binding};
   this.#db=new DatabaseSync(path);
   try{
+   if (workerMode === 'remote') {
+    // A separate SQLite file keeps the supervisor lock independent of the
+    // run's transactions. The OS releases the lock after process death.
+    this.#supervisorLock = new DatabaseSync(path + '.supervisor-lock');
+    try {
+     this.#supervisorLock.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE;');
+    } catch (error) {
+     throw Error('Remote coordinator lock unavailable', {cause: error});
+    }
+   }
    this.#db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS coordinator(id INTEGER PRIMARY KEY CHECK(id=1),binding TEXT NOT NULL,phase TEXT NOT NULL,cursor TEXT NOT NULL DEFAULT '',ordinal INTEGER NOT NULL DEFAULT -1,manifest TEXT,report TEXT);`);
    const binding=JSON.stringify(this.#binding);
    this.#db.prepare("INSERT OR IGNORE INTO coordinator(id,binding,phase) VALUES(1,?,'INDEX')").run(binding);
    if(this.#state().binding!==binding)throw Error('Coordinator policy mismatch');
-  }catch(e){this.#db.close();throw e;}
+  }catch(e){this.#supervisorLock?.close();this.#db.close();throw e;}
  }
  #state(){return this.#db.prepare('SELECT * FROM coordinator WHERE id=1').get();}
  #advance(phase,cursor='',ordinal=-1){this.#db.prepare('UPDATE coordinator SET phase=?,cursor=?,ordinal=? WHERE id=1').run(phase,cursor,ordinal);}
@@ -120,5 +131,5 @@ export class HcieCoordinator {
    }finally{reduction.close();}
   }finally{this.#busy=false;}
  }
- close(){if(this.#busy)throw Error('Coordinator busy');this.#db.close();}
+ close(){if(this.#busy)throw Error('Coordinator busy');this.#db.close();this.#supervisorLock?.close();}
 }

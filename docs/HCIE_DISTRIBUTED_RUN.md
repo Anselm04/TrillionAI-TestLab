@@ -1,10 +1,10 @@
 # HCIE distributed worker operation
 
-The trusted supervisor owns the source store, inventory, chunk database, map queue and reduction database. It drives `createHcieDistributedRun().step()` through indexing, scheduling and reduction. Keep one supervisor per run. Worker processes claim from the same durable map queue through its private listener. They cannot open the stores, select a tenant, request an arbitrary path or publish test verdicts.
+The trusted supervisor owns the source store, inventory, chunk database, map queue and reduction database. It drives `createHcieDistributedRun().step()` through indexing, scheduling and reduction. A local SQLite lock admits one supervisor per run and is released on process exit. Worker processes claim from the same durable map queue through its private listener. They cannot open the stores, select a tenant, request an arbitrary path or publish test verdicts.
 
 ## Admission and storage
 
-Give each operator-approved run a dedicated coordinator, queue, inventory, source store and reduction directory. Create the queue with the run's tenant, revision, analysis policy and task limit. Pass the same scope to the supervisor. Reopening a database with a different tenant or policy fails.
+Give each operator-approved run a dedicated coordinator, queue, inventory, source store and reduction directory. Create the queue with the run identifier, tenant, revision, analysis policy and task limit. Pass the same scope to the supervisor. Reopening a database with a different run, tenant or policy fails.
 
 Use one protected `HcieRunAdmission` database for the fleet sharing the same capacity. It durably reserves retained run counts, logical source bytes, map task counts and worker slots across tenants and globally. The reservation takes effect before indexing or scheduling. The sealed inventory is checked against the run's source byte limit. The map queue limits its task rows and each result has a fixed size ceiling. Interrupted runs retain their reservations across restarts. Capacity is reclaimed through operator reconciliation after retiring the run and its storage.
 

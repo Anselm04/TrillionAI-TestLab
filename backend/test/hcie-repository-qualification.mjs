@@ -92,7 +92,7 @@ async function qualify([source, output, revisionSha256, byteLimit]) {
  await mkdir(evidence, {mode: 0o700});
  const path = name => join(evidence, name + '.sqlite');
  const expected = await expectedInventory(sourceRoot, revisionSha256, maxSourceBytes);
- const scope = {tenantId: 'qualification', revisionSha256, policySha256, maxTasks: 150000};
+ const scope = {tenantId: 'qualification', runId: 'qualification', revisionSha256, policySha256, maxTasks: 150000};
  const budget = {runs: 1, sourceBytes: maxSourceBytes, tasks: scope.maxTasks, workers: workerCount};
  const store = new HcieSourceStore(join(evidence, 'objects'));
  const inventory = new HcieInventoryStore(path('inventory'), {revisionSha256, maxEntries: 100000});
