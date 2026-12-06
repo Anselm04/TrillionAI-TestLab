@@ -10,6 +10,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {HcieSourceStore} from '../src/hcie-source-store.js';
 import {HcieChunkStore} from '../src/hcie-chunk-store.js';
 import {HcieMapQueue} from '../src/hcie-map-queue.js';
+import {createHcieWorkerAdmission} from '../src/hcie-worker-admission.js';
+import {createHcieWorkerService} from '../src/hcie-worker-transport.js';
 const revisionSha256='a'.repeat(64),policySha256='b'.repeat(64);
 async function fixture(t,extra={},data='abcdefgh'){
  const root=await mkdtemp(join(tmpdir(),'hcie-map-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -110,4 +112,71 @@ test('renewal survives coordinator reopen and fences stale workers across connec
   assert.equal(peer.complete({...second,result:result(second)}),true);
   assert.equal(q.renew(second),null);
  }finally{peer.close();q.close();}
+});
+
+test('worker HTTP submission persists only fenced results with coordinator review evidence', async t => {
+ const {q, input} = await fixture(t);
+ t.after(() => q.close());
+ q.enqueue(input);
+ const workerToken = 'a'.repeat(64);
+ const otherToken = 'b'.repeat(64);
+ let reviewCalls = 0;
+ let reviewBindsObservation = false;
+ const admission = createHcieWorkerAdmission({
+  queue: q,
+  workers: [{workerId: 'worker', token: workerToken}, {workerId: 'other', token: otherToken}],
+  checkCapacity: () => true,
+  reviewObservation({task, observation}) {
+   reviewCalls++;
+   const candidate = reviewBindsObservation ? observation : {...observation, summary: 'Different observation'};
+   return reviewed(task, candidate).reviewEvidence;
+  }
+ });
+ const service = createHcieWorkerService({admission});
+ const {port} = await service.listen();
+ t.after(async () => {
+  service.server.closeAllConnections();
+  await new Promise(resolve => service.server.close(resolve));
+ });
+ async function request(operation, body, workerId = 'worker', token = workerToken) {
+  const response = await fetch('http://127.0.0.1:' + port + '/hcie/' + operation, {
+   method: 'POST',
+   headers: {'x-worker-id': workerId, authorization: 'Bearer ' + token, 'content-type': 'application/json'},
+   body: JSON.stringify(body)
+  });
+  return {status: response.status, body: await response.json()};
+ }
+ const {body: {result: task}} = await request('claim', {});
+ const submission = {
+  taskId: task.taskId,
+  token: task.token,
+  observation: {status: 'ANALYZED', summary: 'Observed source only'}
+ };
+ assert.equal((await request('submit', submission, 'worker', otherToken)).status, 401);
+ assert.deepEqual(await request('submit', submission, 'other', otherToken), {status: 200, body: {result: false}});
+ assert.equal((await request('submit', {...submission, reviewEvidence: {accepted: true}})).status, 400);
+ assert.equal((await request('submit', {...submission, observation: {...submission.observation, summary: 'x'.repeat(102400)}})).status, 413);
+ assert.equal(reviewCalls, 0);
+ assert.equal(q.page().entries[0].state, 'LEASED');
+ assert.equal((await request('submit', submission)).status, 503);
+ assert.equal(q.page().entries[0].state, 'LEASED');
+ assert.equal(q.page().entries[0].result, null);
+ reviewBindsObservation = true;
+ assert.deepEqual(await request('submit', submission), {status: 200, body: {result: true}});
+ assert.deepEqual(await request('submit', submission), {status: 200, body: {result: false}});
+ assert.equal(reviewCalls, 2);
+
+ const {result} = q.page().entries[0];
+ assert.equal(result.summary, submission.observation.summary);
+ assert.deepEqual(result.reviewEvidence, reviewed(task, result).reviewEvidence);
+ const {body: {result: second}} = await request('claim', {});
+ const escapedSummary = '\u0000'.repeat(16384);
+ assert.deepEqual(await request('submit', {
+  taskId: second.taskId,
+  token: second.token,
+  observation: {status: 'INCOMPLETE', summary: escapedSummary}
+ }), {status: 200, body: {result: true}});
+ assert.equal(reviewCalls, 2);
+ assert.equal(q.page().entries[1].result.summary, escapedSummary);
+ assert.equal(q.page().entries[1].result.reviewEvidence, null);
 });

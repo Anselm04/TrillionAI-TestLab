@@ -7,7 +7,8 @@ function fixture(extra={}){
  const queue={
   claim({leaseMs}){const taskId=String(++claims),task={taskId,token:'lease-'+taskId,expiresAt:Date.now()+leaseMs};leases.set(taskId,task);return task;},
   renew({taskId,token,leaseMs}){const t=leases.get(taskId);if(!t||t.token!==token)return null;return {expiresAt:Date.now()+leaseMs};},
-  defer({taskId,token}){if(leases.get(taskId)?.token!==token)return false;return leases.delete(taskId);}
+  defer({taskId,token}){if(leases.get(taskId)?.token!==token)return false;return leases.delete(taskId);},
+  complete() { assert.fail('A deferred result must never reach queue completion'); }
  };
  const api=createHcieWorkerAdmission({queue,workers:[{workerId:'a',token:a},{workerId:'b',token:b}],maxActive:1,checkCapacity:async()=>true,...extra});
  return {api,claims:()=>claims};
@@ -39,4 +40,31 @@ test('capacity denial and errors release pending admission without claiming',asy
  await assert.rejects(api.claim('a',a),/capacity failure/);
  assert.equal(await api.claim('a',a),null);assert.equal(claims(),0);
  assert.ok(await api.claim('a',a));assert.equal(claims(),1);
+});
+
+test('a deferred lease keeps its capacity slot until the in-flight review exits', async () => {
+ const {promise: started, resolve: signalStarted} = Promise.withResolvers();
+ const {promise: reviewed, resolve: finishReview} = Promise.withResolvers();
+ const {api, claims} = fixture({
+  reviewObservation() {
+   signalStarted();
+   return reviewed;
+  }
+ });
+ const task = await api.claim('a', a);
+ const submitting = api.submit('a', a, {
+  taskId: task.taskId,
+  token: task.token,
+  observation: {status: 'ANALYZED', summary: 'Awaiting review'}
+ });
+ await started;
+ try {
+  assert.equal(api.defer('a', a, task), true);
+  assert.equal(await api.claim('b', b), null);
+ } finally {
+  finishReview();
+ }
+ assert.equal(await submitting, false);
+ assert.ok(await api.claim('b', b));
+ assert.equal(claims(), 2);
 });

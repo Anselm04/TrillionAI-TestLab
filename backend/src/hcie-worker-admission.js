@@ -3,6 +3,14 @@ import {canonicalReviewEvidence} from './hcie-review-evidence.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const token=/^[a-f0-9]{64}$/;
 const hash=v=>createHash('sha256').update(v).digest();
+
+export function isHcieWorkerObservation(observation) {
+ return observation !== null && typeof observation === 'object'
+  && Object.keys(observation).length === 2
+  && Object.hasOwn(observation, 'status') && Object.hasOwn(observation, 'summary')
+  && ['ANALYZED', 'INCOMPLETE'].includes(observation.status)
+  && typeof observation.summary === 'string' && observation.summary.length <= 16384;
+}
 // Trusted coordinator-side admission. Each instance is scoped to one protected
 // tenant/revision queue. Credentials never come from customer submissions.
 // Restart forgets active sessions; durable queue leases expire naturally.
@@ -28,7 +36,9 @@ export function createHcieWorkerAdmission({queue,workers,maxActive=32,leaseMs=30
  return {
   async claim(workerId,credential){
    authenticate(workerId,credential);prune();
-   if(active.has(workerId)||reviewing.has(workerId)||pending.has(workerId)||active.size+pending.size>=maxActive)return null;
+   // Review can outlive a deferred or expired lease and still consumes capacity.
+   const occupied = new Set([...active.keys(), ...pending, ...reviewing]);
+   if (occupied.has(workerId) || occupied.size >= maxActive) return null;
    pending.add(workerId);
    try{
     if(await checkCapacity()!==true)return null;
@@ -48,7 +58,7 @@ export function createHcieWorkerAdmission({queue,workers,maxActive=32,leaseMs=30
    const task=owned(workerId,taskId,leaseToken);
    if(!task||reviewing.has(workerId))return false;
    if(typeof reviewObservation!=='function')throw Error('Independent result review unavailable');
-   if(!observation||!['ANALYZED','INCOMPLETE'].includes(observation.status)||typeof observation.summary!=='string'||observation.summary.length>16384||Buffer.byteLength(observation.summary)>65536||Object.keys(observation).length!==2)throw Error('Invalid worker observation');
+   if (!isHcieWorkerObservation(observation)) throw Error('Invalid worker observation');
    const candidate=Object.freeze({status:observation.status,summary:observation.summary,chunkId:task.chunkId,chunkSha256:task.chunkSha256,policySha256:task.policySha256});
    reviewing.add(workerId);
    try{
