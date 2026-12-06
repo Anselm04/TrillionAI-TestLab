@@ -2,6 +2,7 @@ import {mkdir,realpath} from 'node:fs/promises';
 import {resolve,relative,isAbsolute,sep} from 'node:path';
 import {readProtectedConfig,requirePrivateDirectory,requireProtectedDatabase} from './protected-config.js';
 import {loadServiceKey} from './service-keys.js';
+import {requireSeparatedServiceIdentity} from './service-identity.js';
 import {nodeKeyId} from './node-execution-review.js';
 import {createNodeWorkerExecution} from './node-worker-execution.js';
 import {createDurableNodeWorker} from './node-worker-journal.js';
@@ -11,12 +12,7 @@ import {inspectHostCapacity} from './host-resource-gate.js';
 
 process.umask(0o077);
 const config=await readProtectedConfig(process.env.TESTLAB_NODE_WORKER_CONFIG);
-const uid=process.getuid?.();
-if(!Number.isInteger(uid)||uid===0||uid!==config.workerUid||
- !Number.isInteger(config.controllerUid)||config.controllerUid<=0||
- !Number.isInteger(config.reviewerUid)||config.reviewerUid<=0||
- new Set([uid,config.controllerUid,config.reviewerUid]).size!==3)
- throw Error('Distinct non-root service accounts required');
+requireSeparatedServiceIdentity(config,'worker');
 for(const k of ['workspaceRoot','snapshotRoot','reportRoot','database']){
  if(typeof config[k]!=='string'||resolve(config[k])!==config[k])
   throw Error('Absolute canonical worker paths required');
