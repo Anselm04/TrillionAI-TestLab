@@ -107,6 +107,9 @@ export function createHcieIncrementalReuse({
  baseline.inventory.assertSealed(report);
  const before = {...dependencyGraph(baseline.dependencies), inventory: baseline.inventory};
  const after = {...dependencyGraph(dependencies), inventory};
+ if (trust === undefined && (signature !== undefined || baseline.signature !== undefined)) {
+  throw Error('Dependency signatures require an enrolled signer');
+ }
  const attestation = trust === undefined ? undefined : verifyGraphs(trust, before, after, baseline, target, signature);
  const digest = hash({
   version: 1, tenantId: target.tenantId, runId: target.runId, baselineRunId: runId,

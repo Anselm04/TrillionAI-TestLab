@@ -139,6 +139,7 @@ test('incremental scheduling reuses only unchanged complete dependency closures 
  assert.throws(() => createHcieDistributedRun({
   ...current, dependencyTrust: {...current.dependencyTrust, analyzerSha256: hash('another-analyzer')}
  }), /signature or scope mismatch/);
+ assert.throws(() => createHcieDistributedRun({...current, dependencyTrust: undefined}), /require an enrolled signer/);
  assert.throws(() => createHcieDistributedRun({
   ...current, incremental: {...current.incremental, signature: baseline.signature}
  }), /signature or scope mismatch/);

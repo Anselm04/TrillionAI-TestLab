@@ -14,7 +14,8 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 test('ordinary directories cannot act as physical evidence volumes', async t => {
  const root = await mkdtemp(join(tmpdir(), 'hcie-unmounted-'));
  t.after(() => rm(root, {recursive: true, force: true}));
- await assert.rejects(openHcieEvidenceVolume({root, ...limits}), /private dedicated volume mount/);
+ const expected = process.platform === 'linux' ? /private dedicated volume mount/ : /Invalid evidence volume policy/;
+ await assert.rejects(openHcieEvidenceVolume({root, ...limits}), expected);
 });
 
 test('isolated filesystem enforces the hard quota and the HCIE run recovers after reserve pressure', {
