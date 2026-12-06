@@ -1,0 +1,48 @@
+import {createHash,timingSafeEqual} from 'node:crypto';
+const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const token=/^[a-f0-9]{64}$/;
+const hash=v=>createHash('sha256').update(v).digest();
+// Trusted coordinator-side admission. Each instance is scoped to one protected
+// tenant/revision queue. Credentials never come from customer submissions.
+// Restart forgets active sessions; durable queue leases expire naturally.
+export function createHcieWorkerAdmission({queue,workers,maxActive=32,leaseMs=30000,checkCapacity}={}){
+ if(!['claim','renew','defer'].every(k=>typeof queue?.[k]==='function')||!Array.isArray(workers)||!workers.length||workers.length>1024||!Number.isInteger(maxActive)||maxActive<1||maxActive>1024||!Number.isInteger(leaseMs)||leaseMs<100||leaseMs>300000||typeof checkCapacity!=='function')throw Error('Invalid worker admission policy');
+ const registry=new Map(),credentials=new Set(),active=new Map(),pending=new Set();
+ for(const w of workers){
+  if(typeof w?.workerId!=='string'||!id.test(w.workerId)||typeof w.token!=='string'||!token.test(w.token)||registry.has(w.workerId)||credentials.has(w.token))throw Error('Unique worker identities and credentials required');
+  registry.set(w.workerId,hash(w.token));credentials.add(w.token);
+ }
+ credentials.clear();
+ function authenticate(workerId,credential){
+  const expected=registry.get(workerId);
+  if(!expected||typeof credential!=='string'||!token.test(credential)||!timingSafeEqual(expected,hash(credential)))throw Error('Worker unauthorized');
+ }
+ function prune(){const now=Date.now();for(const [worker,task] of active)if(task.expiresAt<=now)active.delete(worker);}
+ function owned(workerId,taskId,leaseToken){
+  prune();const task=active.get(workerId);
+  return task?.taskId===taskId&&task.token===leaseToken?task:null;
+ }
+ return {
+  async claim(workerId,credential){
+   authenticate(workerId,credential);prune();
+   if(active.has(workerId)||pending.has(workerId)||active.size+pending.size>=maxActive)return null;
+   pending.add(workerId);
+   try{
+    if(await checkCapacity()!==true)return null;
+    const task=queue.claim({leaseMs});
+    if(!task)return null;
+    active.set(workerId,structuredClone(task));return structuredClone(task);
+   }finally{pending.delete(workerId);}
+  },
+  renew(workerId,credential,{taskId,token:leaseToken}={}){
+   authenticate(workerId,credential);const task=owned(workerId,taskId,leaseToken);if(!task)return null;
+   const result=queue.renew({taskId,token:leaseToken,leaseMs});
+   if(!result){active.delete(workerId);return null;}
+   task.expiresAt=result.expiresAt;return {...result};
+  },
+  defer(workerId,credential,{taskId,token:leaseToken}={}){
+   authenticate(workerId,credential);if(!owned(workerId,taskId,leaseToken))return false;
+   const result=queue.defer({taskId,token:leaseToken});active.delete(workerId);return result;
+  }
+ };
+}
