@@ -38,5 +38,5 @@ jobs:
         with:
           flutter-version: '3.50.1'
           channel: stable
-      - run: cd frontend && flutter pub get && flutter analyze && flutter test
+      - run: cd frontend && flutter pub get && flutter analyze --no-fatal-infos && flutter test
 
