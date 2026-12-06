@@ -67,7 +67,7 @@ if(jobs){
 }
 const testkube = process.env.TESTLAB_TESTKUBE_ORIGIN ? createTestkubeClient({origin:process.env.TESTLAB_TESTKUBE_ORIGIN,approvedTests:(process.env.TESTLAB_TESTKUBE_TESTS||'').split(',').map(x=>x.trim()).filter(Boolean)}) : null;
 let active = false;
-let executionApi=null,executionJournal=null;
+let executionApi=null,executionJournal=null,isolatedWorkerMode=false;
 if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
  process.umask(0o077);
  if(!resources)throw Error('Durable node execution requires persistent API resources');
@@ -77,6 +77,7 @@ if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
  const remote=['workerPort','workerToken','workerPublicKey','workerUid','controllerUid','reviewerUid'].some(k=>Object.hasOwn(config,k));
  if(remote){
   requireSeparatedServiceIdentity(config,'controller');
+  isolatedWorkerMode=true;
   if(Object.hasOwn(config,'workerPrivateKey')||config.workerToken===config.controllerToken)
    throw Error('Exclusive remote worker identity and credentials required');
  }
@@ -179,6 +180,7 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   }
   if (req.url === '/runs' && req.method === 'POST') {
     requirePermission(principal,'runs:submit');
+    if(isolatedWorkerMode)return send(res,403,{error:'ISOLATED_EXECUTION_JOB_REQUIRED'});
     if(executionApi?.paused)return send(res,503,{error:'EXECUTION_RECONCILIATION_REQUIRED'});
     if (active||executionApi?.busy) return send(res, 429, { error: 'Runner busy; concurrency is limited to one' });
     active = true;
