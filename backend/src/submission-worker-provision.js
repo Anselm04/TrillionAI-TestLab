@@ -39,7 +39,7 @@ export async function provisionSubmissionProject({admission,tenantId,submissionI
    await guard();entries.push(entry);bytes+=entry.bytes;
    const target=join(temp,entry.path);await mkdir(dirname(target),{recursive:true,mode:0o700});
    await copyFile(join(scratch,entry.sha256),target);
-   const fd=await open(target,'r+');try{await fd.chmod(0o400);await fd.sync();}finally{await fd.close();}
+   const fd=await open(target,'r');try{await fd.chmod(0o400);await fd.sync();}finally{await fd.close();}
    let dir=dirname(target);while(dir!==temp){dirs.add(dir);dir=dirname(dir);}
   }
   if(entries.length!==row.fileCount||bytes!==row.totalBytes||sourceManifestDigest(entries)!==row.revisionSha256)throw Error('Staged source integrity mismatch');
