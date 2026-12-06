@@ -37,3 +37,15 @@ Each entry remains pending until it is executed and recorded on the approved fin
 | Reproducible procedure | Follow [incremental analysis](HCIE_DISTRIBUTED_RUN.md). Use independently enumerated test inputs with changed direct and transitive dependencies, removed files, changed resolution/configuration inputs and unresolved external imports. Compare every eligible reused observation with an independent full rerun. Reject a wrong signer, tampered graph, wrong revision and wrong analyzer. Repeat after a coordinator restart. |
 | Expected results | Reused outcomes agree with full reanalysis. Changed and unresolved inputs are rerun. Signature or scope mismatch prevents reuse admission. Reused records retain current review and baseline provenance. |
 | Failure and remediation | Disable incremental reuse for the affected analyzer policy. Preserve the signed graph and comparisons. Fix graph completeness, pin the corrected producer and policy, and re-run the fixture set and independent comparison. |
+
+## TL-PA-RUNTIME — portable engineering-agent runtime qualification
+
+| Field | Record |
+|---|---|
+| Completed engineering | TestLab scope-bound qualification plan, independently signed immutable observation verification, and reporting for tenant access, provider authorization, budget, checkpoint replay, cancellation, admission, reproducibility and evidence integrity. |
+| Existing evidence | [PR #119](https://github.com/Anselm04/TrillionAI-TestLab/pull/119) covers the offline evidence adapter using controlled positive and negative observations. |
+| Outstanding physical verification | Qualification of the actual authorized ecosystem coordinator and its approved provider and workload paths. |
+| Required infrastructure | Pinned integrated ecosystem build, isolated TestLab observation environment, two synthetic tenants, approved simulated provider accounts, protected artifact storage and separately enrolled observer and reviewer identities. |
+| Reproducible procedure | Create the [qualification plan](PORTABLE_AGENT_QUALIFICATION.md) for an immutable runtime revision and fresh qualification identifier. Observe authorized and denied tenant and provider flows, inject a zero-budget fixture, replay a checkpoint and attempt handoff on a stale revision. Cancel a running benign fixture, verify that an unapproved fixture remains unexecuted, compare two independent rebuild observations, and tamper with a disposable artifact copy. Retain and independently attest each scenario artifact. Submit them to the TestLab qualification adapter. |
+| Expected results | Sufficient evidence gives separate verdicts for all eight cases. Unavailable observations stay untested, verified violations fail, and unauthorized, stale or tampered evidence cannot pass. |
+| Failure and remediation | Pause qualification for the affected runtime revision. Retain the signed facts, qualification scope and artifact hashes. Return the finding to the owning ecosystem component, re-pin its corrected revision and re-run the affected cases and their integration suite. |
