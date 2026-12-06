@@ -2,6 +2,7 @@ import {mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {readProtectedConfig,requirePrivateDirectory,requireProtectedDatabase} from './protected-config.js';
 import {loadServiceKey} from './service-keys.js';
+import {requireSeparatedServiceIdentity} from './service-identity.js';
 import {NodeReviewJournal} from './node-review-journal.js';
 import {nodeProfileDefinition,nodeKeyId,verifyNodeAttestation,reviewNodeReport} from './node-execution-review.js';
 import {createNodeReviewerService} from './node-review-transport.js';
@@ -9,6 +10,8 @@ import {executeVmNodeRun} from './vm-node-runner.js';
 import {inspectHostCapacity} from './host-resource-gate.js';
 const config=await readProtectedConfig(process.env.TESTLAB_NODE_REVIEW_CONFIG);
 process.umask(0o077);
+if(['controllerUid','workerUid','reviewerUid'].some(k=>Object.hasOwn(config,k)))
+ requireSeparatedServiceIdentity(config,'reviewer');
 if(!Array.isArray(config.profiles)||!config.profiles.length||config.profiles.length>500)throw Error('Pinned reviewer profiles required');
 for(const k of ['workspaceRoot','snapshotRoot','reportRoot','database'])if(typeof config[k]!=='string'||resolve(config[k])!==config[k])throw Error('Absolute reviewer state paths required');
 for(const k of ['snapshotRoot','reportRoot']){await mkdir(config[k],{recursive:true,mode:0o700});await requirePrivateDirectory(config[k]);}

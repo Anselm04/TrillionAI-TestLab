@@ -3,7 +3,7 @@ import {constants} from 'node:fs';
 import {join,isAbsolute,relative,sep} from 'node:path';
 import {randomUUID,createPublicKey} from 'node:crypto';
 import {executeVmNodeRun} from './vm-node-runner.js';
-import {attestNodeReport,nodeProfileDefinition,nodeEvidenceDigest,verifyNodeReview,nodeKeyId} from './node-execution-review.js';
+import {attestNodeReport,nodeProfileDefinition,nodeEvidenceDigest,verifyNodeReview,verifyNodeAttestation,nodeKeyId} from './node-execution-review.js';
 const runId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const limit=1024*1024;
 async function writeBundle(root,id,value){
@@ -19,9 +19,11 @@ async function readBundle(root,id){
 }
 // Trusted controller registry only. Private reviewer keys are deliberately not
 // accepted here. The review callback must use the separately operated reviewer.
-export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotRoot,reportRoot,bundleRoot,workerPrivateKey,reviewerPublicKey,review,checkCapacity,execute=executeVmNodeRun}={}){
- if(!Array.isArray(profiles)||!profiles.length||profiles.length>500||![workspaceRoot,snapshotRoot,reportRoot,bundleRoot].every(x=>typeof x==='string'&&isAbsolute(x))||workerPrivateKey?.type!=='private'||reviewerPublicKey?.type!=='public'||typeof review!=='function'||typeof checkCapacity!=='function')throw Error('Protected VM runtime configuration required');
- const workerPublicKey=createPublicKey(workerPrivateKey);const seen=new Set();
+export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotRoot,reportRoot,bundleRoot,workerPrivateKey,workerPublicKey:remotePublicKey,dispatchWorker,reviewerPublicKey,review,checkCapacity,execute=executeVmNodeRun}={}){
+ const remote=dispatchWorker!==undefined||remotePublicKey!==undefined;
+ if(remote&&(typeof dispatchWorker!=='function'||remotePublicKey?.type!=='public'||workerPrivateKey!==undefined))throw Error('Exclusive remote worker configuration required');
+ if(!Array.isArray(profiles)||!profiles.length||profiles.length>500||![workspaceRoot,snapshotRoot,reportRoot,bundleRoot].every(x=>typeof x==='string'&&isAbsolute(x))||(!remote&&workerPrivateKey?.type!=='private')||reviewerPublicKey?.type!=='public'||typeof review!=='function'||typeof checkCapacity!=='function')throw Error('Protected VM runtime configuration required');
+ const workerPublicKey=remote?remotePublicKey:createPublicKey(workerPrivateKey);const seen=new Set();
  if(nodeKeyId(workerPublicKey)===nodeKeyId(reviewerPublicKey))throw Error('Independent authorities required');
  for(const root of [snapshotRoot,reportRoot,bundleRoot]){
   await mkdir(root,{recursive:true,mode:0o700});const s=await lstat(root);
@@ -41,8 +43,17 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
   return {id:profile.id,definitionSha256,
    async execute(expected,signal){
     if(expected.profileId!==profile.id||expected.definitionSha256!==definitionSha256||expected.revisionSha256!==profile.revisionSha256||!runId.test(expected.runId??''))throw Error('Unapproved VM context');
-    const report=await execute({...profile,workspaceRoot,snapshotRoot,reportRoot,signal,checkCapacity});
-    const attestation=attestNodeReport({report,expected,profile,workerPrivateKey});
+    signal?.throwIfAborted();
+    let report,attestation;
+    if(remote){
+     const result=await dispatchWorker(expected,signal);
+     ({report,attestation}=result??{});
+     if(!verifyNodeAttestation({report,attestation,expected,profile,workerPublicKey}))throw Error('Invalid remote worker evidence');
+    }else{
+     report=await execute({...profile,workspaceRoot,snapshotRoot,reportRoot,signal,checkCapacity});
+     attestation=attestNodeReport({report,expected,profile,workerPrivateKey});
+    }
+    signal?.throwIfAborted();
     await writeBundle(bundleRoot,expected.runId,{report,attestation});
     return {...expected,evidenceId:expected.runId,status:report.status,reportSha256:nodeEvidenceDigest(report),attestationSha256:nodeEvidenceDigest(attestation)};
    },
