@@ -2,16 +2,18 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createHash, randomBytes} from 'node:crypto';
 import {createReadStream} from 'node:fs';
-import {lstat, mkdir, readdir, realpath, statfs, writeFile} from 'node:fs/promises';
+import {lstat, mkdir, open, readdir, realpath, statfs, writeFile} from 'node:fs/promises';
 import {join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHcieDistributedRun} from '../src/hcie-distributed-run.js';
 import {runHcieRemoteWorkerOnce} from '../src/hcie-remote-worker.js';
 import {HcieChunkStore} from '../src/hcie-chunk-store.js';
+import {readVerifiedChunk} from '../src/hcie-chunk-reader.js';
 import {ingestSourceInventory} from '../src/hcie-ingestion.js';
 import {HcieInventoryStore} from '../src/hcie-inventory-store.js';
 import {HcieMapQueue} from '../src/hcie-map-queue.js';
 import {HcieRunAdmission} from '../src/hcie-run-admission.js';
+import {HcieReductionStore} from '../src/hcie-reduction-store.js';
 import {HcieSourceStore} from '../src/hcie-source-store.js';
 
 const chunkBytes = 65536;
@@ -78,6 +80,43 @@ function startWorker(origin, {workerId, token}, revisionSha256, signal) {
  });
 }
 
+async function verifyTraceSamples({report, reductionPath, sourceRoot, store, chunks}) {
+ const reduction = new HcieReductionStore(reductionPath, report);
+ try {
+  const verified = [];
+  for (const position of new Set([0, Math.floor(report.analyzed / 2), report.analyzed - 1])) {
+   let node = reduction.getNode(report.rootId);
+   let index = position;
+   while (node.kind === 'GROUP') {
+    let child;
+    for (const id of node.children) {
+     child = reduction.getNode(id);
+     if (index < child.analyzed) break;
+     index -= child.analyzed;
+     child = null;
+    }
+    assert.ok(child, 'Missing leaf in reduction hierarchy');
+    node = child;
+   }
+   const {descriptor, bytes} = await readVerifiedChunk({
+    store, chunks, path: node.path, index: node.index,
+    expectedRevisionSha256: report.revisionSha256, expectedManifestSha256: node.manifestSha256
+   });
+   assert.equal(node.chunkId, descriptor.id);
+   assert.equal(node.summary, summarize(bytes));
+   const original = await open(join(sourceRoot, node.path), 'r');
+   try {
+    const buffer = Buffer.alloc(bytes.length);
+    const {bytesRead} = await original.read(buffer, 0, buffer.length, descriptor.startByte);
+    assert.equal(bytesRead, bytes.length);
+    assert.deepEqual(buffer, bytes);
+   } finally { await original.close(); }
+   verified.push({path: node.path, index: node.index, chunkSha256: descriptor.chunkSha256});
+  }
+  return verified;
+ } finally { reduction.close(); }
+}
+
 async function qualify([source, output, revisionSha256, byteLimit]) {
  const maxSourceBytes = Number(byteLimit);
  if (!source || !output || !/^[a-f0-9]{64}$/.test(revisionSha256 ?? '') ||
@@ -140,16 +179,21 @@ async function qualify([source, output, revisionSha256, byteLimit]) {
   console.error('Running', workerCount, 'separate loopback worker processes');
   const counts = await Promise.all(workers.map(entry => startWorker(origin, entry, revisionSha256, stop.signal)));
   console.error('Reducing', counts.reduce((total, count) => total + count, 0), 'reviewed observations');
-  while (run.status().phase !== 'DONE') assert.equal((await run.step()).status, 'PROGRESS');
+  while (run.status().phase !== 'DONE') {
+   const result = await run.step();
+   assert.equal(result.status, run.status().phase === 'DONE' ? 'REDUCED' : 'PROGRESS');
+  }
   const report = run.status().report;
   assert.equal(report.status, 'REDUCED');
   assert.equal(report.incomplete, 0);
   assert.equal(report.analyzed, report.expectedCount);
   assert.equal(report.analyzed, counts.reduce((total, count) => total + count, 0));
   assert.equal(report.testingComplete, false);
+  const traceSamples = await verifyTraceSamples({report, reductionPath: path('reduction'), sourceRoot, store, chunks});
   const results = {
    ...report, sourceBytes: expected.sourceBytes, workerCount, workerCompletions: counts,
-   elapsedSeconds: Math.round((performance.now() - started) / 1000), coordinatorMaxRssKiB: process.resourceUsage().maxRSS
+   traceSamples, elapsedSeconds: Math.round((performance.now() - started) / 1000),
+   coordinatorMaxRssKiB: process.resourceUsage().maxRSS
   };
   await writeFile(join(evidence, 'qualification.json'), JSON.stringify(results, null, 2) + '\n');
   console.log(JSON.stringify(results));
