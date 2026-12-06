@@ -20,5 +20,6 @@ export function assembleSubmissionProfiles({workerApproval,reviewerApproval,work
  }
  const workerProfile=localProfile(w.profile,workerGuest),reviewerProfile=localProfile(r.profile,reviewerGuest);
  const approval={tenantId:w.tenantId,submissionId:w.submissionId,stagedId:w.stagedId,profile:{id:w.profile.id,project:w.profile.project,revisionSha256:w.profile.revisionSha256,kernelSha256:w.profile.kernelSha256,initrdSha256:w.profile.initrdSha256,acceleration:w.profile.acceleration??'tcg',testTimeoutMs:w.profile.testTimeoutMs??30000}};
- return {approval,workerProfile,reviewerProfile,definitionSha256:wd};
+ const controllerProfile={...approval.profile,tenantId:approval.tenantId};
+ return {approval,controllerProfile,workerProfile,reviewerProfile,definitionSha256:wd};
 }
