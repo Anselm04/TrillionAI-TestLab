@@ -3,7 +3,15 @@ import {AccessError,requirePermission} from './api-access.js';
 // precedes dispatch; orphaned unowned journal rows are never picked up.
 export function createExecutionApi({journal,runtime,resources,profiles,checkCapacity,now=Date.now,schedule=setImmediate}={}){
  if(!journal||!runtime||!resources||!Array.isArray(profiles)||typeof checkCapacity!=='function')throw Error('Durable execution dependencies required');
- const projects=new Map(profiles.map(p=>[p.project,p]));
+ // Bind submission profiles to their operator-approved tenant; ordinary legacy profiles retain project grants.
+ const projects=new Map(profiles.map(p=>[p.project,structuredClone(p)]));
+ const byId=new Map([...projects.values()].map(p=>[p.id,p]));
+ if(byId.size!==profiles.length)throw Error('Duplicate execution profile identity');
+ for(const p of projects.values())if(p.id.startsWith('submission-')&&(!p.tenantId||p.id!=='submission-'+p.project))throw Error('Tenant-bound submission profile required');
+ function authorizeProfile(principal,profile,permission){
+  if(profile.id.startsWith('submission-')&&profile.tenantId!==principal.tenantId)throw new AccessError(403,'ACCESS_DENIED');
+  requirePermission(principal,permission,profile.project);
+ }
  if(projects.size!==profiles.length)throw Error('One registered profile per project required');
  let active=false,stopping=false,pending=null;
  journal.recoverInterrupted();
@@ -48,6 +56,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   async submit(principal,project){
    requirePermission(principal,'runs:submit',project);
    const profile=projects.get(project);if(!profile)throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
+   authorizeProfile(principal,profile,'runs:submit');
    if(stopping||resources.hasUnconfirmedExecution()||await checkCapacity()!==true)throw new AccessError(503,'EXECUTION_PAUSED');
    const expiresAt=Math.min(now()+240000,principal.expiresAt??Number.MAX_SAFE_INTEGER);
    if(expiresAt<=now()+1000)throw new AccessError(401,'SESSION_EXPIRING');
@@ -60,8 +69,8 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    requirePermission(principal,'runs:read');
    if(!resources.owns('execution',jobId,principal.tenantId))return null;
    const job=journal.get(jobId),admission=resources.executionJob(jobId);if(!job||!admission)return null;
-   const profile=profiles.find(p=>p.id===job.profileId);if(!profile)throw new AccessError(403,'PROFILE_UNAVAILABLE');
-   requirePermission(principal,'runs:read',profile.project);
+   const profile=byId.get(job.profileId);if(!profile)throw new AccessError(403,'PROFILE_UNAVAILABLE');
+   authorizeProfile(principal,profile,'runs:read');
    if(job.state!=='VERIFIED')return job;
    if(admission.state==='PENDING')return {...job,state:'RUNNING',result:null};
    if(admission.state!=='COMPLETE'||!await runtime.verifyStored(job.result?.observation,job))return {...job,state:'BLOCKED',result:null,integrity:false};
@@ -71,8 +80,8 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   cancel(principal,jobId){
    requirePermission(principal,'runs:submit');
    if(!resources.owns('execution',jobId,principal.tenantId))return null;
-   const job=journal.get(jobId),profile=profiles.find(p=>p.id===job?.profileId);
-   if(!profile)return null;requirePermission(principal,'runs:submit',profile.project);
+   const job=journal.get(jobId),profile=byId.get(job?.profileId);
+   if(!profile)return null;authorizeProfile(principal,profile,'runs:submit');
    const result=journal.cancel(jobId);
    if(result.status!=='ALREADY_TERMINAL')resources.blockExecution(jobId,{unconfirmed:result.status==='CANCEL_REQUESTED'});
    return result;
