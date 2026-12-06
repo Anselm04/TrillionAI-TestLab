@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:https';
 import {spawn,spawnSync} from 'node:child_process';
-import {mkdtemp,readFile,rm,mkdir,writeFile,chmod} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,mkdir,writeFile,chmod,chown} from 'node:fs/promises';
 import {createHash,generateKeyPairSync,randomBytes} from 'node:crypto';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -18,6 +18,12 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  const root=await mkdtemp(join(tmpdir(),'identity-api-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const docker=process.env.TESTLAB_IDENTITY_DOCKER_E2E==='1';
  const vm=process.env.TESTLAB_IDENTITY_VM_E2E==='1',isolated=docker||vm;
+ const separated=process.env.TESTLAB_SEPARATED_VM_E2E==='1';
+ const identities={controllerUid:21001,workerUid:21002,reviewerUid:21003};
+ if(separated){assert.ok(vm);assert.equal(process.getuid(),0);await chmod(root,0o755);}
+ const account=role=>separated?{uid:identities[role+'Uid'],gid:identities[role+'Uid']}:{};
+ const own=async(path,role)=>{if(separated)await chown(path,identities[role+'Uid'],identities[role+'Uid']);};
+ const privateDir=async(name,role)=>{const path=join(root,name);await mkdir(path,{mode:0o700});await own(path,role);return path;};
  const workspace=join(root,'workspace'),snapshots=join(root,'snapshots');
  const source="const test=require('node:test'); const assert=require('node:assert/strict'); test('observed fixture',()=>assert.equal(2+2,4));";
  const revision=sourceManifestDigest([{path:'fixture.test.js',bytes:Buffer.byteLength(source),sha256:createHash('sha256').update(source).digest('hex')}]);
@@ -47,30 +53,50 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  const claims={iss:issuer,aud:'authenticated',role:'authenticated',aal:'aal2',exp:Math.floor(Date.now()/1000)+300};
  const tokenA=token({...claims,sub:a}),tokenB=token({...claims,sub:b}),weak=token({...claims,sub:a,aal:'aal1'});
  for(const [value,user] of [[tokenA,a],[tokenB,b],[weak,a]])accepted.set('Bearer '+value,user);
- const reports=join(root,'reports'),db=join(root,'access.sqlite');
+ const apiRoot=separated?await privateDir('api-state','controller'):root;
+ const reports=join(apiRoot,'reports'),db=join(apiRoot,'access.sqlite');
  for(const id of [reportA,reportB])await persistReport(reports,sealReport({schemaVersion:1,id,project:'approved',status:'PASSED',productionReady:false,observations:[{status:'PASSED',exitCode:0,timedOut:false,evidence:{executorError:null}}]}));
  if(vm)await chmod(reports,0o700);
  const resources=new ApiResources(db);
  resources.bind('run',reportA,'tenant-a');resources.bind('run',reportB,'tenant-b');resources.close();
  const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:['approved'],permissions:['runs:read','runs:submit','mobile:submit'],requireMfa:true}));
- let nodeConfig='',reviewerChild,reviewerPort,reviewToken;
+ let nodeConfig='',reviewerChild,reviewerPort,reviewToken,workerChild,workerPort,workerToken;
+ const reviewRoot=separated?await privateDir('review-state','reviewer'):root;
+ const workerRoot=separated?await privateDir('worker-state','worker'):root;
+ if(separated){const result=spawnSync('chown',['-R',String(identities.controllerUid)+':'+identities.controllerUid,apiRoot]);assert.equal(result.status,0);}
  if(vm){
   const worker=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519');reviewToken=randomBytes(32).toString('hex');
-  for(const [name,key,kind] of [['worker.key',worker.privateKey,'pkcs8'],['worker.pub',worker.publicKey,'spki'],['reviewer.key',reviewer.privateKey,'pkcs8'],['reviewer.pub',reviewer.publicKey,'spki']])await writeFile(join(root,name),key.export({type:kind,format:'pem'}),{mode:0o600});
+  for(const [name,key,kind] of [['worker.key',worker.privateKey,'pkcs8'],['worker.pub',worker.publicKey,'spki'],['reviewer.key',reviewer.privateKey,'pkcs8'],['reviewer.pub',reviewer.publicKey,'spki']])await writeFile(join(root,name),key.export({type:kind,format:'pem'}),{mode:kind==='spki'&&separated?0o644:0o600});
+  if(separated){await own(join(root,'worker.key'),'worker');await own(join(root,'reviewer.key'),'reviewer');await chmod(cert,0o644);}
   const vmProfiles=[{id:'approved-suite',project:'approved',revisionSha256:revision,kernel:process.env.TESTLAB_VM_KERNEL,initrd:process.env.TESTLAB_VM_INITRD,kernelSha256:process.env.TESTLAB_VM_KERNEL_SHA256,initrdSha256:process.env.TESTLAB_VM_INITRD_SHA256}];
-  const reviewConfig=join(root,'reviewer.json');
-  await writeFile(reviewConfig,JSON.stringify({profiles:vmProfiles,workspaceRoot:workspace,snapshotRoot:join(root,'review-snapshots'),reportRoot:join(root,'review-reports'),database:join(root,'review.sqlite'),workerPublicKey:join(root,'worker.pub'),reviewerPrivateKey:join(root,'reviewer.key'),controllerToken:reviewToken}),{mode:0o600});
-  reviewerChild=spawn(process.execPath,[resolve('src/node-reviewer-main.js')],{env:{...process.env,TESTLAB_NODE_REVIEW_CONFIG:reviewConfig},stdio:['ignore','pipe','pipe']});
+  const reviewConfig=join(reviewRoot,'reviewer.json');
+  await writeFile(reviewConfig,JSON.stringify({profiles:vmProfiles,workspaceRoot:workspace,snapshotRoot:join(reviewRoot,'review-snapshots'),reportRoot:join(reviewRoot,'review-reports'),database:join(reviewRoot,'review.sqlite'),...(separated?identities:{}),workerPublicKey:join(root,'worker.pub'),reviewerPrivateKey:join(root,'reviewer.key'),controllerToken:reviewToken}),{mode:0o600});
+  await own(reviewConfig,'reviewer');
+  reviewerChild=spawn(process.execPath,[resolve('src/node-reviewer-main.js')],{...account('reviewer'),env:{...process.env,TESTLAB_NODE_REVIEW_CONFIG:reviewConfig},stdio:['ignore','pipe','pipe']});
   t.after(async()=>{if(reviewerChild.exitCode!==null)return;reviewerChild.kill('SIGTERM');await once(reviewerChild,'exit');});
   reviewerPort=await new Promise((yes,no)=>{
    let logs='';const timer=setTimeout(()=>no(Error('Reviewer startup timeout '+logs)),10000);
    reviewerChild.stderr.on('data',chunk=>{logs+=chunk;});reviewerChild.once('exit',()=>{clearTimeout(timer);no(Error('Reviewer startup failed '+logs));});
    reviewerChild.stdout.on('data',chunk=>{const match=/"port":(\d+)/.exec(String(chunk));if(match){clearTimeout(timer);yes(Number(match[1]));}});
   });
-  nodeConfig=join(root,'node-api.json');
-  await writeFile(nodeConfig,JSON.stringify({profiles:vmProfiles,snapshotRoot:join(root,'job-snapshots'),bundleRoot:join(root,'bundles'),database:join(root,'execution.sqlite'),workerPrivateKey:join(root,'worker.key'),reviewerPublicKey:join(root,'reviewer.pub'),reviewerPort,controllerToken:reviewToken}),{mode:0o600});
+  if(separated){
+   workerToken=randomBytes(32).toString('hex');
+   const workerConfig=join(workerRoot,'worker.json');
+   await writeFile(workerConfig,JSON.stringify({...identities,profiles:vmProfiles,workspaceRoot:workspace,snapshotRoot:join(workerRoot,'snapshots'),reportRoot:join(workerRoot,'reports'),database:join(workerRoot,'worker.sqlite'),workerPrivateKey:join(root,'worker.key'),controllerToken:workerToken}),{mode:0o600});
+   await own(workerConfig,'worker');
+   workerChild=spawn(process.execPath,[resolve('src/node-worker-main.js')],{...account('worker'),env:{...process.env,TESTLAB_NODE_WORKER_CONFIG:workerConfig},stdio:['ignore','pipe','pipe']});
+   t.after(async()=>{if(workerChild.exitCode!==null)return;workerChild.kill('SIGTERM');await once(workerChild,'exit');});
+   workerPort=await new Promise((yes,no)=>{let logs='';const timer=setTimeout(()=>no(Error('Worker startup timeout '+logs)),10000);workerChild.stderr.on('data',c=>{logs+=c;});workerChild.once('exit',()=>{clearTimeout(timer);no(Error('Worker startup failed '+logs));});workerChild.stdout.on('data',c=>{const match=/"port":(\d+)/.exec(String(c));if(match){clearTimeout(timer);yes(Number(match[1]));}});});
+   for(const role of ['controller','worker','reviewer'])for(const owner of ['worker','reviewer']){
+    const check=spawnSync(process.execPath,['-e','require("node:fs").readFileSync(process.argv[1])',join(root,owner+'.key')],{...account(role)});
+    assert.equal(check.status,role===owner?0:1,'Signing key access must match service owner');
+   }
+  }
+  nodeConfig=join(apiRoot,'node-api.json');
+  await writeFile(nodeConfig,JSON.stringify({profiles:vmProfiles,snapshotRoot:join(apiRoot,'job-snapshots'),bundleRoot:join(apiRoot,'bundles'),database:join(apiRoot,'execution.sqlite'),...(separated?{...identities,workerPort,workerToken,workerPublicKey:join(root,'worker.pub')}:{workerPrivateKey:join(root,'worker.key')}),reviewerPublicKey:join(root,'reviewer.pub'),reviewerPort,controllerToken:reviewToken}),{mode:0o600});
+  await own(nodeConfig,'controller');
  }
- const child=spawn(process.execPath,[resolve('src/server.js')],{env:{...process.env,PORT:'0',TESTLAB_HOST:'127.0.0.1',TESTLAB_AUTH_MODE:'identity',TESTLAB_IDENTITY_ORIGIN:issuer.slice(0,-8),TESTLAB_IDENTITY_PUBLISHABLE_KEY:'public-fixture-key',TESTLAB_ACCESS_GRANTS:JSON.stringify(grants),TESTLAB_API_DB:db,TESTLAB_REPORT_ROOT:reports,TESTLAB_TRUSTED_PROJECTS:JSON.stringify(profiles),TESTLAB_WORKSPACE_ROOT:workspace,TESTLAB_SNAPSHOT_ROOT:snapshots,TESTLAB_NODE_EXECUTION_CONFIG:nodeConfig,TESTLAB_RACK_DB:'',TESTLAB_DEVICE_ALLOWLIST:'',TESTLAB_MOBILE_JOB_DB:'',TESTLAB_TESTKUBE_ORIGIN:'',NODE_EXTRA_CA_CERTS:cert},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,[resolve('src/server.js')],{...account('controller'),env:{...process.env,PORT:'0',TESTLAB_HOST:'127.0.0.1',TESTLAB_AUTH_MODE:'identity',TESTLAB_IDENTITY_ORIGIN:issuer.slice(0,-8),TESTLAB_IDENTITY_PUBLISHABLE_KEY:'public-fixture-key',TESTLAB_ACCESS_GRANTS:JSON.stringify(grants),TESTLAB_API_DB:db,TESTLAB_REPORT_ROOT:reports,TESTLAB_TRUSTED_PROJECTS:JSON.stringify(separated?[]:profiles),TESTLAB_WORKSPACE_ROOT:workspace,TESTLAB_SNAPSHOT_ROOT:separated?'':snapshots,TESTLAB_NODE_EXECUTION_CONFIG:nodeConfig,TESTLAB_RACK_DB:'',TESTLAB_DEVICE_ALLOWLIST:'',TESTLAB_MOBILE_JOB_DB:'',TESTLAB_TESTKUBE_ORIGIN:'',NODE_EXTRA_CA_CERTS:cert},stdio:['ignore','pipe','pipe']});
  t.after(async()=>{if(child.exitCode!==null)return;child.kill('SIGTERM');const timer=setTimeout(()=>child.kill('SIGKILL'),2000);try{await once(child,'exit');}finally{clearTimeout(timer);}});
  const origin=await new Promise((yes,no)=>{
   let output='';const timer=setTimeout(()=>no(Error('API startup timeout')),5000);
@@ -89,6 +115,8 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  assert.equal(providerRequests,before,'Wrong audience must not reach the provider');
  assert.equal((await request('/runs',tokenA,{project:'unapproved'})).status,403);
  if(isolated){
+  if(separated){const blocked=await request('/runs',tokenA,{project:'approved'});assert.equal(blocked.status,403);assert.equal((await blocked.json()).error,'ISOLATED_EXECUTION_JOB_REQUIRED');}
+  else{
   const executed=await request('/runs',tokenA,{project:'approved'});
   const report=await executed.json();assert.equal(executed.status,200,JSON.stringify(report));
   assert.equal(report.status,'PASSED');assert.equal(report.sourceRevision.sha,revision);assert.equal(report.execution.cleanupVerified,true);
@@ -100,6 +128,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   const other=await request('/runs',tokenB,{project:'approved'});
   assert.equal(other.status,200);const otherReport=await other.json();
   assert.equal(otherReport.status,'PASSED');assert.equal((await request('/runs/'+otherReport.id)).status,404);
+  }
   if(vm){
    assert.equal((await request('/execution-jobs',tokenA,{project:'approved',command:'echo fake'})).status,400);
    const submitted=await request('/execution-jobs',tokenA,{project:'approved'});assert.equal(submitted.status,202);const queued=await submitted.json();
