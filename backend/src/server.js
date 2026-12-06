@@ -22,6 +22,7 @@ import {DurableExecution} from './durable-execution.js';
 import {createNodeProfileRuntime} from './node-profile-runtime.js';
 import {createExecutionApi} from './execution-api.js';
 import {createNodeReviewClient} from './node-review-transport.js';
+import {createNodeWorkerClient} from './node-worker-transport.js';
 import {readProtectedConfig,requireProtectedDatabase} from './protected-config.js';
 import {loadServiceKey} from './service-keys.js';
 
@@ -72,13 +73,27 @@ if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
  const config=await readProtectedConfig(process.env.TESTLAB_NODE_EXECUTION_CONFIG);
  if(!Array.isArray(config.profiles)||!config.profiles.length||typeof config.database!=='string'||resolve(config.database)!==config.database)throw Error('Registered node profiles and journal required');
  await requireProtectedDatabase(config.database,workspaceRoot);
+ const remote=['workerPort','workerToken','workerPublicKey','workerUid','controllerUid','reviewerUid'].some(k=>Object.hasOwn(config,k));
+ if(remote){
+  const uid=process.getuid?.();
+  if(!Number.isInteger(uid)||uid<=0||uid!==config.controllerUid||
+   !Number.isInteger(config.workerUid)||config.workerUid<=0||
+   !Number.isInteger(config.reviewerUid)||config.reviewerUid<=0||
+   new Set([uid,config.workerUid,config.reviewerUid]).size!==3||
+   Object.hasOwn(config,'workerPrivateKey')||config.workerToken===config.controllerToken)
+   throw Error('Exclusive remote worker identity and credentials required');
+ }
+ const workerOptions=remote?{
+  workerPublicKey:await loadServiceKey(config.workerPublicKey),
+  dispatchWorker:createNodeWorkerClient({port:config.workerPort,token:config.workerToken})
+ }:{workerPrivateKey:await loadServiceKey(config.workerPrivateKey,{privateKey:true})};
  const checkCapacity=async()=>{
   if(active)return false;
   for(const path of [workspaceRoot,reportRoot,config.snapshotRoot,config.bundleRoot])if(!(await inspectHostCapacity({path,minFreeMiB:2048,minDiskMiB:3072})).ready)return false;
   return true;
  };
  const runtime=await createNodeProfileRuntime({profiles:config.profiles,workspaceRoot,reportRoot,snapshotRoot:config.snapshotRoot,bundleRoot:config.bundleRoot,
-  workerPrivateKey:await loadServiceKey(config.workerPrivateKey,{privateKey:true}),reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey),
+  ...workerOptions,reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey),
   review:createNodeReviewClient({port:config.reviewerPort,token:config.controllerToken}),checkCapacity});
  executionJournal=new DurableExecution(config.database,{profiles:runtime.profiles});
  executionApi=createExecutionApi({journal:executionJournal,runtime,resources,profiles:config.profiles,checkCapacity});
