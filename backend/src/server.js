@@ -25,6 +25,7 @@ import {createNodeReviewClient} from './node-review-transport.js';
 import {createNodeWorkerClient} from './node-worker-transport.js';
 import {readProtectedConfig,requireProtectedDatabase} from './protected-config.js';
 import {loadServiceKey} from './service-keys.js';
+import {requireSeparatedServiceIdentity} from './service-identity.js';
 
 const host = process.env.TESTLAB_HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
@@ -75,12 +76,8 @@ if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
  await requireProtectedDatabase(config.database,workspaceRoot);
  const remote=['workerPort','workerToken','workerPublicKey','workerUid','controllerUid','reviewerUid'].some(k=>Object.hasOwn(config,k));
  if(remote){
-  const uid=process.getuid?.();
-  if(!Number.isInteger(uid)||uid<=0||uid!==config.controllerUid||
-   !Number.isInteger(config.workerUid)||config.workerUid<=0||
-   !Number.isInteger(config.reviewerUid)||config.reviewerUid<=0||
-   new Set([uid,config.workerUid,config.reviewerUid]).size!==3||
-   Object.hasOwn(config,'workerPrivateKey')||config.workerToken===config.controllerToken)
+  requireSeparatedServiceIdentity(config,'controller');
+  if(Object.hasOwn(config,'workerPrivateKey')||config.workerToken===config.controllerToken)
    throw Error('Exclusive remote worker identity and credentials required');
  }
  const workerOptions=remote?{
