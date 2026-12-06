@@ -163,7 +163,10 @@ test('worker HTTP submission persists only fenced results with coordinator revie
  assert.equal(q.page().entries[0].result, null);
  reviewBindsObservation = true;
  assert.deepEqual(await request('submit', submission), {status: 200, body: {result: true}});
- assert.deepEqual(await request('submit', submission), {status: 200, body: {result: false}});
+ assert.deepEqual(await request('submit', submission), {status: 200, body: {result: true}});
+ assert.deepEqual(await request('submit', submission, 'other', otherToken), {status: 200, body: {result: false}});
+ assert.deepEqual(await request('submit', {...submission, observation: {...submission.observation, summary: 'different'}}),
+  {status: 200, body: {result: false}});
  assert.equal(reviewCalls, 2);
 
  const {result} = q.page().entries[0];

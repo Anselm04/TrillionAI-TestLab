@@ -54,6 +54,17 @@ export class HcieInventoryStore{
   const batch=rows.slice(0,limit);
   return {entries:batch.map(r=>JSON.parse(r.entry)),nextCursor:batch.at(-1)?.path??after,hasMore:rows.length>limit};
  }
+ assertSealed({revisionSha256, inventoryDigest}) {
+  const row = this.#db.prepare('SELECT revision,sealed,digest FROM hcie_meta WHERE id=1').get();
+  if (!row?.sealed || row.revision !== revisionSha256 || row.digest !== inventoryDigest) {
+   throw Error('Incremental inventory seal mismatch');
+  }
+ }
+ get(path) {
+  if (typeof path !== 'string' || !path || path.length > 4096) throw Error('Invalid inventory path');
+  const row = this.#db.prepare('SELECT entry FROM hcie_files WHERE path=?').get(path);
+  return row ? JSON.parse(row.entry) : null;
+ }
  seal({expectedFileCount,expectedDigest}={}){
   if(!Number.isSafeInteger(expectedFileCount)||expectedFileCount<1||!sha.test(expectedDigest??''))throw Error('Independent manifest count and digest required');
   if(expectedFileCount>this.#maxEntries)throw Error('Inventory capacity reached');

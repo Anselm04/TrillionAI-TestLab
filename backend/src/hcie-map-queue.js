@@ -1,4 +1,4 @@
-import {canonicalReviewEvidence} from './hcie-review-evidence.js';
+import {canonicalReviewEvidence, canonicalReuseEvidence} from './hcie-review-evidence.js';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash,randomUUID} from 'node:crypto';
 const sha=/^[a-f0-9]{64}$/;
@@ -9,22 +9,80 @@ const pathOK=p=>typeof p==='string'&&p.length>0&&p.length<=4096&&!p.includes('\\
 // Trusted coordinator, operator-protected DB, one revision and analysis policy.
 // Expired leases are fenced. Map output is analysis, never a test verdict.
 export class HcieMapQueue {
- #db;#revision;#policy;#attempts;#quota;
- constructor(path,{revisionSha256,policySha256,maxAttempts=3,maxTasks=1000000}={}){
+ #db;#revision;#policy;#attempts;#quota;#tenant;#run;
+ constructor(path,{revisionSha256,policySha256,maxAttempts=3,maxTasks=1000000,tenantId,runId}={}){
   if(typeof path!=='string'||!path||path===':memory:'||!valid(revisionSha256)||!valid(policySha256)||!integer(maxAttempts,1,10)||!integer(maxTasks,1,10000000))throw Error('Invalid map queue policy');
+  if (tenantId !== undefined && (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(tenantId))) throw Error('Invalid map queue tenant');
+  if ((tenantId !== undefined || runId !== undefined) &&
+      (tenantId === undefined || typeof runId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(runId))) throw Error('Invalid map queue run');
+  this.#tenant = tenantId;
+  this.#run = runId;
   this.#revision=revisionSha256;this.#policy=policySha256;this.#attempts=maxAttempts;this.#quota=maxTasks;this.#db=new DatabaseSync(path);
   try{
    this.#db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS map_meta(id INTEGER PRIMARY KEY CHECK(id=1),binding TEXT NOT NULL,total INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS map_tasks(seq INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,descriptor TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('QUEUED','LEASED','ANALYZED','INCOMPLETE')),attempt INTEGER NOT NULL DEFAULT 0,token TEXT,until_ms INTEGER,result TEXT,digest TEXT);
+    CREATE TABLE IF NOT EXISTS map_submission_receipts(task_id TEXT PRIMARY KEY, receipt TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS map_ready ON map_tasks(state,seq);
     CREATE INDEX IF NOT EXISTS map_expiry ON map_tasks(state,until_ms);`);
-   const binding=JSON.stringify({revisionSha256,policySha256,maxAttempts,maxTasks});
+   const binding=JSON.stringify({revisionSha256,policySha256,maxAttempts,maxTasks,tenantId,runId});
    this.#db.prepare('INSERT OR IGNORE INTO map_meta(id,binding) VALUES(1,?)').run(binding);
    if(this.#db.prepare('SELECT binding FROM map_meta WHERE id=1').get().binding!==binding)throw Error('Queue policy mismatch');
   }catch(e){this.#db.close();throw e;}
  }
  #tx(fn){this.#db.exec('BEGIN IMMEDIATE');try{const r=fn();this.#db.exec('COMMIT');return r;}catch(e){this.#db.exec('ROLLBACK');throw e;}}
+ assertWorkerScope({tenantId, runId, revisionSha256, policySha256, maxTasks}) {
+  if (this.#tenant === undefined || tenantId !== this.#tenant || runId !== this.#run || revisionSha256 !== this.#revision ||
+      policySha256 !== this.#policy || maxTasks !== this.#quota) throw Error('Worker queue scope mismatch');
+ }
+ #descriptor({sourcePath, index, id, chunkSha256}, manifestSha256) {
+  return JSON.stringify({
+   revisionSha256: this.#revision, policySha256: this.#policy, path: sourcePath,
+   index, chunkId: id, chunkSha256, manifestSha256
+  });
+ }
+ #entry(row) {
+  if (hash(row.descriptor) !== row.id ||
+      (row.result !== null ? hash(row.result) !== row.digest : row.digest !== null)) {
+   throw Error('Stored map integrity mismatch');
+  }
+  const descriptor = JSON.parse(row.descriptor);
+  const result = row.result === null ? null : JSON.parse(row.result);
+  const task = {taskId: row.id, ...descriptor};
+  if (row.state === 'ANALYZED') canonicalReviewEvidence(task, result, result?.reviewEvidence);
+  if (result?.reuseEvidence) canonicalReuseEvidence(task, result.reuseEvidence);
+  return {cursor: row.seq, ...task, state: row.state, attempt: row.attempt, result};
+ }
+ taskForChunk(chunk, manifestSha256) {
+  if (chunk?.revisionSha256 !== this.#revision || !pathOK(chunk.sourcePath) ||
+      !integer(chunk.index, 0, 999999) || !valid(chunk.id) || !valid(chunk.chunkSha256) || !valid(manifestSha256)) {
+   throw Error('Invalid map chunk lookup');
+  }
+  const descriptor = this.#descriptor(chunk, manifestSha256);
+  const row = this.#db.prepare('SELECT seq,id,descriptor,state,attempt,result,digest FROM map_tasks WHERE id=?')
+   .get(hash(descriptor));
+  return row ? this.#entry(row) : null;
+ }
+ recordReviewedReuse({taskId, summary, reviewEvidence, reuseEvidence}) {
+  if (this.#tenant === undefined || !valid(taskId) || typeof summary !== 'string' || summary.length > 16384) {
+   throw Error('Invalid reviewed reuse result');
+  }
+  return this.#tx(() => {
+   const row = this.#db.prepare("SELECT descriptor FROM map_tasks WHERE id=? AND state='QUEUED' AND attempt=0").get(taskId);
+   if (!row) return false;
+   if (hash(row.descriptor) !== taskId) throw Error('Stored map integrity mismatch');
+   const task = {taskId, ...JSON.parse(row.descriptor)};
+   const {chunkId, chunkSha256, policySha256} = task;
+   const candidate = {status: 'ANALYZED', summary, chunkId, chunkSha256, policySha256};
+   const body = JSON.stringify({
+    ...candidate,
+    reviewEvidence: canonicalReviewEvidence(task, candidate, reviewEvidence),
+    reuseEvidence: canonicalReuseEvidence(task, reuseEvidence)
+   });
+   return this.#db.prepare("UPDATE map_tasks SET state='ANALYZED',result=?,digest=? WHERE id=?")
+    .run(body, hash(body), taskId).changes === 1;
+  });
+ }
  enqueue({chunks,path,expectedManifestSha256,after=-1,limit=128}={}){
   if(typeof chunks?.page!=='function'||!pathOK(path)||!valid(expectedManifestSha256)||!integer(after,-1,1000000)||!integer(limit,1,256))throw Error('Invalid map input');
   const page=chunks.page({path,after,limit});
@@ -32,7 +90,7 @@ export class HcieMapQueue {
   const tasks=page.entries.map((d,i)=>{
    const {id,...body}=d;
    if(d.revisionSha256!==this.#revision||d.sourcePath!==path||d.index!==after+i+1||!valid(id)||hash(JSON.stringify(body))!==id||!valid(d.chunkSha256)||!valid(d.sourceHash))throw Error('Invalid map descriptor');
-   const descriptor=JSON.stringify({revisionSha256:this.#revision,policySha256:this.#policy,path,index:d.index,chunkId:id,chunkSha256:d.chunkSha256,manifestSha256:expectedManifestSha256});
+   const descriptor=this.#descriptor(d,expectedManifestSha256);
    return {id:hash(descriptor),descriptor};
   });
   return this.#tx(()=>{
@@ -51,11 +109,17 @@ export class HcieMapQueue {
   if(!integer(leaseMs,100,300000))throw Error('Invalid lease');
   return this.#tx(()=>{
    const now=Date.now();
-   this.#db.prepare("UPDATE map_tasks SET state=CASE WHEN attempt>=? THEN 'INCOMPLETE' ELSE 'QUEUED' END,token=NULL,until_ms=NULL WHERE seq IN (SELECT seq FROM map_tasks WHERE state='LEASED' AND until_ms<=? ORDER BY until_ms,seq LIMIT 256)").run(this.#attempts,now);
+   this.#reapExpired(now);
    const token=randomUUID(),expiresAt=now+leaseMs;
    const row=this.#db.prepare("UPDATE map_tasks SET state='LEASED',attempt=attempt+1,token=?,until_ms=? WHERE seq=(SELECT seq FROM map_tasks WHERE state='QUEUED' ORDER BY seq LIMIT 1) RETURNING id,descriptor,attempt").get(token,expiresAt);
    return row?{taskId:row.id,...JSON.parse(row.descriptor),attempt:row.attempt,token,expiresAt}:null;
   });
+ }
+ #reapExpired(now) {
+  return this.#db.prepare("UPDATE map_tasks SET state=CASE WHEN attempt>=? THEN 'INCOMPLETE' ELSE 'QUEUED' END,token=NULL,until_ms=NULL WHERE seq IN (SELECT seq FROM map_tasks WHERE state='LEASED' AND until_ms<=? ORDER BY until_ms,seq LIMIT 256)").run(this.#attempts,now).changes;
+ }
+ reapExpired() {
+  return this.#tx(() => this.#reapExpired(Date.now()));
  }
  // Extend only a currently valid fenced lease. An expired or reassigned
  // task can never be revived by its previous worker.
@@ -71,8 +135,14 @@ export class HcieMapQueue {
   if(!valid(taskId)||typeof token!=='string')throw Error('Invalid map lease');
   return this.#tx(()=>this.#db.prepare("UPDATE map_tasks SET state=CASE WHEN attempt>=? THEN 'INCOMPLETE' ELSE 'QUEUED' END,token=NULL,until_ms=NULL WHERE id=? AND state='LEASED' AND token=? AND until_ms>?").run(this.#attempts,taskId,token,Date.now()).changes===1);
  }
- complete({taskId,token,result}={}){
+ hasSubmissionReceipt(taskId, receipt) {
+  if (!valid(taskId) || !valid(receipt)) return false;
+  return this.#db.prepare('SELECT 1 FROM map_submission_receipts WHERE task_id=? AND receipt=?')
+   .get(taskId, receipt) !== undefined;
+ }
+ complete({taskId,token,result,receipt}={}){
   if(!valid(taskId)||typeof token!=='string'||!result||!['ANALYZED','INCOMPLETE'].includes(result.status)||typeof result.summary!=='string'||result.summary.length>16384||!valid(result.chunkId)||!valid(result.chunkSha256)||!valid(result.policySha256))throw Error('Invalid map result');
+  if (receipt !== undefined && !valid(receipt)) throw Error('Invalid map submission receipt');
   // Store only allowlisted fields. No engine verdict or claimed certification.
   const candidate={status:result.status,summary:result.summary,chunkId:result.chunkId,chunkSha256:result.chunkSha256,policySha256:result.policySha256};
   return this.#tx(()=>{
@@ -82,18 +152,18 @@ export class HcieMapQueue {
    if(result.chunkId!==d.chunkId||result.chunkSha256!==d.chunkSha256||result.policySha256!==d.policySha256)throw Error('Result binding mismatch');
    const reviewEvidence=result.status==='ANALYZED'?canonicalReviewEvidence({taskId,...d},candidate,result.reviewEvidence):null;
    const body=JSON.stringify({...candidate,reviewEvidence});
-   return this.#db.prepare("UPDATE map_tasks SET state=?,result=?,digest=?,token=NULL,until_ms=NULL WHERE id=? AND token=? AND until_ms>?").run(result.status,body,hash(body),taskId,token,Date.now()).changes===1;
+   const changed = this.#db.prepare("UPDATE map_tasks SET state=?,result=?,digest=?,token=NULL,until_ms=NULL WHERE id=? AND token=? AND until_ms>?")
+    .run(result.status,body,hash(body),taskId,token,Date.now()).changes === 1;
+   if (changed && receipt !== undefined) {
+    this.#db.prepare('INSERT INTO map_submission_receipts VALUES(?,?)').run(taskId, receipt);
+   }
+   return changed;
   });
  }
  page({after=0,limit=128}={}){
   if(!integer(after,0,Number.MAX_SAFE_INTEGER)||!integer(limit,1,256))throw Error('Invalid queue cursor');
   const rows=this.#db.prepare('SELECT seq,id,descriptor,state,attempt,result,digest FROM map_tasks WHERE seq>? ORDER BY seq LIMIT ?').all(after,limit+1);
-  const entries=rows.slice(0,limit).map(r=>{
-   if(hash(r.descriptor)!==r.id||(r.result!==null&&hash(r.result)!==r.digest)||(r.result===null&&r.digest!==null))throw Error('Stored map integrity mismatch');
-   const descriptor=JSON.parse(r.descriptor),result=r.result===null?null:JSON.parse(r.result);
-   if(r.state==='ANALYZED')canonicalReviewEvidence({taskId:r.id,...descriptor},result,result?.reviewEvidence);
-   return {cursor:r.seq,taskId:r.id,...descriptor,state:r.state,attempt:r.attempt,result};
-  });
+  const entries=rows.slice(0,limit).map(row=>this.#entry(row));
   return {entries,nextCursor:entries.at(-1)?.cursor??after,hasMore:rows.length>limit,analysisComplete:false,testingComplete:false};
  }
  close(){this.#db.close();}
