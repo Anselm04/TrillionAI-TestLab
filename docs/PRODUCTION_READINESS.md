@@ -24,7 +24,9 @@ input or user-editable account metadata. Email confirmation is required.
 Every token is checked with the pinned provider's `/auth/v1/user` endpoint,
 subject, issuer, audience, role, expiry and optional MFA assurance. Provider
 outages fail closed. The product never accepts a Supabase service-role token
-as a customer session. Provider access-token expiry still bounds provider
+as a customer session. Public third-party OAuth client tokens and anonymous
+sessions are also rejected; this API accepts the embedded first-party account
+session profile only. Provider access-token expiry still bounds provider
 session revocation; this integration does not promise immediate global JWT
 revocation. Product grant removal takes effect on API restart. Configure short
 provider token lifetimes and requalify account lifecycle behavior before launch.
@@ -34,6 +36,23 @@ per-minute tenant admission limit across restarts. Unknown or another tenant's
 reports return 404. Pre-existing unowned reports are not exposed in Identity
 mode. HTTP header/body/request/connection admission limits are also enforced.
 These limits do not constitute a customer billing or metering implementation.
+
+Identity-mode Node runs also use durable, transactional admission: at most 20
+execution attempts per UTC day, 100 retained/reserved reports, and 128 MiB of
+retained/reserved report bytes per tenant. Each attempt reserves the full 4 MiB
+report ceiling before dispatch; acknowledged completion atomically binds the
+report owner and adjusts to the actual stored byte count. Failed or uncertain
+attempts retain their reservation, so a crash cannot reset quotas or silently
+refund an execution. An operator must reconcile uncertain reservations against
+the stopped worker and preserved evidence before any manual database correction.
+No automatic deletion or quota reset is provided to bypass retention controls.
+These conservative internal limits are not paid credits or subscription prices.
+
+The existing host capacity gate checks memory, load and free disk on source,
+report and snapshot filesystems before admission and during snapshot capture.
+An unavailable measurement refuses work. Immutable snapshot intake is capped at
+256 MiB per run by default, in addition to existing file/count limits. This is
+bounded single-host admission, not distributed commercial storage accounting.
 
 ## Immutable trusted-project execution
 
@@ -60,13 +79,13 @@ ownership are integrated. Do not bypass these restrictions to launch.
 
 | Priority | Remaining engineering or direct acceptance |
 | --- | --- |
-| P0 | Complete hostile-repository VM execution, bounded input/output transport and independent isolation/teardown qualification. |
-| P0 | Integrate durable execution, cancellation, signed independent evidence and tenant ownership as one customer workflow; local checksum reports are not signed independent verdicts. |
-| P0 | Complete product access lifecycle, durable entitlement/usage accounting and hard per-customer worker/storage budgets before commercial activation. |
-| P0 | Prove backup restoration, external evidence checkpoints, retention/deletion policy and recovery on the intended protected storage. |
+| P0 | Complete dedicated-worker/host containment and hostile-upload acceptance. The pinned VM Node execution, bounded input/output transport and named isolation/teardown qualification are engineered in [VM execution](VM_NODE_EXECUTION.md); public activation remains blocked pending the actual host and queue/reviewer boundaries. |
+| P0 | Qualify the integrated [durable VM job workflow](DURABLE_VM_JOBS.md) on the intended separated worker/reviewer hosts. Tenant-bound admission, journal execution, cancellation, signed worker evidence and a separately executing reviewer are engineered; API/worker OS-account separation and production topology acceptance remain outstanding. Legacy local checksum reports do not become independent verdicts. |
+| P0 | Complete product access lifecycle, commercial entitlement/usage accounting and distributed worker/storage budgets before commercial activation. Local Identity-mode run/storage admission is bounded and durable. |
+| P0 | Qualify [encrypted backup/restoration](PROTECTED_BACKUPS.md), external evidence checkpoints, retention/deletion policy and recovery on the intended protected storage. Bounded encrypted/signed backups, WAL-safe snapshots, inactive restore and owner enrollment are engineered; actual key custody, cold copies and recovery acceptance remain operational gates. |
 | P1 | Connect qualified browser, Flutter, API/database, security, accessibility and resilience collectors; do not advertise helper modules as complete adapters. |
 | P1 | Execute signed Android/iOS builds on dedicated devices and macOS hosts; validate callbacks, key rotation, recovery and worker/reviewer separation. |
-| P1 | Qualify HCIE end to end on real large repositories, including incremental invalidation, distributed workers and measured resource/capacity bounds. Existing local durable modules must be reused. |
+| P1 | Accept the intended HCIE private worker topology, quota volumes and analyzer manifest producer. Evidence for completed software and local qualification is in the [engineering register](ENGINEERING_COMPLETION_REGISTER.md). Physical procedures are tracked in the [deferred production acceptance register](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md). |
 | P1 | Qualify configured Identity account/session/recovery flows and signed native callbacks. The client embeds the pinned shared Identity package; CI builds web, Android debug, iOS simulator and Linux from disposable scaffolding. These checks are not signed store releases or physical-device acceptance. |
 | P1 | Execute AppForge's actual selected revision against mapped requirements; the existing checklist alone is not executed evidence. |
 | P1 | Qualify the intended hosted deployment, TLS boundary, monitoring, incident response, migration/rollback and dependency update process. |
@@ -86,7 +105,7 @@ HTTPS addresses registered for the product. These are public configuration;
 never embed service-role keys or confidential credentials. Invalid account
 configuration displays an unavailable screen, without falling back to a shared
 operator token. The shared Identity Flutter package is pinned to commit
-`2610270203499dc26e8fc14774681197489f0d0e`.
+`206d945c7661fbe1bfaf584b63ba89b3e8ce7a67`.
 
 Identity owns registration, email verification, sign-in, password recovery,
 TOTP verification and session rotation. The product clears its dashboard state

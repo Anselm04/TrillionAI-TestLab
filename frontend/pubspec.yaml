@@ -3,16 +3,17 @@ description: TrillionAI TestLab local testing dashboard
 publish_to: none
 version: 0.1.0+1
 environment:
-  sdk: '>=3.5.0 <4.0.0'
+  sdk: '>=3.9.0 <4.0.0'
+  flutter: '>=3.35.0'
 dependencies:
   flutter:
     sdk: flutter
   http: ^1.3.0
-  supabase_flutter: 2.15.4
+  supabase_flutter: 2.18.3
   trillionai_identity:
     git:
       url: https://github.com/Anselm04/TrillionAI-Identity.git
-      ref: 2610270203499dc26e8fc14774681197489f0d0e
+      ref: 206d945c7661fbe1bfaf584b63ba89b3e8ce7a67
       path: flutter
 dev_dependencies:
   flutter_test:

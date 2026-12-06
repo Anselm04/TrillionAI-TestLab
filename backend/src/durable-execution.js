@@ -7,7 +7,7 @@ const hash=x=>createHash('sha256').update(x).digest('hex');
 // A single trusted coordinator owns this database. Restart recovery is
 // explicit and must occur only after the previous coordinator has stopped.
 export class DurableExecution {
- #db; #profiles;
+ #db; #profiles; #active=new Map();
  constructor(path,{profiles}={}){
   if(typeof path!=='string'||!path||path===':memory:'||!Array.isArray(profiles)||!profiles.length||profiles.length>500)throw Error('Persistent database and registered profiles required');
   this.#profiles=new Map();
@@ -74,15 +74,32 @@ export class DurableExecution {
  }
  recoverInterrupted(){
   const result=JSON.stringify({reason:'INTERRUPTED_EXECUTION_REQUIRES_REVIEW'});
-  return Number(this.#db.prepare("UPDATE execution_runs SET state='BLOCKED',token=NULL,result=?,digest=? WHERE state='RUNNING'").run(result,hash(result)).changes);
+  const changed=Number(this.#db.prepare("UPDATE execution_runs SET state='BLOCKED',token=NULL,result=?,digest=? WHERE state='RUNNING'").run(result,hash(result)).changes);
+  for(const controller of this.#active.values())controller.abort();
+  return changed;
+ }
+ cancel(runId){
+  if(!valid(runId,id))throw Error('Invalid cancellation identity');
+  const queued=JSON.stringify({reason:'CANCELLED_BEFORE_EXECUTION',executionStarted:false});
+  if(this.#db.prepare("UPDATE execution_runs SET state='BLOCKED',token=NULL,result=?,digest=? WHERE id=? AND state='QUEUED'").run(queued,hash(queued),runId).changes===1)return {status:'CANCELLED_BEFORE_EXECUTION',runId};
+  const running=JSON.stringify({reason:'CANCEL_REQUESTED',executionStarted:true,terminationVerified:false});
+  if(this.#db.prepare("UPDATE execution_runs SET state='BLOCKED',token=NULL,result=?,digest=? WHERE id=? AND state='RUNNING'").run(running,hash(running),runId).changes===1){
+   this.#active.get(runId)?.abort();return {status:'CANCEL_REQUESTED',runId,terminationVerified:false};
+  }
+  return {status:this.get(runId)?'ALREADY_TERMINAL':'NOT_FOUND',runId};
  }
  async runNext({checkCapacity,signal,expectedRunId}={}){
   if(typeof checkCapacity!=='function'||(expectedRunId!==undefined&&!valid(expectedRunId,id)))throw Error('Capacity gate required');
+  if(this.#active.size)return {status:'IDLE_OR_BUSY'};
   if(signal?.aborted||await checkCapacity()!==true||signal?.aborted)return {status:'PAUSED'};
+  if(this.#active.size)return {status:'IDLE_OR_BUSY'};
   const token=randomUUID();
   const row=this.#db.prepare("UPDATE execution_runs SET state='RUNNING',token=? WHERE id=(SELECT id FROM execution_runs WHERE state='QUEUED' AND (? IS NULL OR id=?) ORDER BY created,id LIMIT 1) AND NOT EXISTS(SELECT 1 FROM execution_runs WHERE state='RUNNING') RETURNING id,profile,definition,revision").get(token,expectedRunId??null,expectedRunId??null);
   if(!row)return {status:'IDLE_OR_BUSY'};
+  const controller=new AbortController();this.#active.set(row.id,controller);
+  signal=signal?AbortSignal.any([signal,controller.signal]):controller.signal;
   const context={runId:row.id,profileId:row.profile,definitionSha256:row.definition,revisionSha256:row.revision};
+  try{
   let state='BLOCKED',body={reason:'EXECUTION_OR_VERIFICATION_FAILED'};
   try{
    const p=this.#profiles.get(row.profile);
@@ -92,12 +109,14 @@ export class DurableExecution {
    const encoded=JSON.stringify(observation);
    if(Buffer.byteLength(encoded)>262144)throw Error('Evidence summary too large');
    const canonical=JSON.parse(encoded);
-   if(await p.verify(structuredClone(canonical),structuredClone(context))!==true||signal?.aborted)throw Error('Unverified');
+   if(await p.verify(structuredClone(canonical),structuredClone(context),signal)!==true||signal?.aborted)throw Error('Unverified');
    state='VERIFIED';body={observation:canonical};
   }catch{}
   const result=JSON.stringify(body);
   const updated=this.#db.prepare("UPDATE execution_runs SET state=?,result=?,digest=?,token=NULL WHERE id=? AND state='RUNNING' AND token=?").run(state,result,hash(result),row.id,token);
   return updated.changes===1?this.get(row.id):{status:'STALE_EXECUTION'};
+  }finally{this.#active.delete(row.id);}
  }
- close(){this.#db.close();}
+ close(){if(this.#active.size)throw Error('Cancel and await active execution before closing');this.#db.close();}
 }
+

@@ -1,0 +1,51 @@
+# TestLab deferred production acceptance register
+
+Each entry remains pending until it is executed and recorded on the approved final ecosystem topology. Local hosts, containers and simulations are engineering evidence. Use isolated acceptance inputs, preserve logs and restrict access to the approved operator and verifier.
+
+## TL-S3-NET — private distributed worker topology
+
+| Field | Record |
+|---|---|
+| Completed engineering | Durable fenced queue, per-worker credentials, bounded service, private SSH forwarding contract, result receipts and retry across coordinator restart. |
+| Existing evidence | [PR #129](https://github.com/Anselm04/TrillionAI-TestLab/pull/129) contains loopback multi-process TypeScript qualification, pinned SSH forward on a lab host, and the network-loss regression. |
+| Outstanding physical verification | Worker and coordinator separation on the intended private topology, verified host identity, account separation, clock synchronization and network policy. |
+| Required infrastructure | Approved coordinator and at least two separate worker hosts, dedicated OS identities, pinned SSH host key, restricted forwards, protected test credentials, and a separate reviewing identity. |
+| Reproducible procedure | Configure the listener and forwards as documented in [distributed worker operation](HCIE_DISTRIBUTED_RUN.md). Pin an operator-approved source tree and policy. Record worker host identities separately, drive the coordinator and worker clients, then break one approved forward during analysis and stop and reopen the coordinator during a lease. Repeat a previously committed submission from the assigned identity and compare the reduced report with an uninterrupted run. Test access over the forwarded route from an unauthorized identity using a fixture credential. |
+| Expected results | Both authorized hosts contribute reviewed evidence. The lease is recovered or becomes explicitly incomplete within the retry budget. The exact committed submission receives its original acknowledgement. Unauthorized traffic receives no source or review access. The evidence remains tied to the original revision. |
+| Failure and remediation | Keep worker admission disabled on that topology. Capture the host identities, port bindings, SSH and queue evidence, and review state. Correct routing, keys, time or account isolation. Re-run the entire procedure and record the new observations. |
+
+## TL-S3-VOL — physical storage and fleet reservations
+
+| Field | Record |
+|---|---|
+| Completed engineering | Dedicated Linux volume validation, tenant ownership marker, physical capacity reservations, fail-closed free-space checks and a single evidence layout with SQLite sidecars inside the hard limit. |
+| Existing evidence | [PR #129](https://github.com/Anselm04/TrillionAI-TestLab/pull/129) includes the isolated 8 MiB Docker filesystem fixture, actual kernel `ENOSPC`, pause, recovery and durable tenant/fleet ledger tests. |
+| Outstanding physical verification | Actual intended kernel and filesystem behavior, mount identity after recovery, backup and retention placement, and evidence recovery under quota pressure. |
+| Required infrastructure | Dedicated acceptance volumes matching the intended storage implementation, isolated disposable copies, approved run and fleet limits, and protected backup storage. |
+| Reproducible procedure | Provision a disposable 8 MiB mount with the same enforcement mechanism as the intended volumes and run `TESTLAB_HCIE_VOLUME=/absolute/test-mount node --test backend/test/hcie-evidence-volume.test.js`. Then provision two disposable tenant quota allocations at representative sizes. Create quota-bound runs and compare capacity reservations to the configured limits. Interrupt one run, reopen it with the same settings, and check that fills exercise only the disposable volume. Verify journals, source, report and reduction evidence remain within the intended mount. |
+| Expected results | The kernel rejects excess writes, the coordinator pauses at its reserve, and resumption preserves the checkpoints. A replaced or oversized mount and a second tenant on an owned volume are refused. Tenant and fleet reservations survive interruption. |
+| Failure and remediation | Suspend admissions to the affected storage. Preserve the ledger and last intact evidence. Repair the mount, placement or reservation configuration, then restore with the documented protected backup procedure if required. Recheck kernel enforcement and the complete recovery path before authorizing use. |
+
+## TL-S3-DEP — production analyzer dependency evidence
+
+| Field | Record |
+|---|---|
+| Completed engineering | Canonical dependency graph signatures with enrolled Ed25519 producer and approved analyzer fingerprint, tenant/revision/inventory/policy binding, transitive invalidation and fresh review of reused observations. |
+| Existing evidence | [PR #129](https://github.com/Anselm04/TrillionAI-TestLab/pull/129) records signed-graph regression tests and the two-revision TypeScript pilot under a byte-count and hash analyzer policy. |
+| Outstanding physical verification | The approved analyzer and manifest producer are independently validated together on representative inputs, including language resolution, runtime configuration, external inputs and signer custody. |
+| Required infrastructure | Approved analyzer and manifest producer binaries, enrolled signer and protected key custody, isolated comparison runner, policy-pinned snapshots and an independent reviewer. |
+| Reproducible procedure | Follow [incremental analysis](HCIE_DISTRIBUTED_RUN.md). Use independently enumerated test inputs with changed direct and transitive dependencies, removed files, changed resolution/configuration inputs and unresolved external imports. Compare every eligible reused observation with an independent full rerun. Reject a wrong signer, tampered graph, wrong revision and wrong analyzer. Repeat after a coordinator restart. |
+| Expected results | Reused outcomes agree with full reanalysis. Changed and unresolved inputs are rerun. Signature or scope mismatch prevents reuse admission. Reused records retain current review and baseline provenance. |
+| Failure and remediation | Disable incremental reuse for the affected analyzer policy. Preserve the signed graph and comparisons. Fix graph completeness, pin the corrected producer and policy, and re-run the fixture set and independent comparison. |
+
+## TL-PA-RUNTIME — portable engineering-agent runtime qualification
+
+| Field | Record |
+|---|---|
+| Completed engineering | TestLab scope-bound qualification plan, independently signed immutable observation verification, and reporting for tenant access, provider authorization, budget, checkpoint replay, cancellation, admission, reproducibility and evidence integrity. |
+| Existing evidence | [PR #119](https://github.com/Anselm04/TrillionAI-TestLab/pull/119) covers the offline evidence adapter using controlled positive and negative observations. |
+| Outstanding physical verification | Qualification of the actual authorized ecosystem coordinator and its approved provider and workload paths. |
+| Required infrastructure | Pinned integrated ecosystem build, isolated TestLab observation environment, two synthetic tenants, approved simulated provider accounts, protected artifact storage and separately enrolled observer and reviewer identities. |
+| Reproducible procedure | Create the [qualification plan](PORTABLE_AGENT_QUALIFICATION.md) for an immutable runtime revision and fresh qualification identifier. Observe authorized and denied tenant and provider flows, inject a zero-budget fixture, replay a checkpoint and attempt handoff on a stale revision. Cancel a running benign fixture, verify that an unapproved fixture remains unexecuted, compare two independent rebuild observations, and tamper with a disposable artifact copy. Retain and independently attest each scenario artifact. Submit them to the TestLab qualification adapter. |
+| Expected results | Sufficient evidence gives separate verdicts for all eight cases. Unavailable observations stay untested, verified violations fail, and unauthorized, stale or tampered evidence cannot pass. |
+| Failure and remediation | Pause qualification for the affected runtime revision. Retain the signed facts, qualification scope and artifact hashes. Return the finding to the owning ecosystem component, re-pin its corrected revision and re-run the affected cases and their integration suite. |

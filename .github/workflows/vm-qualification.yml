@@ -1,0 +1,46 @@
+name: testlab-vm-qualification
+on:
+  pull_request:
+    paths: ['vm/**', 'scripts/build-node-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
+  push:
+    branches: [main]
+    paths: ['vm/**', 'scripts/build-node-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
+permissions:
+  contents: read
+concurrency:
+  group: testlab-vm-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolated-node-execution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install free VM qualification tools
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 genisoimage cpio
+      - name: Build pinned local guest files from reviewed source
+        run: |
+          bash scripts/build-node-guest.sh "$RUNNER_TEMP/testlab-guest"
+          echo "TESTLAB_VM_KERNEL=$RUNNER_TEMP/testlab-guest/vmlinuz" >> "$GITHUB_ENV"
+          echo "TESTLAB_VM_INITRD=$RUNNER_TEMP/testlab-guest/initrd.gz" >> "$GITHUB_ENV"
+          echo "TESTLAB_VM_KERNEL_SHA256=$(sha256sum "$RUNNER_TEMP/testlab-guest/vmlinuz" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "TESTLAB_VM_INITRD_SHA256=$(sha256sum "$RUNNER_TEMP/testlab-guest/initrd.gz" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+      - name: Execute pass, fail, timeout, overflow, cancellation and isolation fixtures in real VMs
+        run: node backend/test/vm-node-e2e.mjs
+      - name: Qualify verified customer submission worker and independent review in real VMs
+        run: node backend/test/submission-vm-e2e.mjs
+      - name: Execute Identity API, durable jobs, independent reviewer VMs and tenant ownership through actual HTTP
+        run: cd backend && TESTLAB_IDENTITY_VM_E2E=1 node --test test/api-identity-integration.test.js
+      - name: Qualify dedicated controller worker and reviewer OS identities
+        run: |
+          sudo install -d -m 0755 /tmp/testlab-separated-${GITHUB_RUN_ID}
+          stage=/tmp/testlab-separated-${GITHUB_RUN_ID}
+          sudo cp -R backend "$stage/backend"
+          sudo chmod -R a+rX "$stage/backend"
+          sudo install -m 0444 "$TESTLAB_VM_KERNEL" "$stage/vmlinuz"
+          sudo install -m 0444 "$TESTLAB_VM_INITRD" "$stage/initrd.gz"
+          cd "$stage/backend"
+          sudo env PATH="$PATH" TESTLAB_IDENTITY_VM_E2E=1 TESTLAB_SEPARATED_VM_E2E=1 TESTLAB_VM_KERNEL="$stage/vmlinuz" TESTLAB_VM_INITRD="$stage/initrd.gz" TESTLAB_VM_KERNEL_SHA256="$TESTLAB_VM_KERNEL_SHA256" TESTLAB_VM_INITRD_SHA256="$TESTLAB_VM_INITRD_SHA256" "$(command -v node)" --test test/api-identity-integration.test.js

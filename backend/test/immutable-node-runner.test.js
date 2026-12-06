@@ -46,3 +46,10 @@ test('snapshot storage cannot be inside a submitted tree',async t=>{
  const f=await fixture(t);
  await assert.rejects(executeImmutableNodeRun({...f,snapshotRoot:join(f.source,'snapshots'),runner:()=>assert.fail('must not execute')}),/Separate private/);
 });
+
+test('capacity refusal during capture preserves the source and never dispatches',async t=>{
+ const f=await fixture(t);
+ await assert.rejects(executeImmutableNodeRun({...f,checkCapacity:async()=>false,runner:()=>assert.fail('must not execute')}),/SOURCE_CAPTURE_PAUSED/);
+ assert.equal(await readFile(join(f.source,'test.js'),'utf8'),'original');
+ assert.deepEqual(await readdir(f.snapshotRoot),[]);
+});

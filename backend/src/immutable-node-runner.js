@@ -17,8 +17,8 @@ export function sourceManifestDigest(entries){
 }
 // Trusted operator-prepared projects only. This establishes immutable input
 // identity; it does not upgrade Docker to isolation for hostile submissions.
-export async function executeImmutableNodeRun({workspaceRoot,reportRoot,snapshotRoot,project,revisionSha256,image,runner,limits={}}={}){
- if(!sha.test(revisionSha256??'')||!pinnedImage.test(image??'')||typeof snapshotRoot!=='string'||!isAbsolute(snapshotRoot))throw Error('Pinned revision, image and private snapshot root required');
+export async function withImmutableSource({workspaceRoot,snapshotRoot,project,revisionSha256,limits={},checkCapacity=async()=>true}={},use){
+ if(!sha.test(revisionSha256??'')||typeof snapshotRoot!=='string'||!isAbsolute(snapshotRoot)||typeof use!=='function')throw Error('Pinned revision and private snapshot root required');
  const source=await resolveProject(workspaceRoot,project),root=resolve(snapshotRoot);
  await mkdir(root,{recursive:true,mode:0o700});
  const stat=await lstat(root);
@@ -29,22 +29,29 @@ export async function executeImmutableNodeRun({workspaceRoot,reportRoot,snapshot
  await mkdir(work,{recursive:true,mode:0o700});
  const store=new HcieSourceStore(objects),entries=[],directories=new Set([work]);
  try{
-  for await(const entry of snapshotSource({...limits,sourceRoot:source,store})){
+  for await(const entry of snapshotSource({maxTotalBytes:256*1024*1024,...limits,sourceRoot:source,store,checkCaptureCapacity:checkCapacity})){
    if(entry.status!=='INDEXED')throw Error('Complete source snapshot required');
    entries.push(entry);
    const dest=join(work,entry.path);
    await mkdir(dirname(dest),{recursive:true,mode:0o700});
    await copyFile(join(objects,entry.sha256),dest);
-   await chmod(dest,0o400);
+   // The private snapshot parent remains 0700 on the host. Within the
+   // read-only bind mount, Docker's unprivileged UID must be able to read.
+   await chmod(dest,0o444);
    let dir=dirname(dest);while(dir!==temp){directories.add(dir);if(dir===work)break;dir=dirname(dir);}
   }
   const actual=sourceManifestDigest(entries);
   if(actual!==revisionSha256)throw Error('Submitted revision does not match the approved manifest');
-  for(const dir of directories)await chmod(dir,0o500);
-  return await executeRun({workspaceRoot:temp,reportRoot,project:'source',displayProject:project,image,runner,
+  for(const dir of directories)await chmod(dir,0o555);
+  if(await checkCapacity()!==true)throw Error('Source execution resource budget unavailable');
+  return await use({workspaceRoot:temp,sourcePath:work,entries:structuredClone(entries),
    sourceRevision:{status:'SNAPSHOT_VERIFIED',sha:actual,algorithm:'sha256',manifestVersion:1,fileCount:entries.length,bytes:entries.reduce((n,e)=>n+e.bytes,0)}});
  }finally{
   for(const dir of directories)await chmod(dir,0o700).catch(()=>{});
   await rm(temp,{recursive:true,force:true});
  }
+}
+export async function executeImmutableNodeRun(options={}){
+ if(!pinnedImage.test(options.image??''))throw Error('Pinned revision, image and private snapshot root required');
+ return withImmutableSource(options,({workspaceRoot,sourceRevision})=>executeRun({workspaceRoot,reportRoot:options.reportRoot,project:'source',displayProject:options.project,image:options.image,runner:options.runner,sourceRevision}));
 }

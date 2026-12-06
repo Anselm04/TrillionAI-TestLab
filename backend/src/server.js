@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { resolve } from 'node:path';
+import {mkdir} from 'node:fs/promises';
 import { executeRun, readStoredReport } from './core.js';
 import { compareRunReports } from './report-comparison.js';
 import { catalogCapabilities } from './capability-registry.js';
@@ -14,6 +15,17 @@ import {createApiAccess,requirePermission,AccessError} from './api-access.js';
 import {ApiResources} from './api-resources.js';
 import {readJsonBody} from './http-boundary.js';
 import {executeImmutableNodeRun} from './immutable-node-runner.js';
+import {executeBudgetedRun} from './budgeted-run.js';
+import {inspectHostCapacity} from './host-resource-gate.js';
+import {executeVmNodeRun,nodeGuestArguments,guestFileDigest} from './vm-node-runner.js';
+import {DurableExecution} from './durable-execution.js';
+import {createNodeProfileRuntime} from './node-profile-runtime.js';
+import {createExecutionApi} from './execution-api.js';
+import {createNodeReviewClient} from './node-review-transport.js';
+import {createNodeWorkerClient} from './node-worker-transport.js';
+import {readProtectedConfig,requireProtectedDatabase} from './protected-config.js';
+import {loadServiceKey} from './service-keys.js';
+import {requireSeparatedServiceIdentity} from './service-identity.js';
 
 const host = process.env.TESTLAB_HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
@@ -25,10 +37,23 @@ const access=createApiAccess({mode:process.env.TESTLAB_AUTH_MODE||'local',localT
  grants:JSON.parse(process.env.TESTLAB_ACCESS_GRANTS||'[]')});
 if(access.mode==='identity'&&!process.env.TESTLAB_API_DB)throw Error('Identity mode requires a persistent ownership and admission database');
 const resources=process.env.TESTLAB_API_DB?new ApiResources(resolve(process.env.TESTLAB_API_DB)):null;
+if(access.mode==='identity'){
+ await mkdir(reportRoot,{recursive:true,mode:0o700});
+ if(process.env.TESTLAB_SNAPSHOT_ROOT)await mkdir(resolve(process.env.TESTLAB_SNAPSHOT_ROOT),{recursive:true,mode:0o700});
+}
 const trustedProjects=new Map();
 for(const p of JSON.parse(process.env.TESTLAB_TRUSTED_PROJECTS||'[]')){
- if(!p||typeof p.project!=='string'||trustedProjects.has(p.project)||!(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/).test(p.project)||!(/^[a-f0-9]{64}$/).test(p.revisionSha256??'')||!(/^[a-zA-Z0-9][a-zA-Z0-9./:_-]{0,200}@sha256:[a-f0-9]{64}$/).test(p.image??''))throw Error('Invalid trusted project profile');
- trustedProjects.set(p.project,Object.freeze({...p}));
+ const engine=p?.engine??'docker-node';
+ if(!p||typeof p.project!=='string'||trustedProjects.has(p.project)||!(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/).test(p.project)||!(/^[a-f0-9]{64}$/).test(p.revisionSha256??'')||!['docker-node','qemu-node'].includes(engine)||(engine==='docker-node'&&!(/^[a-zA-Z0-9][a-zA-Z0-9./:_-]{0,200}@sha256:[a-f0-9]{64}$/).test(p.image??'')))throw Error('Invalid trusted project profile');
+ trustedProjects.set(p.project,Object.freeze({...p,engine}));
+}
+const vmPolicy={kernel:process.env.TESTLAB_VM_KERNEL,initrd:process.env.TESTLAB_VM_INITRD,
+ kernelSha256:process.env.TESTLAB_VM_KERNEL_SHA256,initrdSha256:process.env.TESTLAB_VM_INITRD_SHA256,
+ acceleration:process.env.TESTLAB_VM_ACCELERATION||'tcg',testTimeoutMs:Number(process.env.TESTLAB_VM_TEST_TIMEOUT_MS||30000)};
+if([...trustedProjects.values()].some(p=>p.engine==='qemu-node')){
+ if(!process.env.TESTLAB_SNAPSHOT_ROOT)throw Error('VM profiles require a private snapshot root');
+ nodeGuestArguments({...vmPolicy,payload:'/operator-policy-validation.iso',challenge:'a'.repeat(64),revisionSha256:'b'.repeat(64)});
+ if(await guestFileDigest(vmPolicy.kernel,{maxBytes:32*1024*1024})!==vmPolicy.kernelSha256||await guestFileDigest(vmPolicy.initrd)!==vmPolicy.initrdSha256)throw Error('Pinned VM configuration mismatch');
 }
 const approvedDevices=(process.env.TESTLAB_DEVICE_ALLOWLIST||'').split(',').map(x=>x.trim()).filter(Boolean);
 const farmEnabled=approvedDevices.length>0&&!!process.env.TESTLAB_DEVICE_DB;
@@ -42,6 +67,39 @@ if(jobs){
 }
 const testkube = process.env.TESTLAB_TESTKUBE_ORIGIN ? createTestkubeClient({origin:process.env.TESTLAB_TESTKUBE_ORIGIN,approvedTests:(process.env.TESTLAB_TESTKUBE_TESTS||'').split(',').map(x=>x.trim()).filter(Boolean)}) : null;
 let active = false;
+let executionApi=null,executionJournal=null,isolatedWorkerMode=false;
+if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
+ process.umask(0o077);
+ if(!resources)throw Error('Durable node execution requires persistent API resources');
+ const config=await readProtectedConfig(process.env.TESTLAB_NODE_EXECUTION_CONFIG);
+ if(!Array.isArray(config.profiles)||!config.profiles.length||typeof config.database!=='string'||resolve(config.database)!==config.database)throw Error('Registered node profiles and journal required');
+ await requireProtectedDatabase(config.database,workspaceRoot);
+ const remote=['workerPort','workerToken','workerPublicKey','workerUid','controllerUid','reviewerUid'].some(k=>Object.hasOwn(config,k));
+ if(remote){
+  requireSeparatedServiceIdentity(config,'controller');
+  isolatedWorkerMode=true;
+  if(Object.hasOwn(config,'workerPrivateKey')||config.workerToken===config.controllerToken)
+   throw Error('Exclusive remote worker identity and credentials required');
+ }
+ // Customer-submission profiles may only execute under dedicated worker
+ // identities. Local development profiles cannot authorize hostile intake.
+ if(config.profiles.some(p=>typeof p?.id==='string'&&p.id.startsWith('submission-'))&&!remote)
+  throw Error('Customer submission profiles require separated remote workers');
+ const workerOptions=remote?{
+  workerPublicKey:await loadServiceKey(config.workerPublicKey),
+  dispatchWorker:createNodeWorkerClient({port:config.workerPort,token:config.workerToken})
+ }:{workerPrivateKey:await loadServiceKey(config.workerPrivateKey,{privateKey:true})};
+ const checkCapacity=async()=>{
+  if(active)return false;
+  for(const path of [workspaceRoot,reportRoot,config.snapshotRoot,config.bundleRoot])if(!(await inspectHostCapacity({path,minFreeMiB:2048,minDiskMiB:3072})).ready)return false;
+  return true;
+ };
+ const runtime=await createNodeProfileRuntime({profiles:config.profiles,workspaceRoot,reportRoot,snapshotRoot:config.snapshotRoot,bundleRoot:config.bundleRoot,
+  ...workerOptions,reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey),
+  review:createNodeReviewClient({port:config.reviewerPort,token:config.controllerToken}),checkCapacity});
+ executionJournal=new DurableExecution(config.database,{profiles:runtime.profiles});
+ executionApi=createExecutionApi({journal:executionJournal,runtime,resources,profiles:config.profiles,checkCapacity});
+}
 // Bound admitted HTTP requests while serializing engine submission calls.
 // Kubernetes workloads can execute concurrently after submission returns.
 let testkubeAdmitted = 0;
@@ -61,6 +119,20 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   }
   if (req.url === '/qualification/templates/appforge' && req.method === 'GET') {
     return send(res,200,appForgeQualificationTemplate());
+  }
+  if(req.url==='/execution-jobs'&&req.method==='POST'){
+   requirePermission(principal,'runs:submit');
+   if(!executionApi)return send(res,503,{error:'DURABLE_EXECUTION_NOT_CONFIGURED'});
+   const body=await readJsonBody(req);
+   if(Object.keys(body).length!==1||typeof body.project!=='string')throw new AccessError(400,'PROJECT_REQUIRED');
+   return send(res,202,await executionApi.submit(principal,body.project));
+  }
+  const executionMatch=/^\/execution-jobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/cancel)?$/.exec(req.url||'');
+  if(executionMatch&&((req.method==='GET'&&!executionMatch[2])||(req.method==='POST'&&executionMatch[2]))){
+   requirePermission(principal,executionMatch[2]?'runs:submit':'runs:read');
+   if(!executionApi)return send(res,503,{error:'DURABLE_EXECUTION_NOT_CONFIGURED'});
+   const result=executionMatch[2]?executionApi.cancel(principal,executionMatch[1]):await executionApi.get(principal,executionMatch[1]);
+   return send(res,result?200:404,result??{error:'NOT_FOUND'});
   }
   if (req.url === '/device-farm' && req.method === 'GET') {
     requirePermission(principal,'farm:read');
@@ -112,7 +184,9 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   }
   if (req.url === '/runs' && req.method === 'POST') {
     requirePermission(principal,'runs:submit');
-    if (active) return send(res, 429, { error: 'Runner busy; concurrency is limited to one' });
+    if(isolatedWorkerMode)return send(res,403,{error:'ISOLATED_EXECUTION_JOB_REQUIRED'});
+    if(executionApi?.paused)return send(res,503,{error:'EXECUTION_RECONCILIATION_REQUIRED'});
+    if (active||executionApi?.busy) return send(res, 429, { error: 'Runner busy; concurrency is limited to one' });
     active = true;
     try {
       const body=await readJsonBody(req);
@@ -120,10 +194,19 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
       requirePermission(principal,'runs:submit',body.project);
       const profile=trustedProjects.get(body.project);
       if(!principal.local&&(!profile||!process.env.TESTLAB_SNAPSHOT_ROOT))throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
-      const report=profile?await executeImmutableNodeRun({workspaceRoot,reportRoot,project:body.project,
-       snapshotRoot:process.env.TESTLAB_SNAPSHOT_ROOT,revisionSha256:profile.revisionSha256,image:profile.image})
-       :await executeRun({workspaceRoot,reportRoot,project:body.project});
-      resources?.bind('run',report.id,principal.tenantId);
+      const checkCapacity=async()=>{
+       const paths=[workspaceRoot,reportRoot,process.env.TESTLAB_SNAPSHOT_ROOT].filter(Boolean);
+       for(const path of paths)if(!(await inspectHostCapacity({path:resolve(path),...(profile?.engine==='qemu-node'?{minFreeMiB:2048,minDiskMiB:3072}:{})})).ready)return false;
+       return true;
+      };
+      const execute=()=>profile?.engine==='qemu-node'?executeVmNodeRun({...vmPolicy,workspaceRoot,reportRoot,project:body.project,
+       snapshotRoot:process.env.TESTLAB_SNAPSHOT_ROOT,revisionSha256:profile.revisionSha256,checkCapacity})
+       :profile?executeImmutableNodeRun({workspaceRoot,reportRoot,project:body.project,
+       snapshotRoot:process.env.TESTLAB_SNAPSHOT_ROOT,revisionSha256:profile.revisionSha256,image:profile.image,
+       ...(!principal.local?{checkCapacity}:{})})
+       :executeRun({workspaceRoot,reportRoot,project:body.project});
+      const report=principal.local?await execute():await executeBudgetedRun({tenantId:principal.tenantId,resources,checkCapacity,execute});
+      if(principal.local)resources?.bind('run',report.id,principal.tenantId);
       return send(res, 200, report);
     } catch (err) { if(err instanceof AccessError)throw err;return send(res,400,{error:'RUN_REJECTED'}); }
     finally { active = false; }
@@ -150,11 +233,20 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   }
   return send(res, 404, { error: 'Not found' });
  }catch(e){
-  if(e instanceof AccessError){if(e.status===429)res.setHeader('retry-after','60');return send(res,e.status,{error:e.code});}
+  if(e instanceof AccessError){
+   if(e.code==='REQUEST_LIMIT')res.setHeader('retry-after','60');
+   if(e.code==='RUN_BUDGET')res.setHeader('retry-after',String(Math.ceil((86400000-Date.now()%86400000)/1000)));
+   return send(res,e.status,{error:e.code});
+  }
   return send(res,503,{error:'API_UNAVAILABLE'});
  }finally{admitted--;}
 });
 server.maxConnections=64;
 server.keepAliveTimeout=5000;
 server.listen(port, host, () => console.log('TestLab local API listening on http://' + host + ':' + server.address().port));
+if(executionApi){
+ executionApi.wake();const timer=setInterval(()=>executionApi.wake(),5000);timer.unref();
+ const stop=()=>{clearInterval(timer);server.close();executionApi.stop().then(()=>{executionJournal.close();resources.close();}).catch(()=>{process.exitCode=1;});};
+ process.once('SIGINT',stop);process.once('SIGTERM',stop);
+}
 
