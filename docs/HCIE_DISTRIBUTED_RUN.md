@@ -21,6 +21,14 @@ ssh -N -T -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes \
 
 Invoke `runHcieRemoteWorkerOnce` with the local forwarded origin, the approved worker identity and secret, the pinned revision and policy digests, and a read-only analyzer. The worker verifies the descriptor and chunk digest. The coordinator rereads the immutable source independently before reviewing the observation. A rejected observation becomes incomplete. A stale lease cannot complete a task. Interrupted workers can be replaced after lease expiry without resetting the durable attempt count. Keep analyzer workloads within the lease deadline and enforce sandboxing and model budgets at the analyzer boundary.
 
+## Incremental analysis
+
+An operator can supply `incremental` to `createHcieDistributedRun` for a policy whose observations remain valid across revisions when all analysis inputs are unchanged. Its `baseline` contains the previous run's `runId`, `maxTasks`, completed `report`, sealed `inventory`, `chunks`, `queue`, and `dependencies`. Supply the current revision's dependency manifest as `incremental.dependencies`. Use a completed baseline from the same tenant and analysis policy.
+
+Each dependency manifest contains `{path, dependencies}` rows for that snapshot. The trusted manifest producer includes every direct input to the policy for each eligible path, including configuration and resolution inputs. An explicit empty list declares that a file has no dependencies. Omit the row when inputs are dynamic, external or unknown. A missing row anywhere in the transitive closure, a missing file, a changed edge or file fingerprint, or a closure over 4,096 files sends the task through the normal worker flow.
+
+The coordinator pins both dependency manifests and the baseline in its durable run binding. During the checkpointed reuse phase, it offers the prior observation to the current reviewer with independently read current bytes. Rejection returns the task to normal analysis. An accepted reuse keeps current-revision review evidence and a link to the baseline run, task and observation digest. Reports record the reused task count. Keep the baseline evidence for as long as those links need to resolve.
+
 ## Qualification
 
 The standard backend suite covers remote worker submission, retry after restart, tenant scope, storage admission and unchanged local operation. To qualify a pinned, operator-approved source tree, use a clean evidence directory outside the source and supply an independently recorded SHA-256 for the input revision.
@@ -30,4 +38,4 @@ node backend/test/hcie-repository-qualification.mjs \
   /absolute/source /absolute/new-evidence-directory "$REVISION_SHA256" 419430400
 ```
 
-The qualification runs eight separate loopback worker processes and compares source accounting against an independently derived inventory. It records bytes, file and chunk counts, reviewer-backed map coverage, coordinator memory and elapsed time. It exercises source reads and evidence reduction without executing the submitted application. Physical host separation, private tunnel access, production quota enforcement and incremental reanalysis require their own direct acceptance evidence.
+The qualification runs eight separate loopback worker processes and compares source accounting against an independently derived inventory. It records bytes, file and chunk counts, reviewer-backed map coverage, coordinator memory and elapsed time. It exercises source reads and evidence reduction without executing the submitted application. The backend regression suite also runs two revisions to check dependency invalidation, review refusal and reuse checkpoint recovery. Qualify the intended dependency manifest producer, physical host separation, private tunnel access and production quota enforcement on the deployment topology.

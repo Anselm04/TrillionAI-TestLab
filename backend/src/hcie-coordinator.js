@@ -12,7 +12,7 @@ export class HcieCoordinator {
  #db;#options;#binding;#busy=false;#supervisorLock;
  constructor(path,options={}){
   const {revisionSha256,policySha256,expectedInventoryDigest,expectedFileCount,maxChunkBytes=16384,maxChunks=100000,maxTasks=1000000,reductionPath,fanout=32}=options;
-  const {workerMode = 'local', tenantId, runId, maxSourceBytes} = options;
+  const {workerMode = 'local', tenantId, runId, maxSourceBytes, incrementalSha256} = options;
   if(typeof path!=='string'||!path||path===':memory:'||typeof reductionPath!=='string'||!reductionPath||reductionPath===':memory:'||path===reductionPath||![revisionSha256,policySha256,expectedInventoryDigest].every(valid)||!integer(expectedFileCount,1,10000000)||!integer(maxChunkBytes,1,65536)||!integer(maxChunks,1,1000000)||!integer(maxTasks,1,10000000)||!integer(fanout,2,128))throw Error('Invalid coordinator policy');
   this.#binding={revisionSha256,policySha256,expectedInventoryDigest,expectedFileCount,maxChunkBytes,maxChunks,maxTasks,reductionPath,fanout};
   if (!['local', 'remote'].includes(workerMode) || (workerMode === 'remote' &&
@@ -20,6 +20,10 @@ export class HcieCoordinator {
        typeof runId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(runId) ||
        !integer(maxSourceBytes, 1, Number.MAX_SAFE_INTEGER)))) throw Error('Invalid remote coordinator policy');
   if (workerMode === 'remote') Object.assign(this.#binding, {workerMode, tenantId, runId, maxSourceBytes});
+  if (incrementalSha256 !== undefined) {
+   if (workerMode !== 'remote' || !valid(incrementalSha256)) throw Error('Invalid incremental coordinator policy');
+   this.#binding.incrementalSha256 = incrementalSha256;
+  }
   this.#options={...options,...this.#binding};
   this.#db=new DatabaseSync(path);
   try{
@@ -44,9 +48,11 @@ export class HcieCoordinator {
  #advance(phase,cursor='',ordinal=-1){this.#db.prepare('UPDATE coordinator SET phase=?,cursor=?,ordinal=? WHERE id=1').run(phase,cursor,ordinal);}
  #finish(report){this.#db.prepare("UPDATE coordinator SET phase='DONE',report=? WHERE id=1").run(JSON.stringify(report));return report;}
  status(){const s=this.#state();return {phase:s.phase,cursor:s.cursor,ordinal:s.ordinal,report:s.report?JSON.parse(s.report):null};}
- async step({inventory,store,chunks,queue,analyze,review,checkCapacity,signal,leaseMs=30000}={}){
+ async step({inventory,store,chunks,queue,analyze,review,incremental,checkCapacity,signal,leaseMs=30000}={}){
   if(this.#busy)throw Error('Coordinator busy');
   const remote = this.#binding.workerMode === 'remote';
+  if (this.#binding.incrementalSha256 !== incremental?.digest ||
+      (incremental && typeof incremental.apply !== 'function')) throw Error('Incremental coordinator policy mismatch');
   if(typeof inventory?.page!=='function'||typeof store?.root!=='function'||typeof chunks?.index!=='function'||typeof chunks?.page!=='function'||!['enqueue','page','claim','complete'].every(k=>typeof queue?.[k]==='function')||typeof checkCapacity!=='function')throw Error('Invalid coordinator dependencies');
   if (remote) {
    if (typeof inventory.seal !== 'function' || typeof queue.reapExpired !== 'function') throw Error('Invalid remote coordinator dependencies');
@@ -84,13 +90,28 @@ export class HcieCoordinator {
    if(s.phase==='SCHEDULE'){
     // Cursor is the last completed file; ordinal tracks the next file's chunks.
     const p=inventory.page({after:s.cursor,limit:1}),entry=p.entries[0];
-    if(!entry){this.#advance('ANALYZE');return {status:'PROGRESS',phase:'ANALYZE'};}
+    if(!entry){
+     const phase = incremental ? 'REUSE' : 'ANALYZE';
+     this.#advance(phase, '', incremental ? 0 : -1);
+     return {status:'PROGRESS',phase};
+    }
     if(entry.status!=='INDEXED'){this.#advance('SCHEDULE',entry.path);return {status:'PROGRESS',phase:'SCHEDULE'};}
     const cp=chunks.page({path:entry.path,after:s.ordinal,limit:128});
     const en=queue.enqueue({chunks,path:entry.path,expectedManifestSha256:cp.manifestSha256,after:s.ordinal,limit:128});
     if(en.nextCursor!==cp.nextCursor||en.hasMore!==cp.hasMore)throw Error('Scheduling checkpoint mismatch');
     if(en.hasMore)this.#advance('SCHEDULE',s.cursor,en.nextCursor);else this.#advance('SCHEDULE',entry.path);
     return {status:'PROGRESS',phase:'SCHEDULE'};
+   }
+   if (s.phase === 'REUSE') {
+    const {entries: [task]} = queue.page({after: s.ordinal, limit: 1});
+    if (!task) {
+     this.#advance('ANALYZE');
+     return {status:'PROGRESS',phase:'ANALYZE'};
+    }
+    if (task.state === 'QUEUED' && task.attempt === 0) await incremental.apply(task, signal);
+    if (signal?.aborted) return {status:'PAUSED',phase:'REUSE'};
+    this.#advance('REUSE', task.path, task.cursor);
+    return {status:'PROGRESS',phase:'REUSE'};
    }
    if(s.phase==='ANALYZE'){
     if (remote) {
@@ -109,7 +130,8 @@ export class HcieCoordinator {
    if(s.phase!=='REDUCE')throw Error('Invalid coordinator phase');
    if(m.expectedCount===0){
     if(queue.page({after:0,limit:1}).entries.length)throw Error('Unexpected map tasks');
-    return this.#finish({status:'NO_ANALYZABLE_CHUNKS',...m,rootId:null,analyzed:0,incomplete:0,analysisComplete:false,testingComplete:false});
+    const reuse = incremental ? {incrementalSha256: incremental.digest, reused: 0} : {};
+    return this.#finish({status:'NO_ANALYZABLE_CHUNKS',...m,...reuse,rootId:null,analyzed:0,incomplete:0,analysisComplete:false,testingComplete:false});
    }
    const reduction=new HcieReductionStore(o.reductionPath,{...m,fanout:o.fanout});
    try{
@@ -127,7 +149,8 @@ export class HcieCoordinator {
     if(r.status!=='REDUCED')return {status:'PROGRESS',phase:'REDUCE'};
     const root=reduction.getNode(r.rootId);
     if(!root||root.analyzed+root.incomplete!==m.expectedCount)throw Error('Root coverage mismatch');
-    return this.#finish({...m,status:'REDUCED',rootId:r.rootId,analyzed:root.analyzed,incomplete:root.incomplete,mapCoverageComplete:true,analysisComplete:false,testingComplete:false,productCertified:false});
+    const reuse = incremental ? {incrementalSha256: incremental.digest, reused: root.reused ?? 0} : {};
+    return this.#finish({...m,...reuse,status:'REDUCED',rootId:r.rootId,analyzed:root.analyzed,incomplete:root.incomplete,mapCoverageComplete:true,analysisComplete:false,testingComplete:false,productCertified:false});
    }finally{reduction.close();}
   }finally{this.#busy=false;}
  }
