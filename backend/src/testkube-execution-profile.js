@@ -13,9 +13,12 @@ const active=o=>['QUEUED','RUNNING'].includes(o?.status);
 // All configuration and callbacks are trusted supervisor inputs. The
 // independent reviewer must verify actual workload identity, fixture/revision,
 // and termination evidence, not just repeat the engine's reported status.
-export function createTestkubeExecutionProfile({profileId,testId,environmentId,revisionSha256,fixtureSha256,testName,client,verifyFixture,collectEvidence,verifyEvidence,checkCapacity,maxPolls=100,pollMs=500,deadlineMs=120000}={}){
+export function createTestkubeExecutionProfile({profileId,testId,environmentId,revisionSha256,fixtureSha256,testName,client,verifyFixture,collectEvidence,verifyEvidence,checkCapacity,supervisor,maxPolls=100,pollMs=500,deadlineMs=120000}={}){
  if(![profileId,testId,environmentId].every(v=>valid(v,id))||![revisionSha256,fixtureSha256].every(v=>valid(v,sha))||!valid(testName,name)||!['submit','inspect'].every(k=>typeof client?.[k]==='function')||[verifyFixture,collectEvidence,verifyEvidence,checkCapacity].some(f=>typeof f!=='function')||!Number.isInteger(maxPolls)||maxPolls<1||maxPolls>1000||!Number.isInteger(pollMs)||pollMs<1||pollMs>10000||!Number.isInteger(deadlineMs)||deadlineMs<1||deadlineMs>300000)throw Error('Invalid engine profile');
- const definitionSha256=hash({kind:'testkube',version:1,testId,environmentId,revisionSha256,fixtureSha256,testName,maxPolls,pollMs,deadlineMs});
+ if (supervisor !== undefined && !['prepare','attach','markReviewed'].every(key => typeof supervisor?.[key] === 'function')) {
+  throw Error('Invalid Testkube execution supervisor');
+ }
+ const definitionSha256=hash({kind:'testkube',version:supervisor ? 2 : 1,testId,environmentId,revisionSha256,fixtureSha256,testName,maxPolls,pollMs,deadlineMs});
  const bound=c=>c?.profileId===profileId&&c.revisionSha256===revisionSha256&&c.definitionSha256===definitionSha256&&valid(c.runId,id);
  const scope=c=>({...c,testId,environmentId,fixtureSha256,testName});
  const validEngine=o=>o?.engine==='testkube-v1.16.0'&&o.testName===testName&&valid(o.executionId,id)&&typeof o.executionName==='string'&&/^testlab-[a-f0-9-]{36}$/.test(o.executionName)&&Number.isSafeInteger(o.executionNumber)&&o.executionNumber>0&&o.engineExecutionName===o.executionName+'-'+o.executionNumber;
@@ -26,8 +29,12 @@ export function createTestkubeExecutionProfile({profileId,testId,environmentId,r
   const guard=()=>{if(signal?.aborted||performance.now()>=end)throw Error('Execution deadline or cancellation');};
   guard();if(await checkCapacity()!==true)throw Error('Capacity unavailable');
   guard();if(await verifyFixture(scope(c),signal)!==true)throw Error('Fixture binding rejected');
-  guard();const initial=await client.submit(testName);guard();
+  guard();
+  const executionName = supervisor?.prepare(scope(c));
+  const initial = await client.submit(testName, executionName ? {executionName} : undefined);
   if(!validEngine(initial))throw Error('Engine identity invalid');
+  supervisor?.attach(scope(c),initial);
+  guard();
   let observed=initial;
   for(let i=0;active(observed)&&i<maxPolls;i++){
    guard();await delay(Math.min(pollMs,Math.max(1,end-performance.now())),undefined,{signal});guard();
@@ -42,8 +49,10 @@ export function createTestkubeExecutionProfile({profileId,testId,environmentId,r
   if(!evidenceMatches(canonical,c,observed))throw Error('Independent evidence mismatch');
   const report={execution:observed,evidence:canonical};
   return {...c,testId,environmentId,status:outcome(observed),report,evidenceId:hash({runId:c.runId,report})};
- },async verify(o,c){
+ },async verify(o,c,signal){
   if(!bound(c)||!bound(o)||o.runId!==c.runId||o.testId!==testId||o.environmentId!==environmentId||!validEngine(o.report?.execution)||!outcome(o.report.execution)||o.status!==outcome(o.report.execution)||!evidenceMatches(o.report.evidence,c,o.report.execution)||o.evidenceId!==hash({runId:c.runId,report:o.report}))return false;
-  return await verifyEvidence(structuredClone(o.report),scope(c))===true;
+  if (signal?.aborted || await verifyEvidence(structuredClone(o.report),scope(c),signal) !== true || signal?.aborted) return false;
+  supervisor?.markReviewed(scope(c),o.report.execution);
+  return true;
  }});
 }

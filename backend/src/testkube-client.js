@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 const namePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const idPattern = /^[a-zA-Z0-9-]{1,128}$/;
+const executionPattern = /^testlab-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const statuses = Object.freeze({queued:'QUEUED',running:'RUNNING',passed:'ENGINE_REPORTED_PASS',failed:'ENGINE_REPORTED_FAIL',aborted:'ABORTED',timeout:'TIMEOUT',skipped:'NOT_EXECUTED'});
 export function createTestkubeClient({origin, approvedTests, timeoutMs=10000}={}) {
   const url = new URL(origin);
@@ -20,17 +21,24 @@ export function createTestkubeClient({origin, approvedTests, timeoutMs=10000}={}
     if(typeof value?.id!=='string'||!idPattern.test(value.id)||value.testName!==expectedName||(!Number.isSafeInteger(value.number)||value.number<1||value.name!==`${executionName}-${value.number}`)||(expectedId&&value.id!==expectedId)||!Object.hasOwn(statuses,status)) throw Error('Unverified execution response');
     return {engine:'testkube-v1.16.0',executionId:value.id,testName:expectedName,executionName,engineExecutionName:value.name,executionNumber:value.number,status:statuses[status],engineStatus:status,observedAt:new Date().toISOString(),productionReady:false,independentlyVerified:false};
   }
+  async function inspect({testName,executionId,executionName,executionNumber,engineExecutionName}){
+    if(!names.has(testName)||typeof executionId!=='string'||!idPattern.test(executionId)||typeof executionName!=='string'||!executionPattern.test(executionName))throw Error('Invalid execution reference');
+    const observed=result(await request('/executions/'+executionId),testName,executionId,executionName);
+    if(observed.executionNumber!==executionNumber||observed.engineExecutionName!==engineExecutionName)throw Error('Execution identity changed');
+    return observed;
+  }
   return Object.freeze({
-    async submit(testName){
+    async submit(testName, {executionName = 'testlab-' + randomUUID()} = {}){
       if(!names.has(testName))throw Error('Test not approved');
-      const executionName='testlab-'+randomUUID();
+      if (typeof executionName !== 'string' || !executionPattern.test(executionName)) throw Error('Invalid execution name');
       return result(await request('/tests/'+testName+'/executions','POST',{name:executionName}),testName,null,executionName);
     },
-    async inspect({testName,executionId,executionName,executionNumber,engineExecutionName}){
-      if(!names.has(testName)||typeof executionId!=='string'||!idPattern.test(executionId)||typeof executionName!=='string'||!/^testlab-[a-f0-9-]{36}$/.test(executionName))throw Error('Invalid execution reference');
-      const observed=result(await request('/executions/'+executionId),testName,executionId,executionName);
-      if(observed.executionNumber!==executionNumber||observed.engineExecutionName!==engineExecutionName)throw Error('Execution identity changed');
-      return observed;
+    inspect,
+    async abort(reference) {
+      const current = await inspect(reference);
+      if (!['QUEUED','RUNNING'].includes(current.status)) return current;
+      await request('/tests/' + current.testName + '/executions/' + current.executionId, 'PATCH');
+      return inspect(current);
     }
   });
 }
