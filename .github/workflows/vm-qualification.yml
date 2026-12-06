@@ -30,6 +30,8 @@ jobs:
           echo "TESTLAB_VM_INITRD_SHA256=$(sha256sum "$RUNNER_TEMP/testlab-guest/initrd.gz" | cut -d' ' -f1)" >> "$GITHUB_ENV"
       - name: Execute pass, fail, timeout, overflow, cancellation and isolation fixtures in real VMs
         run: node backend/test/vm-node-e2e.mjs
+      - name: Qualify verified customer submission worker and independent review in real VMs
+        run: node backend/test/submission-vm-e2e.mjs
       - name: Execute Identity API, durable jobs, independent reviewer VMs and tenant ownership through actual HTTP
         run: cd backend && TESTLAB_IDENTITY_VM_E2E=1 node --test test/api-identity-integration.test.js
       - name: Qualify dedicated controller worker and reviewer OS identities

@@ -10,6 +10,10 @@ import {once} from 'node:events';
 import {sealReport} from '../src/evidence.js';
 import {persistReport} from '../src/core.js';
 import {ApiResources} from '../src/api-resources.js';
+import {SubmissionAdmission} from '../src/submission-admission.js';
+import {admitAndStageSubmission} from '../src/submission-intake.js';
+import {provisionSubmissionProject} from '../src/submission-worker-provision.js';
+import {assembleSubmissionProfiles} from '../src/submission-profile-assembly.js';
 import {sourceManifestDigest} from '../src/immutable-node-runner.js';
 const a='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const reportA='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab',reportB='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc';
@@ -59,7 +63,29 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  if(vm)await chmod(reports,0o700);
  const resources=new ApiResources(db);
  resources.bind('run',reportA,'tenant-a');resources.bind('run',reportB,'tenant-b');resources.close();
- const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:['approved'],permissions:['runs:read','runs:submit','mobile:submit'],requireMfa:true}));
+ let submissionProject,assembled;
+ let workerWorkspace=workspace,reviewerWorkspace=workspace;
+ if(separated){
+  const intakeRoot=join(root,'intake'),scratchRoot=join(root,'provision-scratch');
+  workerWorkspace=join(root,'worker-source');reviewerWorkspace=join(root,'reviewer-source');
+  for(const dir of [intakeRoot,scratchRoot,workerWorkspace,reviewerWorkspace])await mkdir(dir,{mode:0o700});
+  const admission=new SubmissionAdmission(join(root,'submissions.sqlite'));
+  try{
+   const payload=Buffer.from(source);
+   const row=await admitAndStageSubmission({admission,root:intakeRoot,tenantId:'tenant-a',entries:[{path:'fixture.test.js',type:'file',bytes:payload.length,sha256:createHash('sha256').update(payload).digest('hex')}],readChunks:async function*(){yield payload;}});
+   submissionProject=row.stagedId;
+   const guest={kernel:process.env.TESTLAB_VM_KERNEL,initrd:process.env.TESTLAB_VM_INITRD,kernelSha256:process.env.TESTLAB_VM_KERNEL_SHA256,initrdSha256:process.env.TESTLAB_VM_INITRD_SHA256};
+   const opts={admission,tenantId:'tenant-a',submissionId:row.id,intakeRoot,scratchRoot,guestPolicy:guest,checkCapacity:async()=>true};
+   const workerApproval=await provisionSubmissionProject({...opts,workspaceRoot:workerWorkspace});
+   const reviewerApproval=await provisionSubmissionProject({...opts,workspaceRoot:reviewerWorkspace});
+   assembled=assembleSubmissionProfiles({workerApproval,reviewerApproval,workerGuest:guest,reviewerGuest:guest});
+  }finally{admission.close();}
+  for(const [dir,role] of [[workerWorkspace,'worker'],[reviewerWorkspace,'reviewer']]){
+   await mkdir(join(dir,'approved'),{mode:0o700});await writeFile(join(dir,'approved','fixture.test.js'),source);
+   const uid=identities[role+'Uid'];assert.equal(spawnSync('chown',['-R',uid+':'+uid,dir]).status,0);
+  }
+ }
+ const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:separated?['approved',submissionProject]:['approved'],permissions:['runs:read','runs:submit','mobile:submit'],requireMfa:true}));
  let nodeConfig='',reviewerChild,reviewerPort,reviewToken,workerChild,workerPort,workerToken;
  const reviewRoot=separated?await privateDir('review-state','reviewer'):root;
  const workerRoot=separated?await privateDir('worker-state','worker'):root;
@@ -69,8 +95,11 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   for(const [name,key,kind] of [['worker.key',worker.privateKey,'pkcs8'],['worker.pub',worker.publicKey,'spki'],['reviewer.key',reviewer.privateKey,'pkcs8'],['reviewer.pub',reviewer.publicKey,'spki']])await writeFile(join(root,name),key.export({type:kind,format:'pem'}),{mode:kind==='spki'&&separated?0o644:0o600});
   if(separated){await own(join(root,'worker.key'),'worker');await own(join(root,'reviewer.key'),'reviewer');await chmod(cert,0o644);}
   const vmProfiles=[{id:'approved-suite',project:'approved',revisionSha256:revision,kernel:process.env.TESTLAB_VM_KERNEL,initrd:process.env.TESTLAB_VM_INITRD,kernelSha256:process.env.TESTLAB_VM_KERNEL_SHA256,initrdSha256:process.env.TESTLAB_VM_INITRD_SHA256}];
+  const workerProfiles=separated?[...vmProfiles,assembled.workerProfile]:vmProfiles;
+  const reviewerProfiles=separated?[...vmProfiles,assembled.reviewerProfile]:vmProfiles;
+  const controllerProfiles=separated?[...vmProfiles,assembled.controllerProfile]:vmProfiles;
   const reviewConfig=join(reviewRoot,'reviewer.json');
-  await writeFile(reviewConfig,JSON.stringify({profiles:vmProfiles,workspaceRoot:workspace,snapshotRoot:join(reviewRoot,'review-snapshots'),reportRoot:join(reviewRoot,'review-reports'),database:join(reviewRoot,'review.sqlite'),...(separated?identities:{}),workerPublicKey:join(root,'worker.pub'),reviewerPrivateKey:join(root,'reviewer.key'),controllerToken:reviewToken}),{mode:0o600});
+  await writeFile(reviewConfig,JSON.stringify({profiles:reviewerProfiles,workspaceRoot:reviewerWorkspace,snapshotRoot:join(reviewRoot,'review-snapshots'),reportRoot:join(reviewRoot,'review-reports'),database:join(reviewRoot,'review.sqlite'),...(separated?identities:{}),workerPublicKey:join(root,'worker.pub'),reviewerPrivateKey:join(root,'reviewer.key'),controllerToken:reviewToken}),{mode:0o600});
   await own(reviewConfig,'reviewer');
   reviewerChild=spawn(process.execPath,[resolve('src/node-reviewer-main.js')],{...account('reviewer'),env:{...process.env,TESTLAB_NODE_REVIEW_CONFIG:reviewConfig},stdio:['ignore','pipe','pipe']});
   t.after(async()=>{if(reviewerChild.exitCode!==null)return;reviewerChild.kill('SIGTERM');await once(reviewerChild,'exit');});
@@ -82,7 +111,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   if(separated){
    workerToken=randomBytes(32).toString('hex');
    const workerConfig=join(workerRoot,'worker.json');
-   await writeFile(workerConfig,JSON.stringify({...identities,profiles:vmProfiles,workspaceRoot:workspace,snapshotRoot:join(workerRoot,'snapshots'),reportRoot:join(workerRoot,'reports'),database:join(workerRoot,'worker.sqlite'),workerPrivateKey:join(root,'worker.key'),controllerToken:workerToken}),{mode:0o600});
+   await writeFile(workerConfig,JSON.stringify({...identities,profiles:workerProfiles,workspaceRoot:workerWorkspace,snapshotRoot:join(workerRoot,'snapshots'),reportRoot:join(workerRoot,'reports'),database:join(workerRoot,'worker.sqlite'),workerPrivateKey:join(root,'worker.key'),controllerToken:workerToken}),{mode:0o600});
    await own(workerConfig,'worker');
    workerChild=spawn(process.execPath,[resolve('src/node-worker-main.js')],{...account('worker'),env:{...process.env,TESTLAB_NODE_WORKER_CONFIG:workerConfig},stdio:['ignore','pipe','pipe']});
    t.after(async()=>{if(workerChild.exitCode!==null)return;workerChild.kill('SIGTERM');await once(workerChild,'exit');});
@@ -93,7 +122,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
    }
   }
   nodeConfig=join(apiRoot,'node-api.json');
-  await writeFile(nodeConfig,JSON.stringify({profiles:vmProfiles,snapshotRoot:join(apiRoot,'job-snapshots'),bundleRoot:join(apiRoot,'bundles'),database:join(apiRoot,'execution.sqlite'),...(separated?{...identities,workerPort,workerToken,workerPublicKey:join(root,'worker.pub')}:{workerPrivateKey:join(root,'worker.key')}),reviewerPublicKey:join(root,'reviewer.pub'),reviewerPort,controllerToken:reviewToken}),{mode:0o600});
+  await writeFile(nodeConfig,JSON.stringify({profiles:controllerProfiles,snapshotRoot:join(apiRoot,'job-snapshots'),bundleRoot:join(apiRoot,'bundles'),database:join(apiRoot,'execution.sqlite'),...(separated?{...identities,workerPort,workerToken,workerPublicKey:join(root,'worker.pub')}:{workerPrivateKey:join(root,'worker.key')}),reviewerPublicKey:join(root,'reviewer.pub'),reviewerPort,controllerToken:reviewToken}),{mode:0o600});
   await own(nodeConfig,'controller');
  }
  const child=spawn(process.execPath,[resolve('src/server.js')],{...account('controller'),env:{...process.env,PORT:'0',TESTLAB_HOST:'127.0.0.1',TESTLAB_AUTH_MODE:'identity',TESTLAB_IDENTITY_ORIGIN:issuer.slice(0,-8),TESTLAB_IDENTITY_PUBLISHABLE_KEY:'public-fixture-key',TESTLAB_ACCESS_GRANTS:JSON.stringify(grants),TESTLAB_API_DB:db,TESTLAB_REPORT_ROOT:reports,TESTLAB_TRUSTED_PROJECTS:JSON.stringify(separated?[]:profiles),TESTLAB_WORKSPACE_ROOT:workspace,TESTLAB_SNAPSHOT_ROOT:separated?'':snapshots,TESTLAB_NODE_EXECUTION_CONFIG:nodeConfig,TESTLAB_RACK_DB:'',TESTLAB_DEVICE_ALLOWLIST:'',TESTLAB_MOBILE_JOB_DB:'',TESTLAB_TESTKUBE_ORIGIN:'',NODE_EXTRA_CA_CERTS:cert},stdio:['ignore','pipe','pipe']});
@@ -146,6 +175,24 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
    const expected=Object.fromEntries(['runId','profileId','definitionSha256','revisionSha256'].map(k=>[k,completed[k]]));
    const repeated=await fetch('http://127.0.0.1:'+reviewerPort+'/node-review',{method:'POST',headers:{authorization:'Bearer '+reviewToken,'content-type':'application/json'},body:JSON.stringify({expected,report:completed.report,attestation:completed.attestation})});
    assert.equal(repeated.status,200);assert.equal((await repeated.json()).independent.id,completed.independent.id,'Completed independent review must not rerun on replay');
+   if(separated){
+    assert.equal((await request('/execution-jobs',tokenB,{project:submissionProject})).status,403);
+    const submission=await request('/execution-jobs',tokenA,{project:submissionProject});
+    assert.equal(submission.status,202);const submittedJob=await submission.json();
+    assert.equal((await request('/execution-jobs/'+submittedJob.runId,tokenB)).status,404);
+    assert.equal((await request('/execution-jobs/'+submittedJob.runId+'/cancel',tokenB,{})).status,404);
+    let verified;
+    for(let attempt=0;attempt<120;attempt++){
+     const response=await request('/execution-jobs/'+submittedJob.runId);
+     assert.equal(response.status,200);verified=await response.json();
+     if(['VERIFIED','BLOCKED'].includes(verified.state))break;
+     await new Promise(r=>setTimeout(r,1500));
+    }
+    assert.equal(verified.state,'VERIFIED',JSON.stringify(verified));
+    assert.equal(verified.result.observation.status,'PASSED');
+    assert.equal(verified.review.body.decision,'EVIDENCE_ACCEPTED');
+    assert.notEqual(verified.independent.id,verified.report.id);
+   }
    const unavailable=await request('/execution-jobs',tokenA,{project:'approved'});const cancelled=await unavailable.json();
    assert.equal((await request('/execution-jobs/'+cancelled.runId+'/cancel',tokenA,{})).status,200);
    assert.equal((await (await request('/execution-jobs/'+cancelled.runId)).json()).state,'BLOCKED');

@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,readdir,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash,generateKeyPairSync,randomUUID} from 'node:crypto';
+import {SubmissionAdmission} from '../src/submission-admission.js';
+import {admitAndStageSubmission} from '../src/submission-intake.js';
+import {provisionSubmissionProject} from '../src/submission-worker-provision.js';
+import {assembleSubmissionProfiles} from '../src/submission-profile-assembly.js';
+import {resolveSubmissionExecution} from '../src/submission-execution-gate.js';
+import {createNodeWorkerExecution} from '../src/node-worker-execution.js';
+import {createNodeProfileRuntime} from '../src/node-profile-runtime.js';
+import {executeVmNodeRun,guestFileDigest} from '../src/vm-node-runner.js';
+import {reviewNodeReport} from '../src/node-execution-review.js';
+import {DurableExecution} from '../src/durable-execution.js';
+import {ApiResources} from '../src/api-resources.js';
+import {createExecutionApi} from '../src/execution-api.js';
+
+const root=await mkdtemp(join(tmpdir(),'submission-vm-e2e-'));
+let admission;
+try{
+ const dirs={};
+ for(const name of ['intake','worker','reviewer','scratch','wsnap','rsnap','wreport','rreport','csnap','creport','bundle','controller']){
+  dirs[name]=join(root,name);await mkdir(dirs[name],{mode:0o700});
+ }
+ const kernel=process.env.TESTLAB_VM_KERNEL,initrd=process.env.TESTLAB_VM_INITRD;
+ const guest={kernel,initrd,kernelSha256:await guestFileDigest(kernel,{maxBytes:32*1024*1024}),initrdSha256:await guestFileDigest(initrd)};
+ const worker=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519');
+ admission=new SubmissionAdmission(join(root,'admission.sqlite'));
+ const checkCapacity=async()=>true;
+ for(const [verdict,expected] of [['pass','PASSED'],['fail','FAILED']]){
+  const payload=Buffer.from("const test=require('node:test'),assert=require('node:assert/strict');test('customer fixture',()=>{assert.equal(1,"+(verdict==='pass'?'1':'2')+");});");
+  const entries=[{path:'fixture.test.js',type:'file',bytes:payload.length,sha256:createHash('sha256').update(payload).digest('hex')}];
+  const tenantId='tenant-'+verdict;
+  const row=await admitAndStageSubmission({admission,root:dirs.intake,tenantId,entries,readChunks:async function*(){yield payload;}});
+  const options={admission,tenantId,submissionId:row.id,intakeRoot:dirs.intake,scratchRoot:dirs.scratch,guestPolicy:guest,checkCapacity};
+  const workerApproval=await provisionSubmissionProject({...options,workspaceRoot:dirs.worker});
+  const reviewerApproval=await provisionSubmissionProject({...options,workspaceRoot:dirs.reviewer});
+  const assembled=assembleSubmissionProfiles({workerApproval,reviewerApproval,workerGuest:guest,reviewerGuest:guest});
+  const dispatchWorker=createNodeWorkerExecution({profiles:[assembled.workerProfile],workerPrivateKey:worker.privateKey,execute:(profile,signal)=>executeVmNodeRun({...profile,workspaceRoot:dirs.worker,snapshotRoot:dirs.wsnap,reportRoot:dirs.wreport,checkCapacity,signal})});
+  const review=(request,signal)=>reviewNodeReport({...request,profile:assembled.reviewerProfile,workerPublicKey:worker.publicKey,reviewerPrivateKey:reviewer.privateKey,signal,rerun:(_,s)=>executeVmNodeRun({...assembled.reviewerProfile,workspaceRoot:dirs.reviewer,snapshotRoot:dirs.rsnap,reportRoot:dirs.rreport,checkCapacity,signal:s})});
+  const runtime=await createNodeProfileRuntime({profiles:[assembled.controllerProfile],workspaceRoot:dirs.controller,snapshotRoot:dirs.csnap,reportRoot:dirs.creport,bundleRoot:dirs.bundle,workerPublicKey:worker.publicKey,reviewerPublicKey:reviewer.publicKey,dispatchWorker,review,checkCapacity});
+  const runId=randomUUID(),resolveApprovedProfile=async()=>assembled.approval;
+  await assert.rejects(resolveSubmissionExecution({admission,tenantId:'other',submissionId:row.id,runId,resolveApprovedProfile}),/Verified submission required/);
+  const context=await resolveSubmissionExecution({admission,tenantId,submissionId:row.id,runId,resolveApprovedProfile});
+  const journal=new DurableExecution(join(root,verdict+'-journal.sqlite'),{profiles:runtime.profiles});
+  const resources=new ApiResources(join(root,verdict+'-resources.sqlite'));
+  let api,observed,bundle;
+  try{
+   api=createExecutionApi({journal,runtime,resources,profiles:[assembled.controllerProfile],checkCapacity,schedule:()=>{}});
+   const principal={tenantId,projects:[row.stagedId],permissions:['runs:read','runs:submit']};
+   const outsider={...principal,tenantId:'other',projects:null};
+   await assert.rejects(api.submit(outsider,row.stagedId),/ACCESS_DENIED/);
+   const job=await api.submit(principal,row.stagedId);
+   assert.equal(job.profileId,context.profileId);
+   assert.equal(job.definitionSha256,context.definitionSha256);
+   assert.equal(job.revisionSha256,context.revisionSha256);
+   assert.equal(await api.get(outsider,job.runId),null);
+   assert.equal(api.cancel(outsider,job.runId),null);
+   await api.pump();
+   const completed=await api.get(principal,job.runId);
+   assert.equal(completed.state,'VERIFIED');
+   assert.equal(resources.executionJob(job.runId).state,'COMPLETE');
+   observed=completed.result.observation;
+   assert.equal(observed.status,expected);
+   assert.equal(await runtime.verifyStored(observed,completed),true);
+   bundle=await runtime.readBundle(job.runId);
+  }finally{await api?.stop();journal.close();resources.close();}
+  assert.notEqual(bundle.report.id,bundle.independent.id);
+  assert.equal(bundle.review.body.decision,'EVIDENCE_ACCEPTED');
+  assert.equal(bundle.review.body.productionReady,false);
+  assert.deepEqual(await readdir(dirs.wsnap),[]);
+  assert.deepEqual(await readdir(dirs.rsnap),[]);
+  console.log(JSON.stringify({tenantId,status:observed.status,independentlyVerified:true,scope:'SUBMISSION_VM_FIXTURE',productionReady:false}));
+ }
+}finally{admission?.close();await rm(root,{recursive:true,force:true});}
