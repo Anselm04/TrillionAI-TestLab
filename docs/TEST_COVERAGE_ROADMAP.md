@@ -40,3 +40,7 @@ TestLab returns observed findings and reproduction steps to the customer. Their 
 ## Cost control
 
 Continue with open-source tools and ordinary public-repository CI checks. Large stress tests, external platforms, cloud test devices and paid AI models require bounded budgets and explicit authorization before usage.
+
+## Mandatory universal language semantic intelligence
+
+Owner activated 2026-12-08: [LANG-01–LANG-25](UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md) are active engineering requirements before TestLab engineering closure. Reconcile existing HCIE and adapters, finish in-flight work, then qualify semantic analysis, native language testing and implementation-linked verification in dependency order. Do not confuse source ingestion or worker throughput with semantic comprehension.
