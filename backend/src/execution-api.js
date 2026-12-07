@@ -1,7 +1,7 @@
 import {AccessError,requirePermission} from './api-access.js';
 // One API coordinator, one durable journal. Reservation/ownership publication
 // precedes dispatch; orphaned unowned journal rows are never picked up.
-export function createExecutionApi({journal,runtime,resources,profiles,checkCapacity,now=Date.now,schedule=setImmediate}={}){
+export function createExecutionApi({journal,runtime,resources,profiles,checkCapacity,mayDispatch,now=Date.now,schedule=setImmediate}={}){
  if(!journal||!runtime||!resources||!Array.isArray(profiles)||typeof checkCapacity!=='function')throw Error('Durable execution dependencies required');
  // Bind submission profiles to their operator-approved tenant; ordinary legacy profiles retain project grants.
  const projects=new Map(profiles.map(p=>[p.project,structuredClone(p)]));
@@ -36,7 +36,25 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
      // This authorization deadline bounds queued and running intent. No
      // customer bearer tokens are stored in the journal or worker evidence.
      const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),Math.max(1,admission.expiresAt-now()));
-     try{await journal.runNext({expectedRunId:job.runId,checkCapacity:async()=>admission.expiresAt>now()&&await checkCapacity()===true,signal:controller.signal});}finally{clearTimeout(timer);}
+     let denied=false;
+     let outcome;
+     try {
+      outcome=await journal.runNext({expectedRunId:job.runId,signal:controller.signal,async checkCapacity(){
+       if (await checkCapacity()!==true) return false;
+       const project=byId.get(job.profileId)?.project;
+       if (mayDispatch && (!project || await mayDispatch(resources.executionAuthority(job.runId),project)!==true)) {
+        denied=true;
+        return false;
+       }
+       return admission.expiresAt>now();
+      }});
+     } finally {clearTimeout(timer);}
+     if ((denied || admission.expiresAt<=now()) && journal.get(job.runId)?.state==='QUEUED') {
+      journal.cancel(job.runId);
+      resources.blockExecution(job.runId);
+      continue;
+     }
+     if (['PAUSED','IDLE_OR_BUSY'].includes(outcome?.status)) break;
     }
     const completed=journal.get(admission.jobId),observation=completed?.result?.observation;
     if(completed?.state!=='VERIFIED'||!completed.integrity||!await runtime.verifyStored(observation,completed)){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
@@ -58,11 +76,13 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    const profile=projects.get(project);if(!profile)throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
    authorizeProfile(principal,profile,'runs:submit');
    if(stopping||resources.hasUnconfirmedExecution()||await checkCapacity()!==true)throw new AccessError(503,'EXECUTION_PAUSED');
+   const authority=mayDispatch?{userId:principal.userId,tenantId:principal.tenantId,aal2:principal.aal2}:undefined;
+   if(mayDispatch && await mayDispatch(authority,project)!==true)throw new AccessError(403,'ACCESS_DENIED');
    const expiresAt=Math.min(now()+240000,principal.expiresAt??Number.MAX_SAFE_INTEGER);
    if(expiresAt<=now()+1000)throw new AccessError(401,'SESSION_EXPIRING');
    const reservationId=resources.reserveRun(principal.tenantId);
    const job=journal.submit({profileId:profile.id,revisionSha256:profile.revisionSha256});
-   try{resources.bindExecution({jobId:job.runId,reservationId,tenant:principal.tenantId,expiresAt});}catch(e){journal.cancel(job.runId);throw e;}
+   try{resources.bindExecution({jobId:job.runId,reservationId,tenant:principal.tenantId,expiresAt,authority});}catch(e){journal.cancel(job.runId);throw e;}
    wake();return job;
   },
   async get(principal,jobId){

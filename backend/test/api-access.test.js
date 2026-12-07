@@ -41,6 +41,23 @@ test('MFA and access grants are enforced after provider validation; outages fail
  await assert.rejects(createApiAccess({...options,grants:[{...grant,userId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'}],request:async()=>response()}).authenticate(token(claims)),e=>e.status===403);
  for(const request of [async()=>{throw Error('offline');},async()=>new Response('',{status:500}),async()=>new Response('x'.repeat(65537))])await assert.rejects(createApiAccess({...options,request}).authenticate(token(claims)),e=>e.status===503);
 });
+test('authorization uses the current grants and token lifetime after provider I/O',async()=>{
+ let time=1000000000000;
+ let users=new Map([[userId,grant]]);
+ let finish;
+ const getUser=()=>new Promise(resolve=>{finish=resolve;});
+ const {grants,...identity}=options;
+ const access=createApiAccess({...identity,now:()=>time,request:getUser,loadGrants:async()=>users});
+ const revoked=access.authenticate(token(claims));
+ users=new Map();
+ finish(response());
+ await assert.rejects(revoked,e=>e.status===403);
+ users=new Map([[userId,grant]]);
+ const expiring=access.authenticate(token(claims));
+ time=claims.exp*1000;
+ finish(response());
+ await assert.rejects(expiring,e=>e.status===401);
+});
 test('local bearer is bounded and local mode cannot listen publicly',async()=>{
  const local=createApiAccess({localToken:'a'.repeat(32)});
  assert.equal((await local.authenticate('Bearer '+'a'.repeat(32))).local,true);

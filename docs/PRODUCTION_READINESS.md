@@ -28,8 +28,31 @@ as a customer session. Public third-party OAuth client tokens and anonymous
 sessions are also rejected; this API accepts the embedded first-party account
 session profile only. Provider access-token expiry still bounds provider
 session revocation; this integration does not promise immediate global JWT
-revocation. Product grant removal takes effect on API restart. Configure short
-provider token lifetimes and requalify account lifecycle behavior before launch.
+revocation. For managed product grants, set `TESTLAB_ACCESS_GRANTS_FILE` to an
+absolute path outside submitted sources and unset `TESTLAB_ACCESS_GRANTS`. The
+file and API database must be owned by the coordinator under private canonical
+directories. The file uses version 1 and a positive integer generation.
+
+```json
+{"version":1,"generation":1,"grants":[]}
+```
+
+An empty grants array revokes all product access. Publish updates by atomically
+renaming a complete owner-only file into place. Increase the generation for
+each policy change. The API reads the current policy after Identity validates
+each session. It rejects a rollback, a conflicting policy at the same
+generation, or an unavailable file. A managed database requires the managed
+file on future restarts. When restoring an operator policy, republish it at a
+new generation and retain the database containing the current generation.
+
+The durable dispatcher rechecks the submitting account's current tenant,
+project, permission and MFA policy before queued work starts. It retains
+admission reservations for blocked jobs. Queued jobs created before managed
+mode lack the required authorization record. Drain or cancel them before
+enabling managed mode. Running jobs remain subject to their established
+execution and session deadlines. Legacy environment grants still take effect
+at restart. Configure short provider token lifetimes and qualify the provider
+account lifecycle before launch.
 
 The durable database binds run IDs to tenants and applies a hard 60-request
 per-minute tenant admission limit across restarts. Unknown or another tenant's
@@ -81,7 +104,7 @@ ownership are integrated. Do not bypass these restrictions to launch.
 | --- | --- |
 | P0 | Complete dedicated-worker/host containment and hostile-upload acceptance. The pinned VM Node execution, bounded input/output transport and named isolation/teardown qualification are engineered in [VM execution](VM_NODE_EXECUTION.md); public activation remains blocked pending the actual host and queue/reviewer boundaries. |
 | P0 | Qualify the integrated [durable VM job workflow](DURABLE_VM_JOBS.md) on the intended separated worker/reviewer hosts. Tenant-bound admission, journal execution, cancellation, signed worker evidence and a separately executing reviewer are engineered; API/worker OS-account separation and production topology acceptance remain outstanding. Legacy local checksum reports do not become independent verdicts. |
-| P0 | Complete product access lifecycle, commercial entitlement/usage accounting and distributed worker/storage budgets before commercial activation. Local Identity-mode run/storage admission is bounded and durable. |
+| P0 | Qualify managed grant rollout on the intended Identity topology. Complete commercial entitlement and usage accounting before commercial activation. Managed grants, dispatch reauthorization and Identity-mode run/storage admission are durable. |
 | P0 | Qualify [encrypted backup/restoration](PROTECTED_BACKUPS.md), external evidence checkpoints, retention/deletion policy and recovery on the intended protected storage. Bounded encrypted/signed backups, WAL-safe snapshots, inactive restore and owner enrollment are engineered; actual key custody, cold copies and recovery acceptance remain operational gates. |
 | P1 | Connect qualified browser, Flutter, API/database, security, accessibility and resilience collectors; do not advertise helper modules as complete adapters. |
 | P1 | Execute signed Android/iOS builds on dedicated devices and macOS hosts; validate callbacks, key rotation, recovery and worker/reviewer separation. |

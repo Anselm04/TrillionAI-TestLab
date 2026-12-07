@@ -15,9 +15,19 @@ export async function readProtectedConfig(path){
  if(typeof path!=='string'||!isAbsolute(path)||await realpath(path)!==path)throw Error('Canonical protected operator configuration required');
  const fd=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
  try{
-  const s=await fd.stat();
-  if(!s.isFile()||s.nlink!==1||s.size<1||s.size>65536||(s.mode&0o077)!==0||s.uid!==process.getuid?.())throw Error('Private owner configuration required');
-  const bytes=await fd.readFile();if(bytes.length!==s.size)throw Error('Configuration changed');
-  const value=JSON.parse(bytes.toString('utf8'));if(!value||Array.isArray(value)||typeof value!=='object')throw Error('Configuration object required');return value;
+  const s=await fd.stat({bigint:true});
+  if(!s.isFile()||s.nlink!==1n||s.size<1n||s.size>65536n||(s.mode&0o077n)!==0n||Number(s.uid)!==process.getuid?.())throw Error('Private owner configuration required');
+  const bytes=Buffer.alloc(Number(s.size)+1);
+  let size=0;
+  while (size<bytes.length) {
+   const {bytesRead}=await fd.read(bytes,size,bytes.length-size,size);
+   if (!bytesRead) break;
+   size+=bytesRead;
+  }
+  const after=await lstat(path,{bigint:true});
+  if (size!==Number(s.size)||['dev','ino','size','mtimeNs','ctimeNs','mode','nlink','uid'].some(key=>s[key]!==after[key])) {
+   throw Error('Configuration changed');
+  }
+  const value=JSON.parse(bytes.subarray(0,size).toString('utf8'));if(!value||Array.isArray(value)||typeof value!=='object')throw Error('Configuration object required');return value;
  }finally{await fd.close();}
 }
