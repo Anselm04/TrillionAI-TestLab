@@ -54,11 +54,12 @@ void main() {
       httpClient: client, onSignOut: () async { events.add('sign-out'); },
     )));
     final refresh = find.text('Refresh capabilities');
-    await tester.scrollUntilVisible(refresh, 160);
+    final dashboard = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(refresh, 160, scrollable: dashboard);
     await tester.tap(refresh);
     await tester.pumpAndSettle();
     final revoke = find.text('Revoke this TestLab session');
-    await tester.scrollUntilVisible(revoke, 160);
+    await tester.scrollUntilVisible(revoke, 160, scrollable: dashboard);
     await tester.tap(revoke);
     await tester.pumpAndSettle();
     expect(events, ['revoke', 'sign-out']);
