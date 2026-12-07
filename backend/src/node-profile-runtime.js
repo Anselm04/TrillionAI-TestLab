@@ -37,6 +37,23 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
    return observation.runId===expected.runId&&observation.profileId===expected.profileId&&observation.definitionSha256===expected.definitionSha256&&observation.revisionSha256===expected.revisionSha256&&observation.evidenceId===expected.runId&&observation.reportSha256===nodeEvidenceDigest(b.report)&&observation.attestationSha256===nodeEvidenceDigest(b.attestation)&&observation.status===b.report.status&&b.review?.body.decision==='EVIDENCE_ACCEPTED'&&verifyNodeReview({...b,expected,profile:profiles.find(p=>p.id===expected.profileId),workerPublicKey,reviewerPublicKey});
   }catch{return false;}
  }
+ async function recover(expected,signal) {
+  if(typeof dispatchWorker?.lookup!=='function'||signal?.aborted)return null;
+  const profile=profiles.find(candidate=>candidate.id===expected.profileId);
+  if(!profile||expected.revisionSha256!==profile.revisionSha256||
+     expected.definitionSha256!==nodeProfileDefinition(profile)||!runId.test(expected.runId??''))return null;
+  const receipt=await dispatchWorker.lookup(expected,signal);
+  if(receipt?.status!=='RECORDED'||signal?.aborted)return null;
+  const {report,attestation}=receipt.result??{};
+  if(!verifyNodeAttestation({report,attestation,expected,profile,workerPublicKey}))return null;
+  const reviewed=await review({expected,report,attestation},signal);
+  const bundle={report,attestation,...reviewed};
+  const observation={...expected,evidenceId:expected.runId,status:report.status,
+   reportSha256:nodeEvidenceDigest(report),attestationSha256:nodeEvidenceDigest(attestation)};
+  if(signal?.aborted||!await verifyStored(observation,expected,bundle))return null;
+  await writeBundle(bundleRoot,expected.runId,bundle);
+  return {observation,bundle};
+ }
  const registered=profiles.map(source=>{
   const profile=structuredClone(source),definitionSha256=nodeProfileDefinition(profile);
   if(seen.has(profile.id))throw Error('Duplicate VM profile');seen.add(profile.id);
@@ -68,5 +85,5 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
     }catch{return false;}
    }};
  });
- return {profiles:registered,verifyStored,readBundle:id=>readBundle(bundleRoot,id)};
+ return {profiles:registered,verifyStored,recover,readBundle:id=>readBundle(bundleRoot,id)};
 }

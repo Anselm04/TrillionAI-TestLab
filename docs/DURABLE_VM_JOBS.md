@@ -101,6 +101,12 @@ at most 100 pending admitted jobs, uses existing tenant hard limits, and account
 conservatively for worker report, bundle and journal bytes. Reviewer capacity
 and retained records are controlled separately; this is not distributed billing.
 
+## Recovery of a committed worker receipt
+
+The protected loopback worker service provides a read-only receipt lookup for the exact original execution context. A completed row returns its signed report and attestation. An interrupted row remains uncertain. A missing row provides no evidence of termination or the absence of resource consumption.
+
+When the original result reply is lost, the controller can retrieve the existing receipt and submit it for independent review. A definitive signed bundle can restore an eligible interrupted journal result and reconcile its accounting record. Exact scope, worker and reviewer signatures, and report integrity are checked before publication. Skipped or explicitly cancelled executions remain blocked.
+
 ## Qualification and release limits
 
 Unit qualification covers signature/context replacement, disagreement, matching

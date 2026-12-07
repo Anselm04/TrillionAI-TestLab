@@ -17,6 +17,9 @@ test('completed worker receipt survives restart without execution replay',async 
  worker.close();
  worker=createDurableNodeWorker({database,execute});
  try{
+  assert.deepEqual(worker.lookup(expected),{status:'RECORDED',result:first});
+  assert.deepEqual(worker.lookup({runId:'unknown'}),{status:'NOT_FOUND'});
+  assert.throws(()=>worker.lookup({...expected,profileId:'changed'}),/Replaced/);
   assert.deepEqual(await worker.execute(expected),first);
   assert.equal(calls,1);
   await assert.rejects(worker.execute({...expected,profileId:'changed'}),/Replaced/);
@@ -34,6 +37,7 @@ test('interrupted worker never replays after restart',async t=>{
  let calls=0;
  worker=createDurableNodeWorker({database,execute:async()=>{calls++;}});
  try{
+  assert.deepEqual(worker.lookup(expected),{status:'UNCERTAIN'});
   await assert.rejects(worker.execute(expected),/interrupted/);
   assert.equal(calls,0);
  }finally{worker.close();}
