@@ -4,8 +4,8 @@ import {randomUUID} from 'node:crypto';
 import {AccessError} from './api-access.js';
 import {ExecutionCredits} from './execution-credits.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-// One API coordinator owns this durable admission and ownership database.
-// No automatic spend: these are hard request limits, not billing credits.
+const sha=/^[a-f0-9]{64}$/;
+// One API coordinator owns durable admission, ownership and usage accounting.
 export class ApiResources {
  #db; #credits; #creditMode=false;
  constructor(path){
@@ -21,6 +21,9 @@ export class ApiResources {
   this.#db.exec(`
    CREATE TABLE IF NOT EXISTS api_grant_revision(id INTEGER PRIMARY KEY CHECK(id=1),generation INTEGER NOT NULL,digest TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS api_execution_authority(job_id TEXT PRIMARY KEY,user_id TEXT NOT NULL,aal2 INTEGER NOT NULL);
+   CREATE TABLE IF NOT EXISTS api_session_mode(id INTEGER PRIMARY KEY CHECK(id=1));
+   CREATE TABLE IF NOT EXISTS api_revoked_sessions(digest TEXT PRIMARY KEY,revoked INTEGER NOT NULL);
+   CREATE TABLE IF NOT EXISTS api_execution_session(job_id TEXT PRIMARY KEY,digest TEXT NOT NULL);
   `);
   this.#credits=new ExecutionCredits(this.#db);
  }
@@ -44,6 +47,18 @@ export class ApiResources {
    this.#db.exec('COMMIT');
    return value;
   } catch(error) { this.#db.exec('ROLLBACK');throw error; }
+ }
+ configureSessionRevocation(enabled) {
+  if(enabled)this.#db.prepare('INSERT OR IGNORE INTO api_session_mode VALUES(1)').run();
+  else if(this.#db.prepare('SELECT 1 FROM api_session_mode WHERE id=1').get())throw Error('Identity session revocation required for this database');
+ }
+ revokeSession(digest,now=Date.now()) {
+  if(typeof digest!=='string'||!sha.test(digest)||!Number.isSafeInteger(now)||now<0)throw Error('Invalid authenticated session identity');
+  this.#db.prepare('INSERT OR IGNORE INTO api_revoked_sessions VALUES(?,?)').run(digest,now);
+ }
+ hasActiveSession(digest) {
+  return typeof digest==='string'&&sha.test(digest)&&
+   !this.#db.prepare('SELECT 1 FROM api_revoked_sessions WHERE digest=?').get(digest);
  }
  assertGrantSource(managed) {
   if (!managed && this.#db.prepare('SELECT 1 FROM api_grant_revision WHERE id=1').get()) {
@@ -71,7 +86,8 @@ export class ApiResources {
   if(![jobId,tenant].every(x=>typeof x==='string'&&id.test(x))||!Number.isSafeInteger(expiresAt)||expiresAt<=now||expiresAt>now+300000||
      (this.#creditMode?(reservationId!==undefined||!credit||!authority):(credit!==undefined||typeof reservationId!=='string'||!id.test(reservationId))))throw Error('Invalid execution admission');
   if (authority !== undefined && (typeof authority?.userId!=='string' || !id.test(authority.userId) ||
-      typeof authority.aal2!=='boolean')) throw Error('Invalid execution authorization');
+      typeof authority.aal2!=='boolean' ||
+      (authority.sessionSha256!==undefined&&(typeof authority.sessionSha256!=='string'||!sha.test(authority.sessionSha256))))) throw Error('Invalid execution authorization');
   return this.#transaction(()=>{
    if(credit) {
     const prior=this.#credits.reserve(tenant,jobId,credit,now);
@@ -84,16 +100,20 @@ export class ApiResources {
    this.#db.prepare('INSERT INTO api_execution_jobs(job_id,reservation_id,expires,created) VALUES (?,?,?,?)').run(jobId,reservationId,expiresAt,Date.now());
    if (authority) this.#db.prepare('INSERT INTO api_execution_authority VALUES(?,?,?)')
     .run(jobId,authority.userId,Number(authority.aal2));
+   if(authority?.sessionSha256)this.#db.prepare('INSERT INTO api_execution_session VALUES(?,?)').run(jobId,authority.sessionSha256);
    return jobId;
   });
  }
  executionJob(jobId){return this.#db.prepare('SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt,state FROM api_execution_jobs WHERE job_id=?').get(jobId)??null;}
  pendingExecutions(){return this.#db.prepare("SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt FROM api_execution_jobs WHERE state='PENDING' ORDER BY created,job_id LIMIT 100").all();}
  executionAuthority(jobId) {
-  const row = this.#db.prepare(`SELECT a.user_id AS userId,a.aal2,o.tenant AS tenantId
+  const row = this.#db.prepare(`SELECT a.user_id AS userId,a.aal2,o.tenant AS tenantId,s.digest AS sessionSha256
    FROM api_execution_authority a JOIN api_ownership o ON o.kind='execution' AND o.id=a.job_id
+   LEFT JOIN api_execution_session s ON s.job_id=a.job_id
    WHERE a.job_id=?`).get(jobId);
-  return row ? {...row,aal2:row.aal2===1} : null;
+  if(!row)return null;
+  const {sessionSha256,...principal}=row;
+  return {...principal,aal2:row.aal2===1,...(sessionSha256?{sessionSha256}:{})};
  }
  hasUnconfirmedExecution(){return !!this.#db.prepare("SELECT 1 FROM api_execution_jobs WHERE state='NEEDS_RECONCILIATION' LIMIT 1").get();}
  nextReconciliation(){

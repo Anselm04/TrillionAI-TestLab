@@ -16,6 +16,19 @@ node scripts/testlab-formal.mjs verify /absolute/private/config.json /absolute/p
 
 The evaluate command returns 0 for a proof, 1 for a replayable counterexample, 2 when there is no verdict, and 3 when the configured bound passed. A separate operator can reproduce the exact report through the verify command. Proof and test reports retain their original outcome labels.
 
+## Retain independently signed evidence
+
+Prepare a protected configuration for each role. Each configuration includes the exact `model` and a shared `scope` with `runId`, `tenantId` and `solverSha256`. Assign the run ID before dispatch and use the same ID after interruption. The worker and reviewer each require a private key, private SQLite database, workspace root and pinned solver configuration. The reviewer also requires the worker's public key. The verifying operator requires both public keys and the expected scope and model.
+
+```sh
+umask 077
+node scripts/testlab-formal-evidence.mjs produce /absolute/private/worker.json > observation.json
+node scripts/testlab-formal-evidence.mjs review /absolute/private/reviewer.json /absolute/private/observation.json > bundle.json
+node scripts/testlab-formal-evidence.mjs verify /absolute/private/verifier.json /absolute/private/bundle.json
+```
+
+Use distinct operator accounts and state directories for collection and review. Both journals reuse the existing bounded, durable review receipt. An exact completed request returns its original result after restart. A replaced or interrupted request requires investigation. The reviewer signs a positive attestation only after reproducing the recorded definitive outcome. Incomplete observations retain their signed status with a no-verdict review.
+
 | Result | Interpretation |
 |---|---|
 | `PROVEN_WITHIN_STATED_ASSUMPTIONS` | Independent enumeration reached closure of all reachable states and the Z3 bounded query agreed. |
@@ -32,4 +45,4 @@ Property-based testing has its own empirical result contract. The formal CLI iss
 
 The adapter accepts up to eight Boolean variables, eight actions, eight steps, 384 expression nodes and 64 KiB of generated solver input. The unprivileged child has fixed memory, CPU, output and wall time bounds. It opens the solver library it hashes and spawns without a shell. The caller supplies registered data and the adapter generates all SMT-LIB. Customer-supplied SMT-LIB and executable proof inputs are outside the current adapter.
 
-Next, route the structured report through the existing durable journal and separated signing authorities. Add implementation-linked model fixtures and digest-based invalidation in HCIE after versioned model registration. Independent host containment, key custody, concurrency properties beyond finite interleavings, broader input types and ecosystem-wide formal verification remain open.
+Next, connect the signed model evidence to durable Testkube dispatch and HCIE dependency-based invalidation. Add implementation-linked model fixtures, independent host containment and key custody qualification. Concurrency properties beyond finite interleavings, broader input types and ecosystem-wide formal verification remain open.

@@ -191,3 +191,21 @@ test('managed authorization survives restart and rechecks queued jobs before dis
   await assert.rejects(openManagedApiGrants({path,workspaceRoot,resources:peek}),/rollback or conflict/);
  }finally{peek.close();}
 });
+
+test('a revoked session blocks its queued job while another login for the same account can still run',async t=>{
+ let resources;
+ const setup=await fixture(t,{mayDispatch:async authority=>resources.hasActiveSession(authority.sessionSha256)});
+ const {api,journal}=setup;
+ resources=setup.resources;
+ resources.configureSessionRevocation(true);
+ const account={...principal('tenant-a'),userId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',aal2:true};
+ const original={...account,sessionSha256:'a'.repeat(64)};
+ const second={...account,sessionSha256:'b'.repeat(64)};
+ const queued=await api.submit(original,'fixture');
+ const unaffected=await api.submit(second,'fixture');
+ resources.revokeSession(original.sessionSha256);
+ await api.pump();
+ assert.equal(journal.get(queued.runId).result.executionStarted,false);
+ assert.equal(journal.get(unaffected.runId).state,'VERIFIED');
+ assert.equal(resources.executionAuthority(queued.runId).sessionSha256,original.sessionSha256);
+});
