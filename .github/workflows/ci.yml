@@ -18,6 +18,22 @@ jobs:
         with:
           node-version: '22'
       - run: cd backend && npm test
+      - name: Check the formal adapter against the runner's Z3 package
+        run: |
+          sudo apt-get install -y --no-install-recommends libz3-4
+          export TESTLAB_Z3_LIBRARY="$(realpath /usr/lib/x86_64-linux-gnu/libz3.so.4)"
+          export TESTLAB_Z3_SHA256="$(sha256sum "$TESTLAB_Z3_LIBRARY" | cut -d ' ' -f 1)"
+          export TESTLAB_Z3_VERSION="$(python3 - "$TESTLAB_Z3_LIBRARY" <<'PY'
+          import ctypes
+          import sys
+          library = ctypes.CDLL(sys.argv[1])
+          parts = [ctypes.c_uint() for _ in range(4)]
+          library.Z3_get_version(*[ctypes.byref(part) for part in parts])
+          print('.'.join(str(part.value) for part in parts))
+          PY
+          )"
+          printf 'Z3 %s %s\n' "$TESTLAB_Z3_VERSION" "$TESTLAB_Z3_SHA256"
+          node --test backend/test/formal-verification.test.js
   docker-end-to-end:
     runs-on: ubuntu-latest
     timeout-minutes: 10
