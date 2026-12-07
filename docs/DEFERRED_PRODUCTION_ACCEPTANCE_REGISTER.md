@@ -97,3 +97,15 @@ Each entry remains pending until it is executed and recorded on the approved fin
 | Reproducible procedure | Configure the [managed grant file](PRODUCTION_READINESS.md#integrated-api-boundary). Authenticate both accounts, read their reports, and pause dispatch with one queued job for each account. Remove one grant, raise the generation and re-enable dispatch. Verify no cross-tenant access. Try an older generation, a conflicting policy, and an empty grant list. Reopen the API on the retained database and repeat the rollback attempt. Exercise approved provider account revocation separately. |
 | Expected results | The removed account loses product access and its job never dispatches. The unchanged tenant retains access under its current grants. Invalid policies fail closed across restart. Provider-session behavior agrees with the configured Identity policies. |
 | Failure and remediation | Pause authorized admissions, retain the generation ledger and audit outputs, and correct file ownership, policy or Identity configuration. Publish the corrected policy at a fresh generation and repeat the full test. |
+
+## TL-FV-RUNTIME — independent formal solver and evidence hosts
+
+| Field | Record |
+|---|---|
+| Completed engineering | [Registered Boolean models](FORMAL_VERIFICATION.md) use a pinned solver, bounded process and independent state enumeration. Separate worker and reviewer keys sign durable receipts scoped to the run, tenant, model, revision and solver. |
+| Existing evidence | `formal-verification.test.js` and `formal-evidence.test.js` exercise real Z3, signed proof replay, invalid scope, tampering, and retention after restart. |
+| Outstanding physical verification | Verify enforcement of host and process isolation, no egress or production secrets, key custody and durable state retention. Testkube orchestration and external evidence interfaces remain engineering prerequisites. |
+| Required infrastructure | Approved disposable formal worker and reviewer hosts with separate OS identities, protected key custody, private state and a separately enrolled verifier. |
+| Reproducible acceptance procedure | Run the operator CLI on known safe and faulty models from a single immutable revision. Restart each worker and replay an exact completed request. Repeat with a changed solver pin, mismatched scope and an interrupted solver. Retain both signed journals and reproduce the valid bundles with the offline verifier. |
+| Expected results | Definitive outcomes are independently signed and retain their original proof or bound. Incomplete checking cannot yield a verified verdict. Changed or interrupted requests fail closed. Recovery preserves the signed evidence and counters. |
+| Failure and remediation | Suspend verification admission, preserve the model, solver digest, signed journal and independent logs. Correct isolation, policy, key binding or evidence retention, then repeat the acceptance cases. |
