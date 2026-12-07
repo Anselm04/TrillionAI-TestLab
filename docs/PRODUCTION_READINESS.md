@@ -66,6 +66,14 @@ The embedded account view can revoke TestLab access and then call Identity
 sign-out. Ecosystem-wide session termination and account data retention require
 separate Identity lifecycle and retention qualification.
 
+Managed installations can enable TestLab data deletion requests with
+`TESTLAB_ACCOUNT_DELETION_REQUESTS=1` and a grant for `account:erasure`.
+The API requires an authenticated MFA session for requesting, checking, or
+withdrawing the caller's own request. The request and any withdrawal survive
+restart. Flutter presents the actual recorded status. A recorded request
+remains pending until authorized retention review and evidence-backed
+execution are implemented and qualified.
+
 The durable database binds run IDs to tenants and applies a hard 60-request
 per-minute tenant admission limit across restarts. Unknown or another tenant's
 reports return 404. Pre-existing unowned reports are not exposed in Identity

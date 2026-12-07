@@ -27,6 +27,7 @@ import {readProtectedConfig,requireProtectedDatabase} from './protected-config.j
 import {loadServiceKey} from './service-keys.js';
 import {requireSeparatedServiceIdentity} from './service-identity.js';
 import {openManagedApiGrants,prepareManagedGrantDatabase} from './managed-api-grants.js';
+import {requireAccountDeletionAccess} from './account-deletion-requests.js';
 
 const host = process.env.TESTLAB_HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
@@ -51,6 +52,8 @@ const resources=database?new ApiResources(database):null;
 resources?.assertGrantSource(Boolean(grantPath));
 resources?.configureSessionRevocation(sessionRevocation);
 const managedGrants=grantPath?await openManagedApiGrants({path:grantPath,workspaceRoot,resources}):null;
+const accountRequests=process.env.TESTLAB_ACCOUNT_DELETION_REQUESTS==='1';
+if(accountRequests&&!managedGrants)throw Error('Account deletion requests require managed Identity grants');
 const access=createApiAccess({mode:authMode,localToken:token,host,
  identityOrigin:process.env.TESTLAB_IDENTITY_ORIGIN,publishableKey:process.env.TESTLAB_IDENTITY_PUBLISHABLE_KEY,
  grants:JSON.parse(process.env.TESTLAB_ACCESS_GRANTS||'[]'),loadGrants:managedGrants?.loadGrants,requireSessionId:sessionRevocation});
@@ -149,7 +152,30 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   if(sessionRevocation&&!resources.hasActiveSession(principal.sessionSha256))throw new AccessError(401,'TESTLAB_SESSION_REVOKED');
   if (req.url === '/capabilities' && req.method === 'GET') {
     return send(res,200,{schemaVersion:1,scope:'DECLARED_LOCAL_RUNNER',domains:catalogCapabilities(),productionReady:false,
-      usesExecutionCredits:creditMode,supportsSessionRevocation:sessionRevocation});
+      usesExecutionCredits:creditMode,supportsSessionRevocation:sessionRevocation,
+      supportsAccountDeletionRequests:accountRequests&&!principal.local&&principal.aal2===true&&principal.permissions.includes('account:erasure')});
+  }
+  if(req.url==='/account/deletion-request'&&['GET','POST'].includes(req.method)){
+   requireAccountDeletionAccess(principal);
+   if(!accountRequests)return send(res,503,{error:'ACCOUNT_REQUESTS_NOT_CONFIGURED'});
+   if(req.method==='GET'){
+    const result=resources.getAccountDeletion(principal);
+    return send(res,200,result??{status:'NO_REQUEST'});
+   }
+   const body=await readJsonBody(req);
+   if(Object.keys(body).length!==2||body.confirmation!=='REQUEST_TESTLAB_DELETION'||typeof body.requestId!=='string'){
+    throw new AccessError(400,'ACCOUNT_DELETION_CONFIRMATION_REQUIRED');
+   }
+   return send(res,202,resources.requestAccountDeletion(principal,body.requestId));
+  }
+  const deletionCancel=/^\/account\/deletion-request\/([0-9a-f-]{36})\/cancel$/.exec(req.url||'');
+  if(deletionCancel&&req.method==='POST'){
+   requireAccountDeletionAccess(principal);
+   if(!accountRequests)return send(res,503,{error:'ACCOUNT_REQUESTS_NOT_CONFIGURED'});
+   const body=await readJsonBody(req);
+   if(Object.keys(body).length!==0)throw new AccessError(400,'EMPTY_CANCELLATION_REQUEST_REQUIRED');
+   const result=resources.cancelAccountDeletion(principal,deletionCancel[1]);
+   return send(res,result?200:404,result??{error:'NOT_FOUND'});
   }
   if (req.url === '/qualification/templates/appforge' && req.method === 'GET') {
     return send(res,200,appForgeQualificationTemplate());
