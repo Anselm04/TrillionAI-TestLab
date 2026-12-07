@@ -1,6 +1,6 @@
 # Locked active engineering: Autonomous Formal Verification and Mathematical Assurance Engine
 
-Status: owner-approved active TestLab engineering requirement, 2026-12-07. Owner explicitly activated this capability for implementation within TestLab. NOT implemented or qualified by this documentation change. Finish the current in-flight milestone and respect existing isolation/evidence dependencies, then implement this work as a required engineering milestone before declaring TestLab engineering complete. Reconcile against existing source and evidence before implementation; do not duplicate completed work or reopen AppForge or Identity without demonstrated defects. No new product, paid infrastructure, or deployment authorization. The historical filename is retained for stable links; this active status supersedes prior deferral language.
+Status: owner activated engine engineering on 2026-12-07. The [registered Boolean safety adapter](FORMAL_VERIFICATION.md) provides executable local evidence. [Engine qualification](ENGINEERING_COMPLETION_REGISTER.md) tracks the remaining work. FV-07 remains the independent ecosystem qualification after the engine is completed.
 
 ## Scope
 - Integrate pinned, licence-reviewed verification adapters via existing Testkube orchestration: Isabelle/HOL and seL4/l4v (preserve verified baseline), TLA+, Lean, Rocq, Dafny, Verus, Kani, CBMC, Z3. Select appropriate tools per property; no claim of universal proof automation.
