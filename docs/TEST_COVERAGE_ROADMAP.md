@@ -25,6 +25,8 @@ The `backend/src/capability-registry.js` module is the machine-readable inventor
 9. **Test-quality calibration:** mutation testing, known-bad fixture suites, flaky test detection, independent reproductions and regression comparisons.
 10. **Agent-assisted testing:** read-only application analysis, generated test scripts in isolated test workspace, and prioritized exploratory testing that never changes submitted source.
 
+11. **Formal mathematical verification:** required owner-activated engineering milestone following current in-flight work and existing trust/evidence dependencies. Implement [FV-01–FV-06](DEFERRED_FORMAL_VERIFICATION_ENGINE.md) before TestLab engineering closure; FV-07 is ecosystem qualification.
+
 Each adapter must first prove it can detect intentionally failing cases as well as passing ones. Do not announce a capability until real CI execution and tests support that specific claim.
 
 ## Product boundaries
