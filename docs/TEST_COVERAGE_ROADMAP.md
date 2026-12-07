@@ -31,6 +31,8 @@ Each adapter must first prove it can detect intentionally failing cases as well 
 
 The registered Chromium accessibility assessment covers declared computed names, roles, keyboard order and observed outline changes within one stable frame. Run `TESTLAB_CHROMIUM_BINARY=/absolute/path/to/chromium node --test backend/test/browser-accessibility-profile.test.js` with a sandbox-enabled Chromium installation. The profile records scoped findings with separate local reproductions. Broad browser coverage, assistive technology interoperability and WCAG conformance remain open.
 
+The registered HTTP contract profile checks named read-only routes for exact status, JSON media type and declared top-level field types. It binds collection and independently replayed findings to an immutable fixture and environment. It records response digests without retaining body contents. Run `node --test backend/test/http-contract-profile.test.js` for local service qualification. Broader contract schemas, authenticated transactions, databases and connected microservice environments remain separate coverage requirements.
+
 ## Product boundaries
 
 TestLab returns observed findings and reproduction steps to the customer. Their builder may repair an application externally; TestLab retests the next submitted revision. No automated repair, deployment, release approval or software guarantees. No risk probability figures.
