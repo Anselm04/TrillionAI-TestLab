@@ -24,7 +24,7 @@ The consistency contract is **per-database snapshots plus individually stable
 files**, not a distributed transaction spanning all services. Quiesce the API,
 execution workers and reviewer before collecting a coherent system recovery
 point. Online snapshots remain useful for individual stores but do not prove
-cross-database/application consistency while writers continue. The local lost-worker-reply fixture restores the quiesced API, execution and worker receipt databases into an inactive directory and checks the retained usage hold and independently verifiable worker signature. Physical cold storage and operational key custody remain pending.
+cross-database/application consistency while writers continue. The local lost-worker-reply fixture restores the quiesced API, execution and worker receipt databases into an inactive directory and checks the retained usage hold and independently verifiable worker signature. A separate interrupted-recovery qualification restores the API and evidence-ledger databases and accepts them only when an externally retained ledger checkpoint covers that run, the usage hold is still present, and a retention policy signed by a different key requires financial and evidence records to be kept. That qualification does not settle the hold, delete records, or authorize activation. Physical cold storage and operational key custody remain pending.
 
 ## Operator workflow
 
