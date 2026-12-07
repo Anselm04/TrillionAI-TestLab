@@ -55,3 +55,30 @@ Reconcile the full tracked path inventory and the exact PR diff with [the archit
 Owner activated 2026-12-08. [Universal Programming Language Semantic Intelligence](UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md) defines LANG-01–LANG-50. All require reconciliation and executable independent qualification before engineering closure. Preserve the existing HCIE infrastructure; repository byte/chunk processing and reviewed summaries are not evidence of semantic comprehension. Record per-language, version, semantic, execution and proof coverage independently. Reconcile with FV-01–FV-06 and existing adapter work; do not duplicate completed implementations. Physical/live acceptance remains separate.
 
 Extended assurance LANG-26–LANG-50 is owner-approved and mandatory wherever applicable: binary/source correspondence, reproducible builds, specifications and independent oracles, differential/fuzz testing, abstract interpretation, proof composition, temporal/numerical/embedded verification, trusted toolchains, runtime monitoring, simulation, adapter governance, calibration, privacy, interoperability and whole-system assurance. Reconcile overlapping requirements, record explicit applicability and independent evidence; no duplicate engineering or universal correctness claims.
+
+## Owner-locked consolidated engineering reconciliation (2026-12-08)
+
+Mandatory before TestLab engineering closure. This register is the authoritative tracking entry point for ALL original engineering requirements and subsequent owner-approved additions. LANG-01–50 and FV-01–06 supplement, never replace, the original scope. FV-07 remains later ecosystem qualification. Preserve the existing product boundary and completed work.
+
+### Required reconciliation procedure
+1. Pin current main revision; inspect tracked source, tests, workflows, architecture, README, engineering/production registers, all approved roadmap and requirement documents (including nested roadmaps), GitHub issues, merged/open PRs, and relevant interrupted work. Recover uncommitted work safely before destructive operations.
+2. Construct a single traceability inventory in this register or a machine-readable companion linked here. Preserve original identifiers; assign stable IDs where absent. Each entry records source requirement/link, applicability, dependencies, implementation paths, tests and independent evidence, exact revision, engineering state, offline qualification state, live acceptance state, remaining work and blockers. Record exclusions and explicit justification; never silently drop requirements.
+3. Reconcile overlaps by linking equivalent acceptance criteria, not deleting scope or counting duplicates. Verify claimed completed work against actual source and evidence. Do not reopen qualified work unless a defect, regression or unmet acceptance criterion is demonstrated.
+4. Complete the existing outstanding work first in dependency order; integrate LANG-01–50 and FV-01–06 with the original scope. Track all applicable requirements individually; no unsupported completion percentages. Maintain the inventory throughout implementation, testing, PR review and merges.
+5. Perform independent final TestLab self-qualification and reconcile every requirement to executable evidence on an exact merged revision. Engineering completion requires all applicable mandatory software requirements implemented and qualified; blocked, incomplete, unsupported and deferred live items remain explicitly visible. No universal correctness claims or mock-only acceptance.
+
+### Scope preservation checklist (navigation, not a substitute for individual requirements)
+- Original stages, secure submission intake, trusted/hostile execution boundaries, isolation, immutable inputs, cancellation/cleanup, resource limits and tenant separation.
+- Open PRs and unfinished integration, Identity grants/session/account lifecycle, retention and evidence-backed deletion, shared assets and financial entitlement protection.
+- Commercial entitlements, prepaid metering, hard limits, settlement/refunds, independent reconciliation and recovery across applicable adapters.
+- HCIE distributed ingestion, semantic analysis, scheduling, scalability, durable state, incremental invalidation and independent evidence; no claims based solely on byte processing.
+- Evidence custody, disaster recovery, protected backups, signed checkpoints, restoration and customer asset protection.
+- Physical/virtual device infrastructure and cross-platform testing, native toolchains, complete qualified adapter/capability registry, autonomous test planning, all original testing domains and quality calibration.
+- LANG-01–50: universal extensible semantic intelligence and whole-system assurance, including binary/source correspondence, language-specific testing and implementation-linked proof.
+- FV-01–06: formal verification engine and independent offline qualification; FV-07 deferred ecosystem property qualification.
+- Flutter and backend integration, security, audit export, CI, release evidence and all applicable original acceptance criteria.
+
+### Progression and constraints
+Complete original outstanding engineering and integrate the new language and formal assurance requirements in dependency order; independently qualify TestLab before declaring engineering complete. Then proceed to TrillionAI Audit under the owner's direction, then ecosystem-wide independent qualification (including FV-07 and deferred physical/live acceptance as applicable), then owner-approved deployment only. Implement physical-device software now where possible; actual hardware procurement and live acceptance remain separate. No purchases, paid resources, live deployment, customer source repair, new product or unrelated repository changes. Do not treat lack of deployment as a reason to postpone implementable engineering.
+
+The consolidated reconciliation itself is an open engineering deliverable, not evidence that every original requirement has already been enumerated or verified.
