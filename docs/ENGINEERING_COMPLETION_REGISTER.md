@@ -20,4 +20,11 @@ Track engineering completion, local and simulated qualification, and live produc
 
 ## Repository inventory and progression
 
-Reconcile the full tracked path inventory and the exact PR diff with [the architecture](LOCKED_HCIE_ARCHITECTURE.md), [the approved expansion order](TEST_COVERAGE_ROADMAP.md), [production engineering](PRODUCTION_READINESS.md), and GitHub issues and PRs before editing. Index files with `git ls-tree -r --name-only HEAD`, test paths with `git ls-files 'backend/test/*' '.github/workflows/*'`, and source-to-test relationships with `rg` on the identified module and its callers. Group inspection by intake, isolation, scheduling, evidence and adapters. Record already verified work, genuine software gaps, and deployment-only acceptance separately. Keep the formal verification engine under its [existing activation conditions](DEFERRED_FORMAL_VERIFICATION_ENGINE.md).
+Reconcile the full tracked path inventory and the exact PR diff with [the architecture](LOCKED_HCIE_ARCHITECTURE.md), [the approved expansion order](TEST_COVERAGE_ROADMAP.md), [production engineering](PRODUCTION_READINESS.md), and GitHub issues and PRs before editing. Index files with `git ls-tree -r --name-only HEAD`, test paths with `git ls-files 'backend/test/*' '.github/workflows/*'`, and source-to-test relationships with `rg` on the identified module and its callers. Group inspection by intake, isolation, scheduling, evidence and adapters. Record already verified work, genuine software gaps, and deployment-only acceptance separately. The owner activated the [formal verification engine](DEFERRED_FORMAL_VERIFICATION_ENGINE.md) on 2026-12-07; reconcile existing work, complete the current in-flight milestone, then implement FV-01 through FV-07 as applicable to engineering and ecosystem qualification. Engine engineering remains open until executable evidence exists.
+
+## Formal verification engineering
+
+| Requirement | Engineering status | Qualification |
+|---|---|---|
+| FV-01–FV-06 — engine, adapters, integration and independent qualification | Required; reconcile existing implementation before work | Not yet established by this roadmap update |
+| FV-07 — ecosystem property verification | Follow-on ecosystem qualification | Pending engine qualification |
