@@ -96,6 +96,10 @@ export class ApiResources {
   return row ? {...row,aal2:row.aal2===1} : null;
  }
  hasUnconfirmedExecution(){return !!this.#db.prepare("SELECT 1 FROM api_execution_jobs WHERE state='NEEDS_RECONCILIATION' LIMIT 1").get();}
+ nextReconciliation(){
+  return this.#db.prepare(`SELECT job_id AS jobId,reservation_id AS reservationId FROM api_execution_jobs
+   WHERE state='NEEDS_RECONCILIATION' ORDER BY created,job_id LIMIT 1`).get()??null;
+ }
  blockExecution(jobId,{unconfirmed=false}={}){
   return this.#transaction(()=>{
    const job=this.executionJob(jobId);
@@ -128,7 +132,7 @@ export class ApiResources {
    this.#db.prepare("INSERT INTO api_run_reservations VALUES (?,?,'RESERVED',?)").run(reservationId,tenant,reserveBytes);
    return reservationId;
  }
- completeRun(reservationId,{runId,bytes,jobId,consumed}){
+ completeRun(reservationId,{runId,bytes,jobId,consumed,recovered=false}){
   if(typeof reservationId!=='string'||!id.test(reservationId)||typeof runId!=='string'||!id.test(runId)||!Number.isSafeInteger(bytes)||bytes<1)throw Error('Invalid run accounting');
   this.#db.exec('BEGIN IMMEDIATE');
   try{
@@ -136,12 +140,12 @@ export class ApiResources {
    if(!reservation||bytes>reservation.bytes)throw Error('Reservation unavailable or exceeded');
    if(jobId!==undefined){
     const job=this.executionJob(jobId);
-    if(!job||job.reservationId!==reservationId||job.state!=='PENDING')throw Error('Execution job unavailable');
+    if(!job||job.reservationId!==reservationId||job.state!==(recovered?'NEEDS_RECONCILIATION':'PENDING'))throw Error('Execution job unavailable');
     // Reviewed jobs are read only through their signed job endpoint. A raw
     // checksum report must not become an alternative verified-result route.
     if(this.#creditMode) {
      if(!Number.isSafeInteger(consumed)||consumed<1)throw Error('Verified execution usage required');
-     this.#credits.finish(jobId,{consumed});
+     this.#credits.finish(jobId,{consumed,recovered});
     }
     this.#db.prepare("UPDATE api_execution_jobs SET state='COMPLETE' WHERE job_id=?").run(jobId);
    }else this.bind('run',runId,reservation.tenant);

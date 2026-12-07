@@ -15,6 +15,7 @@ export function createDurableNodeWorker({database,execute,maxRuns=1000}={}){
     return result;
    });
   },
+  lookup(expected){return journal.lookup({expected});},
   close(){journal.close();}
  };
 }
