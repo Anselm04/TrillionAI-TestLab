@@ -49,3 +49,7 @@ Reconcile the full tracked path inventory and the exact PR diff with [the archit
 |---|---|---|
 | FV-01–FV-06 — engine, adapters, integration and independent qualification | Partial. [Registered Boolean verification](FORMAL_VERIFICATION.md) includes bounded solving, scoped assumptions, separately signed durable receipts and a supervised Testkube profile. HCIE invalidation, source refinement, broader properties, protected topology registration and ecosystem evidence interfaces remain outstanding. | `formal-verification.test.js` qualifies pinned Z3 outcomes. `formal-evidence.test.js` checks separate signed journals and replay. `formal-testkube-profile.test.js` exercises a real Z3 counterexample through simulated Testkube dispatch and checks cross-tenant and artifact mismatch. |
 | FV-07 — ecosystem property verification | Follow-on ecosystem qualification | Pending engine qualification |
+
+## Mandatory language semantic intelligence engineering
+
+Owner activated 2026-12-08. [Universal Programming Language Semantic Intelligence](UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md) defines LANG-01–LANG-25. All require reconciliation and executable independent qualification before engineering closure. Preserve the existing HCIE infrastructure; repository byte/chunk processing and reviewed summaries are not evidence of semantic comprehension. Record per-language, version, semantic, execution and proof coverage independently. Reconcile with FV-01–FV-06 and existing adapter work; do not duplicate completed implementations. Physical/live acceptance remains separate.
