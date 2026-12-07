@@ -43,4 +43,6 @@ Continue with open-source tools and ordinary public-repository CI checks. Large 
 
 ## Mandatory universal language semantic intelligence
 
-Owner activated 2026-12-08: [LANG-01–LANG-25](UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md) are active engineering requirements before TestLab engineering closure. Reconcile existing HCIE and adapters, finish in-flight work, then qualify semantic analysis, native language testing and implementation-linked verification in dependency order. Do not confuse source ingestion or worker throughput with semantic comprehension.
+Owner activated 2026-12-08: [LANG-01–LANG-50](UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md) are active engineering requirements before TestLab engineering closure. Reconcile existing HCIE and adapters, finish in-flight work, then qualify semantic analysis, native language testing and implementation-linked verification in dependency order. Do not confuse source ingestion or worker throughput with semantic comprehension.
+
+Extended assurance LANG-26–LANG-50 is owner-approved and mandatory wherever applicable: binary/source correspondence, reproducible builds, specifications and independent oracles, differential/fuzz testing, abstract interpretation, proof composition, temporal/numerical/embedded verification, trusted toolchains, runtime monitoring, simulation, adapter governance, calibration, privacy, interoperability and whole-system assurance. Reconcile overlapping requirements, record explicit applicability and independent evidence; no duplicate engineering or universal correctness claims.
