@@ -1,6 +1,6 @@
-# Locked deferred engineering: Autonomous Formal Verification and Mathematical Assurance Engine
+# Locked active engineering: Autonomous Formal Verification and Mathematical Assurance Engine
 
-Status: owner-approved roadmap scaffold, 2026-12-05. NOT implemented or qualified. Activate when owner reaches this TestLab engineering phase; do not disrupt Identity or existing TestLab priorities. Reconcile against existing source and evidence before implementation. No new product, paid infrastructure, or deployment authorization.
+Status: owner-approved active TestLab engineering requirement, 2026-12-07. Owner explicitly activated this capability for implementation within TestLab. NOT implemented or qualified by this documentation change. Finish the current in-flight milestone and respect existing isolation/evidence dependencies, then implement this work as a required engineering milestone before declaring TestLab engineering complete. Reconcile against existing source and evidence before implementation; do not duplicate completed work or reopen AppForge or Identity without demonstrated defects. No new product, paid infrastructure, or deployment authorization. The historical filename is retained for stable links; this active status supersedes prior deferral language.
 
 ## Scope
 - Integrate pinned, licence-reviewed verification adapters via existing Testkube orchestration: Isabelle/HOL and seL4/l4v (preserve verified baseline), TLA+, Lean, Rocq, Dafny, Verus, Kani, CBMC, Z3. Select appropriate tools per property; no claim of universal proof automation.
@@ -15,7 +15,7 @@ Status: owner-approved roadmap scaffold, 2026-12-05. NOT implemented or qualifie
 2. Secure admission non-bypass, capability enforcement, independent authority, revocation, immutable artifact binding; preserve seL4 proof assumptions and supported configurations.
 3. Identity authorization/recovery, Audit evidence, offline recovery protection, Manager financial authority, Universal Connect boundaries, Observability integrity, AppForge and TrillionEngine suitable critical components.
 
-## Deferred acceptance checklist
+## Required engineering acceptance checklist
 - [ ] Reconcile existing scaffolding, requirements and evidence; approve exact properties and threat model.
 - [ ] Implement adapter contract and small reproducible proof fixtures; independent positive/negative checks, counterexamples and timeout handling.
 - [ ] Qualify isolation, evidence authenticity and checker independence; pin tool versions and review licences.
@@ -24,3 +24,15 @@ Status: owner-approved roadmap scaffold, 2026-12-05. NOT implemented or qualifie
 - [ ] Integrate Audit evidence and external Secure admission interfaces without violating tester-only boundary.
 
 No blanket malware-free or mathematically verified system claim. Formal verification establishes specified properties under stated assumptions; testing and runtime enforcement remain necessary.
+
+## Implementation sequence and measurable acceptance
+
+- FV-01: Inventory existing formal verification code and fixtures; register requirement IDs and status in the engineering completion register. Implement a versioned proof-job contract, deterministic adapter registry, immutable input manifests and explicit result taxonomy. Reject malformed specifications, unknown tools and unsupported properties.
+- FV-02: Implement real local-first TLA+ (TLC finite-state model checking) and Z3 (SMT checking) adapters with pinned versions, reproducible offline fixtures and licence review. Use existing TestLab/Testkube worker interfaces rather than a separate scheduler; no paid services. Add other listed tools incrementally as justified by language/property support, including Dafny, Lean, Isabelle/HOL and relevant implementation-level tools. Do not advertise an adapter until executed positive and negative qualification exists.
+- FV-03: Verify TestLab's own critical state machines first: tenant access, lease fencing and stale worker rejection, duplicate admission, quota accounting, cancellation/recovery and independent reviewer acceptance. Define exact invariants, initial conditions, concurrency assumptions and bounds; demonstrate known-good and intentionally broken cases, including concrete counterexamples. Map each result to source revision and implementation tests; model-only results must never be called implementation proofs.
+- FV-04: Integrate immutable proof artifacts, HCIE dependency invalidation, durable orchestration, independent checking and Audit export. Independent checker must use distinct authority, validate input hashes and checker version, reject replay/tampering and refuse unknown or incomplete evidence. For SMT results record solver trust assumptions; independently replay or check certificates where supported. Record satisfiability/unsatisfiability with the actual encoded proposition and bounds; solver timeout or unknown is inconclusive.
+- FV-05: Implement read-only Node.js API and Flutter reporting for property-level status, scope, assumptions, counterexamples, tool versions and evidence links. Separate model checking, implementation proof, bounded analysis and runtime test coverage. Never aggregate a partial result into universal correctness or certification.
+- FV-06: Qualify the real adapters and integration using positive, negative, vacuous-specification, timeout, missing-tool, malformed-output, tampering, stale-revision and resource-limit fixtures; demonstrate restart/recovery and incremental rechecking. Run actual CI and record exact revision, commands and outcomes. Keep live host and hostile-input acceptance separate from offline engineering; no live deployment or paid resources.
+- FV-07: After engine qualification, use it for eligible critical properties in AppForge, Identity and other ecosystem products in the agreed ecosystem-wide qualification phase. Prioritize authentication, billing, permissions, financial approvals and recovery; report unsupported or unverified properties explicitly. Never modify submitted product code.
+
+Completion rule: all required engine engineering and offline qualification items must have executable implementation and evidence, not merely documentation or mock results. Record remaining tool-specific unsupported capabilities and deferred physical/live acceptance transparently. Continue normal TestLab engineering without reopening already qualified work. No AI-generated claim is a mathematical proof.
