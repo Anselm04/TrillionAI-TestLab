@@ -37,4 +37,29 @@ void main() {
     expect(find.textContaining('Process termination is not confirmed'), findsOneWidget);
     expect(find.textContaining('Independently observed result:'), findsNothing);
   });
+
+  testWidgets('metered retry reuses the request ID after an unconfirmed submit', (tester) async {
+    final requestIds = <String>[];
+    Future<Object?> request(String path, {Map<String, String>? body, int expectedStatus = 200}) async {
+      expect(path, '/execution-jobs');
+      expect(body!['project'], 'approved');
+      requestIds.add(body['requestId']!);
+      if (requestIds.length == 1) throw StateError('Simulated lost response');
+      return queued();
+    }
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ReviewedJobs(
+      request: request, discoverMetering: () async => true,
+    ))));
+    await tester.enterText(find.byType(TextField).first, 'approved');
+    await tester.tap(find.text('Start reviewed job'));
+    await tester.pump();
+    expect(find.textContaining('reuses the same request ID'), findsOneWidget);
+    await tester.tap(find.text('Start reviewed job'));
+    await tester.pump();
+    expect(requestIds, hasLength(2));
+    expect(requestIds.first, matches(RegExp(r'^[a-f0-9]{32}$')));
+    expect(requestIds.last, requestIds.first);
+    expect(find.text('Job state: QUEUED'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

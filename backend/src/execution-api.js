@@ -1,8 +1,9 @@
 import {AccessError,requirePermission} from './api-access.js';
 // One API coordinator, one durable journal. Reservation/ownership publication
 // precedes dispatch; orphaned unowned journal rows are never picked up.
-export function createExecutionApi({journal,runtime,resources,profiles,checkCapacity,mayDispatch,now=Date.now,schedule=setImmediate}={}){
+export function createExecutionApi({journal,runtime,resources,profiles,checkCapacity,mayDispatch,creditMode=false,now=Date.now,schedule=setImmediate}={}){
  if(!journal||!runtime||!resources||!Array.isArray(profiles)||typeof checkCapacity!=='function')throw Error('Durable execution dependencies required');
+ if(creditMode&&!mayDispatch)throw Error('Execution credits require managed queue authorization');
  // Bind submission profiles to their operator-approved tenant; ordinary legacy profiles retain project grants.
  const projects=new Map(profiles.map(p=>[p.project,structuredClone(p)]));
  const byId=new Map([...projects.values()].map(p=>[p.id,p]));
@@ -27,7 +28,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    for(const admission of resources.pendingExecutions()){
     if(stopping||resources.hasUnconfirmedExecution())break;
     const job=journal.get(admission.jobId);
-    if(!job||!job.integrity||job.state==='BLOCKED'||admission.expiresAt<=now()){
+    if(!job||!job.integrity||job.state==='BLOCKED'||(job.state==='QUEUED'&&admission.expiresAt<=now())){
      if(job?.state==='QUEUED')journal.cancel(job.runId);
      resources.blockExecution(admission.jobId,{unconfirmed:!job||!job.integrity||job.state==='BLOCKED'&&job.result?.executionStarted!==false});continue;
     }
@@ -42,7 +43,9 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
       outcome=await journal.runNext({expectedRunId:job.runId,signal:controller.signal,async checkCapacity(){
        if (await checkCapacity()!==true) return false;
        const project=byId.get(job.profileId)?.project;
-       if (mayDispatch && (!project || await mayDispatch(resources.executionAuthority(job.runId),project)!==true)) {
+       const authority=resources.executionAuthority(job.runId);
+       if (mayDispatch && (!project || !authority || await mayDispatch(authority,project)!==true ||
+           (creditMode&&!resources.hasExecutionEntitlement(authority.tenantId,now())))) {
         denied=true;
         return false;
        }
@@ -57,12 +60,19 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
      if (['PAUSED','IDLE_OR_BUSY'].includes(outcome?.status)) break;
     }
     const completed=journal.get(admission.jobId),observation=completed?.result?.observation;
-    if(completed?.state!=='VERIFIED'||!completed.integrity||!await runtime.verifyStored(observation,completed)){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
-    const bundle=await runtime.readBundle(completed.runId);
+    if(completed?.state!=='VERIFIED'||!completed.integrity){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
+    const bundle=await runtime.readBundle(completed.runId).catch(()=>null);
+    if(!bundle||!await runtime.verifyStored(observation,completed,bundle)){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
     // Conservatively cover the signed bundle plus the worker's separate raw
     // report and journal metadata. Reviewer storage has its own hard quota.
     const bytes=2*Buffer.byteLength(JSON.stringify(bundle))+4096;
-    resources.completeRun(admission.reservationId,{runId:bundle.report.id,bytes,jobId:completed.runId});
+    try{
+     resources.completeRun(admission.reservationId,{runId:bundle.report.id,bytes,jobId:completed.runId,
+      ...(creditMode?{consumed:bundle.report.execution?.guestMilliseconds}:{})});
+    }catch(error){
+     if(!creditMode)throw error;
+     resources.blockExecution(completed.runId,{unconfirmed:true});
+    }
    }
   }finally{active=false;}
   })();return pending;
@@ -71,18 +81,26 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
  return {
   get busy(){return active;},
   get paused(){return resources.hasUnconfirmedExecution();},
-  async submit(principal,project){
+  async submit(principal,project,requestId){
    requirePermission(principal,'runs:submit',project);
    const profile=projects.get(project);if(!profile)throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
    authorizeProfile(principal,profile,'runs:submit');
-   if(stopping||resources.hasUnconfirmedExecution()||await checkCapacity()!==true)throw new AccessError(503,'EXECUTION_PAUSED');
    const authority=mayDispatch?{userId:principal.userId,tenantId:principal.tenantId,aal2:principal.aal2}:undefined;
    if(mayDispatch && await mayDispatch(authority,project)!==true)throw new AccessError(403,'ACCESS_DENIED');
+   const credit=creditMode?{requestId,project,revision:profile.revisionSha256}:undefined;
+   if(credit){
+    const prior=resources.findCreditExecution(principal.tenantId,credit);
+    if(prior)return submitted(prior);
+   }
+   if(stopping||resources.hasUnconfirmedExecution()||await checkCapacity()!==true)throw new AccessError(503,'EXECUTION_PAUSED');
    const expiresAt=Math.min(now()+240000,principal.expiresAt??Number.MAX_SAFE_INTEGER);
    if(expiresAt<=now()+1000)throw new AccessError(401,'SESSION_EXPIRING');
-   const reservationId=resources.reserveRun(principal.tenantId);
+   const reservationId=creditMode?undefined:resources.reserveRun(principal.tenantId);
    const job=journal.submit({profileId:profile.id,revisionSha256:profile.revisionSha256});
-   try{resources.bindExecution({jobId:job.runId,reservationId,tenant:principal.tenantId,expiresAt,authority});}catch(e){journal.cancel(job.runId);throw e;}
+   try{
+    const bound=resources.bindExecution({jobId:job.runId,reservationId,tenant:principal.tenantId,expiresAt,authority,credit});
+    if(bound!==job.runId){journal.cancel(job.runId);return submitted(bound);}
+   }catch(e){journal.cancel(job.runId);throw e;}
    wake();return job;
   },
   async get(principal,jobId){
@@ -93,8 +111,8 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    authorizeProfile(principal,profile,'runs:read');
    if(job.state!=='VERIFIED')return job;
    if(admission.state==='PENDING')return {...job,state:'RUNNING',result:null};
-   if(admission.state!=='COMPLETE'||!await runtime.verifyStored(job.result?.observation,job))return {...job,state:'BLOCKED',result:null,integrity:false};
-   const bundle=await runtime.readBundle(jobId);
+   const bundle=admission.state==='COMPLETE'&&await runtime.readBundle(jobId).catch(()=>null);
+   if(!bundle||!await runtime.verifyStored(job.result?.observation,job,bundle))return {...job,state:'BLOCKED',result:null,integrity:false};
    return {...job,report:bundle.report,review:bundle.review,independent:bundle.independent,attestation:bundle.attestation};
   },
   cancel(principal,jobId){
@@ -109,4 +127,9 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   async stop(){stopping=true;for(const job of resources.pendingExecutions())if(journal.get(job.jobId)?.state==='RUNNING')journal.cancel(job.jobId);await pending;},
   pump
  };
+ function submitted(jobId){
+  const job=journal.get(jobId);
+  if(!job?.integrity)throw new AccessError(503,'EXECUTION_RECONCILIATION_REQUIRED');
+  return {...job,state:job.state==='VERIFIED'?'RUNNING':job.state,result:null};
+ }
 }

@@ -31,9 +31,9 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
  }
  const roots=[await realpath(workspaceRoot),snapshotRoot,reportRoot,bundleRoot];
  for(let i=0;i<roots.length;i++)for(let j=i+1;j<roots.length;j++)for(const [a,b] of [[roots[i],roots[j]],[roots[j],roots[i]]]){const rel=relative(a,b);if(!rel||(!isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+sep)))throw Error('Separate source and worker state roots required');}
- async function verifyStored(observation,expected){
+ async function verifyStored(observation,expected,bundle){
   try{
-   const b=await readBundle(bundleRoot,expected.runId);
+   const b=bundle??await readBundle(bundleRoot,expected.runId);
    return observation.runId===expected.runId&&observation.profileId===expected.profileId&&observation.definitionSha256===expected.definitionSha256&&observation.revisionSha256===expected.revisionSha256&&observation.evidenceId===expected.runId&&observation.reportSha256===nodeEvidenceDigest(b.report)&&observation.attestationSha256===nodeEvidenceDigest(b.attestation)&&observation.status===b.report.status&&b.review?.body.decision==='EVIDENCE_ACCEPTED'&&verifyNodeReview({...b,expected,profile:profiles.find(p=>p.id===expected.profileId),workerPublicKey,reviewerPublicKey});
   }catch{return false;}
  }
