@@ -21,6 +21,12 @@ Track engineering completion, local and simulated qualification, and live produc
 | TL-S3-LIMIT — tenant, fleet and storage accounting | `hcie-run-admission.js`, `hcie-evidence-volume.js` | Ledger reopen, distinct global and tenant limits, dedicated mount validation, kernel `ENOSPC`, paused scheduling and recovery after free space returns. |
 | TL-S3-REUSE — dependency-bound incremental analysis | `hcie-incremental-reuse.js`, signed graph validation, fresh review and reduction provenance. | Two-revision test with signed graphs, revision substitution, changed or missing dependencies, restart and reviewer rejection. Pinned TypeScript pilot, 11 reused and 14 fresh chunks. |
 
+## API contract engineering
+
+| Requirement | Engineering | Local qualification | Live production acceptance |
+|---|---|---|---|
+| Registered read-only HTTP contracts | `http-contract-profile.js` checks status, media type and typed fields via a bounded, revision-bound fixture. Trusted collector and reviewer factories open independent local endpoints. | `http-contract-profile.test.js` exercises verified pass and failure, private redirect handling, oversized responses, mismatched revision and replay disagreement. | Pending [TL-HTTP-CONTRACT](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md). |
+
 ## Repository inventory and progression
 
 Reconcile the full tracked path inventory and the exact PR diff with [the architecture](LOCKED_HCIE_ARCHITECTURE.md), [the approved expansion order](TEST_COVERAGE_ROADMAP.md), [production engineering](PRODUCTION_READINESS.md), and GitHub issues and PRs before editing. Index files with `git ls-tree -r --name-only HEAD`, test paths with `git ls-files 'backend/test/*' '.github/workflows/*'`, and source-to-test relationships with `rg` on the identified module and its callers. Group inspection by intake, isolation, scheduling, evidence and adapters. Record already verified work, genuine software gaps, and deployment-only acceptance separately. The owner activated the [formal verification engine](DEFERRED_FORMAL_VERIFICATION_ENGINE.md) on 2026-12-07; reconcile existing work, complete the current in-flight milestone, then implement FV-01 through FV-07 as applicable to engineering and ecosystem qualification. Engine engineering remains open until executable evidence exists.

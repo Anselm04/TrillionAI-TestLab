@@ -38,6 +38,18 @@ Each entry remains pending until it is executed and recorded on the approved fin
 | Expected results | Both authorized hosts contribute reviewed evidence. The lease is recovered or becomes explicitly incomplete within the retry budget. The exact committed submission receives its original acknowledgement. Unauthorized traffic receives no source or review access. The evidence remains tied to the original revision. |
 | Failure and remediation | Keep worker admission disabled on that topology. Capture the host identities, port bindings, SSH and queue evidence, and review state. Correct routing, keys, time or account isolation. Re-run the entire procedure and record the new observations. |
 
+## TL-HTTP-CONTRACT — independent service fixture acceptance
+
+| Field | Record |
+|---|---|
+| Completed engineering | Bounded read-only HTTP contract profile, loopback-only transport, revision-bound evidence digests and independent reproduction of the scoped findings. |
+| Existing evidence | Local HTTP service qualification in `http-contract-profile.test.js` covers valid responses, intentionally wrong field types, non-followed redirects, wrong revisions and bounded output. |
+| Outstanding physical verification | Verify isolated fixture routing and distinct reviewer registration on the intended service and review hosts. |
+| Required infrastructure | Separate operator-controlled service and reviewer hosts, protected immutable revision artifacts and tenant-scoped evidence storage. |
+| Reproducible acceptance procedure | Run the same registered health and redirect contracts on both hosts, inject a mismatched JSON field type, and repeat with reviewer revision mismatch, oversized output and an expired fixture. Compare outcomes with retained revision digests and process logs. |
+| Expected results | Matching scoped findings verify. Missing or contradictory evidence blocks. No redirects leave the fixture boundary and no response body is retained. |
+| Failure and remediation | Disable the affected profile, retain the signed or protected fixture and observations, check host binding, timeout and independent evidence collection, then repeat passing and failing qualification. |
+
 ## TL-S3-VOL — physical storage and fleet reservations
 
 | Field | Record |
