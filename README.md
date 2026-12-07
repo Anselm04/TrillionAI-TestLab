@@ -77,6 +77,6 @@ The default Flutter UI uses the local operator token. Account-enabled builds use
 
 Every adapter must report the exact environment, supported test capabilities, evidence and known omissions. **UNTESTED is never PASS.**
 
-## Locked deferred engineering
+## Locked active engineering
 
-- [Autonomous Formal Verification and Mathematical Assurance Engine](docs/DEFERRED_FORMAL_VERIFICATION_ENGINE.md) — owner-approved future engineering; not implemented or qualified. Preserve current priorities and tester-only boundary.
+- [Autonomous Formal Verification and Mathematical Assurance Engine](docs/DEFERRED_FORMAL_VERIFICATION_ENGINE.md) — owner-approved required engineering milestone; not implemented or qualified. Complete current in-flight work, then implement and qualify before engineering closure; preserve tester-only boundary.
