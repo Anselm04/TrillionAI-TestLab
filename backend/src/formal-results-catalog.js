@@ -1,0 +1,51 @@
+import {AccessError, requirePermission} from './api-access.js';
+import {inspectFormalEvidence} from './formal-evidence.js';
+import {normalizeFormalModel} from './formal-model.js';
+import {readProtectedConfig, requireProtectedDatabase} from './protected-config.js';
+import {loadServiceKey} from './service-keys.js';
+
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
+const sha = /^[a-f0-9]{64}$/;
+const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
+
+export async function openFormalResultsCatalog({path, workspaceRoot} = {}) {
+  await requireProtectedDatabase(path, workspaceRoot);
+  const {version, entries} = await readProtectedConfig(path);
+  if (version !== 1 || !Array.isArray(entries) || !entries.length || entries.length > 200) {
+    throw Error('Invalid protected formal result catalog');
+  }
+  const records = new Map();
+  for (const entry of entries) {
+    const {scope, project, model, evidenceFile, workerPublicKey, reviewerPublicKey} = entry ?? {};
+    if (!matches(scope?.runId, uuid) || !matches(scope.tenantId, id) || !matches(scope.solverSha256, sha) ||
+        !matches(project, id) || records.has(scope.runId)) throw Error('Invalid formal result registration');
+    const registered = normalizeFormalModel(model);
+    await requireProtectedDatabase(evidenceFile, workspaceRoot);
+    records.set(scope.runId, {scope, project, model, registered, evidenceFile,
+      workerPublicKey: await loadServiceKey(workerPublicKey), reviewerPublicKey: await loadServiceKey(reviewerPublicKey)});
+  }
+  return Object.freeze({
+    async get(principal, runId) {
+      requirePermission(principal, 'runs:read');
+      const record = records.get(runId);
+      if (!record || principal.local || principal.tenantId !== record.scope.tenantId ||
+          !principal.projects?.includes(record.project)) return null;
+      try {
+        const bundle = await readProtectedConfig(record.evidenceFile);
+        const evidence = inspectFormalEvidence({...record, bundle});
+        if (!evidence) throw Error('Invalid formal signature');
+        const {report, review, status} = evidence;
+        return {
+          schemaVersion: 1, runId, modelId: record.registered.id, revisionSha256: record.registered.revisionSha256,
+          requirementIds: record.registered.requirements,
+          bound: {transitions: record.registered.steps, booleanVariables: record.registered.variables.length},
+          review, status, assumptions: report.assumptions, tool: report.tool,
+          ...(status === 'DISPROVEN_WITH_COUNTEREXAMPLE' ? {counterexample: report.counterexample} : {})
+        };
+      } catch {
+        throw new AccessError(503, 'FORMAL_EVIDENCE_UNAVAILABLE');
+      }
+    }
+  });
+}
