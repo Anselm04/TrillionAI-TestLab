@@ -1,5 +1,17 @@
 # TestLab deferred production acceptance register
 
+## TL-AX-BROWSER — accessibility assessment on separated browser hosts
+
+| Field | Value |
+|---|---|
+| Completed engineering components | Registered Chromium assessments collect browser-computed names and roles and observe actual Tab dispatch and focus outlines. Reports are bound to the environment, journey and immutable revision. The journal requires independent replay. |
+| Existing verification evidence | `browser-accessibility-profile.test.js` runs matching and mismatched local sessions through the durable journal. The intentionally failing page has an unnamed button and a transparent focus outline. |
+| Outstanding physical verification | Independently operated browser collection and review hosts, isolation and cleanup on the intended topology, and evidence retention. Assistive technology and additional browser behavior require their own coverage. |
+| Required infrastructure | Separate operator-controlled browser and reviewer hosts with private CDP pipes, pinned browsers and immutable mapped fixtures. |
+| Reproducible acceptance procedure | Register the same immutable single-frame fixture and keyboard journey on both hosts. Collect once and independently reproduce the passing and failing fixtures. Repeat with the wrong reviewer revision, a disconnected browser and cancellation. Verify private session lifetime and absence of residual browser processes. |
+| Expected results | Matching scoped findings are retained with a verified journal verdict. A wrong revision or incomplete run blocks the verdict. The recorded coverage is limited to declared checks. |
+| Failure and remediation | Suspend the browser profile after mismatch or cleanup failures. Verify the binary, fixture mapping, browser isolation and deadline enforcement. Repeat both passing and intentionally failing checks after repair. |
+
 Each entry remains pending until it is executed and recorded on the approved final ecosystem topology. Local hosts, containers and simulations are engineering evidence. Use isolated acceptance inputs, preserve logs and restrict access to the approved operator and verifier.
 
 ## TL-S3-NET — private distributed worker topology

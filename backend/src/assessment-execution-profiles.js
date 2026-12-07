@@ -23,12 +23,12 @@ export function createAssessmentExecutionProfile({kind,profileId,testId,environm
   if(signal?.aborted||collected?.runId!==c.runId||collected.revisionSha256!==revisionSha256||collected.definitionSha256!==definitionSha256||collected.environmentId!==environmentId)throw Error('Collection context mismatch');
   const encoded=JSON.stringify(collected.data);
   if(typeof encoded!=='string'||Buffer.byteLength(encoded)>8388608)throw Error('Collection budget exceeded');
-  const report=await engine.assess(JSON.parse(encoded),scope,async evidence=>!signal?.aborted&&await verifyEvidence(evidence,structuredClone(scope))===true);
+  const report=await engine.assess(JSON.parse(encoded),scope,async evidence=>!signal?.aborted&&await verifyEvidence(evidence,structuredClone(scope),signal)===true);
   const observed=status(report);
   if(!observed||signal?.aborted)throw Error('Assessment incomplete');
   return {...c,testId,environmentId,evidenceId:hash({runId:c.runId,report}),status:observed,report};
- },async verify(o,c){
+ },async verify(o,c,signal){
   if(!bound(c)||!bound(o)||o.runId!==c.runId||o.testId!==testId||o.environmentId!==environmentId||!status(o.report)||status(o.report)!==o.status||o.evidenceId!==hash({runId:c.runId,report:o.report}))return false;
-  return await verifyReport(structuredClone(o.report),{...c,testId,environmentId,journeyId})===true;
+  return !signal?.aborted&&await verifyReport(structuredClone(o.report),{...c,testId,environmentId,journeyId},signal)===true&&!signal?.aborted;
  }});
 }

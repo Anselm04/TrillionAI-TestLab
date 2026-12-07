@@ -1,0 +1,130 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {createBrowserAccessibilityProfile} from '../src/browser-accessibility-profile.js';
+import {DurableExecution} from '../src/durable-execution.js';
+
+const binary=process.env.TESTLAB_CHROMIUM_BINARY;
+const environmentId='chromium-offline-fixture';
+const targets=[{id:'save',selector:'#save',requiresKeyboard:true}];
+const tabOrder=['save'];
+const sha=html=>createHash('sha256').update(html).digest('hex');
+const passing='<!doctype html><style>button{outline:none}button:focus-visible{outline:3px solid blue}</style><button id="save">Save changes</button>';
+const failing='<!doctype html><style>button{outline:none}button:focus-visible{outline:3px solid transparent}</style><button id="save"></button>';
+
+// Fixture-only Chromium launcher. Use a private pipe and a new temporary
+// browser profile for each observation and independent review.
+async function browser(html,signal) {
+ const directory=await mkdtemp(join(tmpdir(),'testlab-ax-chromium-'));
+ const args=['--headless','--disable-background-networking','--disable-component-update','--disable-sync',
+  '--no-first-run','--remote-debugging-pipe','--user-data-dir='+directory,'about:blank'];
+ const child=spawn(binary,args,{detached:true,stdio:['ignore','ignore','ignore','pipe','pipe']});
+ const exit=new Promise(resolve=>child.once('close',resolve));
+ const pending=new Map();
+ let chunks=Buffer.alloc(0),counter=0,closed=false;
+ const rejectAll=error=>{for(const reject of pending.values())reject(error);};
+ child.on('error',rejectAll);
+ child.on('close',()=>rejectAll(Error('Chromium closed')));
+ child.stdio[3].on('error',rejectAll);
+ child.stdio[4].on('data',data=>{
+  chunks=Buffer.concat([chunks,data]);
+  if(chunks.length>4*1024*1024){rejectAll(Error('Chromium fixture response too large'));return;}
+  for(let end=chunks.indexOf(0);end>=0;end=chunks.indexOf(0)){
+   const input=chunks.subarray(0,end);
+   chunks=chunks.subarray(end+1);
+   const message=JSON.parse(input.toString('utf8'));
+   pending.get(message.id)?.(message.error?Error(message.error.message):null,message.result);
+  }
+ });
+ function send(method,params={},stop=signal,sessionId){
+  return new Promise((resolve,reject)=>{
+   const id=++counter;
+   const time=AbortSignal.timeout(6000);
+   const active=stop?AbortSignal.any([stop,time]):time;
+   if(active.aborted){reject(active.reason);return;}
+   const cancel=()=>reply(active.reason);
+   function reply(error,result){
+    pending.delete(id);active.removeEventListener('abort',cancel);
+    if(error)reject(error);else resolve(result);
+   }
+   pending.set(id,reply);
+   active.addEventListener('abort',cancel,{once:true});
+   child.stdio[3].write(JSON.stringify({id,method,params,sessionId})+'\0');
+  });
+ }
+ async function close(){
+  if(closed)return;
+  closed=true;
+  if(child.pid){
+   try{process.kill(-child.pid,'SIGKILL');}catch(error){if(error.code!=='ESRCH')throw error;}
+  }
+  await exit;
+  await rm(directory,{recursive:true,force:true});
+ }
+ try{
+  const {targetId}=await send('Target.createTarget',{url:'about:blank'});
+  const {sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});
+  const bound=(method,params,stop)=>send(method,params,stop,sessionId);
+  await bound('Page.bringToFront');
+  const {frameTree}=await bound('Page.getFrameTree');
+  await bound('Page.setDocumentContent',{frameId:frameTree.frame.id,html});
+  let ready=false;
+  for(let i=0;i<20&&!ready;i++){
+   const observed=await bound('Runtime.evaluate',{returnByValue:true,
+    expression:"document.readyState === 'complete' && document.querySelector('#save') !== null"});
+   ready=observed.result?.value===true;
+   if(!ready)await delay(50,undefined,{signal});
+  }
+  assert.ok(ready,'Expected the local fixture document');
+  return {revisionSha256:sha(html),environmentId,send:bound,close};
+ }catch(error){await close();throw error;}
+}
+
+function profile(html,reviewHtml=html){
+ return createBrowserAccessibilityProfile({
+  profileId:'ax',testId:'declared-tab-order',environmentId,revisionSha256:sha(html),targets,tabOrder,
+  openBrowser:(_scope,signal)=>browser(html,signal),
+  openReviewBrowser:(_scope,signal)=>browser(reviewHtml,signal)
+ });
+}
+
+async function run(html,reviewHtml){
+ const root=await mkdtemp(join(tmpdir(),'testlab-ax-journal-'));
+ const journal=new DurableExecution(join(root,'runs.sqlite'),{profiles:[profile(html,reviewHtml)]});
+ try{
+  const queued=journal.submit({profileId:'ax',revisionSha256:sha(html)});
+  await journal.runNext({checkCapacity:()=>true,expectedRunId:queued.runId});
+  return journal.get(queued.runId);
+ }finally{journal.close();await rm(root,{recursive:true,force:true});}
+}
+
+test('browser accessibility profile requires bounded declared targets and separate reviewers',()=>{
+ const shared=()=>{};
+ assert.throws(()=>createBrowserAccessibilityProfile({
+  targets,tabOrder,openBrowser:shared,openReviewBrowser:shared
+ }),/Separate browser/);
+ assert.throws(()=>createBrowserAccessibilityProfile({
+  targets,tabOrder:['other'],openBrowser:()=>{},openReviewBrowser:()=>{}
+ }),/Incomplete declared keyboard journey/);
+});
+
+test('real sandboxed Chromium reports computed names and observed keyboard focus through the durable journal',
+ {skip:!binary,timeout:120000},async()=>{
+  const success=await run(passing);
+  assert.equal(success.state,'VERIFIED');
+  assert.equal(success.result.observation.status,'PASSED');
+  assert.equal(success.result.observation.report.wcagConformance,'NOT_ESTABLISHED');
+  const failure=await run(failing);
+  assert.equal(failure.state,'VERIFIED');
+  assert.equal(failure.result.observation.status,'FAILED');
+  assert.deepEqual(failure.result.observation.report.findings.map(x=>x.rule),
+   ['ACCESSIBLE_NAME_MISSING','FOCUS_INDICATOR_NOT_OBSERVED']);
+  const disagreement=await run(passing,failing);
+  assert.equal(disagreement.state,'BLOCKED');
+  assert.equal(disagreement.result.observation,undefined);
+ });
