@@ -8,7 +8,9 @@ Status date: 2026-12-08. This file records what was actually run and where it li
 - Latest `main` before this change: `e42f32a6d7da2adde930b1bcf8e746511b593d93`
 - Branch: `engineering/interrupted-recovery-linkage`
 - Previous branch tip: `755029f2577ada6222ff258449f6be10eb9cbeb9`
-- This checkpoint is committed with the trust-registry and simulated-custody change. The pull request and merge SHAs are filled in only after GitHub confirms them.
+- Engineering commit: `56874701a13ce4764f4e14f4f10e749395b544b7`
+- Pull request: https://github.com/Anselm04/TrillionAI-TestLab/pull/143
+- Merge: not confirmed yet. Do not treat this file as proof of a main merge.
 
 ## Completed in this unit
 

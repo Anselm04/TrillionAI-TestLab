@@ -47,6 +47,8 @@ Reconcile the full tracked path inventory and the exact PR diff with [the archit
 ### Checkpoint — 2026-12-08 recovery trust and simulated custody
 
 - Branch: `engineering/interrupted-recovery-linkage`
+- Engineering commit: `56874701a13ce4764f4e14f4f10e749395b544b7`
+- Pull request: [#143](https://github.com/Anselm04/TrillionAI-TestLab/pull/143) (open; merge not confirmed in this revision)
 - Parent already on the branch: `755029f2577ada6222ff258449f6be10eb9cbeb9`
 - Base main: `e42f32a6d7da2adde930b1bcf8e746511b593d93`
 - Focused command: `node --test backend/test/interrupted-recovery.test.js backend/test/interrupted-recovery-security.test.js`
