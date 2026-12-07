@@ -1,0 +1,177 @@
+import {AccessError} from './api-access.js';
+
+const identifier = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const sha = /^[0-9a-f]{64}$/;
+const maxCredits = 1_000_000_000_000;
+export const maximumGuestMilliseconds = 180_000;
+
+const validId = value => typeof value === 'string' && identifier.test(value);
+const units = (value, max = maxCredits) => Number.isSafeInteger(value) && value > 0 && value <= max;
+
+// This ledger shares the API admission transaction. Reservations cannot
+// get ahead of ownership, queue admission, or the existing quota records.
+export class ExecutionCredits {
+  #db;
+  constructor(db) {
+    this.#db = db;
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS api_credit_mode(id INTEGER PRIMARY KEY CHECK(id=1));
+      CREATE TABLE IF NOT EXISTS api_credit_accounts(
+        tenant TEXT PRIMARY KEY, generation INTEGER NOT NULL, expires INTEGER NOT NULL,
+        spend_limit INTEGER NOT NULL, simultaneous INTEGER NOT NULL, balance INTEGER NOT NULL DEFAULT 0,
+        held INTEGER NOT NULL DEFAULT 0, spent INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS api_credit_events(
+        id TEXT PRIMARY KEY, tenant TEXT NOT NULL, contents TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS api_credit_jobs(
+        job_id TEXT PRIMARY KEY, tenant TEXT NOT NULL, request_id TEXT NOT NULL, project TEXT NOT NULL,
+        revision TEXT NOT NULL, reserved INTEGER NOT NULL, consumed INTEGER NOT NULL DEFAULT 0,
+        refunded INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL,
+        UNIQUE(tenant,request_id)
+      );`);
+  }
+
+  configureMode(enabled) {
+    if (enabled) {
+      if (this.#db.prepare(`
+        SELECT 1 FROM api_execution_jobs j LEFT JOIN api_credit_jobs c ON c.job_id=j.job_id
+        WHERE j.state IN ('PENDING','NEEDS_RECONCILIATION') AND c.job_id IS NULL LIMIT 1
+      `).get()) throw Error('Resolve existing unmetered executions before enabling credits');
+      this.#db.prepare('INSERT OR IGNORE INTO api_credit_mode VALUES(1)').run();
+    }
+    else if (this.#db.prepare('SELECT 1 FROM api_credit_mode WHERE id=1').get()) {
+      throw Error('Execution credit enforcement required for this database');
+    }
+  }
+
+  apply(event) {
+    const {id, tenant, kind} = event ?? {};
+    if (!validId(id) || !validId(tenant)) throw Error('Invalid credit event');
+    let contents;
+    if (kind === 'ENTITLEMENT') {
+      const {generation, expires, spendLimit, simultaneous} = event;
+      if (!units(generation) || !Number.isSafeInteger(expires) || expires < 0 ||
+          !units(spendLimit) || !units(simultaneous, 100)) throw Error('Invalid execution entitlement');
+      contents = {kind, generation, expires, spendLimit, simultaneous};
+    } else if (kind === 'CREDIT') {
+      if (!units(event.units)) throw Error('Invalid credit quantity');
+      contents = {kind, units: event.units};
+    } else if (kind === 'REFUND') {
+      if (!validId(event.jobId) || !units(event.units)) throw Error('Invalid refund');
+      contents = {kind, jobId: event.jobId, units: event.units};
+    } else {
+      throw Error('Unknown credit event');
+    }
+    const body = JSON.stringify(contents);
+    const prior = this.#db.prepare('SELECT tenant,contents FROM api_credit_events WHERE id=?').get(id);
+    if (prior) {
+      if (prior.tenant !== tenant || prior.contents !== body) throw Error('Conflicting credit event');
+      return false;
+    }
+    if (kind === 'ENTITLEMENT') {
+      const result = this.#db.prepare(`
+        INSERT INTO api_credit_accounts(tenant,generation,expires,spend_limit,simultaneous) VALUES (?,?,?,?,?)
+        ON CONFLICT(tenant) DO UPDATE SET generation=excluded.generation,expires=excluded.expires,
+          spend_limit=excluded.spend_limit,simultaneous=excluded.simultaneous
+        WHERE excluded.generation>api_credit_accounts.generation
+      `).run(tenant, contents.generation, contents.expires, contents.spendLimit, contents.simultaneous);
+      if (result.changes !== 1) throw Error('Stale execution entitlement');
+    } else if (kind === 'CREDIT') {
+      const result = this.#db.prepare(
+        'UPDATE api_credit_accounts SET balance=balance+? WHERE tenant=? AND balance<=?'
+      ).run(contents.units, tenant, maxCredits - contents.units);
+      if (result.changes !== 1) throw Error('Credit account unavailable or credit limit exceeded');
+    } else {
+      const refund = this.#db.prepare(`
+        UPDATE api_credit_jobs SET refunded=refunded+?
+        WHERE job_id=? AND tenant=? AND state='SETTLED' AND consumed-refunded>=?
+      `).run(contents.units, contents.jobId, tenant, contents.units);
+      if (refund.changes !== 1) throw Error('Refund exceeds verified charge');
+      const credited = this.#db.prepare(
+        'UPDATE api_credit_accounts SET balance=balance+? WHERE tenant=? AND balance<=?'
+      ).run(contents.units, tenant, maxCredits - contents.units);
+      if (credited.changes !== 1) throw Error('Refund balance limit exceeded');
+    }
+    this.#db.prepare('INSERT INTO api_credit_events VALUES(?,?,?)').run(id, tenant, body);
+    return true;
+  }
+
+  find(tenant, {requestId, project, revision}) {
+    if (![tenant, requestId, project].every(validId) || typeof revision !== 'string' || !sha.test(revision)) {
+      throw new AccessError(400, 'EXECUTION_REQUEST_ID_REQUIRED');
+    }
+    const row = this.#db.prepare(
+      'SELECT job_id,project,revision FROM api_credit_jobs WHERE tenant=? AND request_id=?'
+    ).get(tenant, requestId);
+    if (row && (row.project !== project || row.revision !== revision)) {
+      throw new AccessError(409, 'EXECUTION_REQUEST_CONFLICT');
+    }
+    return row?.job_id ?? null;
+  }
+
+  reserve(tenant, jobId, request, now) {
+    const prior = this.find(tenant, request);
+    if (prior) return prior;
+    if (!this.active(tenant, now)) throw new AccessError(403, 'EXECUTION_ENTITLEMENT_REQUIRED');
+    const active = this.#db.prepare(`
+      SELECT COUNT(*) AS n FROM api_credit_jobs WHERE tenant=? AND state IN ('HELD','RECONCILIATION')
+    `).get(tenant).n;
+    const reserve = this.#db.prepare(`
+      UPDATE api_credit_accounts SET held=held+?
+      WHERE tenant=? AND balance-held>=? AND spend_limit-spent-held>=? AND simultaneous>?
+    `).run(maximumGuestMilliseconds, tenant, maximumGuestMilliseconds, maximumGuestMilliseconds, active);
+    if (reserve.changes !== 1) throw new AccessError(429, 'EXECUTION_CREDIT_LIMIT');
+    this.#db.prepare(`
+      INSERT INTO api_credit_jobs(job_id,tenant,request_id,project,revision,reserved,state)
+      VALUES (?,?,?,?,?,?,'HELD')
+    `).run(jobId, tenant, request.requestId, request.project, request.revision, maximumGuestMilliseconds);
+    return null;
+  }
+
+  active(tenant, now) {
+    return Boolean(this.#db.prepare('SELECT 1 FROM api_credit_accounts WHERE tenant=? AND expires>?').get(tenant, now));
+  }
+  mayStart(tenant, now) {
+    return Boolean(this.#db.prepare(`
+      SELECT 1 FROM api_credit_accounts WHERE tenant=? AND expires>? AND spent+held<=spend_limit
+    `).get(tenant, now));
+  }
+
+  #job(jobId) {
+    return this.#db.prepare('SELECT tenant,reserved,state FROM api_credit_jobs WHERE job_id=?').get(jobId);
+  }
+
+  finish(jobId, {consumed, unconfirmed = false} = {}) {
+    const job = this.#job(jobId);
+    if (!job || job.state !== 'HELD') {
+      if (consumed !== undefined) throw Error('Execution credit reservation unavailable');
+      return;
+    }
+    if (unconfirmed) {
+      this.#db.prepare("UPDATE api_credit_jobs SET state='RECONCILIATION' WHERE job_id=?").run(jobId);
+      return;
+    }
+    const charge = consumed ?? 0;
+    if (consumed !== undefined && !units(charge, job.reserved)) throw Error('Verified usage exceeds reservation');
+    this.#db.prepare('UPDATE api_credit_accounts SET held=held-?,balance=balance-?,spent=spent+? WHERE tenant=?')
+      .run(job.reserved, charge, charge, job.tenant);
+    this.#db.prepare('UPDATE api_credit_jobs SET state=?,consumed=? WHERE job_id=?')
+      .run(consumed === undefined ? 'RELEASED' : 'SETTLED', charge, jobId);
+  }
+
+  usage(tenant, now) {
+    const account = this.#db.prepare(`
+      SELECT expires AS expiresAt,spend_limit AS spendLimit,simultaneous AS concurrentLimit,
+        balance,held,spent FROM api_credit_accounts WHERE tenant=?
+    `).get(tenant);
+    if (!account) return null;
+    const executions = this.#db.prepare(`
+      SELECT job_id AS jobId,state,reserved,consumed,refunded FROM api_credit_jobs WHERE tenant=?
+      ORDER BY rowid DESC LIMIT 50
+    `).all(tenant).map(row => ({...row}));
+    return {unit: 'VM_MILLISECOND', active: account.expiresAt > now, ...account,
+      available: Math.max(0, Math.min(account.balance - account.held, account.spendLimit - account.spent - account.held)),
+      latestExecutions: executions};
+  }
+}

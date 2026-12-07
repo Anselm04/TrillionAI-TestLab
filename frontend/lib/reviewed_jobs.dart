@@ -1,12 +1,14 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 
 typedef JobRequest = Future<Object?> Function(String path, {Map<String, String>? body, int expectedStatus});
 final _id = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
 class ReviewedJobs extends StatefulWidget {
-  const ReviewedJobs({super.key, required this.request});
+  const ReviewedJobs({super.key, required this.request, this.discoverMetering});
   final JobRequest request;
+  final Future<bool> Function()? discoverMetering;
   @override
   State<ReviewedJobs> createState() => _ReviewedJobsState();
 }
@@ -19,6 +21,7 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
   bool busy = false;
   String status = 'No independently reviewed job selected.';
   Map<String, dynamic>? job;
+  final pendingRequestIds = <String, String>{};
 
   Map<String, dynamic> parse(Object? data, {String? expected}) {
     if (data is! Map<String, dynamic> || data['runId'] is! String ||
@@ -61,11 +64,21 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
     timer?.cancel(); final current = ++generation;
     setState(() { busy = true; job = null; status = 'Submitting approved project...'; });
     try {
+      final selected = project.text.trim();
+      final metered = await widget.discoverMetering?.call() ?? false;
+      if (!mounted || current != generation) return;
+      final requestId = metered ? pendingRequestIds.putIfAbsent(selected, () {
+        final random = Random.secure();
+        return List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+      }) : null;
       final value = parse(await widget.request('/execution-jobs',
-          body: {'project': project.text.trim()}, expectedStatus: 202));
+          body: {'project': selected, if (requestId != null) 'requestId': requestId}, expectedStatus: 202));
+      pendingRequestIds.remove(selected);
       if (mounted && current == generation) display(value);
     } catch (_) {
-      if (mounted && current == generation) setState(() => status = 'Submission unconfirmed. Check saved jobs before retrying.');
+      if (mounted && current == generation) setState(() => status = pendingRequestIds.containsKey(project.text.trim())
+          ? 'Submission unconfirmed. Retrying this project in this session reuses the same request ID.'
+          : 'Submission unconfirmed. Check saved jobs before retrying.');
     } finally { if (mounted && current == generation) setState(() => busy = false); }
   }
 

@@ -7,13 +7,15 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {ApiResources} from '../src/api-resources.js';
 import {createExecutionApi} from '../src/execution-api.js';
 import {openManagedApiGrants} from '../src/managed-api-grants.js';
+import {maximumGuestMilliseconds} from '../src/execution-credits.js';
 const profile={id:'suite',project:'fixture',revisionSha256:'a'.repeat(64),definitionSha256:'b'.repeat(64)};
 const principal=tenantId=>({tenantId,projects:['fixture'],permissions:['runs:read','runs:submit'],local:false});
 async function fixture(t,extra={}){
  const root=await mkdtemp(join(tmpdir(),'execution-api-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const resources=new ApiResources(join(root,'resources.sqlite'));
  const journal=new DurableExecution(join(root,'journal.sqlite'),{profiles:[{...profile,execute:extra.execute??(async c=>({...c,evidenceId:c.runId,status:'FAILED'})),verify:async()=>true}]});
- const runtime={verifyStored:async()=>true,readBundle:async()=>({report:{id:'report-fixture'},review:{body:{decision:'EVIDENCE_ACCEPTED'}}})};
+ resources.configureExecutionCredits(extra.creditMode===true);
+ const runtime={verifyStored:async()=>true,readBundle:async()=>({report:{id:'report-fixture',execution:{guestMilliseconds:125}},review:{body:{decision:'EVIDENCE_ACCEPTED'}}})};
  const api=createExecutionApi({journal,runtime,resources,profiles:[profile],checkCapacity:async()=>true,schedule:()=>{},...extra});
  t.after(async()=>{await api.stop();journal.close();resources.close();});return {api,journal,resources,root,runtime};
 }
@@ -24,6 +26,87 @@ test('tenant-bound queued jobs account exactly once and retain independent faile
  assert.equal(result.state,'VERIFIED');assert.equal(result.result.observation.status,'FAILED');assert.equal(result.review.body.decision,'EVIDENCE_ACCEPTED');assert.equal(resources.executionJob(queued.runId).state,'COMPLETE');
  assert.equal(resources.owns('run','report-fixture','tenant-a'),false);await api.pump();assert.equal((await api.get(a,queued.runId)).state,'VERIFIED');
  await assert.rejects(api.submit({...a,projects:[]},'fixture'),/ACCESS_DENIED/);
+});
+
+const creditedPrincipal=(tenantId='tenant-a')=>({...principal(tenantId),userId:tenantId,aal2:true});
+function activateCredits(resources,tenant='tenant-a',{credits=maximumGuestMilliseconds*2,cap=credits}={}){
+ const entitlement={id:tenant+'-enroll',tenant,kind:'ENTITLEMENT',generation:1,
+  expires:Date.now()+900000,spendLimit:cap,simultaneous:1};
+ const topup={id:tenant+'-fixture-purchase',tenant,kind:'CREDIT',units:credits};
+ assert.equal(resources.applyExecutionCreditEvent(entitlement),true);
+ assert.equal(resources.applyExecutionCreditEvent(topup),true);
+ return {entitlement,topup};
+}
+
+test('idempotent commercial admission, exact verified settlement and bounded refunds survive restart',async t=>{
+ const allowed=async()=>true;
+ const {api,resources,root,journal}=await fixture(t,{creditMode:true,mayDispatch:allowed});
+ const a=creditedPrincipal(),b=creditedPrincipal('tenant-b');
+ await assert.rejects(api.submit(a,'fixture','request-1'),/EXECUTION_ENTITLEMENT_REQUIRED/);
+ const {entitlement,topup}=activateCredits(resources);
+ assert.equal(resources.applyExecutionCreditEvent(topup),false);
+ assert.throws(()=>resources.applyExecutionCreditEvent({...topup,tenant:'tenant-b'}),/Conflicting/);
+ assert.throws(()=>resources.applyExecutionCreditEvent({...entitlement,id:'rollback'}),/Stale/);
+ assert.throws(()=>resources.applyExecutionCreditEvent({...topup,units:1}),/Conflicting/);
+ const runs=await Promise.all([api.submit(a,'fixture','request-1'),api.submit(a,'fixture','request-1')]);
+ const job=runs[0];
+ assert.equal(runs[1].runId,job.runId);
+ assert.equal(resources.executionCreditUsage(a.tenantId).held,maximumGuestMilliseconds);
+ assert.equal(resources.executionCreditUsage(b.tenantId),null);
+ assert.equal(await api.get(b,job.runId),null);
+ assert.equal(api.cancel(b,job.runId),null);
+ await assert.rejects(api.submit(a,'fixture','request-2'),/EXECUTION_CREDIT_LIMIT/);
+ assert.throws(()=>resources.findCreditExecution(a.tenantId,{
+  requestId:'request-1',project:'fixture',revision:'c'.repeat(64)
+ }),/EXECUTION_REQUEST_CONFLICT/);
+
+ // Crash between journal verification and settlement, past dispatch expiry.
+ await journal.runNext({checkCapacity:()=>true,expectedRunId:job.runId});
+ const reopened=new ApiResources(join(root,'resources.sqlite'));
+ try{
+  assert.throws(()=>reopened.configureExecutionCredits(false),/credit enforcement required/);
+  reopened.configureExecutionCredits(true);
+  const recovery=createExecutionApi({journal,runtime:{
+   verifyStored:async()=>true,readBundle:async()=>({report:{id:'report-fixture',execution:{guestMilliseconds:125}}})
+  },resources:reopened,profiles:[profile],checkCapacity:async()=>true,mayDispatch:allowed,
+  schedule:()=>{},creditMode:true,now:()=>Date.now()+300000});
+  await recovery.pump();await recovery.pump();
+  const usage=reopened.executionCreditUsage(a.tenantId);
+  assert.equal(usage.balance,topup.units-125);
+  assert.equal(usage.held,0);
+  assert.equal(usage.spent,125);
+  assert.deepEqual(usage.latestExecutions,[{jobId:job.runId,state:'SETTLED',reserved:maximumGuestMilliseconds,consumed:125,refunded:0}]);
+  const refund={id:'refund-1',tenant:a.tenantId,kind:'REFUND',units:100,jobId:job.runId};
+  assert.equal(reopened.applyExecutionCreditEvent(refund),true);
+  assert.equal(reopened.applyExecutionCreditEvent(refund),false);
+  assert.throws(()=>reopened.applyExecutionCreditEvent({...refund,id:'refund-2',units:26}),/exceeds verified charge/);
+  assert.equal(reopened.executionCreditUsage(a.tenantId).balance,topup.units-25);
+  assert.equal(reopened.executionCreditUsage(a.tenantId).spent,125);
+  await recovery.stop();
+ }finally{reopened.close();}
+});
+
+test('commercial cancellation and revocation release only confirmed pre-start holds',async t=>{
+ let allowed=true;
+ const {api,resources,runtime}=await fixture(t,{creditMode:true,mayDispatch:async()=>allowed});
+ const a=creditedPrincipal();
+ activateCredits(resources,a.tenantId,{cap:maximumGuestMilliseconds});
+ const first=await api.submit(a,'fixture','cancel');
+ assert.equal(api.cancel(a,first.runId).status,'CANCELLED_BEFORE_EXECUTION');
+ assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
+ const second=await api.submit(a,'fixture','revoked');
+ allowed=false;await api.pump();allowed=true;
+ assert.equal(resources.executionJob(second.runId).state,'BLOCKED');
+ assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
+ const third=await api.submit(a,'fixture','needs-review');
+ runtime.verifyStored=async()=>false;
+ await api.pump();
+ const usage=resources.executionCreditUsage(a.tenantId);
+ assert.equal(usage.held,maximumGuestMilliseconds);
+ assert.equal(usage.spent,0);
+ assert.equal(usage.latestExecutions[0].state,'RECONCILIATION');
+ assert.equal(resources.executionJob(third.runId).state,'NEEDS_RECONCILIATION');
+ await assert.rejects(api.submit(a,'fixture','fourth'),/EXECUTION_PAUSED/);
 });
 test('unowned orphan, cancelled and expired intent cannot dispatch; reservations stay consumed',async t=>{
  let executions=0,clock=Date.now();const {api,journal,resources}=await fixture(t,{now:()=>clock,execute:async c=>{executions++;return {...c,evidenceId:c.runId,status:'PASSED'};}});
