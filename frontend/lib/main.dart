@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:trillionai_identity/trillionai_identity.dart';
 import 'identity_gate.dart';
 import 'reviewed_jobs.dart';
+import 'execution_usage.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -448,7 +449,15 @@ class _TestLabHomeState extends State<TestLabHome> {
             ListTile(title: Text('${requirement['id']} — ${requirement['title']}'), subtitle: const Text('NOT_EXECUTED')),
         ],
         const Divider(height: 32),
-        ReviewedJobs(request: request),
+        ReviewedJobs(request: request, discoverMetering: widget.accessToken == null ? null : () async {
+          final catalog = await request('/capabilities');
+          if (catalog is! Map<String, dynamic>) throw const FormatException('Invalid capability response');
+          return catalog['usesExecutionCredits'] == true;
+        }),
+        if (widget.accessToken != null) ...[
+          const Divider(height: 32),
+          ExecutionUsage(request: request),
+        ],
         const Divider(height: 32),
         TextField(controller: project, enabled: !running, decoration: const InputDecoration(labelText: 'Workspace project directory')),
         FilledButton.icon(onPressed: running ? null : runTests, icon: const Icon(Icons.science), label: const Text('Run Node.js test suite')),

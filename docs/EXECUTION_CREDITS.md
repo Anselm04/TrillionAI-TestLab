@@ -1,0 +1,21 @@
+# Metered durable VM execution
+
+TestLab can enforce prepaid execution credits for registered, independently reviewed VM jobs. Units are VM process milliseconds recorded by the worker and bound into the signed report. The API verifies the exact worker and reviewer bundle before settling. Worker staging, reviewer overhead and storage remain subject to separate engineering limits.
+
+## Offline operation and policy
+
+Use a disposable protected API database, managed Identity grants and the separated [durable VM runtime](DURABLE_VM_JOBS.md). Resolve all preexisting queued and unreconciled unmetered jobs before starting the API with `TESTLAB_EXECUTION_CREDITS=1`. The database records the mode so a restart with credits disabled fails closed. Grant `usage:read` to tenant users authorized to view the ledger and retain the existing project-scoped run grants.
+
+Apply operator-owned fixture events with `node scripts/testlab-execution-credits.mjs DATABASE WORKSPACE_ROOT EVENT_FILE`, using absolute paths. The database directory and event file require private owner permissions. An event includes a globally unique `id`, an approved `tenant`, and a `kind`.
+
+| Event | Fields and effects |
+|---|---|
+| `ENTITLEMENT` | `generation`, `expires` in Unix milliseconds, `spendLimit` and `simultaneous`. A higher generation replaces the entitlement. Expiry zero revokes it. The gross spending limit is cumulative for the ledger account. |
+| `CREDIT` | `units` of prepaid capacity. Replaying an identical event has no effect. Reusing an event ID with different contents is rejected. |
+| `REFUND` | `jobId` and `units` to return after a settled charge. The cumulative refund cannot exceed that verified charge. A refund returns prepaid balance without restoring the hard spending cap. |
+
+`POST /execution-jobs` requires `project` and a stable `requestId` when metering is enabled. The same tenant, key, project and revision receive the same admitted job. Reusing a key for another project or revision is rejected. The reservation shares a SQLite transaction with ownership, storage admission and the queue record. Dispatch rechecks subscription, remaining budget and Identity access. Keep the same request ID after an uncertain response. Flutter reuses it for that project while the session remains open.
+
+Each admitted job reserves up to 180,000 units before launch. A reviewed completion settles its measured units once and releases unused capacity. A confirmed pre-start cancellation or denied dispatch releases the hold. Missing, corrupt or outside-budget results enter reconciliation with their hold intact. Restart revalidates retained terminal evidence before settlement. An authorized customer can fetch their balance, reservations, spending and latest 50 execution entries at `GET /execution-usage`.
+
+This milestone uses simulated operator events. Provider transaction reconciliation, resolution of started-job holds after independent teardown or recovery, and operational retention and recovery qualification remain open. Commercial provisioning and live payments are disabled.

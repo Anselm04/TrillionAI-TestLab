@@ -36,6 +36,9 @@ const token = process.env.TESTLAB_TOKEN;
 const authMode=process.env.TESTLAB_AUTH_MODE||'local';
 const grantPath=process.env.TESTLAB_ACCESS_GRANTS_FILE;
 const database=process.env.TESTLAB_API_DB ? resolve(process.env.TESTLAB_API_DB) : null;
+const creditMode=process.env.TESTLAB_EXECUTION_CREDITS==='1';
+if(process.env.TESTLAB_EXECUTION_CREDITS!==undefined && !creditMode)throw Error('Invalid execution credit mode');
+if(creditMode&&(!grantPath||!process.env.TESTLAB_NODE_EXECUTION_CONFIG))throw Error('Execution credits require managed Identity and durable execution');
 if(authMode==='identity'&&!database)throw Error('Identity mode requires a persistent ownership and admission database');
 if(grantPath && (authMode!=='identity'||process.env.TESTLAB_ACCESS_GRANTS!==undefined)) {
  throw Error('Managed grants require Identity mode and one grant source');
@@ -91,6 +94,7 @@ if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
   if(Object.hasOwn(config,'workerPrivateKey')||config.workerToken===config.controllerToken)
    throw Error('Exclusive remote worker identity and credentials required');
  }
+ if(creditMode&&!remote)throw Error('Execution credits require separated remote workers');
  // Customer-submission profiles may only execute under dedicated worker
  // identities. Local development profiles cannot authorize hostile intake.
  if(config.profiles.some(p=>typeof p?.id==='string'&&p.id.startsWith('submission-'))&&!remote)
@@ -108,9 +112,10 @@ if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
   ...workerOptions,reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey),
   review:createNodeReviewClient({port:config.reviewerPort,token:config.controllerToken}),checkCapacity});
  executionJournal=new DurableExecution(config.database,{profiles:runtime.profiles});
+ resources.configureExecutionCredits(creditMode);
  executionApi=createExecutionApi({journal:executionJournal,runtime,resources,profiles:config.profiles,
-  checkCapacity,mayDispatch:managedGrants?.mayDispatch});
-}
+  checkCapacity,mayDispatch:managedGrants?.mayDispatch,creditMode});
+}else resources?.configureExecutionCredits(false);
 // Bound admitted HTTP requests while serializing engine submission calls.
 // Kubernetes workloads can execute concurrently after submission returns.
 let testkubeAdmitted = 0;
@@ -126,17 +131,27 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   const principal=await access.authenticate(req.headers.authorization);
   resources?.admit(principal.tenantId);
   if (req.url === '/capabilities' && req.method === 'GET') {
-    return send(res,200,{schemaVersion:1,scope:'DECLARED_LOCAL_RUNNER',domains:catalogCapabilities(),productionReady:false});
+    return send(res,200,{schemaVersion:1,scope:'DECLARED_LOCAL_RUNNER',domains:catalogCapabilities(),productionReady:false,
+      usesExecutionCredits:creditMode});
   }
   if (req.url === '/qualification/templates/appforge' && req.method === 'GET') {
     return send(res,200,appForgeQualificationTemplate());
+  }
+  if(req.url==='/execution-usage'&&req.method==='GET'){
+   requirePermission(principal,'usage:read');
+   if(!creditMode)return send(res,503,{error:'EXECUTION_CREDITS_NOT_CONFIGURED'});
+   const usage=resources.executionCreditUsage(principal.tenantId);
+   return send(res,usage?200:404,usage??{error:'EXECUTION_ENTITLEMENT_REQUIRED'});
   }
   if(req.url==='/execution-jobs'&&req.method==='POST'){
    requirePermission(principal,'runs:submit');
    if(!executionApi)return send(res,503,{error:'DURABLE_EXECUTION_NOT_CONFIGURED'});
    const body=await readJsonBody(req);
-   if(Object.keys(body).length!==1||typeof body.project!=='string')throw new AccessError(400,'PROJECT_REQUIRED');
-   return send(res,202,await executionApi.submit(principal,body.project));
+   const allowed=creditMode?['project','requestId']:['project'];
+   if(Object.keys(body).length!==allowed.length||allowed.some(key=>typeof body[key]!=='string')) {
+    throw new AccessError(400,creditMode?'PROJECT_AND_REQUEST_ID_REQUIRED':'PROJECT_REQUIRED');
+   }
+   return send(res,202,await executionApi.submit(principal,body.project,body.requestId));
   }
   const executionMatch=/^\/execution-jobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/cancel)?$/.exec(req.url||'');
   if(executionMatch&&((req.method==='GET'&&!executionMatch[2])||(req.method==='POST'&&executionMatch[2]))){

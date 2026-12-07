@@ -14,6 +14,18 @@
 
 Each entry remains pending until it is executed and recorded on the approved final ecosystem topology. Local hosts, containers and simulations are engineering evidence. Use isolated acceptance inputs, preserve logs and restrict access to the approved operator and verifier.
 
+## TL-VM-CREDITS — commercial ledger and operational recovery
+
+| Field | Record |
+|---|---|
+| Completed engineering | [Metered VM jobs](EXECUTION_CREDITS.md) implement atomic prepaid holds, entitlement generations, durable simulated credit and refund events, signed usage settlement and tenant reporting. |
+| Existing evidence | `execution-api.test.js` covers duplicate request and event replay, late settlement after restart, spending limits, refunds, tenant isolation and failure to verify usage. Flutter exercises authorized usage and session retry. |
+| Outstanding physical verification | Independent reconciliation for payment provider events, operational key custody, separate worker/reviewer billing evidence, and integrity-verified restoration of financial state. Provider integration and started-job reconciliation engineering are prerequisites. |
+| Required infrastructure | Approved separated VM worker and reviewer, isolated provider sandbox accounts, disposable customers, protected storage and backups, and an independent financial reviewer. |
+| Reproducible procedure | In the isolated acceptance environment, apply one simulated payment twice and submit identical and conflicting job requests. Cancel a queued job and induce loss after a verified run. Restore the API database to an inactive environment and replay the same recorded events and exact job IDs. Compare ledger and signed VM reports before and after restoration. |
+| Expected results | One credit per provider event, one charge per verified job and no tenant bleed. Queued cancellation releases its hold. Uncertain executions remain held until independently reconciled. Restored figures and event receipts match retained evidence. |
+| Failure and remediation | Suspend commercial admission, retain the signed execution bundle, payment receipts and database snapshot, and reconcile differences against both independent sources. Repeat replay and restore qualification after repair. |
+
 ## TL-S3-NET — private distributed worker topology
 
 | Field | Record |

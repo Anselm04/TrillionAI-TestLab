@@ -2,11 +2,12 @@ import {DatabaseSync} from 'node:sqlite';
 import {isAbsolute} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {AccessError} from './api-access.js';
+import {ExecutionCredits} from './execution-credits.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 // One API coordinator owns this durable admission and ownership database.
 // No automatic spend: these are hard request limits, not billing credits.
 export class ApiResources {
- #db;
+ #db; #credits; #creditMode=false;
  constructor(path){
   if(typeof path!=='string'||!isAbsolute(path))throw Error('Absolute persistent API database required');
   this.#db=new DatabaseSync(path);
@@ -21,6 +22,28 @@ export class ApiResources {
    CREATE TABLE IF NOT EXISTS api_grant_revision(id INTEGER PRIMARY KEY CHECK(id=1),generation INTEGER NOT NULL,digest TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS api_execution_authority(job_id TEXT PRIMARY KEY,user_id TEXT NOT NULL,aal2 INTEGER NOT NULL);
   `);
+  this.#credits=new ExecutionCredits(this.#db);
+ }
+ configureExecutionCredits(enabled) {
+  this.#transaction(()=>this.#credits.configureMode(enabled));
+  this.#creditMode=enabled;
+ }
+ applyExecutionCreditEvent(event) {
+  if(!this.#creditMode)throw Error('Execution credits are disabled');
+  return this.#transaction(()=>this.#credits.apply(event));
+ }
+ executionCreditUsage(tenant,now=Date.now()) {
+  return this.#credits.usage(tenant,now);
+ }
+ findCreditExecution(tenant,request) { return this.#credits.find(tenant,request); }
+ hasExecutionEntitlement(tenant,now) { return this.#credits.mayStart(tenant,now); }
+ #transaction(operation) {
+  this.#db.exec('BEGIN IMMEDIATE');
+  try {
+   const value=operation();
+   this.#db.exec('COMMIT');
+   return value;
+  } catch(error) { this.#db.exec('ROLLBACK');throw error; }
  }
  assertGrantSource(managed) {
   if (!managed && this.#db.prepare('SELECT 1 FROM api_grant_revision WHERE id=1').get()) {
@@ -43,20 +66,26 @@ export class ApiResources {
   if(!this.owns(kind,resourceId,tenant))throw Error('Resource already owned');
  }
  owns(kind,resourceId,tenant){return this.#db.prepare('SELECT tenant FROM api_ownership WHERE kind=? AND id=?').get(kind,resourceId)?.tenant===tenant;}
- bindExecution({jobId,reservationId,tenant,expiresAt,authority}){
-  if(![jobId,reservationId,tenant].every(x=>typeof x==='string'&&id.test(x))||!Number.isSafeInteger(expiresAt)||expiresAt<=Date.now()||expiresAt>Date.now()+300000)throw Error('Invalid execution admission');
+ bindExecution({jobId,reservationId,tenant,expiresAt,authority,credit}){
+  const now=Date.now();
+  if(![jobId,tenant].every(x=>typeof x==='string'&&id.test(x))||!Number.isSafeInteger(expiresAt)||expiresAt<=now||expiresAt>now+300000||
+     (this.#creditMode?(reservationId!==undefined||!credit||!authority):(credit!==undefined||typeof reservationId!=='string'||!id.test(reservationId))))throw Error('Invalid execution admission');
   if (authority !== undefined && (typeof authority?.userId!=='string' || !id.test(authority.userId) ||
       typeof authority.aal2!=='boolean')) throw Error('Invalid execution authorization');
-  this.#db.exec('BEGIN IMMEDIATE');
-  try{
+  return this.#transaction(()=>{
+   if(credit) {
+    const prior=this.#credits.reserve(tenant,jobId,credit,now);
+    if(prior)return prior;
+    reservationId=this.#reserveRun(tenant,{now});
+   }
    if(this.#db.prepare("SELECT COUNT(*) AS n FROM api_execution_jobs WHERE state='PENDING'").get().n>=100)throw new AccessError(429,'QUEUE_BUDGET');
    if(this.#db.prepare("SELECT tenant FROM api_run_reservations WHERE id=? AND state='RESERVED'").get(reservationId)?.tenant!==tenant)throw Error('Execution reservation unavailable');
    this.bind('execution',jobId,tenant);
    this.#db.prepare('INSERT INTO api_execution_jobs(job_id,reservation_id,expires,created) VALUES (?,?,?,?)').run(jobId,reservationId,expiresAt,Date.now());
    if (authority) this.#db.prepare('INSERT INTO api_execution_authority VALUES(?,?,?)')
     .run(jobId,authority.userId,Number(authority.aal2));
-   this.#db.exec('COMMIT');
-  }catch(e){this.#db.exec('ROLLBACK');throw e;}
+   return jobId;
+  });
  }
  executionJob(jobId){return this.#db.prepare('SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt,state FROM api_execution_jobs WHERE job_id=?').get(jobId)??null;}
  pendingExecutions(){return this.#db.prepare("SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt FROM api_execution_jobs WHERE state='PENDING' ORDER BY created,job_id LIMIT 100").all();}
@@ -67,7 +96,18 @@ export class ApiResources {
   return row ? {...row,aal2:row.aal2===1} : null;
  }
  hasUnconfirmedExecution(){return !!this.#db.prepare("SELECT 1 FROM api_execution_jobs WHERE state='NEEDS_RECONCILIATION' LIMIT 1").get();}
- blockExecution(jobId,{unconfirmed=false}={}){this.#db.prepare("UPDATE api_execution_jobs SET state=? WHERE job_id=? AND state='PENDING'").run(unconfirmed?'NEEDS_RECONCILIATION':'BLOCKED',jobId);}
+ blockExecution(jobId,{unconfirmed=false}={}){
+  return this.#transaction(()=>{
+   const job=this.executionJob(jobId);
+   if(job?.state!=='PENDING')return;
+   this.#db.prepare('UPDATE api_execution_jobs SET state=? WHERE job_id=?')
+    .run(unconfirmed?'NEEDS_RECONCILIATION':'BLOCKED',jobId);
+   this.#credits.finish(jobId,{unconfirmed});
+   if(this.#creditMode&&!unconfirmed)this.#db.prepare(
+    "DELETE FROM api_run_reservations WHERE id=? AND state='RESERVED'"
+   ).run(job.reservationId);
+  });
+ }
  admit(tenant,{now=Date.now(),limit=60,windowMs=60000}={}){
   if(typeof tenant!=='string'||!id.test(tenant)||!Number.isSafeInteger(now)||now<0||!Number.isInteger(limit)||limit<1||limit>10000||!Number.isInteger(windowMs)||windowMs<1000||windowMs>3600000)throw Error('Invalid admission policy');
   const window=Math.floor(now/windowMs);
@@ -76,8 +116,9 @@ export class ApiResources {
  }
  reserveRun(tenant,{now=Date.now(),attemptsPerDay=20,maxReports=100,maxBytes=128*1024*1024,reserveBytes=4*1024*1024}={}){
   if(typeof tenant!=='string'||!id.test(tenant)||![now,attemptsPerDay,maxReports,maxBytes,reserveBytes].every(Number.isSafeInteger)||now<0||attemptsPerDay<1||attemptsPerDay>10000||maxReports<1||maxReports>100000||reserveBytes<1||reserveBytes>maxBytes||maxBytes>1024*1024*1024)throw Error('Invalid run budget');
-  this.#db.exec('BEGIN IMMEDIATE');
-  try{
+  return this.#transaction(()=>this.#reserveRun(tenant,{now,attemptsPerDay,maxReports,maxBytes,reserveBytes}));
+ }
+ #reserveRun(tenant,{now,attemptsPerDay=20,maxReports=100,maxBytes=128*1024*1024,reserveBytes=4*1024*1024}){
    const day=Math.floor(now/86400000);
    const usage=this.#db.prepare('SELECT COUNT(*) AS reports,COALESCE(SUM(bytes),0) AS bytes FROM api_run_reservations WHERE tenant=?').get(tenant);
    if(usage.reports>=maxReports||usage.bytes>maxBytes-reserveBytes)throw new AccessError(429,'STORAGE_BUDGET');
@@ -85,10 +126,9 @@ export class ApiResources {
    if(!admitted)throw new AccessError(429,'RUN_BUDGET');
    const reservationId=randomUUID();
    this.#db.prepare("INSERT INTO api_run_reservations VALUES (?,?,'RESERVED',?)").run(reservationId,tenant,reserveBytes);
-   this.#db.exec('COMMIT');return reservationId;
-  }catch(e){this.#db.exec('ROLLBACK');throw e;}
+   return reservationId;
  }
- completeRun(reservationId,{runId,bytes,jobId}){
+ completeRun(reservationId,{runId,bytes,jobId,consumed}){
   if(typeof reservationId!=='string'||!id.test(reservationId)||typeof runId!=='string'||!id.test(runId)||!Number.isSafeInteger(bytes)||bytes<1)throw Error('Invalid run accounting');
   this.#db.exec('BEGIN IMMEDIATE');
   try{
@@ -99,6 +139,10 @@ export class ApiResources {
     if(!job||job.reservationId!==reservationId||job.state!=='PENDING')throw Error('Execution job unavailable');
     // Reviewed jobs are read only through their signed job endpoint. A raw
     // checksum report must not become an alternative verified-result route.
+    if(this.#creditMode) {
+     if(!Number.isSafeInteger(consumed)||consumed<1)throw Error('Verified execution usage required');
+     this.#credits.finish(jobId,{consumed});
+    }
     this.#db.prepare("UPDATE api_execution_jobs SET state='COMPLETE' WHERE job_id=?").run(jobId);
    }else this.bind('run',runId,reservation.tenant);
    this.#db.prepare("UPDATE api_run_reservations SET state='COMPLETE',bytes=? WHERE id=?").run(bytes,reservationId);
