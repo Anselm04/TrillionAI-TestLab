@@ -16,8 +16,8 @@ Identity mode requires `TESTLAB_IDENTITY_ORIGIN` (the existing HTTPS Supabase
 project origin), `TESTLAB_IDENTITY_PUBLISHABLE_KEY`, `TESTLAB_API_DB` (persistent
 SQLite path) and operator-maintained `TESTLAB_ACCESS_GRANTS` JSON. Each grant
 contains `userId`, `tenantId`, `projects`, `permissions`, and `requireMfa`.
-Permissions are `runs:read`, `runs:submit`, `mobile:read`, `mobile:submit`, and
-`farm:read`. No account, grant, credential, MFA enrollment or approval is created
+Permissions are `runs:read`, `runs:submit`, `mobile:read`, `mobile:submit`,
+`farm:read` and `usage:read`. No account, grant, credential, MFA enrollment or approval is created
 automatically. Grants come from trusted operator configuration, never client
 input or user-editable account metadata. Email confirmation is required.
 
@@ -53,6 +53,18 @@ enabling managed mode. Running jobs remain subject to their established
 execution and session deadlines. Legacy environment grants still take effect
 at restart. Configure short provider token lifetimes and qualify the provider
 account lifecycle before launch.
+
+Managed installations can set `TESTLAB_IDENTITY_SESSION_REVOCATION=1` to
+require a provider-validated session identifier. The API stores a digest of
+the subject and session identifier. An authenticated `POST /identity/session/revoke`
+with an empty JSON object revokes only the calling session. Replay is
+idempotent. Refreshed tokens for the same session continue to be rejected and
+separately authenticated sessions are unaffected. The dispatch gate rechecks
+the retained session digest before queued work starts. Resolve legacy queued
+jobs before enabling the mode. The setting is pinned in the API database.
+The embedded account view can revoke TestLab access and then call Identity
+sign-out. Ecosystem-wide session termination and account data retention require
+separate Identity lifecycle and retention qualification.
 
 The durable database binds run IDs to tenants and applies a hard 60-request
 per-minute tenant admission limit across restarts. Unknown or another tenant's

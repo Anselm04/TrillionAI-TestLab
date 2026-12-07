@@ -89,8 +89,9 @@ class FarmSnapshot {
 }
 
 class CapabilitySnapshot {
-  const CapabilitySnapshot(this.domains);
+  const CapabilitySnapshot(this.domains, {this.supportsSessionRevocation = false});
   final List<Map<String, dynamic>> domains;
+  final bool supportsSessionRevocation;
   factory CapabilitySnapshot.parse(Object? data) {
     if (data is! Map<String, dynamic> || data['schemaVersion'] != 1 ||
         data['scope'] != 'DECLARED_LOCAL_RUNNER' ||
@@ -109,7 +110,8 @@ class CapabilitySnapshot {
       domains.add(Map<String, dynamic>.unmodifiable(item));
     }
     if (domains.isEmpty) throw const FormatException('Empty capability catalog');
-    return CapabilitySnapshot(List<Map<String, dynamic>>.unmodifiable(domains));
+    return CapabilitySnapshot(List<Map<String, dynamic>>.unmodifiable(domains),
+      supportsSessionRevocation: data['supportsSessionRevocation'] == true);
   }
   int get partial => domains.where((d) => d['implementationStatus'] == 'PARTIAL').length;
 }
@@ -264,6 +266,7 @@ class _TestLabHomeState extends State<TestLabHome> {
   String? comparisonError;
   QualificationTemplate? qualification;
   String? qualificationError;
+  String? sessionRevocationStatus;
 
   @override
   void initState() {
@@ -377,6 +380,28 @@ class _TestLabHomeState extends State<TestLabHome> {
     }
   }
 
+  Future<void> revokeSession() async {
+    if (running || widget.onSignOut == null) return;
+    setState(() { running = true; sessionRevocationStatus = null; });
+    try {
+      final response = await request('/identity/session/revoke', body: {});
+      if (response is! Map || response['status'] != 'REVOKED') {
+        throw const FormatException('Invalid session revocation response');
+      }
+      if (!mounted) return;
+      setState(() => sessionRevocationStatus = 'This TestLab session is revoked.');
+      try {
+        await widget.onSignOut!();
+      } catch (_) {
+        if (mounted) setState(() => sessionRevocationStatus = 'TestLab session revoked. Identity sign-out could not be confirmed.');
+      }
+    } catch (_) {
+      if (mounted) setState(() => sessionRevocationStatus = 'TestLab session revocation could not be confirmed.');
+    } finally {
+      if (mounted) setState(() => running = false);
+    }
+  }
+
   @override
   void dispose() {
     if (widget.httpClient == null) client.close();
@@ -437,6 +462,9 @@ class _TestLabHomeState extends State<TestLabHome> {
           for (final domain in capabilities!.domains)
             ListTile(title: Text(domain['label'] as String), subtitle: Text('${domain['implementationStatus']} · NOT_EXECUTED')),
         ],
+        if (widget.onSignOut != null && capabilities?.supportsSessionRevocation == true)
+          OutlinedButton(onPressed: running ? null : revokeSession, child: const Text('Revoke this TestLab session')),
+        if (sessionRevocationStatus != null) Text(sessionRevocationStatus!),
         const Divider(height: 32),
         Text('AppForge qualification planning', style: Theme.of(context).textTheme.headlineSmall),
         OutlinedButton.icon(onPressed: running ? null : inspectQualification, icon: const Icon(Icons.checklist), label: const Text('View AppForge qualification scope')),

@@ -85,7 +85,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    requirePermission(principal,'runs:submit',project);
    const profile=projects.get(project);if(!profile)throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
    authorizeProfile(principal,profile,'runs:submit');
-   const authority=mayDispatch?{userId:principal.userId,tenantId:principal.tenantId,aal2:principal.aal2}:undefined;
+   const authority=mayDispatch?{userId:principal.userId,tenantId:principal.tenantId,aal2:principal.aal2,sessionSha256:principal.sessionSha256}:undefined;
    if(mayDispatch && await mayDispatch(authority,project)!==true)throw new AccessError(403,'ACCESS_DENIED');
    const credit=creditMode?{requestId,project,revision:profile.revisionSha256}:undefined;
    if(credit){
