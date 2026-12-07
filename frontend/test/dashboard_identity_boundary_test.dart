@@ -40,7 +40,10 @@ void main() {
       if (request.url.path == '/capabilities') {
         return http.Response(jsonEncode({
           'schemaVersion': 1, 'scope': 'DECLARED_LOCAL_RUNNER', 'productionReady': false,
-          'domains': [], 'supportsSessionRevocation': true,
+          'domains': [{
+            'id': 'node', 'label': 'Node.js', 'runStatus': 'NOT_EXECUTED', 'implementationStatus': 'PARTIAL',
+          }],
+          'supportsSessionRevocation': true,
         }), 200);
       }
       expect(request.url.path, '/identity/session/revoke');
