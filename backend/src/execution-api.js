@@ -14,17 +14,53 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   requirePermission(principal,permission,profile.project);
  }
  if(projects.size!==profiles.length)throw Error('One registered profile per project required');
- let active=false,stopping=false,pending=null;
+ let active=false,stopping=false,pending=null,recoveryController=null;
  journal.recoverInterrupted();
  for(const admission of resources.pendingExecutions()){
   const recovered=journal.get(admission.jobId);
   if(!recovered||!recovered.integrity||recovered.state==='BLOCKED')resources.blockExecution(admission.jobId,{unconfirmed:!recovered||!recovered.integrity||recovered.result?.executionStarted!==false});
+ }
+ function account(admission,completed,bundle,{recovered=false}={}){
+  // The signed bundle, raw worker report and journal metadata are charged
+  // against the existing storage reservation.
+  const bytes=2*Buffer.byteLength(JSON.stringify(bundle))+4096;
+  resources.completeRun(admission.reservationId,{runId:bundle.report.id,bytes,jobId:completed.runId,recovered,
+   ...(creditMode?{consumed:bundle.report.execution?.guestMilliseconds}:{})});
+ }
+ async function reconcile(){
+  const admission=resources.nextReconciliation();
+  if(!admission||typeof runtime.recover!=='function')return;
+  let job=journal.get(admission.jobId);
+  if(!job?.integrity||await checkCapacity()!==true||stopping)return;
+  const controller=new AbortController();
+  recoveryController=controller;
+  const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(240000)]);
+  try {
+   let bundle;
+   if(job.state==='VERIFIED'){
+    bundle=await runtime.readBundle(job.runId).catch(()=>null);
+   }else if(job.state==='BLOCKED'&&['INTERRUPTED_EXECUTION_REQUIRES_REVIEW','EXECUTION_OR_VERIFICATION_FAILED'].includes(job.result?.reason)){
+    const {runId,profileId,definitionSha256,revisionSha256}=job;
+    const restored=await runtime.recover({runId,profileId,definitionSha256,revisionSha256},signal);
+    if(!restored||signal.aborted)return;
+    bundle=restored.bundle;
+    job=await journal.confirmRecovered({runId,observation:restored.observation,verifyStored:async (observation,expected)=>
+     !signal.aborted&&await runtime.verifyStored(observation,expected,bundle)===true&&!signal.aborted});
+   }
+   if(job?.state!=='VERIFIED'||!bundle||signal.aborted||
+      await runtime.verifyStored(job.result?.observation,job,bundle)!==true||signal.aborted)return;
+   account(admission,job,bundle,{recovered:true});
+  }finally{recoveryController=null;}
  }
  function pump(){
   if(active)return pending;
   if(stopping)return Promise.resolve();active=true;
   pending=(async()=>{
   try{
+   if(resources.hasUnconfirmedExecution()){
+    await reconcile();
+    if(resources.hasUnconfirmedExecution()||stopping)return;
+   }
    for(const admission of resources.pendingExecutions()){
     if(stopping||resources.hasUnconfirmedExecution())break;
     const job=journal.get(admission.jobId);
@@ -63,12 +99,8 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     if(completed?.state!=='VERIFIED'||!completed.integrity){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
     const bundle=await runtime.readBundle(completed.runId).catch(()=>null);
     if(!bundle||!await runtime.verifyStored(observation,completed,bundle)){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
-    // Conservatively cover the signed bundle plus the worker's separate raw
-    // report and journal metadata. Reviewer storage has its own hard quota.
-    const bytes=2*Buffer.byteLength(JSON.stringify(bundle))+4096;
     try{
-     resources.completeRun(admission.reservationId,{runId:bundle.report.id,bytes,jobId:completed.runId,
-      ...(creditMode?{consumed:bundle.report.execution?.guestMilliseconds}:{})});
+     account(admission,completed,bundle);
     }catch(error){
      if(!creditMode)throw error;
      resources.blockExecution(completed.runId,{unconfirmed:true});
@@ -124,7 +156,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    if(result.status!=='ALREADY_TERMINAL')resources.blockExecution(jobId,{unconfirmed:result.status==='CANCEL_REQUESTED'});
    return result;
   },wake,
-  async stop(){stopping=true;for(const job of resources.pendingExecutions())if(journal.get(job.jobId)?.state==='RUNNING')journal.cancel(job.jobId);await pending;},
+  async stop(){stopping=true;recoveryController?.abort();for(const job of resources.pendingExecutions())if(journal.get(job.jobId)?.state==='RUNNING')journal.cancel(job.jobId);await pending;},
   pump
  };
  function submitted(jobId){

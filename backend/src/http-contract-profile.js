@@ -1,0 +1,156 @@
+import {createHash} from 'node:crypto';
+
+const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const sha = /^[0-9a-f]{64}$/;
+const path = /^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]*$/;
+const field = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const jsonTypes = new Set(['array', 'boolean', 'null', 'number', 'object', 'string']);
+const valid = (value, pattern) => typeof value === 'string' && pattern.test(value);
+const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+function register(checks) {
+  if (!Array.isArray(checks) || checks.length < 1 || checks.length > 30) throw Error('Invalid registered HTTP contracts');
+  const unique = new Set();
+  return [...checks].map(check => {
+    if (!valid(check?.id, id) || unique.has(check.id) || !valid(check.route, path) ||
+        check.route.length > 256 || !Number.isInteger(check.status) || check.status < 200 || check.status > 599 ||
+        !Array.isArray(check.fields) || check.fields.length > 20 ||
+        (check.fields.length > 0 && [204, 205, 304].includes(check.status))) {
+      throw Error('Invalid registered HTTP contract');
+    }
+    unique.add(check.id);
+    const names = new Set();
+    const fields = [...check.fields].map(expected => {
+      if (!valid(expected?.name, field) || !jsonTypes.has(expected.type) || names.has(expected.name)) {
+        throw Error('Invalid registered JSON field');
+      }
+      names.add(expected.name);
+      return {name: expected.name, type: expected.type};
+    });
+    return {id: check.id, route: check.route, status: check.status, fields};
+  });
+}
+
+function typeOf(value) {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  return typeof value;
+}
+
+async function inspect(origin, check, signal) {
+  const response = await fetch(new URL(check.route, origin), {
+    method: 'GET', redirect: 'manual', signal, headers: {accept: 'application/json'}
+  });
+  const digest = createHash('sha256');
+  const chunks = [];
+  let bytes = 0;
+  if (response.body) {
+    const reader = response.body.getReader();
+    try {
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > 65536) throw Error('HTTP contract response exceeds its evidence budget');
+        digest.update(value);
+        if (check.fields.length) chunks.push(value);
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
+  const issues = [];
+  if (response.status !== check.status) issues.push({rule: 'STATUS_MISMATCH', expected: check.status, observed: response.status});
+  if (check.fields.length) {
+    const mime = (response.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+    if (mime !== 'application/json') issues.push({rule: 'JSON_MEDIA_TYPE_MISSING'});
+    let document;
+    try {
+      document = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(Buffer.concat(chunks)));
+    } catch {
+      issues.push({rule: 'INVALID_JSON'});
+    }
+    if (document !== undefined) {
+      if (typeOf(document) !== 'object') issues.push({rule: 'JSON_OBJECT_REQUIRED'});
+      else for (const expected of check.fields) {
+        const observed = Object.hasOwn(document, expected.name) ? typeOf(document[expected.name]) : 'missing';
+        if (observed !== expected.type) {
+          issues.push({rule: 'FIELD_TYPE_MISMATCH', field: expected.name, expected: expected.type, observed});
+        }
+      }
+    }
+  }
+  return {checkId: check.id, status: response.status, bodySha256: digest.digest('hex'), bodyBytes: bytes, issues};
+}
+
+function localOrigin(value) {
+  const url = new URL(value);
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || url.origin !== value) {
+    throw Error('Private loopback HTTP fixture required');
+  }
+  return url.origin;
+}
+
+function findings(report) {
+  return report.observations.map(({checkId, status, issues}) => ({checkId, status, issues}));
+}
+
+// Registers only operator-approved read-only routes on local isolated fixtures.
+// The two factories independently bind a running fixture to the pinned input.
+export function createHttpContractProfile({
+  profileId, environmentId, revisionSha256, fixtureSha256, checks, openFixture, openReviewer, checkCapacity
+} = {}) {
+  if (![profileId, environmentId].every(value => valid(value, id)) ||
+      ![revisionSha256, fixtureSha256].every(value => valid(value, sha)) ||
+      [openFixture, openReviewer, checkCapacity].some(callback => typeof callback !== 'function') ||
+      openFixture === openReviewer) throw Error('Separate registered HTTP contract fixtures required');
+  const config = register(checks);
+  const definitionSha256 = hash({version: 1, profileId, environmentId, revisionSha256, fixtureSha256, checks: config});
+  const bound = context => context?.profileId === profileId && valid(context.runId, id) &&
+    context.revisionSha256 === revisionSha256 && context.definitionSha256 === definitionSha256;
+  const status = report => report.observations.some(item => item.issues.length) ? 'FAILED' : 'PASSED';
+
+  async function collect(context, halt, open) {
+    const limit = AbortSignal.timeout(10000);
+    const signal = halt ? AbortSignal.any([limit, halt]) : limit;
+    signal.throwIfAborted();
+    if (await checkCapacity() !== true) throw Error('HTTP contract capacity unavailable');
+    signal.throwIfAborted();
+    const fixture = await open({...context, environmentId, fixtureSha256}, signal);
+    try {
+      if (fixture?.revisionSha256 !== revisionSha256 || fixture.fixtureSha256 !== fixtureSha256 ||
+          fixture.environmentId !== environmentId || typeof fixture.close !== 'function') {
+        throw Error('HTTP contract fixture binding mismatch');
+      }
+      const origin = localOrigin(fixture.origin);
+      const observations = [];
+      for (const check of config) observations.push(await inspect(origin, check, signal));
+      signal.throwIfAborted();
+      return {environmentId, fixtureSha256, observations};
+    } finally {
+      await fixture?.close?.();
+    }
+  }
+
+  return Object.freeze({
+    id: profileId, definitionSha256,
+    async execute(context, signal) {
+      if (!bound(context)) throw Error('Unregistered HTTP contract');
+      const report = await collect(context, signal, openFixture);
+      return {...context, status: status(report), report, evidenceId: hash({runId: context.runId, report})};
+    },
+    async verify(observation, context, signal) {
+      try {
+        if (!bound(context) || !bound(observation) || observation.runId !== context.runId ||
+            observation.report?.environmentId !== environmentId || observation.report.fixtureSha256 !== fixtureSha256 ||
+            observation.evidenceId !== hash({runId: context.runId, report: observation.report}) ||
+            observation.status !== status(observation.report)) return false;
+        const review = await collect(context, signal, openReviewer);
+        return status(review) === observation.status && hash(findings(review)) === hash(findings(observation.report));
+      } catch {
+        return false;
+      }
+    }
+  });
+}

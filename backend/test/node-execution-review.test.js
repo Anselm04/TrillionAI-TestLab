@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,randomUUID} from 'node:crypto';
+import {generateKeyPairSync,randomBytes,randomUUID} from 'node:crypto';
 import {mkdtemp,rm,readFile,writeFile,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -9,6 +9,11 @@ import {nodeProfileDefinition,attestNodeReport,verifyNodeAttestation,reviewNodeR
 import {NodeReviewJournal} from '../src/node-review-journal.js';
 import {createNodeProfileRuntime} from '../src/node-profile-runtime.js';
 import {DurableExecution} from '../src/durable-execution.js';
+import {ApiResources} from '../src/api-resources.js';
+import {createExecutionApi} from '../src/execution-api.js';
+import {createDurableNodeWorker} from '../src/node-worker-journal.js';
+import {createNodeWorkerClient,createNodeWorkerService} from '../src/node-worker-transport.js';
+import {createProtectedBackup,restoreProtectedBackup} from '../src/protected-backup.js';
 const worker=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519');
 const profile={id:'node-suite',project:'fixture',revisionSha256:'a'.repeat(64),kernelSha256:'b'.repeat(64),initrdSha256:'c'.repeat(64)};
 const context=()=>({runId:randomUUID(),profileId:profile.id,definitionSha256:nodeProfileDefinition(profile),revisionSha256:profile.revisionSha256});
@@ -61,4 +66,90 @@ test('durable runtime revalidates signed stored evidence, blocks missing reviewe
  const unavailable=await createNodeProfileRuntime({profiles:[profile],workspaceRoot,snapshotRoot:join(root,'snapshots'),reportRoot:join(root,'reports'),bundleRoot,workerPrivateKey:worker.privateKey,reviewerPublicKey:reviewer.publicKey,checkCapacity:async()=>true,execute:async()=>report(),review:async()=>{throw Error('offline');}});
  const j2=new DurableExecution(join(root,'journal2.sqlite'),{profiles:unavailable.profiles});
  try{j2.submit({profileId:profile.id,revisionSha256:profile.revisionSha256});assert.equal((await j2.runNext({checkCapacity:async()=>true})).state,'BLOCKED');}finally{j2.close();}
+});
+
+test('restore an interrupted hold and signed receipt, then reconcile a lost worker reply exactly once',{timeout:15000},async t=>{
+ const root=await directory(t),workspaceRoot=join(root,'workspace');
+ await mkdir(workspaceRoot);
+ let workerRuns=0,reviewRuns=0;
+ const durableWorker=createDurableNodeWorker({database:join(root,'worker.sqlite'),execute:async expected=>{
+  workerRuns++;
+  const {integrity,...fixture}=report('FAILED');
+  const metered=sealReport({...fixture,execution:{...fixture.execution,guestMilliseconds:240}});
+  return {report:metered,attestation:attest(metered,expected)};
+ }});
+ const token='a'.repeat(64);
+ const service=createNodeWorkerService({token,
+  execute:(expected,signal)=>durableWorker.execute(expected,signal),lookup:expected=>durableWorker.lookup(expected)});
+ const {port}=await service.listen();
+ t.after(async()=>{
+  await new Promise(resolve=>service.server.close(resolve));
+  durableWorker.close();
+ });
+ const sender=createNodeWorkerClient({port,token});
+ const dispatch=async (expected,signal)=>{
+  await sender(expected,signal);
+  throw Error('Fixture lost the reply after the worker committed');
+ };
+ dispatch.lookup=sender.lookup;
+ const runtime=await createNodeProfileRuntime({profiles:[profile],workspaceRoot,snapshotRoot:join(root,'snapshots'),
+  reportRoot:join(root,'reports'),bundleRoot:join(root,'bundles'),workerPublicKey:worker.publicKey,
+  dispatchWorker:dispatch,reviewerPublicKey:reviewer.publicKey,checkCapacity:async()=>true,
+  review:async body=>review(body.report,body.attestation,body.expected,async()=>{reviewRuns++;return report('FAILED');})});
+ const resources=new ApiResources(join(root,'resources.sqlite'));
+ resources.configureExecutionCredits(true);
+ const a={tenantId:'tenant-a',userId:'fixture-user',aal2:true,projects:['fixture'],permissions:['runs:submit','runs:read']};
+ resources.applyExecutionCreditEvent({id:'entitlement',tenant:a.tenantId,kind:'ENTITLEMENT',generation:1,
+  expires:Date.now()+600000,spendLimit:300000,simultaneous:1});
+ resources.applyExecutionCreditEvent({id:'credit',tenant:a.tenantId,kind:'CREDIT',units:300000});
+ const journal=new DurableExecution(join(root,'journal.sqlite'),{profiles:runtime.profiles});
+ const api=createExecutionApi({journal,runtime,resources,profiles:[profile],creditMode:true,
+  mayDispatch:async()=>true,checkCapacity:async()=>true,schedule:()=>{}});
+ try{
+  const queued=await api.submit(a,profile.project,'lost-reply');
+  await api.pump();
+  assert.equal(journal.get(queued.runId).state,'BLOCKED');
+  assert.equal(resources.executionJob(queued.runId).state,'NEEDS_RECONCILIATION');
+  assert.equal(resources.executionCreditUsage(a.tenantId).spent,0);
+  assert.equal(workerRuns,1);
+  assert.equal(reviewRuns,0);
+  const backupSigner=generateKeyPairSync('ed25519'),encryptionKey=randomBytes(32);
+  const backup=await createProtectedBackup({backupRoot:join(root,'backups'),encryptionKey,signingKey:backupSigner.privateKey,
+   databases:['resources.sqlite','journal.sqlite','worker.sqlite'].map(name=>({name,path:join(root,name)}))});
+  const restore=await restoreProtectedBackup({backupPath:backup.path,restoreRoot:join(root,'restores'),encryptionKey,
+   signerPublicKey:backupSigner.publicKey,expectedManifestSha256:backup.manifestSha256});
+  assert.equal(restore.activationAuthorized,false);
+  const copiedResources=new ApiResources(join(restore.path,'resources.sqlite'));
+  const copiedJournal=new DurableExecution(join(restore.path,'journal.sqlite'),{profiles:runtime.profiles});
+  const copiedWorker=createDurableNodeWorker({database:join(restore.path,'worker.sqlite'),
+   execute:()=>assert.fail('An inactive restored receipt must not run a worker')});
+  try {
+   assert.equal(copiedResources.executionJob(queued.runId).state,'NEEDS_RECONCILIATION');
+   assert.deepEqual(copiedResources.executionCreditUsage(a.tenantId),resources.executionCreditUsage(a.tenantId));
+   assert.equal(copiedJournal.get(queued.runId).state,'BLOCKED');
+   const expected=Object.fromEntries(['runId','profileId','definitionSha256','revisionSha256'].map(key=>[key,queued[key]]));
+   const copiedReceipt=copiedWorker.lookup(expected);
+   assert.equal(copiedReceipt.status,'RECORDED');
+   assert.equal(verifyNodeAttestation({...copiedReceipt.result,expected,profile,workerPublicKey:worker.publicKey}),true);
+  } finally {
+   copiedWorker.close();
+   copiedJournal.close();
+   copiedResources.close();
+  }
+  const unauthorized=createNodeWorkerClient({port,token:'b'.repeat(64)});
+  await assert.rejects(unauthorized.lookup({runId:queued.runId}),/unavailable/);
+  await api.pump();
+  await api.pump();
+  const recovered=await api.get(a,queued.runId);
+  assert.equal(recovered.state,'VERIFIED');
+  assert.equal(recovered.report.status,'FAILED');
+  assert.equal(resources.executionCreditUsage(a.tenantId).spent,240);
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
+  assert.equal(workerRuns,1);
+  assert.equal(reviewRuns,1);
+ }finally{
+  await api.stop();
+  journal.close();
+  resources.close();
+ }
 });

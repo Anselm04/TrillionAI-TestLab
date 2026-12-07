@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {test} from 'node:test';
+import {DurableExecution} from '../src/durable-execution.js';
+import {createHttpContractProfile} from '../src/http-contract-profile.js';
+
+const scope = {profileId: 'service-contracts', revisionSha256: 'a'.repeat(64),
+  fixtureSha256: 'b'.repeat(64), environmentId: 'offline-api-fixture'};
+const contracts = [
+  {id: 'availability', route: '/health', status: 200, fields: [{name: 'ready', type: 'boolean'}]},
+  {id: 'redirect', route: '/legacy', status: 302, fields: []}
+];
+
+async function listen(t, {ready = true, longBody = false, wrongRevision = false} = {}) {
+  let followed = false;
+  const server = createServer((request, response) => {
+    if (request.url === '/legacy') {
+      response.writeHead(302, {location: '/must-not-follow'}).end();
+      return;
+    }
+    if (request.url === '/must-not-follow') followed = true;
+    const body = longBody ? 'x'.repeat(65537) : JSON.stringify({ready, token: 'fixture-only-value'});
+    response.writeHead(200, {'content-type': 'application/json'}).end(body);
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const close = () => new Promise(resolve => server.close(resolve));
+  t.after(async () => {
+    if (server.listening) await close();
+    assert.equal(followed, false);
+  });
+  return {...scope, revisionSha256: wrongRevision ? 'c'.repeat(64) : scope.revisionSha256,
+    origin: 'http://127.0.0.1:' + server.address().port, close};
+}
+
+async function execute(t, collection, review = collection) {
+  const profile = createHttpContractProfile({...scope, checks: contracts,
+    openFixture: () => listen(t, collection),
+    openReviewer: () => listen(t, review),
+    checkCapacity: async () => true
+  });
+  const directory = await mkdtemp(join(tmpdir(), 'testlab-contract-'));
+  const journal = new DurableExecution(join(directory, 'execution.sqlite'), {profiles: [profile]});
+  try {
+    const job = journal.submit(scope);
+    await journal.runNext({expectedRunId: job.runId, checkCapacity: () => true});
+    return journal.get(job.runId);
+  } finally {
+    journal.close();
+    await rm(directory, {recursive: true, force: true});
+  }
+}
+
+test('real loopback fixtures yield reviewed API contract results and never follow redirects', async t => {
+  const passing = await execute(t, {});
+  assert.equal(passing.state, 'VERIFIED');
+  assert.equal(passing.result.observation.status, 'PASSED');
+  const observations = passing.result.observation.report.observations;
+  assert.deepEqual(observations.map(observation => observation.status), [200, 302]);
+  assert.match(observations[0].bodySha256, /^[a-f0-9]{64}$/);
+  assert.doesNotMatch(JSON.stringify(observations), /fixture-only-value/);
+
+  const failing = await execute(t, {ready: 'yes'});
+  assert.equal(failing.state, 'VERIFIED');
+  assert.equal(failing.result.observation.status, 'FAILED');
+  assert.deepEqual(failing.result.observation.report.observations[0].issues, [
+    {rule: 'FIELD_TYPE_MISMATCH', field: 'ready', expected: 'boolean', observed: 'string'}
+  ]);
+});
+
+test('reviewer disagreement, wrong revision and oversized fixture responses cannot verify', async t => {
+  for (const result of [
+    await execute(t, {}, {ready: 'incorrect'}),
+    await execute(t, {}, {wrongRevision: true}),
+    await execute(t, {longBody: true})
+  ]) {
+    assert.equal(result.state, 'BLOCKED');
+    assert.equal(result.result.observation, undefined);
+  }
+});
+
+test('operator registration rejects alternate origins and duplicate fields', () => {
+  const options = {...scope, openFixture: () => {}, openReviewer: () => {}, checkCapacity: () => true};
+  assert.throws(() => createHttpContractProfile({...options, checks: [{...contracts[0], route: '//127.0.0.1:1234'}]}), /Invalid registered HTTP contract/);
+  assert.throws(() => createHttpContractProfile({...options,
+    checks: [{...contracts[0], fields: [...contracts[0].fields, ...contracts[0].fields]}]
+  }), /Invalid registered JSON field/);
+});

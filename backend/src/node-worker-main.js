@@ -45,7 +45,8 @@ const execute=createNodeWorkerExecution({
 const worker=createDurableNodeWorker({database:config.database,execute});
 try{
  const service=createNodeWorkerService({
-  token:config.controllerToken,execute:(expected,signal)=>worker.execute(expected,signal)
+  token:config.controllerToken,execute:(expected,signal)=>worker.execute(expected,signal),
+  lookup:expected=>worker.lookup(expected)
  });
  const address=await service.listen(config.port??0);
  console.log(JSON.stringify({service:'testlab-node-worker',port:address.port,workerKeyId:nodeKeyId(workerPrivateKey)}));

@@ -142,9 +142,9 @@ export class ExecutionCredits {
     return this.#db.prepare('SELECT tenant,reserved,state FROM api_credit_jobs WHERE job_id=?').get(jobId);
   }
 
-  finish(jobId, {consumed, unconfirmed = false} = {}) {
+  finish(jobId, {consumed, unconfirmed = false, recovered = false} = {}) {
     const job = this.#job(jobId);
-    if (!job || job.state !== 'HELD') {
+    if (!job || job.state !== (recovered ? 'RECONCILIATION' : 'HELD')) {
       if (consumed !== undefined) throw Error('Execution credit reservation unavailable');
       return;
     }
