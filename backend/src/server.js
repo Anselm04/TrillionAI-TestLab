@@ -39,6 +39,9 @@ const database=process.env.TESTLAB_API_DB ? resolve(process.env.TESTLAB_API_DB) 
 const creditMode=process.env.TESTLAB_EXECUTION_CREDITS==='1';
 if(process.env.TESTLAB_EXECUTION_CREDITS!==undefined && !creditMode)throw Error('Invalid execution credit mode');
 if(creditMode&&(!grantPath||!process.env.TESTLAB_NODE_EXECUTION_CONFIG))throw Error('Execution credits require managed Identity and durable execution');
+const sessionRevocation=process.env.TESTLAB_IDENTITY_SESSION_REVOCATION==='1';
+if(process.env.TESTLAB_IDENTITY_SESSION_REVOCATION!==undefined && !sessionRevocation)throw Error('Invalid Identity session revocation mode');
+if(sessionRevocation&&!grantPath)throw Error('Session revocation requires managed Identity grants');
 if(authMode==='identity'&&!database)throw Error('Identity mode requires a persistent ownership and admission database');
 if(grantPath && (authMode!=='identity'||process.env.TESTLAB_ACCESS_GRANTS!==undefined)) {
  throw Error('Managed grants require Identity mode and one grant source');
@@ -46,10 +49,15 @@ if(grantPath && (authMode!=='identity'||process.env.TESTLAB_ACCESS_GRANTS!==unde
 if(grantPath)await prepareManagedGrantDatabase(database,workspaceRoot);
 const resources=database?new ApiResources(database):null;
 resources?.assertGrantSource(Boolean(grantPath));
+resources?.configureSessionRevocation(sessionRevocation);
 const managedGrants=grantPath?await openManagedApiGrants({path:grantPath,workspaceRoot,resources}):null;
 const access=createApiAccess({mode:authMode,localToken:token,host,
  identityOrigin:process.env.TESTLAB_IDENTITY_ORIGIN,publishableKey:process.env.TESTLAB_IDENTITY_PUBLISHABLE_KEY,
- grants:JSON.parse(process.env.TESTLAB_ACCESS_GRANTS||'[]'),loadGrants:managedGrants?.loadGrants});
+ grants:JSON.parse(process.env.TESTLAB_ACCESS_GRANTS||'[]'),loadGrants:managedGrants?.loadGrants,requireSessionId:sessionRevocation});
+const mayDispatch=managedGrants?async (authority,project)=>{
+ if(await managedGrants.mayDispatch(authority,project)!==true)return false;
+ return !sessionRevocation||resources.hasActiveSession(authority.sessionSha256);
+}:undefined;
 if(access.mode==='identity'){
  await mkdir(reportRoot,{recursive:true,mode:0o700});
  if(process.env.TESTLAB_SNAPSHOT_ROOT)await mkdir(resolve(process.env.TESTLAB_SNAPSHOT_ROOT),{recursive:true,mode:0o700});
@@ -114,7 +122,7 @@ if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
  executionJournal=new DurableExecution(config.database,{profiles:runtime.profiles});
  resources.configureExecutionCredits(creditMode);
  executionApi=createExecutionApi({journal:executionJournal,runtime,resources,profiles:config.profiles,
-  checkCapacity,mayDispatch:managedGrants?.mayDispatch,creditMode});
+  checkCapacity,mayDispatch,creditMode});
 }else resources?.configureExecutionCredits(false);
 // Bound admitted HTTP requests while serializing engine submission calls.
 // Kubernetes workloads can execute concurrently after submission returns.
@@ -130,9 +138,18 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   if (req.url === '/health' && req.method === 'GET') return send(res, 200, { ok: true, service: 'TrillionAI-TestLab', version: '0.1.0' });
   const principal=await access.authenticate(req.headers.authorization);
   resources?.admit(principal.tenantId);
+  if(req.url==='/identity/session/revoke'&&req.method==='POST'){
+   if(!sessionRevocation)return send(res,503,{error:'TESTLAB_SESSION_REVOCATION_NOT_CONFIGURED'});
+   const body=await readJsonBody(req);
+   if(Object.keys(body).length!==0)throw new AccessError(400,'EMPTY_REVOCATION_REQUEST_REQUIRED');
+   resources.revokeSession(principal.sessionSha256);
+   executionApi?.wake();
+   return send(res,200,{status:'REVOKED'});
+  }
+  if(sessionRevocation&&!resources.hasActiveSession(principal.sessionSha256))throw new AccessError(401,'TESTLAB_SESSION_REVOKED');
   if (req.url === '/capabilities' && req.method === 'GET') {
     return send(res,200,{schemaVersion:1,scope:'DECLARED_LOCAL_RUNNER',domains:catalogCapabilities(),productionReady:false,
-      usesExecutionCredits:creditMode});
+      usesExecutionCredits:creditMode,supportsSessionRevocation:sessionRevocation});
   }
   if (req.url === '/qualification/templates/appforge' && req.method === 'GET') {
     return send(res,200,appForgeQualificationTemplate());
@@ -227,7 +244,7 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
       };
       const execute=async()=>{
        if(managedGrants){
-        if(await managedGrants.mayDispatch(principal,body.project)!==true)throw new AccessError(403,'ACCESS_DENIED');
+        if(await mayDispatch(principal,body.project)!==true)throw new AccessError(403,'ACCESS_DENIED');
         if(principal.expiresAt<=Date.now())throw new AccessError(401,'UNAUTHORIZED');
        }
        return profile?.engine==='qemu-node'?executeVmNodeRun({...vmPolicy,workspaceRoot,reportRoot,project:body.project,

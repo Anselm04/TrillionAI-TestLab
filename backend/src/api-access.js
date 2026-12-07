@@ -26,8 +26,9 @@ export function indexProductGrants(grants, {allowEmpty = false} = {}) {
 // Product permissions come from operator configuration, never user metadata.
 // Identity remains the embedded authentication component; the product uses
 // its existing shared Supabase account authority, with no new auth service.
-export function createApiAccess({mode='local',localToken,host='127.0.0.1',identityOrigin,publishableKey,grants=[],loadGrants,request=fetch,now=Date.now}={}){
+export function createApiAccess({mode='local',localToken,host='127.0.0.1',identityOrigin,publishableKey,grants=[],loadGrants,requireSessionId=false,request=fetch,now=Date.now}={}){
  if(!['local','identity'].includes(mode)||!['127.0.0.1','localhost','::1'].includes(host))throw Error('API requires a loopback listener and explicit authentication mode');
+ if(requireSessionId&&(mode!=='identity'||typeof loadGrants!=='function'))throw Error('Session revocation requires managed Identity grants');
  if(mode==='local'){
   if (loadGrants !== undefined) throw Error('Managed grants require Identity mode');
   if(typeof localToken!=='string'||localToken.length<24||localToken.length>8192)throw Error('Strong local token required');
@@ -51,6 +52,7 @@ export function createApiAccess({mode='local',localToken,host='127.0.0.1',identi
   // These restrictions do not verify a signature. The provider below must
   // validate this exact token before any claim is used for authorization.
   if(claims.iss!==origin.origin+'/auth/v1'||claims.aud!=='authenticated'||claims.role!=='authenticated'||Object.hasOwn(claims,'client_id')||claims.is_anonymous===true||!uuid.test(claims.sub??'')||!Number.isSafeInteger(claims.exp)||claims.exp*1000<=now()||(claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf*1000>now())))throw new AccessError(401,'UNAUTHORIZED');
+  if(requireSessionId&&(typeof claims.session_id!=='string'||!uuid.test(claims.session_id)))throw new AccessError(401,'UNAUTHORIZED');
   let response,user;
   try{
    response=await request(origin.origin+'/auth/v1/user',{headers:{authorization:header,apikey:publishableKey},redirect:'error',signal:AbortSignal.timeout(5000)});
@@ -65,7 +67,10 @@ export function createApiAccess({mode='local',localToken,host='127.0.0.1',identi
   const grant = (loadGrants ? await loadGrants() : users).get(user.id);
   if (claims.exp * 1000 <= now()) throw new AccessError(401,'UNAUTHORIZED');
   if(!grant||(grant.requireMfa&&claims.aal!=='aal2'))throw new AccessError(403,'ACCESS_DENIED');
-  return {...structuredClone(grant),expiresAt:claims.exp*1000,local:false,...(loadGrants ? {aal2:claims.aal==='aal2'} : {})};
+  const sessionSha256=requireSessionId?
+   digest(JSON.stringify([user.id.toLowerCase(),claims.session_id.toLowerCase()])).toString('hex'):undefined;
+  return {...structuredClone(grant),expiresAt:claims.exp*1000,local:false,...(loadGrants ? {aal2:claims.aal==='aal2'} : {}),
+   ...(sessionSha256?{sessionSha256}:{})};
  }};
 }
 export function requirePermission(principal,permission,project){

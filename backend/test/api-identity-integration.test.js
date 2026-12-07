@@ -17,6 +17,7 @@ import {assembleSubmissionProfiles} from '../src/submission-profile-assembly.js'
 import {sourceManifestDigest} from '../src/immutable-node-runner.js';
 const a='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const reportA='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab',reportB='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc';
+const sessionA='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad',sessionB='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbe';
 const token=c=>Buffer.from('{"alg":"ES256"}').toString('base64url')+'.'+Buffer.from(JSON.stringify(c)).toString('base64url')+'.fixture-signature';
 test('actual API enforces provider authentication, MFA, tenant ownership and blocked execution boundaries', {timeout:process.env.TESTLAB_IDENTITY_VM_E2E==='1'?360000:30000}, async t=>{
  const root=await mkdtemp(join(tmpdir(),'identity-api-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -55,8 +56,11 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  t.after(()=>new Promise(r=>provider.close(r)));
  const issuer='https://localhost:'+provider.address().port+'/auth/v1';
  const claims={iss:issuer,aud:'authenticated',role:'authenticated',aal:'aal2',exp:Math.floor(Date.now()/1000)+300};
- const tokenA=token({...claims,sub:a}),tokenB=token({...claims,sub:b}),weak=token({...claims,sub:a,aal:'aal1'});
- for(const [value,user] of [[tokenA,a],[tokenB,b],[weak,a]])accepted.set('Bearer '+value,user);
+ const tokenA=token({...claims,sub:a,session_id:sessionA}),tokenB=token({...claims,sub:b,session_id:sessionB});
+ const renewedA=token({...claims,sub:a,session_id:sessionA,exp:claims.exp+60});
+ const stillActive=token({...claims,sub:a,session_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaf'});
+ const weak=token({...claims,sub:a,session_id:sessionA,aal:'aal1'});
+ for(const [value,user] of [[tokenA,a],[renewedA,a],[stillActive,a],[tokenB,b],[weak,a]])accepted.set('Bearer '+value,user);
  const apiRoot=separated?await privateDir('api-state','controller'):root;
  const reports=join(apiRoot,'reports'),db=join(apiRoot,'access.sqlite');
  for(const id of [reportA,reportB])await persistReport(reports,sealReport({schemaVersion:1,id,project:'approved',status:'PASSED',productionReady:false,observations:[{status:'PASSED',exitCode:0,timedOut:false,evidence:{executorError:null}}]}));
@@ -85,17 +89,30 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
    const uid=identities[role+'Uid'];assert.equal(spawnSync('chown',['-R',uid+':'+uid,dir]).status,0);
   }
  }
- const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:separated?['approved',submissionProject]:['approved'],permissions:['runs:read','runs:submit','mobile:submit'],requireMfa:true}));
+ const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:separated?['approved',submissionProject]:['approved'],permissions:['runs:read','runs:submit','mobile:submit',...(separated?['usage:read']:[])],requireMfa:true}));
  const grantFile=join(apiRoot,'grants.json');
  async function publishGrants(generation,grants) {
   const pending=grantFile+'.next';
   await writeFile(pending,JSON.stringify({version:1,generation,grants}),{mode:0o600,flag:'wx'});
   await rename(pending,grantFile);
  }
- if(!isolated){
+ const managed=!isolated||separated;
+ const initialCredits=1_000_000;
+ if(managed){
   await mkdir(workspace,{recursive:true});
   await chmod(db,0o600);
   await publishGrants(1,grants);
+ }
+ if(separated){
+  const ledger=new ApiResources(db);
+  try {
+   ledger.configureExecutionCredits(true);
+   for(const {tenantId:tenant} of grants){
+    ledger.applyExecutionCreditEvent({kind:'ENTITLEMENT',id:tenant+'-test-plan',tenant,generation:1,
+     expires:Date.now()+600000,spendLimit:initialCredits,simultaneous:2});
+    ledger.applyExecutionCreditEvent({kind:'CREDIT',id:tenant+'-test-payment',tenant,units:initialCredits});
+   }
+  }finally{ledger.close();}
  }
  let nodeConfig='',reviewerChild,reviewerPort,reviewToken,workerChild,workerPort,workerToken;
  const reviewRoot=separated?await privateDir('review-state','reviewer'):root;
@@ -136,7 +153,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   await writeFile(nodeConfig,JSON.stringify({profiles:controllerProfiles,snapshotRoot:join(apiRoot,'job-snapshots'),bundleRoot:join(apiRoot,'bundles'),database:join(apiRoot,'execution.sqlite'),...(separated?{...identities,workerPort,workerToken,workerPublicKey:join(root,'worker.pub')}:{workerPrivateKey:join(root,'worker.key')}),reviewerPublicKey:join(root,'reviewer.pub'),reviewerPort,controllerToken:reviewToken}),{mode:0o600});
   await own(nodeConfig,'controller');
  }
- const child=spawn(process.execPath,[resolve('src/server.js')],{...account('controller'),env:{...process.env,PORT:'0',TESTLAB_HOST:'127.0.0.1',TESTLAB_AUTH_MODE:'identity',TESTLAB_IDENTITY_ORIGIN:issuer.slice(0,-8),TESTLAB_IDENTITY_PUBLISHABLE_KEY:'public-fixture-key',TESTLAB_ACCESS_GRANTS:isolated?JSON.stringify(grants):undefined,TESTLAB_ACCESS_GRANTS_FILE:isolated?undefined:grantFile,TESTLAB_API_DB:db,TESTLAB_REPORT_ROOT:reports,TESTLAB_TRUSTED_PROJECTS:JSON.stringify(separated?[]:profiles),TESTLAB_WORKSPACE_ROOT:workspace,TESTLAB_SNAPSHOT_ROOT:separated?'':snapshots,TESTLAB_NODE_EXECUTION_CONFIG:nodeConfig,TESTLAB_RACK_DB:'',TESTLAB_DEVICE_ALLOWLIST:'',TESTLAB_MOBILE_JOB_DB:'',TESTLAB_TESTKUBE_ORIGIN:'',NODE_EXTRA_CA_CERTS:cert},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,[resolve('src/server.js')],{...account('controller'),env:{...process.env,PORT:'0',TESTLAB_HOST:'127.0.0.1',TESTLAB_AUTH_MODE:'identity',TESTLAB_IDENTITY_ORIGIN:issuer.slice(0,-8),TESTLAB_IDENTITY_PUBLISHABLE_KEY:'public-fixture-key',TESTLAB_ACCESS_GRANTS:managed?undefined:JSON.stringify(grants),TESTLAB_ACCESS_GRANTS_FILE:managed?grantFile:undefined,TESTLAB_IDENTITY_SESSION_REVOCATION:managed?'1':undefined,TESTLAB_EXECUTION_CREDITS:separated?'1':undefined,TESTLAB_API_DB:db,TESTLAB_REPORT_ROOT:reports,TESTLAB_TRUSTED_PROJECTS:JSON.stringify(separated?[]:profiles),TESTLAB_WORKSPACE_ROOT:workspace,TESTLAB_SNAPSHOT_ROOT:separated?'':snapshots,TESTLAB_NODE_EXECUTION_CONFIG:nodeConfig,TESTLAB_RACK_DB:'',TESTLAB_DEVICE_ALLOWLIST:'',TESTLAB_MOBILE_JOB_DB:'',TESTLAB_TESTKUBE_ORIGIN:'',NODE_EXTRA_CA_CERTS:cert},stdio:['ignore','pipe','pipe']});
  t.after(async()=>{if(child.exitCode!==null)return;child.kill('SIGTERM');const timer=setTimeout(()=>child.kill('SIGKILL'),2000);try{await once(child,'exit');}finally{clearTimeout(timer);}});
  const origin=await new Promise((yes,no)=>{
   let output='';const timer=setTimeout(()=>no(Error('API startup timeout')),5000);
@@ -144,6 +161,8 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   child.stdout.on('data',chunk=>{output+=chunk;const match=/http:\/\/127\.0\.0\.1:(\d+)/.exec(output);if(match){clearTimeout(timer);yes(match[0]);}});
  });
  const request=(path,value=tokenA,body)=>fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+value,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(vm?120000:docker?15000:5000)});
+ const submit=(project,value=tokenA,{requestId=randomBytes(16).toString('hex'),...extra}={})=>request(
+  '/execution-jobs',value,{project,...(separated?{requestId}:{}),...extra});
  assert.equal((await request('/runs/'+reportA)).status,200);
  assert.equal((await request('/runs/'+reportA,tokenB)).status,404);
  assert.equal((await request('/runs/'+reportB,tokenB)).status,200);
@@ -170,8 +189,14 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   assert.equal(otherReport.status,'PASSED');assert.equal((await request('/runs/'+otherReport.id)).status,404);
   }
   if(vm){
-   assert.equal((await request('/execution-jobs',tokenA,{project:'approved',command:'echo fake'})).status,400);
-   const submitted=await request('/execution-jobs',tokenA,{project:'approved'});assert.equal(submitted.status,202);const queued=await submitted.json();
+   assert.equal((await submit('approved',tokenA,{command:'echo fake'})).status,400);
+   const requestId='qualified-reviewed-run';
+   const submitted=await submit('approved',tokenA,{requestId});assert.equal(submitted.status,202);const queued=await submitted.json();
+   if(separated){
+    const replay=await submit('approved',tokenA,{requestId});
+    assert.equal(replay.status,202);
+    assert.equal((await replay.json()).runId,queued.runId);
+   }
    assert.equal((await request('/execution-jobs/'+queued.runId,tokenB)).status,404);
    assert.equal((await request('/execution-jobs/'+queued.runId+'/cancel',tokenB,{})).status,404);
    let completed;
@@ -182,13 +207,26 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
    }
    assert.equal(completed.state,'VERIFIED',JSON.stringify(completed));assert.equal(completed.result.observation.status,'PASSED');
    assert.equal(completed.review.body.decision,'EVIDENCE_ACCEPTED');assert.notEqual(completed.independent.id,completed.report.id);assert.notEqual(completed.review.body.reviewerKeyId,completed.attestation.body.workerKeyId);
+   if(separated){
+    const meter=completed.report.execution.guestMilliseconds;
+    assert.ok(Number.isSafeInteger(meter)&&meter>0);
+    const usage=await request('/execution-usage');
+    assert.equal(usage.status,200);
+    const ledger=await usage.json();
+    assert.equal(ledger.spent,meter);
+    assert.equal(ledger.balance,initialCredits-meter);
+    assert.equal(ledger.held,0);
+    const otherUsage=await request('/execution-usage',tokenB);
+    assert.equal(otherUsage.status,200);
+    assert.equal((await otherUsage.json()).spent,0);
+   }
    assert.equal((await request('/runs/'+completed.report.id)).status,404,'Reviewed jobs cannot bypass signed job reader through raw reports');
    const expected=Object.fromEntries(['runId','profileId','definitionSha256','revisionSha256'].map(k=>[k,completed[k]]));
    const repeated=await fetch('http://127.0.0.1:'+reviewerPort+'/node-review',{method:'POST',headers:{authorization:'Bearer '+reviewToken,'content-type':'application/json'},body:JSON.stringify({expected,report:completed.report,attestation:completed.attestation})});
    assert.equal(repeated.status,200);assert.equal((await repeated.json()).independent.id,completed.independent.id,'Completed independent review must not rerun on replay');
    if(separated){
-    assert.equal((await request('/execution-jobs',tokenB,{project:submissionProject})).status,403);
-    const submission=await request('/execution-jobs',tokenA,{project:submissionProject});
+    assert.equal((await submit(submissionProject,tokenB)).status,403);
+    const submission=await submit(submissionProject);
     assert.equal(submission.status,202);const submittedJob=await submission.json();
     assert.equal((await request('/execution-jobs/'+submittedJob.runId,tokenB)).status,404);
     assert.equal((await request('/execution-jobs/'+submittedJob.runId+'/cancel',tokenB,{})).status,404);
@@ -204,7 +242,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
     assert.equal(verified.review.body.decision,'EVIDENCE_ACCEPTED');
     assert.notEqual(verified.independent.id,verified.report.id);
    }
-   const unavailable=await request('/execution-jobs',tokenA,{project:'approved'});const cancelled=await unavailable.json();
+   const unavailable=await submit('approved');const cancelled=await unavailable.json();
    assert.equal((await request('/execution-jobs/'+cancelled.runId+'/cancel',tokenA,{})).status,200);
    assert.equal((await (await request('/execution-jobs/'+cancelled.runId)).json()).state,'BLOCKED');
   }
@@ -215,8 +253,21 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  assert.equal((await request('/mobile-jobs',tokenA,{profileId:'unapproved'})).status,403);
  assert.equal((await request('/capabilities','forged')).status,401);
  if(!isolated) {
+  assert.equal((await request('/identity/session/revoke',tokenA,{sessionId:sessionB})).status,400);
+  assert.equal((await request('/identity/session/revoke',tokenA,{})).status,200);
+  assert.equal((await request('/identity/session/revoke',renewedA,{})).status,200);
+  const revoked=await request('/runs/'+reportA,renewedA);
+  assert.equal(revoked.status,401);
+  assert.equal((await revoked.json()).error,'TESTLAB_SESSION_REVOKED');
+  assert.equal((await request('/runs/'+reportA,stillActive)).status,200);
+  assert.equal((await request('/runs/'+reportB,tokenB)).status,200);
+  const reopened=new ApiResources(db);
+  try {
+   assert.throws(()=>reopened.configureSessionRevocation(false),/Session revocation required/i);
+   assert.equal(reopened.hasActiveSession(createHash('sha256').update(JSON.stringify([a,sessionA])).digest('hex')),false);
+  } finally {reopened.close();}
   await publishGrants(2,[grants[1]]);
-  assert.equal((await request('/runs/'+reportA)).status,403,'Revoked Identity token must lose access without restart');
+  assert.equal((await request('/runs/'+reportA,stillActive)).status,403,'Revoked Identity grant must lose access without restart');
   assert.equal((await request('/runs/'+reportB,tokenB)).status,200);
   await publishGrants(1,grants);
   const stale=await request('/runs/'+reportA);

@@ -32,4 +32,36 @@ void main() {
     expect(signedOut, isTrue);
     expect(find.text('first-session'), findsNothing);
   });
+
+  testWidgets('TestLab revokes the current session before requesting Identity sign-out', (tester) async {
+    final events = <String>[];
+    final client = MockClient((request) async {
+      expect(request.headers['Authorization'], 'Bearer current-session');
+      if (request.url.path == '/capabilities') {
+        return http.Response(jsonEncode({
+          'schemaVersion': 1, 'scope': 'DECLARED_LOCAL_RUNNER', 'productionReady': false,
+          'domains': [], 'supportsSessionRevocation': true,
+        }), 200);
+      }
+      expect(request.url.path, '/identity/session/revoke');
+      expect(request.method, 'POST');
+      expect(jsonDecode(request.body), isEmpty);
+      events.add('revoke');
+      return http.Response(jsonEncode({'status': 'REVOKED'}), 200);
+    });
+    await tester.pumpWidget(MaterialApp(home: TestLabHome(
+      apiOrigin: 'https://testlab.example', accessToken: () => 'current-session',
+      httpClient: client, onSignOut: () async { events.add('sign-out'); },
+    )));
+    final refresh = find.text('Refresh capabilities');
+    await tester.scrollUntilVisible(refresh, 160);
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    final revoke = find.text('Revoke this TestLab session');
+    await tester.scrollUntilVisible(revoke, 160);
+    await tester.tap(revoke);
+    await tester.pumpAndSettle();
+    expect(events, ['revoke', 'sign-out']);
+    expect(find.text('This TestLab session is revoked.'), findsOneWidget);
+  });
 }
