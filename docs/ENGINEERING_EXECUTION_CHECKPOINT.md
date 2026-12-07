@@ -1,0 +1,81 @@
+# Engineering execution checkpoint
+
+Status date: 2026-12-08. This file records what was actually run and where it lives. It is not acceptance of external custody or production recovery.
+
+## Repository
+
+- Repository: `Anselm04/TrillionAI-TestLab`
+- Latest `main` before this change: `e42f32a6d7da2adde930b1bcf8e746511b593d93`
+- Branch: `engineering/interrupted-recovery-linkage`
+- Previous branch tip: `755029f2577ada6222ff258449f6be10eb9cbeb9`
+- This checkpoint is committed with the trust-registry and simulated-custody change. The pull request and merge SHAs are filled in only after GitHub confirms them.
+
+## Completed in this unit
+
+Interrupted recovery qualification now requires:
+
+- A configured Ed25519 retention registry with key id, active/revoked status, and validity window.
+- Rejection of unknown, revoked, expired, malformed, algorithm-substituted, ledger-signed, and self-carried policies.
+- A simulated checkpoint-custody provider. The receipt must have been issued by that provider. A bare signature is not custody. Older receipts for the same tenant and run are stale or rolled back.
+- Descriptor-bound SQLite reads, canonical paths, symlink refusal, in-process duplicate and concurrency refusal, and no activation, settlement, release, or deletion.
+
+## Not completed
+
+- No independently hosted custody service.
+- No hardware or offline trust root. The registry lives in the calling process.
+- Duplicate and concurrency guards reset when the process restarts.
+- Account lifecycle PRs #139 and #142, and formal-report PR #141, are still open and not on `main`.
+- LANG-01–LANG-50 are not started.
+
+## Tests executed
+
+Focused:
+
+```
+node --test backend/test/interrupted-recovery.test.js backend/test/interrupted-recovery-security.test.js
+```
+
+Result: 6 passed, 0 failed.
+
+Broader:
+
+```
+cd backend && npm test
+```
+
+Result: 416 passed, 2 failed, 5 skipped. The two failures are `Insufficient backup/restore storage` in `backend/test/protected-backup.test.js` and `backend/test/node-execution-review.test.js`. This sandbox's `/dev/shm` is 64MB. The default SQLite snapshot budget is 128MB. `backend/src/protected-backup.js` was not modified. The last `testlab-ci` run on `main` (`47813261365`) succeeded.
+
+Not executed: Flutter tests, Docker end-to-end, Testkube, and a second full-suite run after the storage failures.
+
+## Security findings
+
+- The previous check only compared retention and ledger key ids and reopened SQLite by path. Both are replaced.
+- Simulated custody must not be described as external retention.
+- A caller who can choose the registry and custody instances is the operator composition root. A public key on the policy is ignored and, if present, rejected.
+
+## Files in this unit
+
+- `backend/src/interrupted-recovery.js`
+- `backend/test/interrupted-recovery.test.js`
+- `backend/test/interrupted-recovery-security.test.js`
+- `docs/ENGINEERING_COMPLETION_REGISTER.md`
+- `docs/PROTECTED_BACKUPS.md`
+- `docs/ENGINEERING_EXECUTION_CHECKPOINT.md`
+
+## Next engineering task
+
+After this unit is on `main`, rebase and qualify:
+
+1. `engineering/account-retention-inventory` (#139)
+2. `engineering/account-deletion-intake` (#142)
+3. `engineering/formal-result-inspection` (#141)
+
+Then implement uncertain cancellation during partial cleanup without releasing a hold that may have been consumed.
+
+## Resume commands
+
+```
+git fetch origin
+git checkout engineering/interrupted-recovery-linkage
+node --test backend/test/interrupted-recovery.test.js backend/test/interrupted-recovery-security.test.js
+```
