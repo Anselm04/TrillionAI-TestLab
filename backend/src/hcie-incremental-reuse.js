@@ -136,7 +136,7 @@ export function createHcieIncrementalReuse({
    if (!oldChunk || !newChunk || newChunk.id !== task.chunkId ||
        current.manifestSha256 !== task.manifestSha256 || oldChunk.chunkSha256 !== task.chunkSha256 ||
        oldChunk.sourceHash !== newChunk.sourceHash || newChunk.sourceHash !== inventory.get(task.path)?.sha256 ||
-       ['index', 'startByte', 'endByte', 'startLine', 'endLine'].some(field => oldChunk[field] !== newChunk[field])) return;
+       ['index', 'startByte', 'endByte', 'startLine', 'endLine', 'partitionMode', 'parserEvidenceSha256', 'grammarSha256', 'language', 'languageVersion', 'parserReviewerId', 'parserReviewerDefinitionSha256'].some(field => oldChunk[field] !== newChunk[field])) return;
    const oldTask = baseline.queue.taskForChunk(oldChunk, prior.manifestSha256);
    if (oldTask?.state !== 'ANALYZED' || oldTask.result?.status !== 'ANALYZED') return;
    const timeout = AbortSignal.timeout(30000);
