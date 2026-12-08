@@ -82,6 +82,16 @@ test('rejects contradictory reference targets and dependency resolutions',()=>{
  assert.throws(()=>createSemanticEvidenceBundle(dependency),/Dependency resolution contradicts/);
 });
 
+test('retains toolchain fingerprints when a parser rejects an unsupported source encoding',()=>{
+ const input=fixture();
+ input.sourceFiles[0].parseStatus='UNSUPPORTED';
+ input.sourceFiles[0].toolchain={analyzerId:'python-ast',analyzerVersion:'0.1.0',analyzerSha256:hash('b'),runtimeSha256:hash('9'),grammarId:'cpython-peg-python',grammarVersion:'3.12.8',grammarSha256:hash('c')};
+ input.symbols=[];input.references=[];input.dependencies=[];
+ const bundle=createSemanticEvidenceBundle(input);
+ assert.equal(bundle.sourceFiles[0].parseStatus,'UNSUPPORTED');
+ assert.equal(bundle.sourceFiles[0].toolchain.runtimeSha256,hash('9'));
+});
+
 test('preserves unresolved external module names and resolution reasons',()=>{
  const input=fixture();
  input.dependencies=[{fromPath:'src/b.ts',toPath:null,kind:'PYTHON_IMPORT',status:'UNRESOLVED',
