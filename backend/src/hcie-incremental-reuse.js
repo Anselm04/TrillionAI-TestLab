@@ -74,10 +74,12 @@ export function hcieDependencyManifestPayload(scope, dependencies) {
 
 function verifyGraphs(trust, before, after, baseline, target, signature) {
  const key = trust.publicKey?.type === 'public' ? trust.publicKey : createPublicKey(trust.publicKey);
+ if (key.asymmetricKeyType !== 'ed25519') throw Error('Unsupported dependency signer key');
  const signerSha256 = createHash('sha256').update(key.export({type: 'spki', format: 'der'})).digest('hex');
- if (key.asymmetricKeyType !== 'ed25519' || !isDigest(trust.signerSha256) ||
-     signerSha256 !== trust.signerSha256 || !isDigest(trust.analyzerSha256) ||
-     !isDigest(trust.analysisContextSha256) ||
+ if (!isDigest(trust.signerSha256) || signerSha256 !== trust.signerSha256) {
+  throw Error('Dependency signer not enrolled');
+ }
+ if (!isDigest(trust.analyzerSha256) || !isDigest(trust.analysisContextSha256) ||
      baseline.analyzerSha256 !== trust.analyzerSha256 || target.analyzerSha256 !== trust.analyzerSha256 ||
      !isDigest(baseline.analysisContextSha256) ||
      baseline.analysisContextSha256 !== target.analysisContextSha256 ||
