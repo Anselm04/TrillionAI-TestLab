@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {test} from 'node:test';
 import {identifySourceLanguage,listLanguageCatalog} from '../src/language-intelligence.js';
 
@@ -13,6 +14,9 @@ test('identifies unambiguous source extensions without claiming semantic analysi
   assert.equal(result.language,'typescript');
   assert.equal(result.languageVersion,'NOT_DETERMINED');
   assert.equal(result.framework,'NOT_DETERMINED');
+  assert.equal(result.sourcePath,'src/main.ts');
+  assert.equal(result.sourceBytes,Buffer.byteLength('export const answer: number = 42;'));
+  assert.equal(result.sourceSha256,createHash('sha256').update('export const answer: number = 42;').digest('hex'));
 });
 
 test('keeps ambiguous extensions unresolved',()=>{
@@ -46,6 +50,12 @@ test('recognises WebAssembly from its binary magic',()=>{
   assert.equal(result.status,'IDENTIFIED');
   assert.equal(result.language,'webassembly');
   assert.equal(result.sourceKind,'BINARY');
+});
+
+test('rejects WebAssembly magic that conflicts with a source extension',()=>{
+  const result=identifySourceLanguage({path:'module.js',bytes:Buffer.from([0,0x61,0x73,0x6d,1,0,0,0])});
+  assert.equal(result.status,'CONFLICT');
+  assert.deepEqual(new Set(result.candidates),new Set(['javascript','webassembly']));
 });
 
 test('leaves SQL dialect and assembly architecture explicitly unresolved',()=>{
