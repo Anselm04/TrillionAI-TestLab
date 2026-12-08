@@ -31,10 +31,7 @@ function canonical(value){
  return JSON.stringify(value);
 }
 function validateToolchain(toolchain,state){
- if(state==='UNSUPPORTED'){
-  if(toolchain!==null&&toolchain!==undefined)fail('Unsupported source must not claim a parser toolchain');
-  return null;
- }
+ if(state==='UNSUPPORTED'&&(toolchain===null||toolchain===undefined))return null;
  if(!toolchain||!text(toolchain.analyzerId,128)||!text(toolchain.analyzerVersion,128)||
     !digest(toolchain.analyzerSha256)||!digest(toolchain.runtimeSha256)||!text(toolchain.grammarId,128)||
     !text(toolchain.grammarVersion,128)||!digest(toolchain.grammarSha256)){
