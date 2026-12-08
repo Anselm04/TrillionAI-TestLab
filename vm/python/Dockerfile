@@ -1,6 +1,6 @@
 ARG PYTHON_IMAGE=python:3.12.8-alpine3.21
 FROM ${PYTHON_IMAGE}
-RUN apk add --no-cache linux-virt cpio gzip
+RUN apk add --no-cache linux-virt kmod cpio gzip
 RUN mkdir -p /testlab/backend/tools /testlab/backend/grammars/python/3.12.8
 COPY vm/python-init /init
 COPY vm/python-ast-guest-runner.py /testlab/python-ast-guest-runner.py
