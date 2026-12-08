@@ -8,6 +8,7 @@ const digest=v=>typeof v==='string'&&sha.test(v);
 const text=(v,max=1024)=>typeof v==='string'&&v.trim().length>0&&v.length<=max;
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 const hash=value=>createHash('sha256').update(value).digest('hex');
+const compare=(a,b)=>a<b?-1:a>b?1:0;
 const parseStates=new Set(['PARSED','PARTIAL','FAILED','UNSUPPORTED']);
 const resolutions=new Set(['RESOLVED','AMBIGUOUS','UNRESOLVED']);
 const dependencyStates=new Set(['RESOLVED_INTERNAL','RESOLVED_EXTERNAL','UNRESOLVED']);
@@ -88,7 +89,7 @@ export function createSemanticEvidenceBundle({
   };
   files.set(file.path,normalized);
   return normalized;
- }).sort((a,b)=>a.path.localeCompare(b.path));
+ }).sort((a,b)=>compare(a.path,b.path));
  const symbolMap=new Map();
  const canonicalSymbols=symbols.map(symbol=>{
   const file=files.get(symbol?.path);
@@ -106,7 +107,10 @@ export function createSemanticEvidenceBundle({
   };
   symbolMap.set(normalized.symbolId,normalized);
   return normalized;
- }).sort((a,b)=>a.symbolId.localeCompare(b.symbolId));
+ }).sort((a,b)=>compare(a.symbolId,b.symbolId));
+ for(const symbol of canonicalSymbols){
+  if(symbol.scopeId!==null&&!symbolMap.has(symbol.scopeId))fail('Symbol scope references an unknown symbol');
+ }
  const canonicalReferences=references.map(reference=>{
   const file=files.get(reference?.path);
   if(!file||!['PARSED','PARTIAL'].includes(file.parseStatus)||
@@ -129,12 +133,13 @@ export function createSemanticEvidenceBundle({
    startLine:reference.startLine,endLine:reference.endLine,resolution:reference.resolution,
    targetSymbolIds:targets,unresolvedReason:reference.resolution==='UNRESOLVED'?reference.unresolvedReason:null
   };
- }).sort((a,b)=>a.referenceId.localeCompare(b.referenceId));
+ }).sort((a,b)=>compare(a.referenceId,b.referenceId));
  const referenceIds=new Set();
  for(const reference of canonicalReferences){
   if(referenceIds.has(reference.referenceId))fail('Duplicate semantic reference identifier');
   referenceIds.add(reference.referenceId);
  }
+ const dependencyKeys=new Set();
  const canonicalDependencies=dependencies.map(edge=>{
   if(!pathOK(edge?.fromPath)||!files.has(edge.fromPath)||!text(edge.kind,128)||!dependencyStates.has(edge.status)){
    fail('Invalid semantic dependency edge');
@@ -144,12 +149,16 @@ export function createSemanticEvidenceBundle({
      edge.status==='UNRESOLVED'&&(edge.toPath!=null||!text(edge.unresolvedReason,512))){
    fail('Dependency resolution contradicts its evidence');
   }
-  return {
+  const normalized={
    fromPath:edge.fromPath,toPath:edge.toPath??null,kind:edge.kind,status:edge.status,
    externalRef:edge.status==='RESOLVED_EXTERNAL'?edge.externalRef:null,
    unresolvedReason:edge.status==='UNRESOLVED'?edge.unresolvedReason:null
   };
- }).sort((a,b)=>canonical(a).localeCompare(canonical(b)));
+  const key=canonical(normalized);
+  if(dependencyKeys.has(key))fail('Duplicate semantic dependency edge');
+  dependencyKeys.add(key);
+  return normalized;
+ }).sort((a,b)=>compare(canonical(a),canonical(b)));
  const caps=canonicalCapabilities(completedCapabilities);
  const coverage={
   inventoriedFiles:canonicalFiles.length,
