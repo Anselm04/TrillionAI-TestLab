@@ -85,6 +85,13 @@ try{
   grammarChunks:bundle.coverage.inventoriedFiles,vmReport:result.executionReportId,
   toolchainSha256:toolchainManifest.runtimeSha256,reportFiles:reports.length
  }));
+}catch(error){
+ const reports=await readdir(reportRoot).catch(()=>[]);
+ for(const name of reports){
+  const content=await readFile(join(reportRoot,name),'utf8').catch(()=>'<unreadable report>');
+  console.error('PYTHON_VM_REPORT '+name+' '+content);
+ }
+ throw error;
 }finally{
  await rm(root,{recursive:true,force:true});
 }
