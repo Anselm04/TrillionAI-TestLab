@@ -75,7 +75,7 @@ class PythonAstWorkerTests(unittest.TestCase):
             self.assertLessEqual(node["endByte"], len(source))
 
     def test_line_offsets_handle_lf_crlf_and_bare_cr(self):
-        source = b"x = 1\\r\\ny = 2\\rz = 3\\n"
+        source = b"x = 1\r\ny = 2\rz = 3\n"
         process, result = run_worker(source)
         self.assertEqual(process.returncode, 0)
         self.assertEqual(result["parseStatus"], "PARSED")
