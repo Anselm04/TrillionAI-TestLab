@@ -3,11 +3,13 @@ import {isAbsolute} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {AccessError} from './api-access.js';
 import {ExecutionCredits} from './execution-credits.js';
+import {AccountDeletionRequests} from './account-deletion-requests.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha=/^[a-f0-9]{64}$/;
 // One API coordinator owns durable admission, ownership and usage accounting.
 export class ApiResources {
  #db; #credits; #creditMode=false;
+ #accountDeletion;
  constructor(path){
   if(typeof path!=='string'||!isAbsolute(path))throw Error('Absolute persistent API database required');
   this.#db=new DatabaseSync(path);
@@ -26,7 +28,13 @@ export class ApiResources {
    CREATE TABLE IF NOT EXISTS api_execution_session(job_id TEXT PRIMARY KEY,digest TEXT NOT NULL);
   `);
   this.#credits=new ExecutionCredits(this.#db);
+  this.#accountDeletion=new AccountDeletionRequests(this.#db);
  }
+ getAccountDeletion(principal) { return this.#accountDeletion.latest(principal); }
+ requestAccountDeletion(principal, requestId) {
+  return this.#transaction(()=>this.#accountDeletion.request(principal,requestId));
+ }
+ cancelAccountDeletion(principal, requestId) { return this.#accountDeletion.cancel(principal,requestId); }
  configureExecutionCredits(enabled) {
   this.#transaction(()=>this.#credits.configureMode(enabled));
   this.#creditMode=enabled;
