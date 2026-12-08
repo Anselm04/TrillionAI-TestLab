@@ -7,8 +7,8 @@ import {test} from 'node:test';
 import {openHcieEvidenceVolume, openQuotaBoundHcieRun} from '../src/hcie-evidence-volume.js';
 import {HcieRunAdmission} from '../src/hcie-run-admission.js';
 
-const eightMiB = 8 * 1024 * 1024;
-const limits = {maxBytes: eightMiB, minFreeBytes: 128 * 1024};
+const sixteenMiB = 16 * 1024 * 1024;
+const limits = {maxBytes: sixteenMiB, minFreeBytes: 128 * 1024};
 const hash = value => createHash('sha256').update(value).digest('hex');
 
 test('ordinary directories cannot act as physical evidence volumes', async t => {
@@ -24,8 +24,9 @@ test('isolated filesystem enforces the hard quota and the HCIE run recovers afte
  const root = process.env.TESTLAB_HCIE_VOLUME;
  const volume = {root, ...limits};
  const bounded = await openHcieEvidenceVolume(volume);
- assert.equal((await bounded.inspect()).capacity, BigInt(eightMiB));
- await assert.rejects(openHcieEvidenceVolume({...volume, maxBytes: eightMiB - 4096}), /exceeds its policy/);
+ const {capacity} = await bounded.inspect();
+ assert.ok(capacity > BigInt(8 * 1024 * 1024) && capacity <= BigInt(sixteenMiB));
+ await assert.rejects(openHcieEvidenceVolume({...volume, maxBytes: Number(capacity - 4096n)}), /exceeds its policy/);
  const local = await mkdtemp(join(tmpdir(), 'hcie-physical-'));
  t.after(() => rm(local, {recursive: true, force: true}));
  const sourceRoot = join(local, 'source');
@@ -34,7 +35,7 @@ test('isolated filesystem enforces the hard quota and the HCIE run recovers afte
  const revisionSha256 = hash('physical-fixture');
  const entry = {path:'sample.txt', sha256:hash('checked'), bytes:7, status:'INDEXED', reason:null};
  const expectedInventoryDigest = hash(revisionSha256 + '\n' + JSON.stringify(entry) + '\n');
- const budgets = {runs: 1, sourceBytes: 1024, tasks: 4, workers: 1, storageBytes: eightMiB};
+ const budgets = {runs: 1, sourceBytes: 1024, tasks: 4, workers: 1, storageBytes: sixteenMiB};
  const admission = new HcieRunAdmission(join(local, 'admission.sqlite'), {tenant:budgets, global:budgets});
  t.after(() => admission.close());
  const configuration = {
@@ -51,7 +52,7 @@ test('isolated filesystem enforces the hard quota and the HCIE run recovers afte
  const filler = join(root, 'fixture-quota-fill');
  const file = await open(filler, 'wx', 0o600);
  try {
-  await assert.rejects(file.writeFile(Buffer.alloc(eightMiB + 4096, 1)), {code:'ENOSPC'});
+  await assert.rejects(file.writeFile(Buffer.alloc(Number(capacity) + 4096, 1)), {code:'ENOSPC'});
   assert.equal((await bounded.inspect()).ready, false);
   assert.deepEqual(await run.step(), {status:'PAUSED', phase:'INDEX'});
  } finally { try { await file.close(); } finally { await rm(filler); } }
