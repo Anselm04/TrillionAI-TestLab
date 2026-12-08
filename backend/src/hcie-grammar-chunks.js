@@ -62,6 +62,7 @@ export async function describeGrammarSourceChunks({
     !id.test(reviewer.reviewerId??'')||!sha.test(reviewer.reviewerDefinitionSha256??'')){
   throw Error('Independent parser evidence review rejected');
  }
+ await guard();
  const root=await store.root();
  const fd=await open(join(root,entry.sha256),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
  const fileHash=createHash('sha256'),manifestHash=createHash('sha256');
