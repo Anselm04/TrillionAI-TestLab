@@ -11,8 +11,10 @@ cleanup() {
 }
 trap cleanup EXIT
 docker pull python:3.12.8-alpine3.21
-base=$(docker image inspect python:3.12.8-alpine3.21 --format '{{index .RepoDigests 0}}')
-case "$base" in python@sha256:*) ;; *) exit 3;; esac
+base_ref=$(docker image inspect python:3.12.8-alpine3.21 --format '{{index .RepoDigests 0}}')
+digest=${base_ref##*@}
+case "$digest" in sha256:????????????????????????????????????????????????????????????????) ;; *) exit 3;; esac
+base="python@$digest"
 mkdir -p "$stage/context/vm/python" "$stage/context/backend/tools" "$stage/context/backend/grammars/python/3.12.8"
 cp vm/python/Dockerfile "$stage/context/vm/python/Dockerfile"
 cp vm/python-init vm/python-ast-guest-runner.py "$stage/context/vm/"
