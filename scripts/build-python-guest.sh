@@ -21,7 +21,7 @@ cp vm/python-init vm/python-ast-guest-runner.py "$stage/context/vm/"
 cp backend/tools/python-ast-worker.py "$stage/context/backend/tools/"
 cp backend/grammars/python/3.12.8/python.gram backend/grammars/python/3.12.8/LICENSE "$stage/context/backend/grammars/python/3.12.8/"
 docker build --build-arg "PYTHON_IMAGE=$base" -f "$stage/context/vm/python/Dockerfile" -t testlab-python-ast-guest:qualification "$stage/context"
-container_id=$(docker create testlab-python-ast-guest:qualification)
+container_id=$(docker create testlab-python-ast-guest:qualification /bin/sh -c true)
 docker export "$container_id" -o "$stage/rootfs.tar"
 mkdir "$stage/rootfs"
 tar --no-same-owner -xf "$stage/rootfs.tar" -C "$stage/rootfs"
