@@ -54,7 +54,9 @@ const catalog = new Map(definitions.map(([id,label,kind,extensions]) => [
   id, Object.freeze({id,label,kind,extensions:Object.freeze([...extensions])})
 ]));
 const extensionIndex = new Map();
-for (const [id,, ,extensions] of definitions) {
+for (const definition of definitions) {
+  const id = definition[0];
+  const extensions = definition[3];
   for (const extension of extensions) {
     const key = extension.toLowerCase();
     const current = extensionIndex.get(key) ?? [];
@@ -62,7 +64,7 @@ for (const [id,, ,extensions] of definitions) {
     extensionIndex.set(key,current);
   }
 }
-for (const [key,value] of extensionIndex) extensionIndex.set(key,Object.freeze([...value]));
+for (const [key,value] of extensionIndex) extensionIndex.set(key,Object.freeze([...new Set(value)]));
 
 const shebangs = [
   [/\bpython(?:[0-9.]*)?\b/i,'python'],
@@ -140,13 +142,15 @@ export function identifySourceLanguage({path,bytes,declaredLanguage}={}) {
   }
   const extensionCandidates = candidatesForPath(path);
   const evidence = [];
-  if (extensionCandidates.length) { const name=path.slice(path.lastIndexOf('/')+1); evidence.push({kind:'FILE_EXTENSION',value:/^(?:Dockerfile|Containerfile)(?:\\..*)?$/i.test(name)?name:name.slice(name.lastIndexOf('.'))}); }
+  if (extensionCandidates.length) { const name=path.slice(path.lastIndexOf('/')+1); const special=/^(?:Dockerfile|Containerfile)(?:\..*)?$/i.test(name); evidence.push({kind:'FILE_EXTENSION',value:special?name:name.slice(name.lastIndexOf('.'))}); }
   const binaryWasm = source.length >= 4 && source.subarray(0,4).equals(Buffer.from([0,0x61,0x73,0x6d]));
   if (binaryWasm) {
-    if (declaredLanguage && declaredLanguage !== 'webassembly') {
-      return result('CONFLICT',['webassembly',declaredLanguage],[{kind:'BINARY_MAGIC',value:'\\0asm'}]);
-    }
-    return result('IDENTIFIED',['webassembly'],[{kind:'BINARY_MAGIC',value:'\\0asm'}],{sourceKind:'BINARY'});
+    const wasmCandidates = [...extensionCandidates];
+    if (declaredLanguage && !wasmCandidates.includes(declaredLanguage)) wasmCandidates.push(declaredLanguage);
+    if (wasmCandidates.some(id => id !== 'webassembly')) wasmCandidates.push('webassembly');
+    const binaryEvidence = [{kind:'BINARY_MAGIC',value:'\\0asm'}];
+    if (wasmCandidates.some(id => id !== 'webassembly')) return result('CONFLICT',wasmCandidates,binaryEvidence,{sourceKind:'BINARY'});
+    return result('IDENTIFIED',['webassembly'],binaryEvidence,{sourceKind:'BINARY'});
   }
   let text;
   try { text = new TextDecoder('utf-8',{fatal:true}).decode(source.subarray(0,Math.min(source.length,8192))); }
