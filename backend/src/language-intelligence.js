@@ -100,7 +100,11 @@ function candidatesForPath(path) {
   if (name.toLowerCase() === 'makefile' || name.toLowerCase() === 'gnu makefile') return [];
   const dot = name.lastIndexOf('.');
   if (dot <= 0) return [];
-  return [...(extensionIndex.get(name.slice(dot).toLowerCase()) ?? [])];
+  const extension = name.slice(dot).toLowerCase();
+  // Uppercase preprocessed assembly (.S) normalizes to the same suffix as .s.
+  // Resolve the architecture-neutral assembly family explicitly.
+  if (extension === '.s' || extension === '.asm') return ['assembly'];
+  return [...(extensionIndex.get(extension) ?? [])];
 }
 
 function shebangLanguage(text) {
