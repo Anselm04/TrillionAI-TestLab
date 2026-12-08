@@ -8,11 +8,8 @@ must pause rather than spill evidence onto another path.
 ## Automated loopback qualification
 
 Run from the repository root on Ubuntu or another Linux host with ext4 tools,
-loop-device support, sudo, and Node.js 22:
+loop-device support, sudo, and Node.js 22 or newer:
 
-    cd backend
-    npm install
-    cd ..
     bash scripts/acceptance/hcie-volume-loopback.sh
 
 The script must be run as an unprivileged user. It uses sudo only to create,
