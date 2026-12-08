@@ -90,7 +90,7 @@ export function createPythonAstAdapter({
    topLevelNodes:parsed.topLevelNodes
   }:null;
   return {
-   parseStatus:parsed.parseStatus,sourceSha256,sourceBytes:bytes.length,
+   parseStatus:parsed.parseStatus,sourceSha256,sourceBytes:bytes.length,executionReportId:result.reportId??null,
    sourceFile:{
     path,sourceSha256,bytes:bytes.length,language:'python',
     languageVersion:parsed.languageVersion,frameworks:[],
