@@ -10,7 +10,7 @@ import {runGuestProcess} from './guest-sandbox.js';
 const sha=/^[a-f0-9]{64}$/;
 const absPath=value=>typeof value==='string'&&isAbsolute(value)&&normalize(value)===value&&!/[\r\n,=\0]/.test(value);
 const relativePath=value=>typeof value==='string'&&value.length>0&&value.length<=4096&&
- !value.startsWith('/')&&!value.includes('\\')&&!value.includes('\0')&&
+ !value.startsWith('/')&&!value.includes('\\')&&!/[\x00-\x1f\x7f]/.test(value)&&
  value.split('/').every(part=>part&&part!=='.'&&part!=='..');
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const MAX_SOURCE_BYTES=8*1024*1024;
