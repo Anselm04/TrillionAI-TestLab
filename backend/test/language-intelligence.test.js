@@ -61,6 +61,14 @@ test('rejects malformed paths, unsupported declarations and oversized input',()=
   assert.throws(()=>identifySourceLanguage({path:'x.py',bytes:Buffer.alloc(64*1024*1024+1)}),/64 MiB/);
 });
 
+test('validates declared language metadata before binary fast paths',()=>{
+  assert.throws(()=>identifySourceLanguage({
+    path:'module.bin',
+    bytes:Buffer.from([0,0x61,0x73,0x6d,1,0,0,0]),
+    declaredLanguage:'not-a-language'
+  }),/supported identification catalog/);
+});
+
 test('unknown extensions remain unknown rather than being inferred from arbitrary text',()=>{
   const result=identifySourceLanguage({path:'src/unknown.ext',bytes:'definitely looks like code'});
   assert.equal(result.status,'UNIDENTIFIED');
