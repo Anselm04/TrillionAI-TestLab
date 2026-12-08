@@ -1,7 +1,7 @@
 name: testlab-vm-qualification
 on:
   pull_request:
-    paths: ['vm/**', 'scripts/build-node-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
+    paths: ['vm/**', 'scripts/build-node-guest.sh', 'scripts/build-python-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
   push:
     branches: [main]
     paths: ['vm/**', 'scripts/build-node-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
@@ -44,3 +44,23 @@ jobs:
           sudo install -m 0444 "$TESTLAB_VM_INITRD" "$stage/initrd.gz"
           cd "$stage/backend"
           sudo env PATH="$PATH" TESTLAB_IDENTITY_VM_E2E=1 TESTLAB_SEPARATED_VM_E2E=1 TESTLAB_VM_KERNEL="$stage/vmlinuz" TESTLAB_VM_INITRD="$stage/initrd.gz" TESTLAB_VM_KERNEL_SHA256="$TESTLAB_VM_KERNEL_SHA256" TESTLAB_VM_INITRD_SHA256="$TESTLAB_VM_INITRD_SHA256" "$(command -v node)" --test test/api-identity-integration.test.js
+  isolated-python-ast-execution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Python VM qualification tools
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 genisoimage cpio gzip
+      - name: Build pinned CPython 3.12.8 guest and toolchain manifest
+        run: |
+          bash scripts/build-python-guest.sh "$RUNNER_TEMP/testlab-python-guest"
+          echo "TESTLAB_PYTHON_KERNEL=$RUNNER_TEMP/testlab-python-guest/vmlinuz" >> "$GITHUB_ENV"
+          echo "TESTLAB_PYTHON_INITRD=$RUNNER_TEMP/testlab-python-guest/initrd.gz" >> "$GITHUB_ENV"
+          echo "TESTLAB_PYTHON_TOOLCHAIN_MANIFEST=$RUNNER_TEMP/testlab-python-guest/toolchain-manifest.json" >> "$GITHUB_ENV"
+      - name: Execute Python parser, semantic evidence and grammar-aware chunking inside isolated VM
+        run: |
+          install -d -m 0700 "$RUNNER_TEMP/testlab-python-workspace" "$RUNNER_TEMP/testlab-python-reports"
+          node backend/test/python-ast-vm-e2e.mjs
