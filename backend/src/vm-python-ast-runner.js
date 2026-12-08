@@ -86,7 +86,7 @@ export function parsePythonGuestResult(processResult,{challenge,revisionSha256,s
      parsed.analyzer?.grammarId!=='cpython-peg-python'||parsed.analyzer?.grammarVersion!=='3.12.8'||
      parsed.analyzer?.grammarSha256!==toolchainManifest.grammarSha256||
      parsed.analyzer?.runtimeSha256!==toolchainManifest.runtimeSha256||
-     parsed.runtime?.version!=='3.12.8'||parsed.runtime?.runtimeSha256!==toolchainManifest.runtimeSha256||
+     parsed.runtime?.implementation!=='CPython'||parsed.runtime?.version!=='3.12.8'||parsed.runtime?.runtimeSha256!==toolchainManifest.runtimeSha256||
      parsed.runtime?.uid!==1000||parsed.runtime?.gid!==1000||
      !Array.isArray(parsed.topLevelNodes)||!Array.isArray(parsed.symbols)||
      !Array.isArray(parsed.references)||!Array.isArray(parsed.dependencies)||
