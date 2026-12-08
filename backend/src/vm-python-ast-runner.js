@@ -118,7 +118,7 @@ export async function executeVmPythonAst({
  if(kernelDigest!==toolchainManifest.kernelSha256||initrdDigest!==toolchainManifest.initrdSha256)throw Error('Python guest image digest mismatch');
  const {source,request:validated}=canonicalRequest(request);
  const challenge=randomBytes(32).toString('hex'),id=randomUUID(),startedAt=new Date().toISOString();
- let temporary=null,payload=null,raw=null,runnerResult={exitCode:null,error:'PYTHON_VM_NOT_STARTED',stdout:'',stderr:'',cleanupVerified:false};
+ let temporary=null,payload=null,payloadSha256=null,raw=null,runnerResult={exitCode:null,error:'PYTHON_VM_NOT_STARTED',stdout:'',stderr:'',cleanupVerified:false};
  let tempCleanupVerified=false,guestMilliseconds=0;
  try{
   if(signal?.aborted||await checkCapacity()!==true)throw Error('Python VM execution paused');
@@ -147,8 +147,10 @@ export async function executeVmPythonAst({
   const prepared=await isoRunner('/usr/bin/genisoimage',['-quiet','-R','-J','-iso-level','3','-graft-points','-o',payload,
    'source='+sourceRoot,'manifest.json='+manifestPath],{timeoutMs:30000,outputLimit:8192,signal});
   if(prepared.exitCode!==0||prepared.error||prepared.timedOut||prepared.truncated||prepared.cleanupVerified!==true)throw Error('Python VM read-only input preparation failed');
+  await chmod(payload,0o400);
   const payloadInfo=await lstat(payload);
-  if(!payloadInfo.isFile()||payloadInfo.size<1||payloadInfo.size>16*1024*1024)throw Error('Python VM ISO size limit');
+  if(!payloadInfo.isFile()||(payloadInfo.mode&0o222)!==0||payloadInfo.size<1||payloadInfo.size>16*1024*1024)throw Error('Python VM ISO size limit');
+  payloadSha256=await protectedFileDigest(payload,16*1024*1024);
   if(signal?.aborted||await checkCapacity()!==true)throw Error('Python VM execution paused');
   const args=pythonGuestArguments({kernel,initrd,payload,challenge,revisionSha256:validated.revisionSha256,acceleration});
   const vmStarted=performance.now();
@@ -184,7 +186,7 @@ export async function executeVmPythonAst({
   sourcePath:validated.path,sourceSha256:validated.sourceSha256,startedAt,finishedAt,status:observation.status,
   checks:[{name:'CPython 3.12.8 AST extraction',status:observation.status,exitCode:observation.exitCode}],
   scope:'One immutable source file parsed as data in an unprivileged isolated VM; not a semantic correctness certificate',
-  execution:{engine:'qemu-python-ast-v1',kernelSha256:kernelDigest,initrdSha256:initrdDigest,
+  execution:{engine:'qemu-python-ast-v1',kernelSha256:kernelDigest,initrdSha256:initrdDigest,payloadSha256,
    baseImage:toolchainManifest.baseImage,network:'disabled',sourceReadOnly:true,childUid:1000,childGid:1000,
    memoryMiB:256,cpuSeconds:10,workerTimeoutMs:15000,guestMilliseconds,
    vmCleanupVerified:raw?.cleanupVerified===true,tempCleanupVerified,cleanupVerified:runnerResult.cleanupVerified},
