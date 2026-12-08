@@ -4,7 +4,7 @@ on:
     paths: ['vm/**', 'scripts/build-node-guest.sh', 'scripts/build-python-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
   push:
     branches: [main]
-    paths: ['vm/**', 'scripts/build-node-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
+    paths: ['vm/**', 'scripts/build-node-guest.sh', 'scripts/build-python-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
 permissions:
   contents: read
 concurrency:
