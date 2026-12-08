@@ -18,7 +18,7 @@ export function createPythonAstAdapter({
  maxOutputBytes=16*1024*1024,timeoutMs=15000
 }={}){
  if(typeof execute!=='function'||typeof workerPath!=='string'||!isAbsolute(workerPath)||
-    normalize(workerPath)!==workerPath||workerPath.split('/').includes('..')||
+    normalize(workerPath)!==workerPath||workerPath.split('/').includes('..')||workerPath.includes('\\0')||/[\\r\\n]/.test(workerPath)||
     !approvedToolchain||approvedToolchain.pythonVersion!=='3.12.8'||
     ![approvedToolchain.analyzerSha256,approvedToolchain.grammarSha256,approvedToolchain.runtimeSha256].every(x=>typeof x==='string'&&sha.test(x))||
     !Number.isSafeInteger(maxSourceBytes)||maxSourceBytes<1||maxSourceBytes>8*1024*1024||
