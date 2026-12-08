@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {test} from 'node:test';
+import {HcieSourceStore} from '../src/hcie-source-store.js';
+import {HcieChunkStore} from '../src/hcie-chunk-store.js';
+import {describeGrammarSourceChunks} from '../src/hcie-grammar-chunks.js';
+
+const hash=value=>createHash('sha256').update(value).digest('hex');
+const revisionSha256='a'.repeat(64);
+const reviewer={accepted:true,reviewerId:'independent-parser-reviewer',reviewerDefinitionSha256:'b'.repeat(64)};
+async function fixture(t,data,nodes){
+ const root=await mkdtemp(join(tmpdir(),'hcie-grammar-chunks-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const path=join(root,'source');await writeFile(path,data);
+ const store=new HcieSourceStore(join(root,'objects'));
+ const captured=await store.capture(path);
+ const entry={...captured,path:'src/source.ts',status:'INDEXED'};
+ const parserEvidence={
+  schemaVersion:1,revisionSha256,sourcePath:entry.path,sourceSha256:entry.sha256,
+  language:'typescript',languageVersion:'5.9.3',analyzerSha256:'c'.repeat(64),
+  grammarSha256:'d'.repeat(64),topLevelNodes:nodes
+ };
+ return {root,store,entry,parserEvidence};
+}
+async function collect(options){
+ const chunks=[];
+ const report=await describeGrammarSourceChunks({...options,onChunk:async chunk=>chunks.push(chunk)});
+ return {chunks,report};
+}
+function accept({parserEvidenceSha256}){return {...reviewer,parserEvidenceSha256};}
+
+test('uses reviewed top-level AST boundaries and preserves exact source bytes',async t=>{
+ const data=Buffer.from('const a = 1;\nfunction f() { return a; }\nconst b = 2;\n');
+ const f=await fixture(t,data,[
+  {nodeId:'n1',kind:'VariableStatement',startByte:0,endByte:12,startLine:1,endLine:1},
+  {nodeId:'n2',kind:'FunctionDeclaration',startByte:13,endByte:39,startLine:2,endLine:2},
+  {nodeId:'n3',kind:'VariableStatement',startByte:40,endByte:data.length,startLine:3,endLine:4}
+ ]);
+ const {chunks,report}=await collect({...f,maxChunkBytes:30,checkCapacity:async()=>true,verifyParserEvidence:async input=>accept(input)});
+ assert.equal(report.partitioning,'GRAMMAR_AWARE_WITH_BOUNDED_BYTE_FALLBACK');
+ assert.equal(report.grammarBoundaryChunks,3);
+ assert.equal(report.byteFallbackChunks,0);
+ assert.deepEqual(chunks.map(x=>x.partitionMode),['AST_BOUNDARY','AST_BOUNDARY','AST_BOUNDARY']);
+ let offset=0,bytes=[];
+ for(const chunk of chunks){
+  assert.equal(chunk.startByte,offset);assert.ok(chunk.endByte-chunk.startByte<=30);
+  assert.equal(chunk.parserEvidenceSha256,report.parserEvidenceSha256);
+  bytes.push(data.subarray(chunk.startByte,chunk.endByte));offset=chunk.endByte;
+ }
+ assert.equal(offset,data.length);assert.deepEqual(Buffer.concat(bytes),data);
+});
+
+test('oversized syntax nodes use bounded byte fallback without hiding the split',async t=>{
+ const data=Buffer.from('x'.repeat(50));
+ const f=await fixture(t,data,[{nodeId:'large',kind:'FunctionDeclaration',startByte:0,endByte:50,startLine:1,endLine:1}]);
+ const {chunks,report}=await collect({...f,maxChunkBytes:16,checkCapacity:async()=>true,verifyParserEvidence:async input=>accept(input)});
+ assert.deepEqual(chunks.map(x=>x.partitionMode),['BYTE_FALLBACK','BYTE_FALLBACK','AST_BOUNDARY']);
+ assert.deepEqual(chunks.map(x=>x.endByte-x.startByte),[16,16,18]);
+ assert.equal(report.byteFallbackChunks,2);
+ assert.equal(report.grammarBoundaryChunks,1);
+});
+
+test('files without parser boundaries remain bounded and explicitly fall back',async t=>{
+ const data=Buffer.from('0123456789');
+ const f=await fixture(t,data,[]);
+ const {chunks,report}=await collect({...f,maxChunkBytes:4,checkCapacity:async()=>true,verifyParserEvidence:async input=>accept(input)});
+ assert.deepEqual(chunks.map(x=>x.partitionMode),['BYTE_FALLBACK','BYTE_FALLBACK','BYTE_FALLBACK']);
+ assert.equal(report.byteFallbackChunks,3);
+});
+
+test('rejects mismatched source, overlapping AST nodes and unreviewed parser evidence',async t=>{
+ const f=await fixture(t,Buffer.from('abcdefghijklmnop'),[
+  {nodeId:'a',kind:'FunctionDeclaration',startByte:0,endByte:10,startLine:1,endLine:1},
+  {nodeId:'b',kind:'FunctionDeclaration',startByte:9,endByte:16,startLine:1,endLine:1}
+ ]);
+ await assert.rejects(collect({...f,checkCapacity:async()=>true,verifyParserEvidence:async input=>accept(input)}),/overlapping top-level grammar node/);
+ const g=await fixture(t,Buffer.from('abcdefghijklmnop'),[]);
+ g.parserEvidence.sourceSha256='f'.repeat(64);
+ await assert.rejects(collect({...g,checkCapacity:async()=>true,verifyParserEvidence:async input=>accept(input)}),/does not match immutable source scope/);
+ const h=await fixture(t,Buffer.from('abcdefghijklmnop'),[]);
+ await assert.rejects(collect({...h,checkCapacity:async()=>true,verifyParserEvidence:async()=>({...reviewer,accepted:false})}),/review rejected/);
+});
+
+test('integrates grammar descriptors into the durable HCIE chunk store',async t=>{
+ const data=Buffer.from('const a = 1;\nfunction f() { return a; }\nconst b = 2;\n');
+ const f=await fixture(t,data,[
+  {nodeId:'n1',kind:'VariableStatement',startByte:0,endByte:12,startLine:1,endLine:1},
+  {nodeId:'n2',kind:'FunctionDeclaration',startByte:13,endByte:39,startLine:2,endLine:2},
+  {nodeId:'n3',kind:'VariableStatement',startByte:40,endByte:data.length,startLine:3,endLine:4}
+ ]);
+ const chunks=new HcieChunkStore(join(f.root,'chunks.sqlite'),{revisionSha256});
+ t.after(()=>chunks.close());
+ const report=await chunks.index({
+  store:f.store,entry:f.entry,maxChunkBytes:30,parserEvidence:f.parserEvidence,
+  verifyParserEvidence:async input=>accept(input),checkCapacity:async()=>true
+ });
+ assert.equal(report.grammarBoundaryChunks,3);
+ const page=chunks.page({path:f.entry.path,after:-1,limit:10});
+ assert.equal(page.entries.length,3);
+ assert.ok(page.entries.every(chunk=>chunk.partitionMode==='AST_BOUNDARY'));
+});
+
+test('empty source remains valid with a reviewed empty syntax tree',async t=>{
+ const f=await fixture(t,Buffer.alloc(0),[]);
+ const {chunks,report}=await collect({...f,checkCapacity:async()=>true,verifyParserEvidence:async input=>accept(input)});
+ assert.equal(chunks.length,0);assert.equal(report.chunkCount,0);
+});
