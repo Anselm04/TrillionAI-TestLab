@@ -1,6 +1,6 @@
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {createReadStream} from 'node:fs';
-import {chmod,lstat,mkdir,mkdtemp,open,realpath,rm,stat,writeFile} from 'node:fs/promises';
+import {lstat,mkdir,mkdtemp,open,realpath,rm,readFile,writeFile} from 'node:fs/promises';
 import {dirname,isAbsolute,join,normalize} from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {makeObservation,sealReport} from './evidence.js';
@@ -30,7 +30,6 @@ async function protectedFileDigest(path,maxBytes){
 async function privateDirectory(path){
  if(!absPath(path))throw Error('Canonical private directory required');
  await mkdir(path,{recursive:true,mode:0o700});
- await chmod(path,0o700);
  const info=await lstat(path);
  if(!info.isDirectory()||info.isSymbolicLink()||info.uid!==process.getuid()||(info.mode&0o077)!==0||await realpath(path)!==path)throw Error('Private directory ownership or mode invalid');
 }
@@ -125,7 +124,7 @@ export async function executeVmPythonAst({
   const sourceHandle=await open(sourcePath,'wx',0o400);
   try{await sourceHandle.writeFile(source);await sourceHandle.sync();}finally{await sourceHandle.close();}
   const sourceInfo=await lstat(sourcePath);
-  if(!sourceInfo.isFile()||(sourceInfo.mode&0o222)!==0||hash(await (await import('node:fs/promises')).readFile(sourcePath))!==validated.sourceSha256)throw Error('Python VM source staging mismatch');
+  if(!sourceInfo.isFile()||(sourceInfo.mode&0o222)!==0||hash(await readFile(sourcePath))!==validated.sourceSha256)throw Error('Python VM source staging mismatch');
   const entry={path:validated.path,sha256:validated.sourceSha256,bytes:source.length};
   const inventoryDigest=hash(Buffer.from('testlab-python-source-v1\n'+JSON.stringify(entry)+'\n'));
   const manifest={
