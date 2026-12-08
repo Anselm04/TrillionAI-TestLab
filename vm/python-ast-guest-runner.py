@@ -81,6 +81,9 @@ def source_inventory_digest(entry, revision):
 
 
 def list_source_files(root):
+    root_info = os.lstat(root)
+    if not stat.S_ISDIR(root_info.st_mode):
+        raise ValueError("SOURCE_ROOT_TYPE")
     found = []
     for current, directories, files in os.walk(root, topdown=True, followlinks=False):
         for name in list(directories):
