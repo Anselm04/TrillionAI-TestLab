@@ -195,6 +195,8 @@ def worker_run(request_bytes):
         }
     except Exception:
         cleanup = kill_and_reap(process)
+        if not cleanup:
+            raise RuntimeError("CLEANUP_UNVERIFIED")
         raise
 
 
