@@ -160,7 +160,8 @@ test('incremental scheduling reuses only complete signed closures and matches in
   return sign(null, payload, privateKey).toString('base64');
  }
  baseline.signature = signed(old, oldGraph);
- current.dependencyTrust = {publicKey, analyzerSha256: analysisContext.analyzerSha256, analysisContextSha256};
+ const signerSha256 = hash(publicKey.export({type: 'spki', format: 'der'}));
+ current.dependencyTrust = {publicKey, signerSha256, analyzerSha256: analysisContext.analyzerSha256, analysisContextSha256};
  current.incremental = {baseline, dependencies: newGraph};
  current.incremental.signature = signed(current, newGraph);
  const review = current.review;
@@ -181,6 +182,9 @@ test('incremental scheduling reuses only complete signed closures and matches in
  assert.throws(() => createHcieDistributedRun({
   ...current, dependencyTrust: {...current.dependencyTrust, analyzerSha256: hash('another-analyzer')}
  }), /analyzer or analysis-context mismatch|signature or scope mismatch/);
+ assert.throws(() => createHcieDistributedRun({
+  ...current, dependencyTrust: {...current.dependencyTrust, signerSha256: hash('untrusted-signer')}
+ }), /signer not enrolled/);
  const changedRuntime = hcieAnalysisContextDigest({...analysisContext, runtimeSha256: hash('runtime-v2')});
  assert.throws(() => createHcieDistributedRun({
   ...current, options: {...current.options, analysisContextSha256: changedRuntime}
