@@ -38,7 +38,7 @@ function dependencyGraph(rows) {
  const digest = createHash('sha256');
  for (const path of [...graph.keys()].sort()) {
   const row = graph.get(path);
-  digest.update(JSON.stringify([path, row.dependencies, row.unresolvedExternal]) + '\\n');
+  digest.update(JSON.stringify([path, row.dependencies, row.unresolvedExternal]) + '\n');
  }
  return {graph, digest: digest.digest('hex')};
 }
