@@ -37,7 +37,7 @@ test('uses reviewed top-level AST boundaries and preserves exact source bytes',a
  const f=await fixture(t,data,[
   {nodeId:'n1',kind:'VariableStatement',startByte:0,endByte:12,startLine:1,endLine:1},
   {nodeId:'n2',kind:'FunctionDeclaration',startByte:13,endByte:39,startLine:2,endLine:2},
-  {nodeId:'n3',kind:'VariableStatement',startByte:40,endByte:data.length,startLine:3,endLine:4}
+  {nodeId:'n3',kind:'VariableStatement',startByte:40,endByte:data.length,startLine:3,endLine:3}
  ]);
  const {chunks,report}=await collect({...f,maxChunkBytes:30,checkCapacity:async()=>true,verifyParserEvidence:async input=>accept(input)});
  assert.equal(report.partitioning,'GRAMMAR_AWARE_WITH_BOUNDED_BYTE_FALLBACK');
