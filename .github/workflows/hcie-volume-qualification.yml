@@ -28,7 +28,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install backend dependencies
-        run: npm install --prefix backend --no-audit --no-fund
       - name: Qualify hard filesystem capacity, ENOSPC pause/recovery and remount persistence
         run: bash scripts/acceptance/hcie-volume-loopback.sh
