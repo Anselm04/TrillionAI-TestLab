@@ -15,8 +15,13 @@ done
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 backend="$repo_root/backend"
-if [[ ! -d "$backend/node_modules" ]]; then
-  echo "Backend dependencies are missing. Run 'cd backend && npm ci' first." >&2
+if [[ ! -f "$backend/package.json" ]]; then
+  echo "Backend package manifest is missing." >&2
+  exit 2
+fi
+node_major="$(node -p 'Number(process.versions.node.split(".")[0])')"
+if (( node_major < 22 )); then
+  echo "Node.js 22 or newer is required." >&2
   exit 2
 fi
 
