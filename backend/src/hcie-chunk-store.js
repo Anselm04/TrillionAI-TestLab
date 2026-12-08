@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {describeSourceChunks} from './hcie-chunks.js';
 import {describeGrammarSourceChunks} from './hcie-grammar-chunks.js';
 const sha=/^[a-f0-9]{64}$/;
-const id=/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$/;
+const identifier=/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$/;
 const language=/^[a-z0-9][a-z0-9._+-]{0,63}$/;
 const valid=v=>typeof v==='string'&&sha.test(v);
 const hash=v=>createHash('sha256').update(v).digest('hex');
@@ -33,7 +33,7 @@ export class HcieChunkStore {
   if(grammarMode&&(!['AST_BOUNDARY','BYTE_FALLBACK'].includes(d.partitionMode)||
      !grammarFields.every(field=>Object.hasOwn(d,field))||!valid(d.parserEvidenceSha256)||
      !valid(d.grammarSha256)||!language.test(d.language)||typeof d.languageVersion!=='string'||
-     !d.languageVersion.trim()||d.languageVersion.length>128||!id.test(d.parserReviewerId)||
+     !d.languageVersion.trim()||d.languageVersion.length>128||!identifier.test(d.parserReviewerId)||
      !valid(d.parserReviewerDefinitionSha256)))throw Error('Invalid grammar chunk provenance');
   if(!grammarMode&&grammarFields.some(field=>Object.hasOwn(d,field)))throw Error('Partial grammar chunk provenance');
   if(d.revisionSha256!==this.#revision||d.sourcePath!==path||d.sourceHash!==f.source||d.index!==index||d.startByte!==offset||!integer(d.endByte,offset+1,Math.min(f.bytes,offset+f.chunk_bytes))||!integer(d.startLine,1,f.bytes+1)||!integer(d.endLine,d.startLine,f.bytes+1)||!valid(d.chunkSha256)||!valid(id)||hash(JSON.stringify(body))!==id)throw Error('Invalid chunk descriptor');
