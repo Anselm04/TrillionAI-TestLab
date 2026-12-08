@@ -29,6 +29,10 @@ Track engineering completion, local and simulated qualification, and live produc
 |---|---|---|---|
 | Registered read-only HTTP contracts | `http-contract-profile.js` checks status, media type and typed fields via a bounded, revision-bound fixture. Trusted collector and reviewer factories open independent local endpoints. | `http-contract-profile.test.js` exercises verified pass and failure, private redirect handling, oversized responses, mismatched revision and replay disagreement. | Pending [TL-HTTP-CONTRACT](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md). |
 
+## Account retention engineering
+
+[The protected retention inventory](ACCOUNT_RETENTION.md) reports account-scoped execution counts and tenant custody from inactive API, submission and HCIE state. It includes exact input digests and explicit omissions. The local tests cover shared accounts, cross-tenant exclusion, pending holds, unsafe stores and the operator CLI. Deletion enforcement, physical object-level custody and independent provider lifecycle qualification remain open.
+
 ## Repository inventory and progression
 
 Reconcile the full tracked path inventory and the exact PR diff with [the architecture](LOCKED_HCIE_ARCHITECTURE.md), [the approved expansion order](TEST_COVERAGE_ROADMAP.md), [production engineering](PRODUCTION_READINESS.md), and GitHub issues and PRs before editing. Index files with `git ls-tree -r --name-only HEAD`, test paths with `git ls-files 'backend/test/*' '.github/workflows/*'`, and source-to-test relationships with `rg` on the identified module and its callers. Group inspection by intake, isolation, scheduling, evidence and adapters. Record already verified work, genuine software gaps, and deployment-only acceptance separately. The owner activated the [formal verification engine](DEFERRED_FORMAL_VERIFICATION_ENGINE.md) on 2026-12-07; reconcile existing work, complete the current in-flight milestone, then implement FV-01 through FV-07 as applicable to engineering and ecosystem qualification. Engine engineering remains open until executable evidence exists.
