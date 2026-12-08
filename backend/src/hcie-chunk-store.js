@@ -28,10 +28,10 @@ export class HcieChunkStore {
  #file(path){return this.#db.prepare('SELECT * FROM chunk_files WHERE path=?').get(path);}
  #validate(d,path,f,index,offset){
   const {id,...body}=d;
-  const grammarFields=['parserEvidenceSha256','grammarSha256','language','languageVersion','parserReviewerId','parserReviewerDefinitionSha256'];
+  const grammarFields=['parserEvidenceSha256','runtimeSha256','grammarSha256','language','languageVersion','parserReviewerId','parserReviewerDefinitionSha256'];
   const grammarMode=Object.hasOwn(d,'partitionMode');
   if(grammarMode&&(!['AST_BOUNDARY','BYTE_FALLBACK'].includes(d.partitionMode)||
-     !grammarFields.every(field=>Object.hasOwn(d,field))||!valid(d.parserEvidenceSha256)||
+     !grammarFields.every(field=>Object.hasOwn(d,field))||!valid(d.parserEvidenceSha256)||!valid(d.runtimeSha256)||
      !valid(d.grammarSha256)||!language.test(d.language)||typeof d.languageVersion!=='string'||
      !d.languageVersion.trim()||d.languageVersion.length>128||!identifier.test(d.parserReviewerId)||
      !valid(d.parserReviewerDefinitionSha256)))throw Error('Invalid grammar chunk provenance');
