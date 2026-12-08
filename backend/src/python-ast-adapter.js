@@ -22,8 +22,7 @@ export function createPythonAstAdapter({
     !approvedToolchain||approvedToolchain.pythonVersion!=='3.12.8'||
     ![approvedToolchain.analyzerSha256,approvedToolchain.grammarSha256,approvedToolchain.runtimeSha256].every(x=>typeof x==='string'&&sha.test(x))||
     !Number.isSafeInteger(maxSourceBytes)||maxSourceBytes<1||maxSourceBytes>8*1024*1024||
-    !Number.isSafeInteger(maxOutputBytes)||maxOutputBytes<1024||maxOutputBytes>384*1024||
-    !Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>30000){
+    maxOutputBytes!==384*1024||timeoutMs!==15000){
   throw Error('Invalid pinned Python AST adapter configuration');
  }
  return async function analyzePythonSource({path,sourceBytes,revisionSha256,signal}={}){
