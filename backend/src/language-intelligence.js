@@ -2,7 +2,7 @@ import {TextDecoder} from 'node:util';
 
 const definitions = [
   ['c','C','programming',['.c']],
-  ['cpp','C++','programming',['.cc','.cpp','.cxx','.hh','.hpp','.hxx']],
+  ['cpp','C++','programming',['.h','.cc','.cpp','.cxx','.hh','.hpp','.hxx']],
   ['rust','Rust','programming',['.rs']],
   ['assembly','Assembly','programming',['.s','.asm','.S']],
   ['zig','Zig','programming',['.zig']],
@@ -137,7 +137,7 @@ export function identifySourceLanguage({path,bytes,declaredLanguage}={}) {
   if (source.length > 64 * 1024 * 1024) throw new RangeError('Language identification input exceeds 64 MiB');
   const extensionCandidates = candidatesForPath(path);
   const evidence = [];
-  if (extensionCandidates.length) evidence.push({kind:'FILE_EXTENSION',value:path.slice(path.lastIndexOf('.'))});
+  if (extensionCandidates.length) { const name=path.slice(path.lastIndexOf('/')+1); evidence.push({kind:'FILE_EXTENSION',value:/^(?:Dockerfile|Containerfile)(?:\\..*)?$/i.test(name)?name:name.slice(name.lastIndexOf('.'))}); }
   const binaryWasm = source.length >= 4 && source.subarray(0,4).equals(Buffer.from([0,0x61,0x73,0x6d]));
   if (binaryWasm) {
     if (declaredLanguage && declaredLanguage !== 'webassembly') {
