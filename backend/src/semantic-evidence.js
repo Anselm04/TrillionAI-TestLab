@@ -12,6 +12,7 @@ const compare=(a,b)=>a<b?-1:a>b?1:0;
 const parseStates=new Set(['PARSED','PARTIAL','FAILED','UNSUPPORTED']);
 const resolutions=new Set(['RESOLVED','AMBIGUOUS','UNRESOLVED']);
 const dependencyStates=new Set(['RESOLVED_INTERNAL','RESOLVED_EXTERNAL','UNRESOLVED']);
+const inventoryStates=new Set(['PENDING','INDEXED','UNREADABLE','EXCLUDED','UNSUPPORTED']);
 const capabilities=new Set(['AST','SYMBOLS','REFERENCES','IMPORTS','TYPE_INFORMATION','CONTROL_FLOW','DATA_FLOW','MACROS','GENERATED_CODE','CROSS_LANGUAGE_LINKS']);
 
 function fail(message){throw new TypeError(message);}
@@ -64,21 +65,40 @@ function canonicalCapabilities(input){
  * semantic correctness, or independently authenticate the producer.
  */
 export function createSemanticEvidenceBundle({
- tenantId,runId,revisionSha256,inventoryDigest,policySha256,sourceFiles,symbols=[],references=[],dependencies=[],completedCapabilities=[]
+ tenantId,runId,revisionSha256,inventoryDigest,policySha256,inventoryEntries,sourceFiles,symbols=[],references=[],dependencies=[],completedCapabilities=[]
 }={}){
  if(!text(tenantId,96)||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(tenantId)||
     !text(runId,96)||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(runId)||
     ![revisionSha256,inventoryDigest,policySha256].every(digest)||
-    !Array.isArray(sourceFiles)||sourceFiles.length<1||sourceFiles.length>1000000||
+    !Array.isArray(inventoryEntries)||inventoryEntries.length<1||inventoryEntries.length>1000000||
+    !Array.isArray(sourceFiles)||sourceFiles.length>1000000||
     !Array.isArray(symbols)||symbols.length>2000000||
     !Array.isArray(references)||references.length>4000000||
     !Array.isArray(dependencies)||dependencies.length>4000000){
   fail('Invalid semantic evidence scope or collection budget');
  }
+ const canonicalInventoryEntries=inventoryEntries.map(entry=>{
+  const unavailable=['UNREADABLE','EXCLUDED','UNSUPPORTED'].includes(entry?.status);
+  if(!pathOK(entry?.path)||!inventoryStates.has(entry.status)||
+     !(entry.sha256===null&&unavailable||digest(entry.sha256))||
+     !(entry.bytes===null&&unavailable||integer(entry.bytes,0,2147483648))||
+     !(entry.reason===null||typeof entry.reason==='string'&&entry.reason.length<=1024)){
+   fail('Invalid immutable inventory entry');
+  }
+  return {path:entry.path,sha256:entry.sha256,bytes:entry.bytes,status:entry.status,reason:entry.reason};
+ }).sort((a,b)=>Buffer.compare(Buffer.from(a.path),Buffer.from(b.path)));
+ if(new Set(canonicalInventoryEntries.map(entry=>entry.path)).size!==canonicalInventoryEntries.length)fail('Duplicate immutable inventory path');
+ const inventoryHash=createHash('sha256').update(revisionSha256+'\\n');
+ for(const entry of canonicalInventoryEntries)inventoryHash.update(JSON.stringify(entry)+'\\n');
+ if(inventoryHash.digest('hex')!==inventoryDigest)fail('Semantic evidence inventory digest mismatch');
+ const indexedEntries=new Map(canonicalInventoryEntries.filter(entry=>entry.status==='INDEXED').map(entry=>[entry.path,entry]));
+ if(sourceFiles.length!==indexedEntries.size)fail('Semantic parser coverage does not account for every indexed source file');
  const files=new Map();
  const canonicalFiles=sourceFiles.map(file=>{
-  if(!pathOK(file?.path)||files.has(file.path)||!digest(file.sourceSha256)||
-     !integer(file.bytes,0,2147483648)||!language.test(file.language??'')||
+  const inventoryEntry=indexedEntries.get(file?.path);
+  if(!pathOK(file?.path)||files.has(file.path)||!inventoryEntry||
+     file.sourceSha256!==inventoryEntry.sha256||file.bytes!==inventoryEntry.bytes||
+     !digest(file.sourceSha256)||!integer(file.bytes,0,2147483648)||!language.test(file.language??'')||
      !text(file.languageVersion,128)||!Array.isArray(file.frameworks)||file.frameworks.length>64||
      file.frameworks.some(x=>!text(x,128))||new Set(file.frameworks).size!==file.frameworks.length||
      !parseStates.has(file.parseStatus))fail('Invalid source inventory record');
@@ -161,7 +181,12 @@ export function createSemanticEvidenceBundle({
  }).sort((a,b)=>compare(canonical(a),canonical(b)));
  const caps=canonicalCapabilities(completedCapabilities);
  const coverage={
-  inventoriedFiles:canonicalFiles.length,
+  inventoriedFiles:canonicalInventoryEntries.length,
+  indexedFiles:indexedEntries.size,
+  pendingFiles:canonicalInventoryEntries.filter(f=>f.status==='PENDING').length,
+  unreadableFiles:canonicalInventoryEntries.filter(f=>f.status==='UNREADABLE').length,
+  excludedFiles:canonicalInventoryEntries.filter(f=>f.status==='EXCLUDED').length,
+  unsupportedInventoryFiles:canonicalInventoryEntries.filter(f=>f.status==='UNSUPPORTED').length,
   parsedFiles:canonicalFiles.filter(f=>f.parseStatus==='PARSED').length,
   partialFiles:canonicalFiles.filter(f=>f.parseStatus==='PARTIAL').length,
   failedFiles:canonicalFiles.filter(f=>f.parseStatus==='FAILED').length,
@@ -175,7 +200,7 @@ export function createSemanticEvidenceBundle({
  };
  const body={
   schemaVersion:1,evidenceType:'TESTLAB_SOURCE_SEMANTIC_INDEX',tenantId,runId,
-  revisionSha256,inventoryDigest,policySha256,sourceFiles:canonicalFiles,
+  revisionSha256,inventoryDigest,policySha256,inventoryEntries:canonicalInventoryEntries,sourceFiles:canonicalFiles,
   symbols:canonicalSymbols,references:canonicalReferences,dependencies:canonicalDependencies,
   completedCapabilities:caps,coverage,
   limitations:[
