@@ -81,6 +81,17 @@ test('rejects contradictory reference targets and dependency resolutions',()=>{
  assert.throws(()=>createSemanticEvidenceBundle(dependency),/Dependency resolution contradicts/);
 });
 
+test('preserves unresolved external module names and resolution reasons',()=>{
+ const input=fixture();
+ input.dependencies=[{fromPath:'src/b.ts',toPath:null,kind:'PYTHON_IMPORT',status:'UNRESOLVED',
+  requested:'package.module',unresolvedReason:'PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED'}];
+ const bundle=createSemanticEvidenceBundle(input);
+ assert.equal(bundle.dependencies[0].requested,'package.module');
+ assert.equal(bundle.dependencies[0].unresolvedReason,'PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED');
+ const missing=fixture();missing.dependencies=[{fromPath:'src/b.ts',toPath:null,kind:'PYTHON_IMPORT',status:'UNRESOLVED',unresolvedReason:'No module resolver'}];
+ assert.throws(()=>createSemanticEvidenceBundle(missing),/Dependency resolution contradicts/);
+});
+
 test('rejects unresolved symbol scopes and duplicate dependency edges',()=>{
  const scope=fixture();scope.symbols[0].scopeId='missing-parent';
  assert.throws(()=>createSemanticEvidenceBundle(scope),/scope references an unknown symbol/);
