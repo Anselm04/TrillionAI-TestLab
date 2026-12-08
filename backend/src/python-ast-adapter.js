@@ -85,7 +85,8 @@ export function createPythonAstAdapter({
   const parserEvidence=parsed.parseStatus==='PARSED'&&!parsed.coverage.truncated?{
    schemaVersion:1,revisionSha256,sourcePath:path,sourceSha256,
    language:'python',languageVersion:parsed.languageVersion,
-   analyzerSha256:analyzer.analyzerSha256,grammarSha256:analyzer.grammarSha256,
+   analyzerSha256:analyzer.analyzerSha256,runtimeSha256:analyzer.runtimeSha256,
+   grammarSha256:analyzer.grammarSha256,
    topLevelNodes:parsed.topLevelNodes
   }:null;
   return {
@@ -96,7 +97,8 @@ export function createPythonAstAdapter({
     parseStatus:parsed.parseStatus,
     toolchain:{
      analyzerId:analyzer.analyzerId,analyzerVersion:analyzer.analyzerVersion,
-     analyzerSha256:analyzer.analyzerSha256,grammarId:analyzer.grammarId,
+     analyzerSha256:analyzer.analyzerSha256,runtimeSha256:analyzer.runtimeSha256,
+     grammarId:analyzer.grammarId,
      grammarVersion:analyzer.grammarVersion,grammarSha256:analyzer.grammarSha256
     }
    },
