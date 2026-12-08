@@ -73,8 +73,16 @@ def runtime_manifest():
 
 def source_offsets(source):
     offsets = [0]
-    for line in source.splitlines(keepends=True):
-        offsets.append(offsets[-1] + len(line))
+    index = 0
+    while index < len(source):
+        if source[index] == 10:
+            index += 1
+            offsets.append(index)
+        elif source[index] == 13:
+            index += 2 if index + 1 < len(source) and source[index + 1] == 10 else 1
+            offsets.append(index)
+        else:
+            index += 1
     return offsets
 
 
