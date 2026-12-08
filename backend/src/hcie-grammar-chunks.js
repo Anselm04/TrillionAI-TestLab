@@ -28,6 +28,7 @@ export async function describeGrammarSourceChunks({
     typeof verifyParserEvidence!=='function'||typeof onChunk!=='function'||typeof checkCapacity!=='function'){
   throw Error('Invalid grammar-aware chunk configuration');
  }
+ const guard=async()=>{if(signal?.aborted||await checkCapacity()!==true||signal?.aborted)throw Error('GRAMMAR_CHUNKING_PAUSED');};
  if(!parserEvidence||parserEvidence.schemaVersion!==1||
     parserEvidence.revisionSha256!==revisionSha256||parserEvidence.sourcePath!==entry.path||
     parserEvidence.sourceSha256!==entry.sha256||!text(parserEvidence.language,64)||
@@ -68,7 +69,6 @@ export async function describeGrammarSourceChunks({
  const fileHash=createHash('sha256'),manifestHash=createHash('sha256');
  const boundaries=new Set(nodes.map(node=>node.endByte));
  let offset=0,line=1,count=0,grammarBoundaryChunks=0,byteFallbackChunks=0;
- const guard=async()=>{if(signal?.aborted||await checkCapacity()!==true||signal?.aborted)throw Error('GRAMMAR_CHUNKING_PAUSED');};
  try{
   const before=await fd.stat({bigint:true});
   if(!before.isFile()||before.size!==BigInt(entry.bytes))throw Error('SOURCE_SIZE_MISMATCH');
