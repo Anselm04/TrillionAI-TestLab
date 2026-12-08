@@ -89,9 +89,10 @@ function graphRows(files, variant) {
   a: ['a'], b: ['c'], c: ['d'], g: [variant === 'old' ? 'h' : 'i'],
   j: ['h'], k: ['package-lock.json'], m: ['tsconfig.json']
  };
- return Object.keys(files).filter(path => !(variant === 'new' && path === 'f')).map(path => ({
+ return Object.keys(files).map(path => ({
   path, dependencies: edges[path] ?? [],
-  unresolvedExternal: path === 'u' ? ['npm:missing-package'] : []
+  unresolvedExternal: path === 'u' ? ['npm:missing-package'] : [],
+  coverage: variant === 'new' && path === 'f' ? 'UNKNOWN' : 'COMPLETE'
  }));
 }
 
@@ -197,7 +198,7 @@ test('incremental scheduling reuses only complete signed closures and matches in
  }), /signature or scope mismatch/);
  assert.throws(() => createHcieDistributedRun({
   ...current, incremental: {...current.incremental, dependencies: []}
- }), /signature or scope mismatch/);
+ }), /Dependency manifest coverage mismatch/);
  let run = createHcieDistributedRun(current);
  let cached = [];
  let report;
@@ -205,10 +206,12 @@ test('incremental scheduling reuses only complete signed closures and matches in
   await until(run, 'REUSE');
   assert.equal(await drain(run, current, () => assert.fail('Claimed during reuse')), 0);
   await run.step();
-  assert.deepEqual(new Set(reviewed), new Set(['a', 'k', 'package-lock.json']));
+  assert.deepEqual(reviewed, ['a']);
   run.close();
+  const changedExternalGraph = newGraph.map(row => row.path === 'u' ? {...row, unresolvedExternal: ['npm:other-package']} : row);
   assert.throws(() => createHcieDistributedRun({
-   ...current, incremental: {...current.incremental, dependencies: [], signature: signed(current, [])}
+   ...current, incremental: {...current.incremental, dependencies: changedExternalGraph,
+    signature: signed(current, changedExternalGraph)}
   }), /Coordinator policy mismatch/);
   run = createHcieDistributedRun(current);
   await until(run, 'ANALYZE');
