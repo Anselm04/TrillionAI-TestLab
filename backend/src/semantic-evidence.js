@@ -36,13 +36,13 @@ function validateToolchain(toolchain,state){
   return null;
  }
  if(!toolchain||!text(toolchain.analyzerId,128)||!text(toolchain.analyzerVersion,128)||
-    !digest(toolchain.analyzerSha256)||!text(toolchain.grammarId,128)||
+    !digest(toolchain.analyzerSha256)||!digest(toolchain.runtimeSha256)||!text(toolchain.grammarId,128)||
     !text(toolchain.grammarVersion,128)||!digest(toolchain.grammarSha256)){
   fail('Parsed source requires exact analyzer and grammar identity and digests');
  }
  return {
   analyzerId:toolchain.analyzerId,analyzerVersion:toolchain.analyzerVersion,
-  analyzerSha256:toolchain.analyzerSha256,grammarId:toolchain.grammarId,
+  analyzerSha256:toolchain.analyzerSha256,runtimeSha256:toolchain.runtimeSha256,grammarId:toolchain.grammarId,
   grammarVersion:toolchain.grammarVersion,grammarSha256:toolchain.grammarSha256
  };
 }
@@ -119,11 +119,13 @@ export function createSemanticEvidenceBundle({
      !integer(symbol.startByte,0,file.bytes)||!integer(symbol.endByte,symbol.startByte+1,file.bytes)||
      !integer(symbol.startLine,1,Number.MAX_SAFE_INTEGER)||!integer(symbol.endLine,symbol.startLine,Number.MAX_SAFE_INTEGER)||
      (symbol.scopeId!==null&&symbol.scopeId!==undefined&&!text(symbol.scopeId,128))||
+     (symbol.visibilityBasis!==null&&symbol.visibilityBasis!==undefined&&!text(symbol.visibilityBasis,128))||
      typeof symbol.exported!=='boolean')fail('Invalid semantic symbol record');
   const normalized={
    symbolId:symbol.symbolId,name:symbol.name,kind:symbol.kind,path:symbol.path,
    sourceSha256:symbol.sourceSha256,startByte:symbol.startByte,endByte:symbol.endByte,
-   startLine:symbol.startLine,endLine:symbol.endLine,scopeId:symbol.scopeId??null,exported:symbol.exported
+   startLine:symbol.startLine,endLine:symbol.endLine,scopeId:symbol.scopeId??null,exported:symbol.exported,
+   visibilityBasis:symbol.visibilityBasis??null
   };
   symbolMap.set(normalized.symbolId,normalized);
   return normalized;
