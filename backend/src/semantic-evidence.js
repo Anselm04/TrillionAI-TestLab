@@ -88,8 +88,8 @@ export function createSemanticEvidenceBundle({
   return {path:entry.path,sha256:entry.sha256,bytes:entry.bytes,status:entry.status,reason:entry.reason};
  }).sort((a,b)=>Buffer.compare(Buffer.from(a.path),Buffer.from(b.path)));
  if(new Set(canonicalInventoryEntries.map(entry=>entry.path)).size!==canonicalInventoryEntries.length)fail('Duplicate immutable inventory path');
- const inventoryHash=createHash('sha256').update(revisionSha256+'\\n');
- for(const entry of canonicalInventoryEntries)inventoryHash.update(JSON.stringify(entry)+'\\n');
+ const inventoryHash=createHash('sha256').update(revisionSha256+'\n');
+ for(const entry of canonicalInventoryEntries)inventoryHash.update(JSON.stringify(entry)+'\n');
  if(inventoryHash.digest('hex')!==inventoryDigest)fail('Semantic evidence inventory digest mismatch');
  const indexedEntries=new Map(canonicalInventoryEntries.filter(entry=>entry.status==='INDEXED').map(entry=>[entry.path,entry]));
  if(sourceFiles.length!==indexedEntries.size)fail('Semantic parser coverage does not account for every indexed source file');
