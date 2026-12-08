@@ -74,6 +74,13 @@ class PythonAstWorkerTests(unittest.TestCase):
             self.assertGreater(node["endByte"], node["startByte"])
             self.assertLessEqual(node["endByte"], len(source))
 
+    def test_source_without_final_newline_keeps_exact_end_offset(self):
+        source = b"answer = 42"
+        process, result = run_worker(source)
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(result["parseStatus"], "PARSED")
+        self.assertEqual(result["topLevelNodes"][0]["endByte"], len(source))
+
     def test_line_offsets_handle_lf_crlf_and_bare_cr(self):
         source = b"x = 1\r\ny = 2\rz = 3\n"
         process, result = run_worker(source)
