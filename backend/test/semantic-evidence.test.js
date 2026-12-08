@@ -7,9 +7,9 @@ const hash=char=>char.repeat(64);
 function fixture(overrides={}){
  const sourceFiles=[
   {path:'src/a.ts',sourceSha256:hash('a'),bytes:40,language:'typescript',languageVersion:'UNKNOWN',frameworks:[],parseStatus:'PARSED',
-   toolchain:{analyzerId:'ts-parser',analyzerVersion:'5.9.3',analyzerSha256:hash('b'),grammarId:'typescript-grammar',grammarVersion:'0.23.2',grammarSha256:hash('c')}},
+   toolchain:{analyzerId:'ts-parser',analyzerVersion:'5.9.3',analyzerSha256:hash('b'),runtimeSha256:hash('9'),grammarId:'typescript-grammar',grammarVersion:'0.23.2',grammarSha256:hash('c')}},
   {path:'src/b.ts',sourceSha256:hash('d'),bytes:32,language:'typescript',languageVersion:'UNKNOWN',frameworks:['node'],parseStatus:'PARTIAL',
-   toolchain:{analyzerId:'ts-parser',analyzerVersion:'5.9.3',analyzerSha256:hash('b'),grammarId:'typescript-grammar',grammarVersion:'0.23.2',grammarSha256:hash('c')}}
+   toolchain:{analyzerId:'ts-parser',analyzerVersion:'5.9.3',analyzerSha256:hash('b'),runtimeSha256:hash('9'),grammarId:'typescript-grammar',grammarVersion:'0.23.2',grammarSha256:hash('c')}}
  ];
  const inventoryEntries=sourceFiles.map(file=>({path:file.path,sha256:file.sourceSha256,bytes:file.bytes,status:'INDEXED',reason:null}));
  const revisionSha256=hash('e');
