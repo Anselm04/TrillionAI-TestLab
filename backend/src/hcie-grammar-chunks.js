@@ -8,6 +8,7 @@ const id=/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$/;
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const integer=(value,min,max)=>Number.isSafeInteger(value)&&value>=min&&value<=max;
 const text=(value,max=256)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
+function deepFreeze(value){if(value&&typeof value==='object'&&!Object.isFrozen(value)){Object.freeze(value);for(const child of Object.values(value))deepFreeze(child);}return value;}
 
 /**
  * Chunk an immutable source file at independently reviewed top-level grammar
@@ -55,7 +56,7 @@ export async function describeGrammarSourceChunks({
  if(signal?.aborted)throw Error('GRAMMAR_CHUNKING_PAUSED');
  const reviewer=await verifyParserEvidence({
   scope:Object.freeze({revisionSha256,sourcePath:entry.path,sourceSha256:entry.sha256,parserEvidenceSha256}),
-  parserEvidence:Object.freeze(normalizedEvidence),parserEvidenceSha256,signal
+  parserEvidence:deepFreeze(normalizedEvidence),parserEvidenceSha256,signal
  });
  if(signal?.aborted||reviewer?.accepted!==true||reviewer.parserEvidenceSha256!==parserEvidenceSha256||
     !id.test(reviewer.reviewerId??'')||!sha.test(reviewer.reviewerDefinitionSha256??'')){
