@@ -15,10 +15,11 @@ function dependencyGraph(rows) {
  let edges = 0;
  let pathBytes = 0;
  for (const row of rows) {
-  const {path, dependencies, unresolvedExternal = []} = row ?? {};
+  const {path, dependencies, unresolvedExternal = [], coverage} = row ?? {};
   if (!validPath(path) || graph.has(path) || !Array.isArray(dependencies) ||
       dependencies.length > maxClosure || !dependencies.every(validPath) ||
       !Array.isArray(unresolvedExternal) || unresolvedExternal.length > maxClosure ||
+      !['COMPLETE', 'UNKNOWN'].includes(coverage) ||
       !unresolvedExternal.every(value => typeof value === 'string' && value.length > 0 &&
        value.length <= 2048 && !/[\\x00-\\x1f\\x7f]/.test(value)) ||
       (edges += dependencies.length + unresolvedExternal.length) > 1000000) {
@@ -33,12 +34,12 @@ function dependencyGraph(rows) {
   if (sorted.length !== dependencies.length || external.length !== unresolvedExternal.length) {
    throw Error('Duplicate incremental dependency');
   }
-  graph.set(path, {dependencies: sorted, unresolvedExternal: external});
+  graph.set(path, {dependencies: sorted, unresolvedExternal: external, coverage});
  }
  const digest = createHash('sha256');
  for (const path of [...graph.keys()].sort()) {
   const row = graph.get(path);
-  digest.update(JSON.stringify([path, row.dependencies, row.unresolvedExternal]) + '\n');
+  digest.update(JSON.stringify([path, row.dependencies, row.unresolvedExternal, row.coverage]) + '\n');
  }
  return {graph, digest: digest.digest('hex')};
 }
@@ -99,6 +100,32 @@ function verifyGraphs(trust, before, after, baseline, target, signature) {
  };
 }
 
+function validateDependencyGraphCoverage(graph, inventory, seal) {
+ inventory.assertSealed(seal);
+ let after = '', indexed = 0, seen = 0;
+ for (let pageNumber = 0; pageNumber < 1000000; pageNumber++) {
+  const page = inventory.page({after, limit: 256});
+  if (!Array.isArray(page.entries) || typeof page.hasMore !== 'boolean') {
+   throw Error('Invalid dependency inventory page');
+  }
+  for (const entry of page.entries) {
+   seen++;
+   const present = graph.has(entry.path);
+   if (entry.status === 'INDEXED') {
+    indexed++;
+    if (!present) throw Error('Dependency manifest coverage mismatch');
+   } else if (present) {
+    throw Error('Dependency manifest includes a non-indexed input');
+   }
+  }
+  if (!page.hasMore) break;
+  if (!page.nextCursor || page.nextCursor === after) throw Error('Dependency inventory cursor did not advance');
+  after = page.nextCursor;
+  if (pageNumber === 999999) throw Error('Dependency inventory page limit exceeded');
+ }
+ if (graph.size !== indexed || seen === 0) throw Error('Dependency manifest coverage mismatch');
+}
+
 function equivalentFiles(path, before, after) {
  const pending = [path];
  const visited = new Set(pending);
@@ -106,7 +133,8 @@ function equivalentFiles(path, before, after) {
   const current = pending[index];
   const priorEdges = before.graph.get(current);
   const currentEdges = after.graph.get(current);
-  if (!priorEdges || !currentEdges || priorEdges.unresolvedExternal.length || currentEdges.unresolvedExternal.length ||
+  if (!priorEdges || !currentEdges || priorEdges.coverage !== 'COMPLETE' || currentEdges.coverage !== 'COMPLETE' ||
+      priorEdges.unresolvedExternal.length || currentEdges.unresolvedExternal.length ||
       priorEdges.dependencies.length !== currentEdges.dependencies.length ||
       priorEdges.dependencies.some((dependency, i) => dependency !== currentEdges.dependencies[i])) return false;
   const oldFile = before.inventory.get(current);
@@ -141,6 +169,10 @@ export function createHcieIncrementalReuse({
  baseline.inventory.assertSealed(report);
  const before = {...dependencyGraph(baseline.dependencies), inventory: baseline.inventory};
  const after = {...dependencyGraph(dependencies), inventory};
+ validateDependencyGraphCoverage(before.graph, baseline.inventory, report);
+ validateDependencyGraphCoverage(after.graph, inventory, {
+  revisionSha256: target.revisionSha256, inventoryDigest: target.expectedInventoryDigest
+ });
  if (!trust || typeof signature !== 'string' || typeof baseline.signature !== 'string') {
   throw Error('Incremental reuse requires an enrolled signer and signed manifests');
  }
