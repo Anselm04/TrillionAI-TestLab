@@ -93,7 +93,7 @@ def source_range(node, offsets, source_length):
     end_column = getattr(node, "end_col_offset", None)
     if not all(isinstance(v, int) for v in (line, column, end_line, end_column)):
         return None
-    if line < 1 or end_line < line or line >= len(offsets) or end_line >= len(offsets):
+    if line < 1 or end_line < line or line > len(offsets) or end_line > len(offsets):
         return None
     start = offsets[line - 1] + column
     end = offsets[end_line - 1] + end_column
