@@ -20,6 +20,7 @@ const maxTasks = 24;
 const hash = value => createHash('sha256').update(value).digest('hex');
 const analysisContext = Object.freeze({
  analyzerSha256: hash('fixture-analyzer-v1'),
+ manifestProducerSha256: hash('fixture-manifest-producer-v1'),
  runtimeSha256: hash('node-runtime-v22-pinned'),
  resolverSha256: hash('typescript-resolver-v5-pinned'),
  configurationSha256: hash('build-and-runtime-configuration-v1'),
@@ -101,6 +102,9 @@ test('signed incremental manifests bind analyzer, runtime, resolver, configurati
  assert.throws(() => hcieAnalysisContextDigest({...analysisContext, resolverSha256: 'bad'}), /Complete analyzer/);
  assert.notEqual(analysisContextSha256, hcieAnalysisContextDigest({
   ...analysisContext, runtimeSha256: hash('different-runtime')
+ }));
+ assert.notEqual(analysisContextSha256, hcieAnalysisContextDigest({
+  ...analysisContext, manifestProducerSha256: hash('different-manifest-producer')
  }));
  assert.notEqual(analysisContextSha256, hcieAnalysisContextDigest({
   ...analysisContext, resolverSha256: hash('different-resolver')
