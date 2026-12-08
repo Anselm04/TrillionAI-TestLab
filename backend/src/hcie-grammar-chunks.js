@@ -33,6 +33,7 @@ export async function describeGrammarSourceChunks({
     parserEvidence.revisionSha256!==revisionSha256||parserEvidence.sourcePath!==entry.path||
     parserEvidence.sourceSha256!==entry.sha256||!text(parserEvidence.language,64)||
     !text(parserEvidence.languageVersion,128)||!sha.test(parserEvidence.analyzerSha256??'')||
+    !sha.test(parserEvidence.runtimeSha256??'')||
     !sha.test(parserEvidence.grammarSha256??'')||!Array.isArray(parserEvidence.topLevelNodes)||
     parserEvidence.topLevelNodes.length>1000000){
   throw Error('Parser evidence does not match immutable source scope');
@@ -50,7 +51,8 @@ export async function describeGrammarSourceChunks({
  const normalizedEvidence={
   schemaVersion:1,revisionSha256,sourcePath:entry.path,sourceSha256:entry.sha256,
   language:parserEvidence.language,languageVersion:parserEvidence.languageVersion,
-  analyzerSha256:parserEvidence.analyzerSha256,grammarSha256:parserEvidence.grammarSha256,
+  analyzerSha256:parserEvidence.analyzerSha256,runtimeSha256:parserEvidence.runtimeSha256,
+  grammarSha256:parserEvidence.grammarSha256,
   topLevelNodes:nodes
  };
  const parserEvidenceSha256=hash(JSON.stringify(normalizedEvidence));
@@ -90,7 +92,8 @@ export async function describeGrammarSourceChunks({
    const body={
     revisionSha256,sourcePath:entry.path,sourceHash:entry.sha256,index:count,
     startByte:offset,endByte, startLine,endLine,chunkSha256:hash(data),
-    partitionMode,parserEvidenceSha256,grammarSha256:parserEvidence.grammarSha256,
+    partitionMode,parserEvidenceSha256,runtimeSha256:parserEvidence.runtimeSha256,
+    grammarSha256:parserEvidence.grammarSha256,
     language:parserEvidence.language,languageVersion:parserEvidence.languageVersion,
     parserReviewerId:reviewer.reviewerId,
     parserReviewerDefinitionSha256:reviewer.reviewerDefinitionSha256
@@ -109,7 +112,7 @@ export async function describeGrammarSourceChunks({
   return {
    status:'CHUNKS_VERIFIED',revisionSha256,sourcePath:entry.path,sourceHash:entry.sha256,
    bytes:entry.bytes,chunkCount:count,chunkManifestSha256:manifestHash.digest('hex'),
-   partitioning:'GRAMMAR_AWARE_WITH_BOUNDED_BYTE_FALLBACK',parserEvidenceSha256,
+   partitioning:'GRAMMAR_AWARE_WITH_BOUNDED_BYTE_FALLBACK',parserEvidenceSha256,runtimeSha256:parserEvidence.runtimeSha256,
    grammarSha256:parserEvidence.grammarSha256,language:parserEvidence.language,
    languageVersion:parserEvidence.languageVersion,grammarBoundaryChunks,byteFallbackChunks,
    analysisComplete:false,testingComplete:false
