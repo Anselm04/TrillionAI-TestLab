@@ -62,6 +62,13 @@ test('rejects contradictory reference targets and dependency resolutions',()=>{
  assert.throws(()=>createSemanticEvidenceBundle(dependency),/Dependency resolution contradicts/);
 });
 
+test('rejects unresolved symbol scopes and duplicate dependency edges',()=>{
+ const scope=fixture();scope.symbols[0].scopeId='missing-parent';
+ assert.throws(()=>createSemanticEvidenceBundle(scope),/scope references an unknown symbol/);
+ const duplicate=fixture();duplicate.dependencies.push({...duplicate.dependencies[0]});
+ assert.throws(()=>createSemanticEvidenceBundle(duplicate),/Duplicate semantic dependency edge/);
+});
+
 test('unsupported files cannot claim a parser toolchain and remain in the denominator',()=>{
  const input=fixture();
  input.sourceFiles.push({path:'generated/custom.dsl',sourceSha256:hash('2'),bytes:10,language:'custom-dsl',languageVersion:'UNKNOWN',frameworks:[],parseStatus:'UNSUPPORTED',toolchain:null});
