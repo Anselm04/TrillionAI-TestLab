@@ -3,7 +3,7 @@ import {isAbsolute,normalize} from 'node:path';
 
 const sha=/^[a-f0-9]{64}$/;
 const relativePath=path=>typeof path==='string'&&path.length>0&&path.length<=4096&&
- !path.startsWith('/')&&!path.includes('\\')&&!path.includes('\0')&&
+ !path.startsWith('/')&&!path.includes('\\')&&!/[\x00-\x1f\x7f]/.test(path)&&
  path.split('/').every(part=>part&&part!=='.'&&part!=='..');
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const validId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$/.test(value);
