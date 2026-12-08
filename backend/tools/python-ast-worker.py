@@ -46,7 +46,7 @@ def valid_digest(value):
 
 def valid_path(value):
     return (isinstance(value, str) and 0 < len(value) <= 4096 and
-            not value.startswith("/") and "\\" not in value and "\0" not in value and
+            not value.startswith("/") and "\\" not in value and not any(ord(char) < 32 or ord(char) == 127 for char in value) and
             all(part not in ("", ".", "..") for part in value.split("/")))
 
 
