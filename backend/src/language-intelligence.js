@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {TextDecoder} from 'node:util';
 
 const definitions = [
@@ -141,11 +142,16 @@ export function identifySourceLanguage({path,bytes,declaredLanguage}={}) {
   if (!validPath(path)) throw new TypeError('A canonical relative source path is required');
   const source = bytesOf(bytes);
   if (source.length > 64 * 1024 * 1024) throw new RangeError('Language identification input exceeds 64 MiB');
+  const sourceSha256 = createHash('sha256').update(source).digest('hex');
+  const identify = (status,candidates,evidence,extra={}) => result(status,candidates,evidence,{
+    sourcePath:path,sourceBytes:source.length,sourceSha256,...extra
+  });
   if (declaredLanguage !== undefined && !catalog.has(declaredLanguage)) {
     throw new TypeError('Declared language is not in the supported identification catalog');
   }
   const extensionCandidates = candidatesForPath(path);
   const evidence = [];
+  if (declaredLanguage) evidence.push({kind:'DECLARED_LANGUAGE',value:declaredLanguage});
   if (extensionCandidates.length) { const name=path.slice(path.lastIndexOf('/')+1); const special=/^(?:Dockerfile|Containerfile)(?:\..*)?$/i.test(name); evidence.push({kind:'FILE_EXTENSION',value:special?name:name.slice(name.lastIndexOf('.'))}); }
   const binaryWasm = source.length >= 4 && source.subarray(0,4).equals(Buffer.from([0,0x61,0x73,0x6d]));
   if (binaryWasm) {
@@ -153,20 +159,20 @@ export function identifySourceLanguage({path,bytes,declaredLanguage}={}) {
     if (declaredLanguage && !wasmCandidates.includes(declaredLanguage)) wasmCandidates.push(declaredLanguage);
     if (wasmCandidates.some(id => id !== 'webassembly')) wasmCandidates.push('webassembly');
     const binaryEvidence = [{kind:'BINARY_MAGIC',value:'\\0asm'}];
-    if (wasmCandidates.some(id => id !== 'webassembly')) return result('CONFLICT',wasmCandidates,binaryEvidence,{sourceKind:'BINARY'});
-    return result('IDENTIFIED',['webassembly'],binaryEvidence,{sourceKind:'BINARY'});
+    if (wasmCandidates.some(id => id !== 'webassembly')) return identify('CONFLICT',wasmCandidates,binaryEvidence,{sourceKind:'BINARY'});
+    return identify('IDENTIFIED',['webassembly'],binaryEvidence,{sourceKind:'BINARY'});
   }
   let text;
   try { text = new TextDecoder('utf-8',{fatal:true}).decode(source.subarray(0,Math.min(source.length,8192))); }
-  catch { return result('UNIDENTIFIED',[],[{kind:'DECODING',value:'INVALID_UTF8_OR_BINARY'}],{sourceKind:'NON_TEXT'}); }
+  catch { return identify('UNIDENTIFIED',[],[{kind:'DECODING',value:'INVALID_UTF8_OR_BINARY'}],{sourceKind:'NON_TEXT'}); }
   const shebang = shebangLanguage(text);
   if (shebang) evidence.push({kind:'SHEBANG',value:shebang});
   const candidates = [...extensionCandidates];
   if (shebang && !candidates.includes(shebang)) candidates.push(shebang);
   if (declaredLanguage && !candidates.includes(declaredLanguage)) candidates.push(declaredLanguage);
-  if (candidates.length > 1) return result('CONFLICT',candidates,evidence);
-  if (candidates.length === 1) return result('IDENTIFIED',candidates,evidence);
-  return result('UNIDENTIFIED',[],evidence);
+  if (candidates.length > 1) return identify('CONFLICT',candidates,evidence,{sourceKind:'TEXT'});
+  if (candidates.length === 1) return identify('IDENTIFIED',candidates,evidence,{sourceKind:'TEXT'});
+  return identify('UNIDENTIFIED',[],evidence,{sourceKind:'TEXT'});
 }
 
 export function listLanguageCatalog() {
