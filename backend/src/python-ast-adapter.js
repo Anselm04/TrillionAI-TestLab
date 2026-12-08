@@ -15,14 +15,14 @@ const validId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,12
  */
 export function createPythonAstAdapter({
  execute,workerPath,approvedToolchain,maxSourceBytes=8*1024*1024,
- maxOutputBytes=16*1024*1024,timeoutMs=15000
+ maxOutputBytes=384*1024,timeoutMs=15000
 }={}){
  if(typeof execute!=='function'||typeof workerPath!=='string'||!isAbsolute(workerPath)||
     normalize(workerPath)!==workerPath||workerPath.split('/').includes('..')||workerPath.includes('\0')||/[\r\n]/.test(workerPath)||
     !approvedToolchain||approvedToolchain.pythonVersion!=='3.12.8'||
     ![approvedToolchain.analyzerSha256,approvedToolchain.grammarSha256,approvedToolchain.runtimeSha256].every(x=>typeof x==='string'&&sha.test(x))||
     !Number.isSafeInteger(maxSourceBytes)||maxSourceBytes<1||maxSourceBytes>8*1024*1024||
-    !Number.isSafeInteger(maxOutputBytes)||maxOutputBytes<1024||maxOutputBytes>16*1024*1024||
+    !Number.isSafeInteger(maxOutputBytes)||maxOutputBytes<1024||maxOutputBytes>384*1024||
     !Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>30000){
   throw Error('Invalid pinned Python AST adapter configuration');
  }
