@@ -77,10 +77,10 @@ async function drain(run, config, analyze) {
 
 test('incremental reuse requires identical parser, grammar, language and reviewer provenance',()=>{
  const base={index:0,startByte:0,endByte:10,startLine:1,endLine:1,partitionMode:'AST_BOUNDARY',
-  parserEvidenceSha256:hash('a'),grammarSha256:hash('b'),language:'typescript',languageVersion:'5.9.3',
+  parserEvidenceSha256:hash('a'),runtimeSha256:hash('d'),grammarSha256:hash('b'),language:'typescript',languageVersion:'5.9.3',
   parserReviewerId:'reviewer-a',parserReviewerDefinitionSha256:hash('c')};
  assert.equal(isChunkAnalysisContextEquivalent(base,{...base}),true);
- for(const field of ['partitionMode','parserEvidenceSha256','grammarSha256','language','languageVersion','parserReviewerId','parserReviewerDefinitionSha256']){
+ for(const field of ['partitionMode','parserEvidenceSha256','runtimeSha256','grammarSha256','language','languageVersion','parserReviewerId','parserReviewerDefinitionSha256']){
   assert.equal(isChunkAnalysisContextEquivalent(base,{...base,[field]:field==='languageVersion'?'5.10.0':'changed'}),false,field);
  }
  assert.equal(isChunkAnalysisContextEquivalent(base,{...base,endByte:11}),false);
