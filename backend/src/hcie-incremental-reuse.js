@@ -3,7 +3,7 @@ import {createHash, createPublicKey, verify} from 'node:crypto';
 const sha = /^[a-f0-9]{64}$/;
 const isDigest = value => typeof value === 'string' && sha.test(value);
 const validPath = path => typeof path === 'string' && path.length > 0 && path.length <= 4096 &&
- !path.includes('\\') && !/[\\x00-\\x1f\\x7f]/.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..');
+ !path.includes('\\') && !/[\x00-\x1f\x7f]/.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..');
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const maxClosure = 4096;
 
@@ -21,7 +21,7 @@ function dependencyGraph(rows) {
       !Array.isArray(unresolvedExternal) || unresolvedExternal.length > maxClosure ||
       !['COMPLETE', 'UNKNOWN'].includes(coverage) ||
       !unresolvedExternal.every(value => typeof value === 'string' && value.length > 0 &&
-       value.length <= 2048 && !/[\\x00-\\x1f\\x7f]/.test(value)) ||
+       value.length <= 2048 && !/[\x00-\x1f\x7f]/.test(value)) ||
       (edges += dependencies.length + unresolvedExternal.length) > 1000000) {
    throw Error('Invalid incremental dependencies');
   }
