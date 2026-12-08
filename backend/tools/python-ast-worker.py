@@ -60,6 +60,7 @@ def runtime_manifest():
     return {
         "implementation": platform.python_implementation(),
         "version": platform.python_version(),
+        "uid": os.getuid(), "gid": os.getgid(),
         "executableSha256": executable_sha,
         "librarySha256": library_sha,
         "runtimeSha256": sha256(json.dumps({
