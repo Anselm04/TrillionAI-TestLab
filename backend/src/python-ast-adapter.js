@@ -38,7 +38,7 @@ export function createPythonAstAdapter({
   }));
   if(request.length>12*1024*1024)throw Error('Python AST request byte budget exceeded');
   const result=await execute({
-   command:'/usr/bin/python3',
+   command:'/usr/local/bin/python3',
    args:['-I','-S','-B',workerPath],
    input:request,
    timeoutMs,outputLimit:maxOutputBytes,signal,
