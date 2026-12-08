@@ -1,6 +1,6 @@
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {createReadStream} from 'node:fs';
-import {lstat,mkdir,mkdtemp,open,realpath,rm,readFile,writeFile} from 'node:fs/promises';
+import {chmod,lstat,mkdir,mkdtemp,open,realpath,rm,readFile,writeFile} from 'node:fs/promises';
 import {dirname,isAbsolute,join,normalize} from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {makeObservation,sealReport} from './evidence.js';
