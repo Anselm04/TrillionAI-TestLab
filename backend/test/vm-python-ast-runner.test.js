@@ -18,7 +18,7 @@ function guestResult(overrides={}){
   analyzer:{analyzerId:'testlab-python-ast',analyzerVersion:'0.1.0',analyzerSha256:toolchainManifest.analyzerSha256,
    grammarId:'cpython-peg-python',grammarVersion:'3.12.8',grammarSha256:toolchainManifest.grammarSha256,
    runtimeSha256:toolchainManifest.runtimeSha256},
-  runtime:{version:'3.12.8',uid:1000,gid:1000,runtimeSha256:toolchainManifest.runtimeSha256},
+  runtime:{implementation:'CPython',version:'3.12.8',uid:1000,gid:1000,runtimeSha256:toolchainManifest.runtimeSha256},
   topLevelNodes:[{nodeId:hash('node'),kind:'Assign',startByte:0,endByte:5,startLine:1,endLine:1}],
   symbols:[],references:[],dependencies:[],completedCapabilities:['AST'],diagnostics:[],
   coverage:{truncated:false}
