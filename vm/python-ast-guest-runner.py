@@ -38,7 +38,7 @@ def file_digest(path):
 
 def path_ok(path):
     return (isinstance(path, str) and 0 < len(path) <= 4096 and
-            not path.startswith("/") and "\\" not in path and "\0" not in path and
+            not path.startswith("/") and "\\" not in path and not any(ord(char) < 32 or ord(char) == 127 for char in path) and
             all(part not in ("", ".", "..") for part in path.split("/")))
 
 
