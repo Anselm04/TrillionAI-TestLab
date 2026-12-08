@@ -1,7 +1,7 @@
 import {TextDecoder} from 'node:util';
 
 const definitions = [
-  ['c','C','programming',['.c']],
+  ['c','C','programming',['.c','.h']],
   ['cpp','C++','programming',['.h','.cc','.cpp','.cxx','.hh','.hpp','.hxx']],
   ['rust','Rust','programming',['.rs']],
   ['assembly','Assembly','programming',['.s','.asm','.S']],
@@ -135,6 +135,9 @@ export function identifySourceLanguage({path,bytes,declaredLanguage}={}) {
   if (!validPath(path)) throw new TypeError('A canonical relative source path is required');
   const source = bytesOf(bytes);
   if (source.length > 64 * 1024 * 1024) throw new RangeError('Language identification input exceeds 64 MiB');
+  if (declaredLanguage !== undefined && !catalog.has(declaredLanguage)) {
+    throw new TypeError('Declared language is not in the supported identification catalog');
+  }
   const extensionCandidates = candidatesForPath(path);
   const evidence = [];
   if (extensionCandidates.length) { const name=path.slice(path.lastIndexOf('/')+1); evidence.push({kind:'FILE_EXTENSION',value:/^(?:Dockerfile|Containerfile)(?:\\..*)?$/i.test(name)?name:name.slice(name.lastIndexOf('.'))}); }
@@ -150,9 +153,6 @@ export function identifySourceLanguage({path,bytes,declaredLanguage}={}) {
   catch { return result('UNIDENTIFIED',[],[{kind:'DECODING',value:'INVALID_UTF8_OR_BINARY'}],{sourceKind:'NON_TEXT'}); }
   const shebang = shebangLanguage(text);
   if (shebang) evidence.push({kind:'SHEBANG',value:shebang});
-  if (declaredLanguage !== undefined && !catalog.has(declaredLanguage)) {
-    throw new TypeError('Declared language is not in the supported identification catalog');
-  }
   const candidates = [...extensionCandidates];
   if (shebang && !candidates.includes(shebang)) candidates.push(shebang);
   if (declaredLanguage && !candidates.includes(declaredLanguage)) candidates.push(declaredLanguage);
