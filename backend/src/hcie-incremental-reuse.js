@@ -15,32 +15,55 @@ function dependencyGraph(rows) {
  let edges = 0;
  let pathBytes = 0;
  for (const row of rows) {
-  const {path, dependencies} = row ?? {};
+  const {path, dependencies, unresolvedExternal = []} = row ?? {};
   if (!validPath(path) || graph.has(path) || !Array.isArray(dependencies) ||
       dependencies.length > maxClosure || !dependencies.every(validPath) ||
-      (edges += dependencies.length) > 1000000) {
+      !Array.isArray(unresolvedExternal) || unresolvedExternal.length > maxClosure ||
+      !unresolvedExternal.every(value => typeof value === 'string' && value.length > 0 &&
+       value.length <= 2048 && !/[\\x00-\\x1f\\x7f]/.test(value)) ||
+      (edges += dependencies.length + unresolvedExternal.length) > 1000000) {
    throw Error('Invalid incremental dependencies');
   }
   pathBytes += Buffer.byteLength(path);
   for (const dependency of dependencies) pathBytes += Buffer.byteLength(dependency);
+  for (const external of unresolvedExternal) pathBytes += Buffer.byteLength(external);
   if (pathBytes > 64 * 1024 * 1024) throw Error('Incremental dependency manifest byte budget exceeded');
   const sorted = [...new Set(dependencies)].sort();
-  if (sorted.length !== dependencies.length) throw Error('Duplicate incremental dependency');
-  graph.set(path, sorted);
+  const external = [...new Set(unresolvedExternal)].sort();
+  if (sorted.length !== dependencies.length || external.length !== unresolvedExternal.length) {
+   throw Error('Duplicate incremental dependency');
+  }
+  graph.set(path, {dependencies: sorted, unresolvedExternal: external});
  }
  const digest = createHash('sha256');
- for (const path of [...graph.keys()].sort()) digest.update(JSON.stringify([path, graph.get(path)]) + '\n');
+ for (const path of [...graph.keys()].sort()) {
+  const row = graph.get(path);
+  digest.update(JSON.stringify([path, row.dependencies, row.unresolvedExternal]) + '\\n');
+ }
  return {graph, digest: digest.digest('hex')};
 }
 
-function manifestPayload({tenantId, revisionSha256, inventoryDigest, policySha256, analyzerSha256}, graphDigest) {
+const contextFields = Object.freeze([
+ 'analyzerSha256', 'runtimeSha256', 'resolverSha256', 'configurationSha256', 'externalInputsSha256'
+]);
+
+export function hcieAnalysisContextDigest(context) {
+ if (!context || !contextFields.every(field => isDigest(context[field]))) {
+  throw Error('Complete analyzer, runtime, resolver, configuration and external-input fingerprints required');
+ }
+ return hash({domain: 'testlab-hcie-analysis-context-v1',
+  ...Object.fromEntries(contextFields.map(field => [field, context[field]]))});
+}
+
+function manifestPayload({tenantId, revisionSha256, inventoryDigest, policySha256,
+ analyzerSha256, analysisContextSha256}, graphDigest) {
  if (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(tenantId) ||
-     ![revisionSha256, inventoryDigest, policySha256, analyzerSha256].every(isDigest)) {
+     ![revisionSha256, inventoryDigest, policySha256, analyzerSha256, analysisContextSha256].every(isDigest)) {
   throw Error('Invalid dependency manifest scope');
  }
  return Buffer.from(JSON.stringify({
-  domain: 'testlab-hcie-dependency-manifest-v1', tenantId, revisionSha256, inventoryDigest,
-  policySha256, analyzerSha256, graphDigest
+  domain: 'testlab-hcie-dependency-manifest-v2', tenantId, revisionSha256, inventoryDigest,
+  policySha256, analyzerSha256, analysisContextSha256, graphDigest
  }));
 }
 
@@ -50,8 +73,18 @@ export function hcieDependencyManifestPayload(scope, dependencies) {
 
 function verifyGraphs(trust, before, after, baseline, target, signature) {
  const key = trust.publicKey?.type === 'public' ? trust.publicKey : createPublicKey(trust.publicKey);
- if (key.asymmetricKeyType !== 'ed25519' || !isDigest(trust.analyzerSha256)) throw Error('Invalid dependency signer policy');
- const scope = {tenantId: target.tenantId, policySha256: target.policySha256, analyzerSha256: trust.analyzerSha256};
+ if (key.asymmetricKeyType !== 'ed25519' || !isDigest(trust.analyzerSha256) ||
+     !isDigest(trust.analysisContextSha256) ||
+     baseline.analyzerSha256 !== trust.analyzerSha256 || target.analyzerSha256 !== trust.analyzerSha256 ||
+     !isDigest(baseline.analysisContextSha256) ||
+     baseline.analysisContextSha256 !== target.analysisContextSha256 ||
+     target.analysisContextSha256 !== trust.analysisContextSha256) {
+  throw Error('Dependency analyzer or analysis-context mismatch');
+ }
+ const scope = {
+  tenantId: target.tenantId, policySha256: target.policySha256,
+  analyzerSha256: trust.analyzerSha256, analysisContextSha256: trust.analysisContextSha256
+ };
  const valid = (identity, graph, signed) => typeof signed === 'string' &&
   /^[A-Za-z0-9+/]{86}==$/.test(signed) &&
   verify(null, manifestPayload({...scope, ...identity}, graph.digest), key, Buffer.from(signed, 'base64'));
@@ -61,7 +94,7 @@ function verifyGraphs(trust, before, after, baseline, target, signature) {
   throw Error('Dependency manifest signature or scope mismatch');
  }
  return {
-  analyzerSha256: trust.analyzerSha256,
+  analyzerSha256: trust.analyzerSha256, analysisContextSha256: trust.analysisContextSha256,
   signerSha256: createHash('sha256').update(key.export({type: 'spki', format: 'der'})).digest('hex')
  };
 }
@@ -73,14 +106,15 @@ function equivalentFiles(path, before, after) {
   const current = pending[index];
   const priorEdges = before.graph.get(current);
   const currentEdges = after.graph.get(current);
-  if (!priorEdges || !currentEdges || priorEdges.length !== currentEdges.length ||
-      priorEdges.some((dependency, i) => dependency !== currentEdges[i])) return false;
+  if (!priorEdges || !currentEdges || priorEdges.unresolvedExternal.length || currentEdges.unresolvedExternal.length ||
+      priorEdges.dependencies.length !== currentEdges.dependencies.length ||
+      priorEdges.dependencies.some((dependency, i) => dependency !== currentEdges.dependencies[i])) return false;
   const oldFile = before.inventory.get(current);
   const newFile = after.inventory.get(current);
   if (oldFile?.status !== 'INDEXED' || newFile?.status !== 'INDEXED' ||
       oldFile.path !== current || newFile.path !== current || !isDigest(oldFile.sha256) ||
       oldFile.sha256 !== newFile.sha256 || oldFile.bytes !== newFile.bytes) return false;
-  for (const dependency of currentEdges) {
+  for (const dependency of currentEdges.dependencies) {
    if (!visited.has(dependency)) {
     if (visited.size === maxClosure) return false;
     visited.add(dependency);
@@ -107,16 +141,17 @@ export function createHcieIncrementalReuse({
  baseline.inventory.assertSealed(report);
  const before = {...dependencyGraph(baseline.dependencies), inventory: baseline.inventory};
  const after = {...dependencyGraph(dependencies), inventory};
- if (trust === undefined && (signature !== undefined || baseline.signature !== undefined)) {
-  throw Error('Dependency signatures require an enrolled signer');
+ if (!trust || typeof signature !== 'string' || typeof baseline.signature !== 'string') {
+  throw Error('Incremental reuse requires an enrolled signer and signed manifests');
  }
- const attestation = trust === undefined ? undefined : verifyGraphs(trust, before, after, baseline, target, signature);
+ const attestation = verifyGraphs(trust, before, after, baseline, target, signature);
  const digest = hash({
   version: 1, tenantId: target.tenantId, runId: target.runId, baselineRunId: runId,
   baselineRevisionSha256: report.revisionSha256, baselineInventoryDigest: report.inventoryDigest,
   baselineRootId: report.rootId, revisionSha256: target.revisionSha256,
   inventoryDigest: target.expectedInventoryDigest, policySha256: target.policySha256,
-  baselineDependencies: before.digest, dependencies: after.digest, attestation
+  baselineDependencies: before.digest, dependencies: after.digest,
+  analyzerSha256: target.analyzerSha256, analysisContextSha256: target.analysisContextSha256, attestation
  });
  let lastPath;
  let lastMatch;
