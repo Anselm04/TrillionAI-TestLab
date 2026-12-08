@@ -13,7 +13,7 @@ function fixture(overrides={}){
  ];
  const inventoryEntries=sourceFiles.map(file=>({path:file.path,sha256:file.sourceSha256,bytes:file.bytes,status:'INDEXED',reason:null}));
  const revisionSha256=hash('e');
- const inventoryDigest=createHash('sha256').update(revisionSha256+'\\n'+inventoryEntries.map(entry=>JSON.stringify(entry)+'\\n').join('')).digest('hex');
+ const inventoryDigest=createHash('sha256').update(revisionSha256+'\n'+inventoryEntries.map(entry=>JSON.stringify(entry)+'\n').join('')).digest('hex');
  const symbols=[{symbolId:'sym:a:1',name:'build',kind:'function',path:'src/a.ts',sourceSha256:hash('a'),startByte:0,endByte:12,startLine:1,endLine:1,scopeId:null,exported:true}];
  const references=[{referenceId:'ref:b:1',name:'build',kind:'CALL',path:'src/b.ts',sourceSha256:hash('d'),startByte:0,endByte:5,startLine:1,endLine:1,resolution:'RESOLVED',targetSymbolIds:['sym:a:1']}];
  const dependencies=[{fromPath:'src/b.ts',toPath:'src/a.ts',kind:'IMPORT',status:'RESOLVED_INTERNAL'}];
@@ -67,7 +67,7 @@ test('verifies the complete immutable inventory digest and parser denominator',(
  const unavailable=fixture();
  unavailable.inventoryEntries.push({path:'private/blocked.bin',sha256:null,bytes:null,status:'UNREADABLE',reason:'Permission denied'});
  unavailable.inventoryEntries.sort((a,b)=>Buffer.compare(Buffer.from(a.path),Buffer.from(b.path)));
- unavailable.inventoryDigest=createHash('sha256').update(unavailable.revisionSha256+'\\n'+unavailable.inventoryEntries.map(entry=>JSON.stringify(entry)+'\\n').join('')).digest('hex');
+ unavailable.inventoryDigest=createHash('sha256').update(unavailable.revisionSha256+'\n'+unavailable.inventoryEntries.map(entry=>JSON.stringify(entry)+'\n').join('')).digest('hex');
  const bundle=createSemanticEvidenceBundle(unavailable);
  assert.equal(bundle.coverage.inventoriedFiles,3);
  assert.equal(bundle.coverage.unreadableFiles,1);
@@ -94,7 +94,7 @@ test('unsupported files cannot claim a parser toolchain and remain in the denomi
  input.sourceFiles.push(custom);
  input.inventoryEntries.push({path:custom.path,sha256:custom.sourceSha256,bytes:custom.bytes,status:'INDEXED',reason:null});
  input.inventoryEntries.sort((a,b)=>Buffer.compare(Buffer.from(a.path),Buffer.from(b.path)));
- input.inventoryDigest=createHash('sha256').update(input.revisionSha256+'\\n'+input.inventoryEntries.map(entry=>JSON.stringify(entry)+'\\n').join('')).digest('hex');
+ input.inventoryDigest=createHash('sha256').update(input.revisionSha256+'\n'+input.inventoryEntries.map(entry=>JSON.stringify(entry)+'\n').join('')).digest('hex');
  const bundle=createSemanticEvidenceBundle(input);
  assert.equal(bundle.coverage.inventoriedFiles,3);
  assert.equal(bundle.coverage.indexedFiles,3);
