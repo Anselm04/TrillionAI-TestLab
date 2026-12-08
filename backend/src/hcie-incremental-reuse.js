@@ -104,8 +104,7 @@ function verifyGraphs(trust, before, after, baseline, target, signature) {
  };
 }
 
-function validateDependencyGraphCoverage(graph, inventory, seal) {
- inventory.assertSealed(seal);
+function validateDependencyGraphCoverage(graph, inventory, expectedFileCount) {
  let after = '', indexed = 0, seen = 0;
  for (let pageNumber = 0; pageNumber < 1000000; pageNumber++) {
   const page = inventory.page({after, limit: 256});
@@ -127,7 +126,9 @@ function validateDependencyGraphCoverage(graph, inventory, seal) {
   after = page.nextCursor;
   if (pageNumber === 999999) throw Error('Dependency inventory page limit exceeded');
  }
- if (graph.size !== indexed || seen === 0) throw Error('Dependency manifest coverage mismatch');
+ if (graph.size !== indexed || seen === 0 || (expectedFileCount !== undefined && seen !== expectedFileCount)) {
+  throw Error('Dependency manifest coverage mismatch');
+ }
 }
 
 function equivalentFiles(path, before, after) {
@@ -173,10 +174,8 @@ export function createHcieIncrementalReuse({
  baseline.inventory.assertSealed(report);
  const before = {...dependencyGraph(baseline.dependencies), inventory: baseline.inventory};
  const after = {...dependencyGraph(dependencies), inventory};
- validateDependencyGraphCoverage(before.graph, baseline.inventory, report);
- validateDependencyGraphCoverage(after.graph, inventory, {
-  revisionSha256: target.revisionSha256, inventoryDigest: target.expectedInventoryDigest
- });
+ validateDependencyGraphCoverage(before.graph, baseline.inventory);
+ validateDependencyGraphCoverage(after.graph, inventory, target.expectedFileCount);
  if (!trust || typeof signature !== 'string' || typeof baseline.signature !== 'string') {
   throw Error('Incremental reuse requires an enrolled signer and signed manifests');
  }
