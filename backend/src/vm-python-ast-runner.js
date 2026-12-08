@@ -200,6 +200,7 @@ export async function executeVmPythonAst({
 export function createPythonVmExecutor(options={}){
  const {toolchainManifest,workerPath=WORKER_GUEST_PATH}=options;
  if(workerPath!==WORKER_GUEST_PATH)throw Error('Python worker path is pinned by the guest image');
+ const pinnedToolchain=toolchainManifest?Object.freeze({...toolchainManifest}):null;
  return async function execute(optionsFromAdapter={}){
   if(optionsFromAdapter.command!==PYTHON_COMMAND||
      JSON.stringify(optionsFromAdapter.args)!==JSON.stringify(['-I','-S','-B',WORKER_GUEST_PATH])||
@@ -209,6 +210,6 @@ export function createPythonVmExecutor(options={}){
      optionsFromAdapter.timeoutMs!==15000||optionsFromAdapter.outputLimit!==MAX_WORKER_OUTPUT){
    return {exitCode:null,error:'PYTHON_VM_EXECUTION_POLICY_MISMATCH',stdout:'',stderr:'',cleanupVerified:false};
   }
-  return executeVmPythonAst({...options,request:optionsFromAdapter.input,signal:optionsFromAdapter.signal,toolchainManifest});
+  return executeVmPythonAst({...options,request:optionsFromAdapter.input,signal:optionsFromAdapter.signal,toolchainManifest:pinnedToolchain});
  };
 }
