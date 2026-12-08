@@ -21,7 +21,7 @@ async function fixture(t,data,nodes){
  const parserEvidence={
   schemaVersion:1,revisionSha256,sourcePath:entry.path,sourceSha256:entry.sha256,
   language:'typescript',languageVersion:'5.9.3',analyzerSha256:'c'.repeat(64),
-  grammarSha256:'d'.repeat(64),topLevelNodes:nodes
+  runtimeSha256:'e'.repeat(64),grammarSha256:'d'.repeat(64),topLevelNodes:nodes
  };
  return {root,store,entry,revisionSha256,parserEvidence};
 }
