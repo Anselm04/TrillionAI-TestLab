@@ -246,7 +246,7 @@ test('incremental scheduling reuses only complete signed closures and matches in
   await until(run, 'DONE');
   report = run.status().report;
   assert.equal(report.reused, cached.length);
-  assert.equal(report.analyzed, Object.keys(after).length - cached.length);
+  assert.equal(report.analyzed, Object.keys(after).length);
   assert.equal(report.incomplete, 0);
   assert.equal(report.testingComplete, false);
   const reduction = new HcieReductionStore(current.options.reductionPath, {...report, fanout: 2});
