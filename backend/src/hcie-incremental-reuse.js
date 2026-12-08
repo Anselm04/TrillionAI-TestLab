@@ -94,7 +94,7 @@ function equivalentFiles(path, before, after) {
 export function isChunkAnalysisContextEquivalent(previous,current){
  if(!previous||!current)return false;
  return ['index','startByte','endByte','startLine','endLine','partitionMode',
-  'parserEvidenceSha256','grammarSha256','language','languageVersion',
+  'parserEvidenceSha256','runtimeSha256','grammarSha256','language','languageVersion',
   'parserReviewerId','parserReviewerDefinitionSha256']
   .every(field=>previous[field]===current[field]);
 }
