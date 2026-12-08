@@ -118,7 +118,6 @@ export async function executeVmPythonAst({
  if(kernelDigest!==toolchainManifest.kernelSha256||initrdDigest!==toolchainManifest.initrdSha256)throw Error('Python guest image digest mismatch');
  const {source,request:validated}=canonicalRequest(request);
  const challenge=randomBytes(32).toString('hex'),id=randomUUID(),startedAt=new Date().toISOString();
- const started=performance.now();
  let temporary=null,payload=null,raw=null,runnerResult={exitCode:null,error:'PYTHON_VM_NOT_STARTED',stdout:'',stderr:'',cleanupVerified:false};
  let tempCleanupVerified=false,guestMilliseconds=0;
  try{
@@ -152,8 +151,9 @@ export async function executeVmPythonAst({
   if(!payloadInfo.isFile()||payloadInfo.size<1||payloadInfo.size>16*1024*1024)throw Error('Python VM ISO size limit');
   if(signal?.aborted||await checkCapacity()!==true)throw Error('Python VM execution paused');
   const args=pythonGuestArguments({kernel,initrd,payload,challenge,revisionSha256:validated.revisionSha256,acceleration});
+  const vmStarted=performance.now();
   raw=await runner('/usr/bin/qemu-system-x86_64',args,{timeoutMs,outputLimit:1024*1024,signal});
-  guestMilliseconds=Math.max(1,Math.ceil(performance.now()-started));
+  guestMilliseconds=Math.max(1,Math.ceil(performance.now()-vmStarted));
   runnerResult=parsePythonGuestResult(raw,{challenge,revisionSha256:validated.revisionSha256,
    sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceBytes:source.length,toolchainManifest});
  }catch(error){
