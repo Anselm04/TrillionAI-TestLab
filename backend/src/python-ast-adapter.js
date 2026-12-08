@@ -25,6 +25,7 @@ export function createPythonAstAdapter({
     maxOutputBytes!==384*1024||timeoutMs!==15000){
   throw Error('Invalid pinned Python AST adapter configuration');
  }
+ const pinnedToolchain=Object.freeze({...approvedToolchain});
  return async function analyzePythonSource({path,sourceBytes,revisionSha256,signal}={}){
   if(!relativePath(path)||typeof revisionSha256!=='string'||!sha.test(revisionSha256)||
      !(Buffer.isBuffer(sourceBytes)||sourceBytes instanceof Uint8Array))throw Error('Invalid Python source scope');
@@ -56,14 +57,14 @@ export function createPythonAstAdapter({
      !['PARSED','PARTIAL','FAILED','UNSUPPORTED'].includes(parsed.parseStatus)||
      parsed.sourcePath!==path||parsed.sourceSha256!==sourceSha256||
      parsed.sourceBytes!==bytes.length||parsed.revisionSha256!==revisionSha256||
-     parsed.language!=='python'||parsed.languageVersion!==approvedToolchain.pythonVersion||
+     parsed.language!=='python'||parsed.languageVersion!==pinnedToolchain.pythonVersion||
      analyzer?.analyzerId!=='testlab-python-ast'||analyzer?.analyzerVersion!=='0.1.0'||
-     analyzer.analyzerSha256!==approvedToolchain.analyzerSha256||
-     analyzer.grammarId!=='cpython-peg-python'||analyzer.grammarVersion!==approvedToolchain.pythonVersion||
-     analyzer.grammarSha256!==approvedToolchain.grammarSha256||
-     analyzer.runtimeSha256!==approvedToolchain.runtimeSha256||
-     runtime?.version!==approvedToolchain.pythonVersion||runtime?.uid!==1000||runtime?.gid!==1000||
-     runtime.runtimeSha256!==approvedToolchain.runtimeSha256||
+     analyzer.analyzerSha256!==pinnedToolchain.analyzerSha256||
+     analyzer.grammarId!=='cpython-peg-python'||analyzer.grammarVersion!==pinnedToolchain.pythonVersion||
+     analyzer.grammarSha256!==pinnedToolchain.grammarSha256||
+     analyzer.runtimeSha256!==pinnedToolchain.runtimeSha256||
+     runtime?.version!==pinnedToolchain.pythonVersion||runtime?.uid!==1000||runtime?.gid!==1000||
+     runtime.runtimeSha256!==pinnedToolchain.runtimeSha256||
      !Array.isArray(parsed.topLevelNodes)||!Array.isArray(parsed.symbols)||
      !Array.isArray(parsed.references)||!Array.isArray(parsed.dependencies)||
      !Array.isArray(parsed.completedCapabilities)||!Array.isArray(parsed.diagnostics)||
