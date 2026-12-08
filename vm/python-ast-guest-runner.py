@@ -179,12 +179,17 @@ def worker_run(request_bytes):
             except ProcessLookupError:
                 cleanup = True
         truncated = len(stdout) > MAX_WORKER_OUTPUT or len(stderr) > MAX_WORKER_ERROR
+        child_uid = child_gid = None
+        if process.returncode == 0 and not truncated:
+            parsed = json.loads(stdout.decode("utf-8"))
+            child_uid = parsed.get("runtime", {}).get("uid")
+            child_gid = parsed.get("runtime", {}).get("gid")
         return {
             "exitCode": process.returncode,
             "timedOut": timed_out,
             "truncated": truncated,
             "cleanupVerified": cleanup,
-            "childUid": 1000, "childGid": 1000,
+            "childUid": child_uid, "childGid": child_gid,
             "stdout": stdout[:MAX_WORKER_OUTPUT],
             "stderr": stderr[:MAX_WORKER_ERROR]
         }
@@ -203,7 +208,7 @@ def main():
         raise ValueError("GUEST_SCOPE_INVALID")
     if platform.python_version() != "3.12.8":
         raise ValueError("GUEST_PYTHON_VERSION")
-    if not os.path.ismount("/inputs") or not os.path.ismount("/testlab"):
+    if not os.path.ismount("/inputs") or not os.path.isdir("/testlab"):
         raise ValueError("GUEST_MOUNTS_MISSING")
     with open("/proc/mounts", "r", encoding="utf-8") as stream:
         mounts = stream.read()
@@ -273,7 +278,7 @@ if __name__ == "__main__":
             "schemaVersion": 1, "challenge": argument("testlab_challenge="),
             "revisionSha256": argument("testlab_revision="),
             "inputVerified": False, "error": type(error).__name__,
-            "cleanupVerified": True, "timedOut": False, "truncated": False
+            "cleanupVerified": str(error) != "CLEANUP_UNVERIFIED", "timedOut": False, "truncated": False
         }
         encoded = base64.b64encode(json.dumps(failure, separators=(",", ":")).encode("utf-8")).decode("ascii")
         print("TESTLAB_PYTHON_AST_RESULT:" + encoded, flush=True)
