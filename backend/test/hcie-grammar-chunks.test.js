@@ -104,7 +104,7 @@ test('integrates grammar descriptors into the durable HCIE chunk store',async t=
 });
 
 test('sealed chunk manifests reject changed grammar provenance for identical source bytes',async t=>{
- const data=Buffer.from('const answer = 42;\\n');
+ const data=Buffer.from('const answer = 42;\n');
  const f=await fixture(t,data,[{nodeId:'decl',kind:'VariableStatement',startByte:0,endByte:data.length,startLine:1,endLine:2}]);
  const chunks=new HcieChunkStore(join(f.root,'chunks.sqlite'),{revisionSha256});
  t.after(()=>chunks.close());
