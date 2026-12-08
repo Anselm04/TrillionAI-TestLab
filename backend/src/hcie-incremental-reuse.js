@@ -45,7 +45,7 @@ function dependencyGraph(rows) {
 }
 
 const contextFields = Object.freeze([
- 'analyzerSha256', 'runtimeSha256', 'resolverSha256', 'configurationSha256', 'externalInputsSha256'
+ 'analyzerSha256', 'manifestProducerSha256', 'runtimeSha256', 'resolverSha256', 'configurationSha256', 'externalInputsSha256'
 ]);
 
 export function hcieAnalysisContextDigest(context) {
