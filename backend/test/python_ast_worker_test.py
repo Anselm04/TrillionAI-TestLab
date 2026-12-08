@@ -74,6 +74,16 @@ class PythonAstWorkerTests(unittest.TestCase):
             self.assertGreater(node["endByte"], node["startByte"])
             self.assertLessEqual(node["endByte"], len(source))
 
+    def test_line_offsets_handle_lf_crlf_and_bare_cr(self):
+        source = b"x = 1\\r\\ny = 2\\rz = 3\\n"
+        process, result = run_worker(source)
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(result["parseStatus"], "PARSED")
+        self.assertEqual([node["startLine"] for node in result["topLevelNodes"]], [1, 2, 3])
+        self.assertEqual([node["endLine"] for node in result["topLevelNodes"]], [1, 2, 3])
+        for node in result["topLevelNodes"]:
+            self.assertIn(source[node["startByte"]:node["endByte"]], (b"x = 1", b"y = 2", b"z = 3"))
+
     def test_syntax_errors_are_findings_not_success(self):
         process, result = run_worker(b"def broken(:\n    pass\n")
         self.assertEqual(process.returncode, 0)
