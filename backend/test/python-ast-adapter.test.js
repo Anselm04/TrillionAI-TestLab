@@ -32,7 +32,7 @@ test('dispatches only the pinned Python parser through the isolated executor',as
   return {exitCode:0,stdout:JSON.stringify(output({sourceBytes})),cleanupVerified:true};
  });
  const result=await parse({path:'src/example.py',sourceBytes,revisionSha256:'d'.repeat(64)});
- assert.equal(request.command,'/usr/bin/python3');
+ assert.equal(request.command,'/usr/local/bin/python3');
  assert.deepEqual(request.args,['-I','-S','-B',workerPath]);
  assert.equal(request.network,'none');
  assert.equal(request.readOnlySource,true);
