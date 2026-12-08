@@ -14,7 +14,7 @@ function fixture(overrides={}){
  const inventoryEntries=sourceFiles.map(file=>({path:file.path,sha256:file.sourceSha256,bytes:file.bytes,status:'INDEXED',reason:null}));
  const revisionSha256=hash('e');
  const inventoryDigest=createHash('sha256').update(revisionSha256+'\n'+inventoryEntries.map(entry=>JSON.stringify(entry)+'\n').join('')).digest('hex');
- const symbols=[{symbolId:'sym:a:1',name:'build',kind:'function',path:'src/a.ts',sourceSha256:hash('a'),startByte:0,endByte:12,startLine:1,endLine:1,scopeId:null,exported:true}];
+ const symbols=[{symbolId:'sym:a:1',name:'build',kind:'function',path:'src/a.ts',sourceSha256:hash('a'),startByte:0,endByte:12,startLine:1,endLine:1,scopeId:null,exported:true,visibilityBasis:'PYTHON_PUBLIC_NAME_CONVENTION'}];
  const references=[{referenceId:'ref:b:1',name:'build',kind:'CALL',path:'src/b.ts',sourceSha256:hash('d'),startByte:0,endByte:5,startLine:1,endLine:1,resolution:'RESOLVED',targetSymbolIds:['sym:a:1']}];
  const dependencies=[{fromPath:'src/b.ts',toPath:'src/a.ts',kind:'IMPORT',status:'RESOLVED_INTERNAL'}];
  return {tenantId:'tenant-a',runId:'run-1',revisionSha256,inventoryDigest,policySha256:hash('1'),inventoryEntries,sourceFiles,symbols,references,dependencies,completedCapabilities:['AST','SYMBOLS','REFERENCES','IMPORTS'],...overrides};
@@ -23,6 +23,7 @@ function fixture(overrides={}){
 test('creates a revision, tenant, policy and toolchain-bound semantic index with honest coverage',()=>{
  const bundle=createSemanticEvidenceBundle(fixture());
  assert.equal(bundle.evidenceType,'TESTLAB_SOURCE_SEMANTIC_INDEX');
+ assert.equal(bundle.symbols[0].visibilityBasis,'PYTHON_PUBLIC_NAME_CONVENTION');
  assert.deepEqual(bundle.coverage,{inventoriedFiles:2,indexedFiles:2,pendingFiles:0,unreadableFiles:0,excludedFiles:0,unsupportedInventoryFiles:0,parsedFiles:1,partialFiles:1,failedFiles:0,unsupportedFiles:0,symbols:1,references:1,unresolvedReferences:0,ambiguousReferences:0,dependencies:1,unresolvedDependencies:0,externalDependencies:0});
  assert.equal(bundle.bundleSha256.length,64);
  assert.equal(verifySemanticEvidenceBundle(bundle),true);
