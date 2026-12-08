@@ -103,6 +103,17 @@ test('integrates grammar descriptors into the durable HCIE chunk store',async t=
  assert.ok(page.entries.every(chunk=>chunk.partitionMode==='AST_BOUNDARY'));
 });
 
+test('sealed chunk manifests reject changed grammar provenance for identical source bytes',async t=>{
+ const data=Buffer.from('const answer = 42;\\n');
+ const f=await fixture(t,data,[{nodeId:'decl',kind:'VariableStatement',startByte:0,endByte:data.length,startLine:1,endLine:2}]);
+ const chunks=new HcieChunkStore(join(f.root,'chunks.sqlite'),{revisionSha256});
+ t.after(()=>chunks.close());
+ const options={store:f.store,entry:f.entry,maxChunkBytes:64,checkCapacity:async()=>true,verifyParserEvidence:async input=>accept(input)};
+ await chunks.index({...options,parserEvidence:f.parserEvidence});
+ const changed={...f.parserEvidence,grammarSha256:'e'.repeat(64)};
+ await assert.rejects(chunks.index({...options,parserEvidence:changed}),/Conflicting stored chunk/);
+});
+
 test('empty source remains valid with a reviewed empty syntax tree',async t=>{
  const f=await fixture(t,Buffer.alloc(0),[]);
  const {chunks,report}=await collect({...f,checkCapacity:async()=>true,verifyParserEvidence:async input=>accept(input)});
