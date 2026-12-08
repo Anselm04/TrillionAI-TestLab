@@ -1,7 +1,10 @@
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {describeSourceChunks} from './hcie-chunks.js';
+import {describeGrammarSourceChunks} from './hcie-grammar-chunks.js';
 const sha=/^[a-f0-9]{64}$/;
+const id=/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$/;
+const language=/^[a-z0-9][a-z0-9._+-]{0,63}$/;
 const valid=v=>typeof v==='string'&&sha.test(v);
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
@@ -25,9 +28,17 @@ export class HcieChunkStore {
  #file(path){return this.#db.prepare('SELECT * FROM chunk_files WHERE path=?').get(path);}
  #validate(d,path,f,index,offset){
   const {id,...body}=d;
+  const grammarFields=['parserEvidenceSha256','grammarSha256','language','languageVersion','parserReviewerId','parserReviewerDefinitionSha256'];
+  const grammarMode=Object.hasOwn(d,'partitionMode');
+  if(grammarMode&&(!['AST_BOUNDARY','BYTE_FALLBACK'].includes(d.partitionMode)||
+     !grammarFields.every(field=>Object.hasOwn(d,field))||!valid(d.parserEvidenceSha256)||
+     !valid(d.grammarSha256)||!language.test(d.language)||typeof d.languageVersion!=='string'||
+     !d.languageVersion.trim()||d.languageVersion.length>128||!id.test(d.parserReviewerId)||
+     !valid(d.parserReviewerDefinitionSha256)))throw Error('Invalid grammar chunk provenance');
+  if(!grammarMode&&grammarFields.some(field=>Object.hasOwn(d,field)))throw Error('Partial grammar chunk provenance');
   if(d.revisionSha256!==this.#revision||d.sourcePath!==path||d.sourceHash!==f.source||d.index!==index||d.startByte!==offset||!integer(d.endByte,offset+1,Math.min(f.bytes,offset+f.chunk_bytes))||!integer(d.startLine,1,f.bytes+1)||!integer(d.endLine,d.startLine,f.bytes+1)||!valid(d.chunkSha256)||!valid(id)||hash(JSON.stringify(body))!==id)throw Error('Invalid chunk descriptor');
  }
- async index({store,entry,maxChunkBytes=16384,maxChunks=100000,signal,checkCapacity}={}){
+ async index({store,entry,maxChunkBytes=16384,maxChunks=100000,signal,checkCapacity,parserEvidence,verifyParserEvidence}={}){
   if(this.#busy)throw Error('Chunk writer busy');
   if(!pathOK(entry?.path)||entry.status!=='INDEXED'||!valid(entry.sha256)||!integer(entry.bytes,0,2147483648)||!integer(maxChunkBytes,1,65536)||!integer(maxChunks,1,1000000)||typeof checkCapacity!=='function')throw Error('Invalid chunk indexing request');
   const path=entry.path;this.#busy=true;
@@ -38,7 +49,9 @@ export class HcieChunkStore {
    let count=0,offset=0;
    const get=this.#db.prepare('SELECT body FROM chunk_rows WHERE path=? AND idx=?');
    const insert=this.#db.prepare('INSERT INTO chunk_rows(path,idx,id,body) VALUES(?,?,?,?)');
-   const report=await describeSourceChunks({store,entry,revisionSha256:this.#revision,maxChunkBytes,maxChunks,signal,checkCapacity,onChunk:d=>{
+   const chunker=parserEvidence===undefined?describeSourceChunks:describeGrammarSourceChunks;
+   if(parserEvidence===undefined&&verifyParserEvidence!==undefined)throw Error('Parser verifier supplied without parser evidence');
+   const report=await chunker({store,entry,revisionSha256:this.#revision,maxChunkBytes,maxChunks,signal,checkCapacity,parserEvidence,verifyParserEvidence,onChunk:d=>{
     this.#validate(d,path,f,count,offset);
     const encoded=JSON.stringify(d),old=get.get(path,count);
     if(old){if(old.body!==encoded)throw Error('Conflicting stored chunk');}
