@@ -3,7 +3,7 @@ import {createHash, createPublicKey, verify} from 'node:crypto';
 const sha = /^[a-f0-9]{64}$/;
 const isDigest = value => typeof value === 'string' && sha.test(value);
 const validPath = path => typeof path === 'string' && path.length > 0 && path.length <= 4096 &&
- !path.includes('\\') && !path.includes('\0') && path.split('/').every(part => part && part !== '.' && part !== '..');
+ !path.includes('\\') && !/[\\x00-\\x1f\\x7f]/.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..');
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const maxClosure = 4096;
 
@@ -74,7 +74,9 @@ export function hcieDependencyManifestPayload(scope, dependencies) {
 
 function verifyGraphs(trust, before, after, baseline, target, signature) {
  const key = trust.publicKey?.type === 'public' ? trust.publicKey : createPublicKey(trust.publicKey);
- if (key.asymmetricKeyType !== 'ed25519' || !isDigest(trust.analyzerSha256) ||
+ const signerSha256 = createHash('sha256').update(key.export({type: 'spki', format: 'der'})).digest('hex');
+ if (key.asymmetricKeyType !== 'ed25519' || !isDigest(trust.signerSha256) ||
+     signerSha256 !== trust.signerSha256 || !isDigest(trust.analyzerSha256) ||
      !isDigest(trust.analysisContextSha256) ||
      baseline.analyzerSha256 !== trust.analyzerSha256 || target.analyzerSha256 !== trust.analyzerSha256 ||
      !isDigest(baseline.analysisContextSha256) ||
@@ -96,7 +98,7 @@ function verifyGraphs(trust, before, after, baseline, target, signature) {
  }
  return {
   analyzerSha256: trust.analyzerSha256, analysisContextSha256: trust.analysisContextSha256,
-  signerSha256: createHash('sha256').update(key.export({type: 'spki', format: 'der'})).digest('hex')
+  signerSha256
  };
 }
 
