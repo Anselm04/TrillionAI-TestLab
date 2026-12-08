@@ -23,7 +23,7 @@ async function fixture(t,data,nodes){
   language:'typescript',languageVersion:'5.9.3',analyzerSha256:'c'.repeat(64),
   grammarSha256:'d'.repeat(64),topLevelNodes:nodes
  };
- return {root,store,entry,parserEvidence};
+ return {root,store,entry,revisionSha256,parserEvidence};
 }
 async function collect(options){
  const chunks=[];
