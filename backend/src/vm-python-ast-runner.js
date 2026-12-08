@@ -58,7 +58,7 @@ function decodeBase64(value,maxBytes){
  if(bytes.length>maxBytes||bytes.toString('base64')!==value)throw Error('Invalid guest output encoding');
  return bytes;
 }
-export function parsePythonGuestResult(processResult,{challenge,revisionSha256,sourcePath,sourceSha256,toolchainManifest}={}){
+export function parsePythonGuestResult(processResult,{challenge,revisionSha256,sourcePath,sourceSha256,sourceBytes,toolchainManifest}={}){
  const blocked=(error,cleanup=processResult?.cleanupVerified===true)=>({exitCode:null,error,stdout:'',stderr:'',cleanupVerified:cleanup,timedOut:processResult?.timedOut===true,truncated:processResult?.truncated===true});
  if(!sha.test(challenge??'')||!sha.test(revisionSha256??'')||!relativePath(sourcePath)||!sha.test(sourceSha256??''))return blocked('GUEST_CONTEXT_REQUIRED');
  if(processResult?.cleanupVerified!==true||processResult.error||processResult.truncated||processResult.timedOut||processResult.exitCode!==0)return blocked('GUEST_PROCESS_OR_CLEANUP_UNCONFIRMED');
@@ -77,13 +77,21 @@ export function parsePythonGuestResult(processResult,{challenge,revisionSha256,s
   const stdout=decodeBase64(report.stdoutBase64,MAX_WORKER_OUTPUT);
   const stderr=decodeBase64(report.stderrBase64,MAX_WORKER_ERROR);
   const parsed=JSON.parse(stdout.toString('utf8'));
-  if(parsed.schemaVersion!==1||parsed.sourcePath!==sourcePath||parsed.sourceSha256!==sourceSha256||
-     parsed.revisionSha256!==revisionSha256||parsed.language!=='python'||
+  if(parsed.schemaVersion!==1||parsed.status!==parsed.parseStatus||
+     !['PARSED','PARTIAL','FAILED','UNSUPPORTED'].includes(parsed.parseStatus)||
+     parsed.sourcePath!==sourcePath||parsed.sourceSha256!==sourceSha256||parsed.sourceBytes!==sourceBytes||
+     parsed.revisionSha256!==revisionSha256||parsed.language!=='python'||parsed.languageVersion!=='3.12.8'||
+     parsed.analyzer?.analyzerId!=='testlab-python-ast'||parsed.analyzer?.analyzerVersion!=='0.1.0'||
      parsed.analyzer?.analyzerSha256!==toolchainManifest.analyzerSha256||
+     parsed.analyzer?.grammarId!=='cpython-peg-python'||parsed.analyzer?.grammarVersion!=='3.12.8'||
      parsed.analyzer?.grammarSha256!==toolchainManifest.grammarSha256||
      parsed.analyzer?.runtimeSha256!==toolchainManifest.runtimeSha256||
-     parsed.runtime?.runtimeSha256!==toolchainManifest.runtimeSha256||
-     parsed.runtime?.uid!==1000||parsed.runtime?.gid!==1000)throw Error('Python parser output provenance mismatch');
+     parsed.runtime?.version!=='3.12.8'||parsed.runtime?.runtimeSha256!==toolchainManifest.runtimeSha256||
+     parsed.runtime?.uid!==1000||parsed.runtime?.gid!==1000||
+     !Array.isArray(parsed.topLevelNodes)||!Array.isArray(parsed.symbols)||
+     !Array.isArray(parsed.references)||!Array.isArray(parsed.dependencies)||
+     !Array.isArray(parsed.completedCapabilities)||!Array.isArray(parsed.diagnostics)||
+     typeof parsed.coverage?.truncated!=='boolean')throw Error('Python parser output provenance mismatch');
   return {exitCode:0,stdout:stdout.toString('utf8'),stderr:stderr.toString('utf8'),
    cleanupVerified:true,timedOut:false,truncated:false,parseStatus:parsed.parseStatus,
    stdoutBase64:report.stdoutBase64,stderrBase64:report.stderrBase64,serialStdout:processResult.stdout};
@@ -147,7 +155,7 @@ export async function executeVmPythonAst({
   raw=await runner('/usr/bin/qemu-system-x86_64',args,{timeoutMs,outputLimit:1024*1024,signal});
   guestMilliseconds=Math.max(1,Math.ceil(performance.now()-started));
   runnerResult=parsePythonGuestResult(raw,{challenge,revisionSha256:validated.revisionSha256,
-   sourcePath:validated.path,sourceSha256:validated.sourceSha256,toolchainManifest});
+   sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceBytes:source.length,toolchainManifest});
  }catch(error){
   runnerResult={exitCode:null,error:String(error.message).slice(0,256),stdout:'',stderr:'',cleanupVerified:raw?.cleanupVerified===true,timedOut:false,truncated:false};
  }finally{
