@@ -146,7 +146,7 @@ export function createHcieIncrementalReuse({
  }
  const attestation = verifyGraphs(trust, before, after, baseline, target, signature);
  const digest = hash({
-  version: 1, tenantId: target.tenantId, runId: target.runId, baselineRunId: runId,
+  version: 2, tenantId: target.tenantId, runId: target.runId, baselineRunId: runId,
   baselineRevisionSha256: report.revisionSha256, baselineInventoryDigest: report.inventoryDigest,
   baselineRootId: report.rootId, revisionSha256: target.revisionSha256,
   inventoryDigest: target.expectedInventoryDigest, policySha256: target.policySha256,
