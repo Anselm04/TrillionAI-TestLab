@@ -181,6 +181,10 @@ test('incremental scheduling reuses only complete signed closures and matches in
   ...current, incremental: {...current.incremental, baseline: {...baseline, runId: 'another-run'}}
  }), /Worker queue scope mismatch/);
  assert.throws(() => createHcieDistributedRun({
+  ...current, incremental: {...current.incremental, baseline: {...baseline,
+   report: {...previousReport, revisionSha256: hash('wrong-revision')}}}
+ }), /Worker queue scope mismatch/);
+ assert.throws(() => createHcieDistributedRun({
   ...current, incremental: {...current.incremental, baseline: {...baseline, report: {...previousReport, policySha256: hash('other-policy')}}}
  }), /Invalid incremental baseline/);
  assert.throws(() => createHcieDistributedRun({
@@ -279,7 +283,13 @@ test('incremental scheduling reuses only complete signed closures and matches in
    for (const reused of cached) {
     const independentlyAnalyzed = fullEntries.find(entry => entry.path === reused.path && entry.index === reused.index);
     assert.equal(independentlyAnalyzed?.result?.status, 'ANALYZED');
-    assert.equal(reused.result.summary, independentlyAnalyzed.result.summary);
+    assert.deepEqual(
+     {status: reused.result.status, summary: reused.result.summary, chunkId: reused.result.chunkId,
+      chunkSha256: reused.result.chunkSha256, policySha256: reused.result.policySha256},
+     {status: independentlyAnalyzed.result.status, summary: independentlyAnalyzed.result.summary,
+      chunkId: independentlyAnalyzed.result.chunkId, chunkSha256: independentlyAnalyzed.result.chunkSha256,
+      policySha256: independentlyAnalyzed.result.policySha256}
+    );
    }
   } finally { fullRun.close(); }
  } finally { run.close(); }
