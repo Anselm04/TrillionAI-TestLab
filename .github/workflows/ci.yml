@@ -34,6 +34,15 @@ jobs:
           )"
           printf 'Z3 %s %s\n' "$TESTLAB_Z3_VERSION" "$TESTLAB_Z3_SHA256"
           node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js
+  python-ast-parser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.8'
+      - run: python backend/test/python_ast_worker_test.py
   docker-end-to-end:
     runs-on: ubuntu-latest
     timeout-minutes: 10
