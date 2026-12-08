@@ -11,7 +11,7 @@
 - Node contract: `backend/src/python-ast-adapter.js`
 - Grammar source and the corresponding PSF license are vendored under `backend/grammars/python/3.12.8/`
 
-The worker reports SHA-256 digests for its own source, the vendored grammar, the Python executable, the linked Python library when present, and the combined runtime fingerprint. The Node adapter requires an operator-approved toolchain manifest and rejects digest or version drift.
+The worker reports SHA-256 digests for its own source, the vendored grammar, the Python executable, the linked Python library when present, and the combined runtime fingerprint. The Node adapter requires an operator-approved toolchain manifest and rejects digest or version drift. The AST parser is CPython's parser compiled into that exact, hash-pinned interpreter; the vendored `python.gram` is a fingerprinted upstream grammar reference, not a grammar file dynamically loaded by `ast.parse`.
 
 ## What is extracted
 
@@ -30,7 +30,7 @@ The source is parsed as data. The worker never imports or executes the submitted
 
 The worker limits source input to 8 MiB, AST traversal to 200,000 nodes, symbols to 100,000, references to 200,000, imports to 50,000 and JSON output to 384 KiB. The Node adapter does not spawn Python on the coordinator host. It requires a trusted `execute` callback and accepts results only when the executor reports successful exit, bounded output, no timeout/truncation, and verified process cleanup.
 
-The requested execution profile is Python `/usr/local/bin/python3 -I -S -B`, no network, a read-only ISO source mount, no secrets, UID/GID 1000, 256 MiB memory, 10 CPU seconds and a 15-second worker wall-clock timeout. The QEMU host process has a separate bounded timeout and must confirm process-group cleanup. The executor persists a sealed TestLab execution report.
+The requested execution profile is Python `/usr/local/bin/python3 -I -S -B`, no network, a read-only ISO source mount, no secrets, UID/GID 1000, 256 MiB memory, 10 CPU seconds and a 15-second worker wall-clock timeout. The QEMU host process has a separate bounded timeout and must confirm process-group cleanup. The executor persists an integrity-checksummed TestLab execution report. The current `sealReport` checksum is not a cryptographic signature or proof of trusted execution.
 
 ## Isolated guest implementation
 
