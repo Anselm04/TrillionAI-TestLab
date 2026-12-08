@@ -57,9 +57,9 @@ test('oversized syntax nodes use bounded byte fallback without hiding the split'
  const data=Buffer.from('x'.repeat(50));
  const f=await fixture(t,data,[{nodeId:'large',kind:'FunctionDeclaration',startByte:0,endByte:50,startLine:1,endLine:1}]);
  const {chunks,report}=await collect({...f,maxChunkBytes:16,checkCapacity:async()=>true,verifyParserEvidence:async input=>accept(input)});
- assert.deepEqual(chunks.map(x=>x.partitionMode),['BYTE_FALLBACK','BYTE_FALLBACK','AST_BOUNDARY']);
- assert.deepEqual(chunks.map(x=>x.endByte-x.startByte),[16,16,18]);
- assert.equal(report.byteFallbackChunks,2);
+ assert.deepEqual(chunks.map(x=>x.partitionMode),['BYTE_FALLBACK','BYTE_FALLBACK','BYTE_FALLBACK','AST_BOUNDARY']);
+ assert.deepEqual(chunks.map(x=>x.endByte-x.startByte),[16,16,16,2]);
+ assert.equal(report.byteFallbackChunks,3);
  assert.equal(report.grammarBoundaryChunks,1);
 });
 
