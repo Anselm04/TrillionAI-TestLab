@@ -14,7 +14,8 @@ docker pull python:3.12.8-alpine3.21
 base=$(docker image inspect python:3.12.8-alpine3.21 --format '{{index .RepoDigests 0}}')
 case "$base" in python@sha256:*) ;; *) exit 3;; esac
 mkdir -p "$stage/context/vm/python" "$stage/context/backend/tools" "$stage/context/backend/grammars/python/3.12.8"
-cp vm/python/Dockerfile vm/python-init vm/python-ast-guest-runner.py "$stage/context/vm/"
+cp vm/python/Dockerfile "$stage/context/vm/python/Dockerfile"
+cp vm/python-init vm/python-ast-guest-runner.py "$stage/context/vm/"
 cp backend/tools/python-ast-worker.py "$stage/context/backend/tools/"
 cp backend/grammars/python/3.12.8/python.gram backend/grammars/python/3.12.8/LICENSE "$stage/context/backend/grammars/python/3.12.8/"
 docker build --build-arg "PYTHON_IMAGE=$base" -f "$stage/context/vm/python/Dockerfile" -t testlab-python-ast-guest:qualification "$stage/context"
