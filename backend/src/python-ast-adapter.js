@@ -63,7 +63,7 @@ export function createPythonAstAdapter({
      analyzer.grammarId!=='cpython-peg-python'||analyzer.grammarVersion!==approvedToolchain.pythonVersion||
      analyzer.grammarSha256!==approvedToolchain.grammarSha256||
      analyzer.runtimeSha256!==approvedToolchain.runtimeSha256||
-     runtime?.version!==approvedToolchain.pythonVersion||
+     runtime?.version!==approvedToolchain.pythonVersion||runtime?.uid!==1000||runtime?.gid!==1000||
      runtime.runtimeSha256!==approvedToolchain.runtimeSha256||
      !Array.isArray(parsed.topLevelNodes)||!Array.isArray(parsed.symbols)||
      !Array.isArray(parsed.references)||!Array.isArray(parsed.dependencies)||
