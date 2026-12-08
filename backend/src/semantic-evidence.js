@@ -164,14 +164,15 @@ export function createSemanticEvidenceBundle({
   if(!pathOK(edge?.fromPath)||!files.has(edge.fromPath)||!text(edge.kind,128)||!dependencyStates.has(edge.status)){
    fail('Invalid semantic dependency edge');
   }
-  if(edge.status==='RESOLVED_INTERNAL'&&(!pathOK(edge.toPath)||!files.has(edge.toPath)||edge.externalRef!=null)||
-     edge.status==='RESOLVED_EXTERNAL'&&(edge.toPath!=null||!text(edge.externalRef,1024))||
-     edge.status==='UNRESOLVED'&&(edge.toPath!=null||!text(edge.unresolvedReason,512))){
+  if(edge.status==='RESOLVED_INTERNAL'&&(!pathOK(edge.toPath)||!files.has(edge.toPath)||edge.externalRef!=null||edge.requested!=null||edge.unresolvedReason!=null)||
+     edge.status==='RESOLVED_EXTERNAL'&&(edge.toPath!=null||!text(edge.externalRef,1024)||edge.requested!=null||edge.unresolvedReason!=null)||
+     edge.status==='UNRESOLVED'&&(edge.toPath!=null||edge.externalRef!=null||!text(edge.unresolvedReason,512)||!text(edge.requested,1024))){
    fail('Dependency resolution contradicts its evidence');
   }
   const normalized={
    fromPath:edge.fromPath,toPath:edge.toPath??null,kind:edge.kind,status:edge.status,
    externalRef:edge.status==='RESOLVED_EXTERNAL'?edge.externalRef:null,
+   requested:edge.status==='UNRESOLVED'?edge.requested:null,
    unresolvedReason:edge.status==='UNRESOLVED'?edge.unresolvedReason:null
   };
   const key=canonical(normalized);
