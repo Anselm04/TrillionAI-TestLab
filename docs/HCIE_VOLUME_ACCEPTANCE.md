@@ -11,7 +11,7 @@ Run from the repository root on Ubuntu or another Linux host with ext4 tools,
 loop-device support, sudo, and Node.js 22:
 
     cd backend
-    npm ci
+    npm install
     cd ..
     bash scripts/acceptance/hcie-volume-loopback.sh
 
