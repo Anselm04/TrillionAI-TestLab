@@ -71,9 +71,11 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.syntacticControlFlow.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.syntacticControlFlow.runStatus, 'NOT_EXECUTED');
       assert.deepEqual(coverage.syntacticControlFlow.profiles.map(profile => profile.id), [
-        'typescript-6.0.3-structural-control-flow', 'typescript-6.0.3-syntactic-successors',
+        'typescript-6.0.3-structural-control-flow', 'typescript-6.0.3-syntactic-successors', 'typescript-6.0.3-syntactic-finally',
       ]);
-      assert.ok(coverage.syntacticControlFlow.profiles.every(profile => profile.evidence.runId === '48552900780' && profile.evidence.revision === '30b39c59d1510bd77930596ca1dea1c6d52987d4'));
+      assert.ok(coverage.syntacticControlFlow.profiles.slice(0, 2).every(profile => profile.evidence.runId === '48552900780' && profile.evidence.revision === '30b39c59d1510bd77930596ca1dea1c6d52987d4'));
+      assert.equal(coverage.syntacticControlFlow.profiles[2].evidence.runId, '48653118111');
+      assert.equal(coverage.syntacticControlFlow.profiles[2].evidence.revision, '53012e8c906e459978c3d489184669bde4041afe');
       assert.ok(coverage.syntacticControlFlow.limitations.some(limit => /finally propagation/i.test(limit)));
       assert.ok(coverage.syntacticControlFlow.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
       assert.equal(coverage.syntacticReachability.qualification, 'PARTIAL');
@@ -169,7 +171,7 @@ test('qualified profile declarations have traceable fixtures and isolated respon
     .find(language => language.id === 'typescript').coverage.syntacticControlFlow.profiles;
   for (const profile of controlFlow) {
     assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
-    assert.equal(profile.evidence.runId, '48552900780');
+    assert.ok(['48552900780', '48653118111'].includes(profile.evidence.runId));
     for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
       await access(new URL(`../../${path}`, import.meta.url));
     }
