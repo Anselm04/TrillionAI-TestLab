@@ -102,3 +102,8 @@ Mandatory before TestLab engineering closure. This register is the authoritative
 Complete original outstanding engineering and integrate the new language and formal assurance requirements in dependency order; independently qualify TestLab before declaring engineering complete. Then proceed to TrillionAI Audit under the owner's direction, then ecosystem-wide independent qualification (including FV-07 and deferred physical/live acceptance as applicable), then owner-approved deployment only. Implement physical-device software now where possible; actual hardware procurement and live acceptance remain separate. No purchases, paid resources, live deployment, customer source repair, new product or unrelated repository changes. Do not treat lack of deployment as a reason to postpone implementable engineering.
 
 The consolidated reconciliation itself is an open engineering deliverable, not evidence that every original requirement has already been enumerated or verified.
+
+
+## TI-01–TI-12 owner-approved qualification — 2026-12-10
+
+[Cross-product qualification requirements](TECHNOLOGY_INTELLIGENCE_QUALIFICATION.md) are mandatory alongside FV and LANG. Reconcile each against existing source and acceptance evidence without counting overlaps twice. TI-03 now has a bounded outcome-accounting helper (`backend/src/verifier-calibration-accounting.js`) and four focused regression cases; this is not independent oracle qualification or integration into the production reviewer. Remaining work: trusted fixture provenance, blind execution, evidence binding, integration and independent qualification. All twelve requirements remain open until applicable implementation and qualification evidence exists.
