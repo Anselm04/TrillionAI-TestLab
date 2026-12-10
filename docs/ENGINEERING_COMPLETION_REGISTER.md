@@ -18,6 +18,12 @@ Track engineering completion, local and simulated qualification, and live produc
 
 ## Stage 3 traceability
 
+The [language identification and coverage registry](LANGUAGE_IDENTIFICATION_FOUNDATION.md)
+declares Node.js fixture-qualified test profiles and explicitly unsupported
+execution coverage. Language identification and profile qualification leave
+each customer run `NOT_EXECUTED`. Parser, semantic analysis and broader
+toolchain qualification remain open under LANG-01–LANG-50.
+
 | Requirement | Implementation | Evidence |
 |---|---|---|
 | TL-S3-QUEUE — durable scheduling and coordination | `hcie-coordinator.js`, `hcie-map-queue.js`, `hcie-worker-admission.js`, `hcie-worker-transport.js` | `hcie-coordinator.test.js`, `hcie-map-queue.test.js`, `hcie-distributed-run.test.js` and the pinned TypeScript run. |
