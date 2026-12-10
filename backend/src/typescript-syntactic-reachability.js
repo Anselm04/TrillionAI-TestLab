@@ -102,3 +102,16 @@ function normalFinallyContinuation(nodes, incoming, byId) {
   }
   return enabled;
 }
+
+/** Edges the reachability walk may follow. Finally `next` stays only for a non-abrupt entry. */
+export function followedSyntacticEdges(nodes, edges) {
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const incoming = new Map();
+  for (const edge of edges) {
+    const ins = incoming.get(edge.to);
+    if (ins) ins.push(edge);
+    else incoming.set(edge.to, [edge]);
+  }
+  const finallyNormal = normalFinallyContinuation(nodes, incoming, byId);
+  return edges.filter(edge => !(byId.get(edge.from)?.kind === 'finally-exit' && edge.kind === 'next' && finallyNormal.get(edge.from) !== true));
+}

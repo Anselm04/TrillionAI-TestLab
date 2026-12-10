@@ -59,6 +59,9 @@ try {
   assert.equal(typescript.coverage.syntacticReachability.qualification,'PARTIAL');
   assert.equal(typescript.coverage.syntacticReachability.runStatus,'NOT_EXECUTED');
   assert.deepEqual(typescript.coverage.syntacticReachability.profiles,[]);
+  assert.equal(typescript.coverage.syntacticDataFlow.qualification,'PARTIAL');
+  assert.equal(typescript.coverage.syntacticDataFlow.runStatus,'NOT_EXECUTED');
+  assert.deepEqual(typescript.coverage.syntacticDataFlow.profiles,[]);
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'FIXTURE_QUALIFIED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.profiles[0].id,'javascript-bounded-declaration-scan');
