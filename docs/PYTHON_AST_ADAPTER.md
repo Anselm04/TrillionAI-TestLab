@@ -1,6 +1,6 @@
 # Python AST adapter — CPython 3.12.8
 
-**Status: parser implementation and CI qualification in progress; not production-qualified.**
+**Status: parser implementation and isolated guest qualification being added; not production-qualified.**
 
 ## Pinned grammar and runtime
 
@@ -11,7 +11,7 @@
 - Node contract: `backend/src/python-ast-adapter.js`
 - Grammar source and the corresponding PSF license are vendored under `backend/grammars/python/3.12.8/`
 
-The worker reports SHA-256 digests for its own source, the vendored grammar, the Python executable, the linked Python library when present, and the combined runtime fingerprint. The Node adapter requires an operator-approved toolchain manifest and rejects digest or version drift.
+The worker reports SHA-256 digests for its own source, the vendored grammar, the Python executable, the linked Python library when present, and the combined runtime fingerprint. The Node adapter requires an operator-approved toolchain manifest and rejects digest or version drift. The AST parser is CPython's parser compiled into that exact, hash-pinned interpreter; the vendored `python.gram` is a fingerprinted upstream grammar reference, not a grammar file dynamically loaded by `ast.parse`.
 
 ## What is extracted
 
@@ -28,17 +28,26 @@ The source is parsed as data. The worker never imports or executes the submitted
 
 ## Bounded execution contract
 
-The worker limits source input to 8 MiB, AST traversal to 200,000 nodes, symbols to 100,000, references to 200,000, imports to 50,000 and JSON output to 16 MiB. The Node adapter does not spawn Python on the coordinator host. It requires a trusted `execute` callback and accepts results only when the executor reports successful exit, bounded output, no timeout/truncation, and verified process cleanup.
+The worker limits source input to 8 MiB, AST traversal to 200,000 nodes, symbols to 100,000, references to 200,000, imports to 50,000 and JSON output to 384 KiB. The Node adapter does not spawn Python on the coordinator host. It requires a trusted `execute` callback and accepts results only when the executor reports successful exit, bounded output, no timeout/truncation, and verified process cleanup.
 
-The requested execution profile is Python `/usr/bin/python3 -I -S -B`, no network, read-only source, no secrets, 256 MiB memory, 10 CPU seconds and a 15-second wall-clock timeout. Those values are a contract for the trusted executor, not proof that an arbitrary callback enforces them.
+The requested execution profile is Python `/usr/local/bin/python3 -I -S -B`, no network, a read-only ISO source mount, no secrets, UID/GID 1000, 256 MiB memory, 10 CPU seconds and a 15-second worker wall-clock timeout. The QEMU host process has a separate bounded timeout and must confirm process-group cleanup. The executor persists an integrity-checksummed TestLab execution report. The current `sealReport` checksum is not a cryptographic signature or proof of trusted execution.
+
+## Isolated guest implementation
+
+The staged VM implementation adds a CPython 3.12.8 Alpine guest, read-only source ISO, no virtual network device, an unprivileged parser child, CPU/memory/file/process limits, bounded serial output, QEMU process cleanup checks and durable execution reports. The build script resolves the Python base image to an immutable digest and records kernel, initrd, worker, grammar and runtime fingerprints. The end-to-end VM test feeds actual parser output into both the semantic evidence contract and grammar-aware HCIE chunk store.
+
+The input ISO stores source bytes at a fixed path. A one-file manifest contains
+the logical repository path, revision, byte count and source hash. The guest
+recomputes the manifest digest and returns it in the execution receipt. The
+execution report records the process outcome and parser outcome separately.
 
 ## Qualification still required
 
-1. Build a pinned CPython 3.12.8 guest image and record its immutable image digest.
-2. Wire the adapter to the actual TestLab isolated VM execution and independent reviewer services.
-3. Verify the parser worker and grammar digests against the signed toolchain manifest inside that guest.
+1. Complete the new QEMU Python guest build and end-to-end CI qualification on the pinned Ubuntu 24.04 runner.
+2. Sign and enroll the toolchain manifest; the build-produced digest manifest is not yet a production trust root.
+3. Wire a real independent parser-evidence reviewer; the end-to-end CI test uses a deterministic test reviewer.
 4. Add adversarial parser fixtures, resource-exhaustion tests and cross-version rejection tests.
 5. Qualify Unicode, decorators, async code, type parameters, comprehensions, imports, generated code and malformed/deeply nested input.
 6. Extend semantic analysis only when separate tests justify the claim; unresolved evidence must remain visible.
 
-The CI Python job tests the parser worker in an ephemeral runner. That does **not** qualify production VM isolation. Until the Python guest image and trusted executor are qualified, the adapter must remain unavailable to public production workloads.
+The Python unit tests and VM integration test are qualification evidence, not a production certificate. Until the signed toolchain, independent reviewer and all required language adapters are accepted, the adapter must remain unavailable to public production workloads.

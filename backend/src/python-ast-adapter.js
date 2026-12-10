@@ -3,7 +3,7 @@ import {isAbsolute,normalize} from 'node:path';
 
 const sha=/^[a-f0-9]{64}$/;
 const relativePath=path=>typeof path==='string'&&path.length>0&&path.length<=4096&&
- !path.startsWith('/')&&!path.includes('\\')&&!path.includes('\0')&&
+ !path.startsWith('/')&&!path.includes('\\')&&!/[\x00-\x1f\x7f]/.test(path)&&
  path.split('/').every(part=>part&&part!=='.'&&part!=='..');
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const validId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$/.test(value);
@@ -15,18 +15,17 @@ const validId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,12
  */
 export function createPythonAstAdapter({
  execute,workerPath,approvedToolchain,maxSourceBytes=8*1024*1024,
- maxOutputBytes=16*1024*1024,timeoutMs=15000
+ maxOutputBytes=384*1024,timeoutMs=15000
 }={}){
  if(typeof execute!=='function'||typeof workerPath!=='string'||!isAbsolute(workerPath)||
     normalize(workerPath)!==workerPath||workerPath.split('/').includes('..')||workerPath.includes('\0')||/[\r\n]/.test(workerPath)||
     !approvedToolchain||approvedToolchain.pythonVersion!=='3.12.8'||
     ![approvedToolchain.analyzerSha256,approvedToolchain.grammarSha256,approvedToolchain.runtimeSha256].every(x=>typeof x==='string'&&sha.test(x))||
     !Number.isSafeInteger(maxSourceBytes)||maxSourceBytes<1||maxSourceBytes>8*1024*1024||
-    !Number.isSafeInteger(maxOutputBytes)||maxOutputBytes<1024||maxOutputBytes>16*1024*1024||
-    !Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>30000){
+    maxOutputBytes!==384*1024||timeoutMs!==15000){
   throw Error('Invalid pinned Python AST adapter configuration');
  }
- const {pythonVersion,analyzerSha256,grammarSha256,runtimeSha256}=approvedToolchain;
+ const pinnedToolchain=Object.freeze({...approvedToolchain});
  return async function analyzePythonSource({path,sourceBytes,revisionSha256,signal}={}){
   if(!relativePath(path)||typeof revisionSha256!=='string'||!sha.test(revisionSha256)||
      !(Buffer.isBuffer(sourceBytes)||sourceBytes instanceof Uint8Array))throw Error('Invalid Python source scope');
@@ -39,7 +38,7 @@ export function createPythonAstAdapter({
   }));
   if(request.length>12*1024*1024)throw Error('Python AST request byte budget exceeded');
   const result=await execute({
-   command:'/usr/bin/python3',
+   command:'/usr/local/bin/python3',
    args:['-I','-S','-B',workerPath],
    input:request,
    timeoutMs,outputLimit:maxOutputBytes,signal,
@@ -58,14 +57,14 @@ export function createPythonAstAdapter({
      !['PARSED','PARTIAL','FAILED','UNSUPPORTED'].includes(parsed.parseStatus)||
      parsed.sourcePath!==path||parsed.sourceSha256!==sourceSha256||
      parsed.sourceBytes!==bytes.length||parsed.revisionSha256!==revisionSha256||
-     parsed.language!=='python'||parsed.languageVersion!==pythonVersion||
+     parsed.language!=='python'||parsed.languageVersion!==pinnedToolchain.pythonVersion||
      analyzer?.analyzerId!=='testlab-python-ast'||analyzer?.analyzerVersion!=='0.1.0'||
-     analyzer.analyzerSha256!==analyzerSha256||
-     analyzer.grammarId!=='cpython-peg-python'||analyzer.grammarVersion!==pythonVersion||
-     analyzer.grammarSha256!==grammarSha256||
-     analyzer.runtimeSha256!==runtimeSha256||
-     runtime?.version!==pythonVersion||
-     runtime.runtimeSha256!==runtimeSha256||
+     analyzer.analyzerSha256!==pinnedToolchain.analyzerSha256||
+     analyzer.grammarId!=='cpython-peg-python'||analyzer.grammarVersion!==pinnedToolchain.pythonVersion||
+     analyzer.grammarSha256!==pinnedToolchain.grammarSha256||
+     analyzer.runtimeSha256!==pinnedToolchain.runtimeSha256||
+     runtime?.implementation!=='CPython'||runtime?.version!==pinnedToolchain.pythonVersion||runtime?.uid!==1000||runtime?.gid!==1000||
+     runtime.runtimeSha256!==pinnedToolchain.runtimeSha256||
      !Array.isArray(parsed.topLevelNodes)||!Array.isArray(parsed.symbols)||
      !Array.isArray(parsed.references)||!Array.isArray(parsed.dependencies)||
      !Array.isArray(parsed.completedCapabilities)||!Array.isArray(parsed.diagnostics)||
@@ -91,7 +90,7 @@ export function createPythonAstAdapter({
    topLevelNodes:parsed.topLevelNodes
   }:null;
   return {
-   parseStatus:parsed.parseStatus,sourceSha256,sourceBytes:bytes.length,
+   parseStatus:parsed.parseStatus,sourceSha256,sourceBytes:bytes.length,executionReportId:result.reportId??null,
    sourceFile:{
     path,sourceSha256,bytes:bytes.length,language:'python',
     languageVersion:parsed.languageVersion,frameworks:[],

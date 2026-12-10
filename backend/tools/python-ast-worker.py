@@ -17,7 +17,7 @@ MAX_AST_NODES = 200_000
 MAX_SYMBOLS = 100_000
 MAX_REFERENCES = 200_000
 MAX_IMPORTS = 50_000
-MAX_OUTPUT_BYTES = 16 * 1024 * 1024
+MAX_OUTPUT_BYTES = 384 * 1024
 ANALYZER_ID = "testlab-python-ast"
 ANALYZER_VERSION = "0.1.0"
 GRAMMAR_ID = "cpython-peg-python"
@@ -46,7 +46,7 @@ def valid_digest(value):
 
 def valid_path(value):
     return (isinstance(value, str) and 0 < len(value) <= 4096 and
-            not value.startswith("/") and "\\" not in value and "\0" not in value and
+            not value.startswith("/") and "\\" not in value and not any(ord(char) < 32 or ord(char) == 127 for char in value) and
             all(part not in ("", ".", "..") for part in value.split("/")))
 
 
@@ -60,6 +60,7 @@ def runtime_manifest():
     return {
         "implementation": platform.python_implementation(),
         "version": platform.python_version(),
+        "uid": os.getuid(), "gid": os.getgid(),
         "executableSha256": executable_sha,
         "librarySha256": library_sha,
         "runtimeSha256": sha256(json.dumps({

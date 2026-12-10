@@ -13,7 +13,7 @@ function output({path='src/example.py',sourceBytes=Buffer.from('x = 1\n'),revisi
   revisionSha256,language:'python',languageVersion:'3.12.8',
   analyzer:{analyzerId:'testlab-python-ast',analyzerVersion:'0.1.0',analyzerSha256:approvedToolchain.analyzerSha256,
    grammarId:'cpython-peg-python',grammarVersion:'3.12.8',grammarSha256:approvedToolchain.grammarSha256,runtimeSha256:approvedToolchain.runtimeSha256},
-  runtime:{version:'3.12.8',runtimeSha256:approvedToolchain.runtimeSha256},
+  runtime:{implementation:'CPython',version:'3.12.8',uid:1000,gid:1000,runtimeSha256:approvedToolchain.runtimeSha256},
   topLevelNodes:parseStatus==='PARSED'?[{nodeId:hash('node'),kind:'Assign',startByte:0,endByte:5,startLine:1,endLine:1}]:[],
   symbols:[],references:[],dependencies:[],completedCapabilities:parseStatus==='PARSED'?['AST']:[],
   diagnostics:[],coverage:{truncated:parseStatus==='PARTIAL'}
@@ -32,7 +32,7 @@ test('dispatches only the pinned Python parser through the isolated executor',as
   return {exitCode:0,stdout:JSON.stringify(output({sourceBytes})),cleanupVerified:true};
  });
  const result=await parse({path:'src/example.py',sourceBytes,revisionSha256:'d'.repeat(64)});
- assert.equal(request.command,'/usr/bin/python3');
+ assert.equal(request.command,'/usr/local/bin/python3');
  assert.deepEqual(request.args,['-I','-S','-B',workerPath]);
  assert.equal(request.network,'none');
  assert.equal(request.readOnlySource,true);

@@ -122,6 +122,9 @@ class PythonAstWorkerTests(unittest.TestCase):
         process, result = run_worker(source, path="../escape.py")
         self.assertNotEqual(process.returncode, 0)
         self.assertEqual(result["reason"], "INVALID_SOURCE_SCOPE")
+        process, result = run_worker(source, path="src/bad\nname.py")
+        self.assertNotEqual(process.returncode, 0)
+        self.assertEqual(result["reason"], "INVALID_SOURCE_SCOPE")
 
     def test_imports_and_references_are_not_misreported_as_resolved(self):
         source = b"from package.module import thing\nresult = thing()\n"
