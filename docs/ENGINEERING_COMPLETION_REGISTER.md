@@ -87,8 +87,12 @@ Reconcile the full tracked path inventory and the exact PR diff with [the archit
 - JavaScript declaration scanning is fixture-qualified only for backend job `48533085600` on `a32f80038a541f2d4bbf58f75539922f3be060c3`. That run did not execute the worker inside QEMU. TypeScript and JSX remain unsupported.
 - Still open: [#153](https://github.com/Anselm04/TrillionAI-TestLab/pull/153) is a draft inventory and is not merged.
 - AppForge qualification remains `NOT_EXECUTED` for all 19 requirements. TestLab is not production-ready.
-- TypeScript 6.0.3 parse-only extraction is fixture-qualified for backend job `backend-tests` run `48536226365` on `38dd39f17933abf738cb8f414da27295c4a6ee29`. That run did not execute the parser inside QEMU. Type checking, JSX, semantic analysis and customer runs stay unqualified. Main after the parser merge is `9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0`.
-- Next software: do not treat draft #153 as current until its inventory is regenerated from this main. The following language gap is a grammar-backed JavaScript parser, distinct from the bounded declaration scan, still without executing source.
+- TypeScript 6.0.3 parse-only extraction is fixture-qualified for two backend runs: `48536226365` on parser commit `38dd39f17933abf738cb8f414da27295c4a6ee29`, and main run `48536905488` on `9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0`. Neither run executed the parser inside QEMU. Type checking, JSX, semantic analysis and customer runs stay unqualified.
+- VM qualification `48536905623` later succeeded on `9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0`. That is the existing Node and Python guest workflow, not a TypeScript QEMU parser.
+- CI `48534949649` and VM qualification `48534949675` succeeded on `a6183c9096ea61ffb77fad5d685079e143e50c44`.
+- Draft [#153](https://github.com/Anselm04/TrillionAI-TestLab/pull/153) is reconciled in `docs/source-audit-inventory.json` against the path tree of `9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0`. [#177](https://github.com/Anselm04/TrillionAI-TestLab/pull/177) changed file contents but did not add or remove tracked paths. Every prior requirement id is retained. `exhaustiveAuditComplete` stays false.
+- AppForge qualification remains `NOT_EXECUTED` for all 19 requirements. TestLab is not production-ready.
+- Next software: a grammar-backed JavaScript parser, distinct from the bounded declaration scan, that still does not execute source. Single-file TypeScript type checking remains unimplemented.
 - Reconciliation tests before this commit, parent main `2d8845c29b105779e4ace94a41e8650e20f389fb`: `node --test test/account-deletion-requests.test.js test/retention-inventory.test.js` passed 4; `node --test test/api-identity-integration.test.js` passed 1. Deletion remains unauthorized.
 
 ## Formal verification engineering

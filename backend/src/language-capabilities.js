@@ -47,6 +47,7 @@ const executionProfiles = new Map([
   ]],
 ]);
 
+const typescriptRevision = '9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0';
 const javascriptSyntaxRevision = 'a32f80038a541f2d4bbf58f75539922f3be060c3';
 const typescriptSyntaxRevision = '38dd39f17933abf738cb8f414da27295c4a6ee29';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
@@ -110,6 +111,22 @@ const parsingProfiles = new Map([
         evidence: {
           revision: typescriptSyntaxRevision,
           runId: '48536226365',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: [
+            'backend/test/typescript-syntax.test.js',
+            'backend/test/typescript-syntax-adapter.test.js',
+          ],
+        },
+      },
+      {
+        id: 'typescript-6.0.3-parse-only-main',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        evidence: {
+          revision: typescriptRevision,
+          runId: '48536905488',
           workflow: '.github/workflows/ci.yml',
           job: 'backend-tests',
           fixtures: [

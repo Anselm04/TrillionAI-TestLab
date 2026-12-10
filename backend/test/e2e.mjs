@@ -45,9 +45,9 @@ try {
   const typescript=languageCatalog.languages.find(language=>language.id==='typescript');
   assert.equal(typescript.coverage.qualification,'PARTIAL');
   assert.equal(typescript.coverage.parsing.qualification,'FIXTURE_QUALIFIED');
-  assert.equal(typescript.coverage.parsing.profiles[0].id,'typescript-6.0.3-parse-only');
-  assert.equal(typescript.coverage.parsing.profiles[0].evidence.runId,'48536226365');
+  assert.deepEqual(typescript.coverage.executionProfiles,[]);
   assert.equal(typescript.coverage.runStatus,'NOT_EXECUTED');
+  assert.deepEqual(typescript.coverage.parsing.profiles.map(profile=>profile.evidence.runId).sort(),['48536226365','48536905488']);
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'FIXTURE_QUALIFIED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.profiles[0].id,'javascript-bounded-declaration-scan');
