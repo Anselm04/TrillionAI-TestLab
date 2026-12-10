@@ -119,19 +119,13 @@ export async function runHcieRemoteWorkerOnce({
     }
     clearTimeout(expiryTimer);
     const renewBound = AbortSignal.timeout(Math.max(1, attemptExpiresAt - Date.now()));
-    const updated = await request('renew', {taskId, token}, AbortSignal.any([renewalSignal, renewBound]));
-    if (renewalSignal.aborted) {
-     // Analysis already finished. Retain an extension the server already
-     // granted so finalization can still submit. Do not renew again.
-     if (Number.isSafeInteger(updated?.expiresAt) && updated.expiresAt > Date.now() &&
-         updated.expiresAt >= expiresAt && updated.expiresAt <= attemptExpiresAt) {
-      expiresAt = updated.expiresAt;
-     }
-     return;
-    }
-    if (!Number.isSafeInteger(updated?.expiresAt) || updated.expiresAt <= Date.now() ||
-        updated.expiresAt < expiresAt || updated.expiresAt > attemptExpiresAt) {
-     lease.abort();
+    // Analysis completion must not cancel a renew the server is already judging.
+    // The attempt ceiling still bounds the wait, and an expired lease is still rejected.
+    const updated = await request('renew', {taskId, token}, renewBound);
+    const accepted = Number.isSafeInteger(updated?.expiresAt) && updated.expiresAt > Date.now() &&
+     updated.expiresAt >= expiresAt && updated.expiresAt <= attemptExpiresAt;
+    if (!accepted) {
+     if (!renewalSignal.aborted) lease.abort();
      return;
     }
     if (updated.expiresAt === expiresAt) {
