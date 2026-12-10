@@ -11,8 +11,9 @@ const relativePath = path => typeof path === 'string' && path.length > 0 && path
 /**
  * Syntactic successors for one TypeScript file.
  * createSourceFile does not execute source. Nested functions are separate regions.
- * Exception edges stop at the lexically enclosing try/catch. Finally propagation,
- * data flow and semantic analysis are not modeled.
+ * Exception edges stop at the lexically enclosing try/catch. Abrupt exits record
+ * the enclosing finally blocks in order, without cloning those blocks.
+ * Reachability, data flow and semantic analysis are not modeled.
  */
 export function extractSyntacticControlFlow(source, path) {
   if (!relativePath(path) || typeof source !== 'string' || Buffer.byteLength(source) > 1024 * 1024) {
@@ -64,12 +65,13 @@ function build(sourceFile) {
       flags.overflow = true;
       return;
     }
+    if (edges.some(item => item.from === from && item.to === to && item.kind === kind)) return;
     edges.push({from, to, kind});
   }
   function region(name, kind, body, range) {
     const exitId = add('exit', range);
     const abnormalId = add('abnormal', range);
-    const ctx = {exitId, abnormalId, loops: [], labels: [], tries: [], pendingLabel: null, flags};
+    const ctx = {exitId, abnormalId, loops: [], labels: [], tries: [], finallies: [], pendingLabel: null, flags};
     const entry = Array.isArray(body)
       ? sequence(body, {id: exitId, edgeKind: 'next'}, ctx)
       : expressionExit(body, ctx);
@@ -101,12 +103,13 @@ function build(sourceFile) {
     if (ts.isDoStatement(node)) return doWhile(node, next, ctx);
     if (ts.isReturnStatement(node)) {
       const id = add('return', node);
-      edge(id, ctx.exitId, 'return');
+      transfer(id, ctx.exitId, 'return', ctx.finallies);
       return id;
     }
     if (ts.isThrowStatement(node)) {
       const id = add('throw', node);
-      edge(id, ctx.tries[0]?.catchId ?? ctx.abnormalId, 'throw');
+      if (ctx.tries[0]?.catchId) edge(id, ctx.tries[0].catchId, 'throw');
+      else transfer(id, throwHandler(ctx.tries.slice(1), ctx.abnormalId), 'throw', ctx.finallies);
       return id;
     }
     if (ts.isBreakStatement(node) || ts.isContinueStatement(node)) return jump(node, ctx);
@@ -128,7 +131,7 @@ function build(sourceFile) {
   function loop(node, next, ctx, body) {
     const id = add('loop', node);
     if (ctx.pendingLabel) ctx.pendingLabel.continueId = id;
-    const loopCtx = child(ctx, {loops: [{breakId: next.id, continueId: id}, ...ctx.loops], pendingLabel: null});
+    const loopCtx = child(ctx, {loops: [{breakId: next.id, continueId: id, finallyDepth: ctx.finallies.length}, ...ctx.loops], pendingLabel: null});
     edge(id, statement(body, {id, edgeKind: 'loop'}, loopCtx), 'loop');
     edge(id, next.id, 'next');
     return id;
@@ -136,7 +139,7 @@ function build(sourceFile) {
   function doWhile(node, next, ctx) {
     const id = add('loop', node);
     if (ctx.pendingLabel) ctx.pendingLabel.continueId = id;
-    const loopCtx = child(ctx, {loops: [{breakId: next.id, continueId: id}, ...ctx.loops], pendingLabel: null});
+    const loopCtx = child(ctx, {loops: [{breakId: next.id, continueId: id, finallyDepth: ctx.finallies.length}, ...ctx.loops], pendingLabel: null});
     const bodyEntry = statement(node.statement, {id, edgeKind: 'loop'}, loopCtx);
     edge(id, bodyEntry, 'loop');
     edge(id, next.id, 'next');
@@ -144,7 +147,7 @@ function build(sourceFile) {
   }
   function switchStatement(node, next, ctx) {
     const id = add('switch', node);
-    const switchCtx = child(ctx, {loops: [{breakId: next.id, continueId: null}, ...ctx.loops]});
+    const switchCtx = child(ctx, {loops: [{breakId: next.id, continueId: null, finallyDepth: ctx.finallies.length}, ...ctx.loops]});
     const entries = new Array(node.caseBlock.clauses.length);
     let clauseEntry = next.id;
     for (let index = node.caseBlock.clauses.length - 1; index >= 0; index--) {
@@ -162,19 +165,25 @@ function build(sourceFile) {
   }
   function tryStatement(node, next, ctx) {
     const id = add('try', node);
-    const finallyEntry = node.finallyBlock ? sequence(node.finallyBlock.statements, next, ctx) : null;
-    const tail = finallyEntry ? {id: finallyEntry, edgeKind: 'next'} : next;
-    const outerCatch = ctx.tries[0]?.catchId ?? ctx.abnormalId;
-    const catchCtx = child(ctx, {tries: [{catchId: finallyEntry ?? outerCatch}, ...ctx.tries]});
+    let frame = null;
+    if (node.finallyBlock) {
+      const exitId = add('finally-exit', node.finallyBlock);
+      edge(exitId, next.id, 'next');
+      const entryId = sequence(node.finallyBlock.statements, {id: exitId, edgeKind: 'next'}, ctx);
+      frame = {entryId, exitId};
+    }
+    const enclosed = frame ? child(ctx, {finallies: [frame, ...ctx.finallies]}) : ctx;
+    const tail = frame ? {id: frame.entryId, edgeKind: 'finally'} : next;
+    const catchCtx = child(enclosed, {tries: [{catchId: null}, ...ctx.tries]});
     const catchId = node.catchClause ? sequence(node.catchClause.block.statements, tail, catchCtx) : null;
-    const tryCtx = child(ctx, {tries: [{catchId: catchId ?? finallyEntry ?? ctx.abnormalId}, ...ctx.tries]});
+    const tryCtx = child(enclosed, {tries: [{catchId}, ...ctx.tries]});
     edge(id, sequence(node.tryBlock.statements, tail, tryCtx), 'next');
     if (catchId) edge(id, catchId, 'catch');
     return id;
   }
   function labeled(node, next, ctx) {
     const id = add('label', node);
-    const label = {name: node.label.text, breakId: next.id, continueId: null};
+    const label = {name: node.label.text, breakId: next.id, continueId: null, finallyDepth: ctx.finallies.length};
     const labelCtx = child(ctx, {
       labels: [label, ...ctx.labels],
       pendingLabel: ts.isIterationStatement(node.statement) ? label : null,
@@ -185,16 +194,28 @@ function build(sourceFile) {
   function jump(node, ctx) {
     const id = add(ts.isBreakStatement(node) ? 'break' : 'continue', node);
     const labeledTarget = node.label ? ctx.labels.find(label => label.name === node.label.text) : undefined;
+    const loopTarget = ts.isBreakStatement(node)
+      ? ctx.loops.find(loop => loop.breakId)
+      : ctx.loops.find(loop => loop.continueId);
     const target = labeledTarget
       ? (ts.isBreakStatement(node) ? labeledTarget.breakId : labeledTarget.continueId)
-      : ts.isBreakStatement(node)
-        ? ctx.loops.find(loop => loop.breakId)?.breakId
-        : ctx.loops.find(loop => loop.continueId)?.continueId;
+      : ts.isBreakStatement(node) ? loopTarget?.breakId : loopTarget?.continueId;
+    const depth = (labeledTarget ?? loopTarget)?.finallyDepth ?? ctx.finallies.length;
+    const kind = ts.isBreakStatement(node) ? 'break' : 'continue';
     if (!target) {
       flags.unresolved = true;
-      edge(id, ctx.abnormalId, 'unresolved');
-    } else edge(id, target, ts.isBreakStatement(node) ? 'break' : 'continue');
+      transfer(id, ctx.abnormalId, 'unresolved', ctx.finallies);
+    } else transfer(id, target, kind, ctx.finallies.slice(0, Math.max(0, ctx.finallies.length - depth)));
     return id;
+  }
+  function transfer(from, target, kind, chain) {
+    if (!chain.length) {
+      edge(from, target, kind);
+      return;
+    }
+    edge(from, chain[0].entryId, 'finally');
+    for (let index = 0; index < chain.length - 1; index++) edge(chain[index].exitId, chain[index + 1].entryId, 'finally');
+    edge(chain[chain.length - 1].exitId, target, 'after-finally');
   }
   region(null, 'module', sourceFile.statements, sourceFile);
   for (const node of functions(sourceFile)) {
@@ -204,6 +225,11 @@ function build(sourceFile) {
     else if (node.body) region(name, kind, node.body, node);
   }
   return {nodes, edges, regions, unresolved: flags.unresolved, overflow: flags.overflow};
+}
+
+function throwHandler(tries, abnormalId) {
+  for (const frame of tries) if (frame.catchId) return frame.catchId;
+  return abnormalId;
 }
 
 function child(ctx, patch) {
@@ -248,7 +274,7 @@ function result(path, source, status, regions, nodes, edges, diagnostics) {
       scope: 'SINGLE_FILE',
       controlFlow: 'SYNTACTIC_SUCCESSORS',
       exceptions: 'LEXICAL_TRY_CATCH',
-      finallyPropagation: 'NOT_MODELED',
+      finallyPropagation: 'SYNTACTIC_NOT_DUPLICATED',
       dataFlow: 'NOT_IMPLEMENTED',
       jsx: 'UNSUPPORTED',
       semanticAnalysis: 'NOT_IMPLEMENTED',

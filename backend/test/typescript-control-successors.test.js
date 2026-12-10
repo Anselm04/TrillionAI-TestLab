@@ -31,7 +31,7 @@ test('records if, throw and return successors without executing source', () => {
   assert.equal(result.semanticAnalysis, 'NOT_IMPLEMENTED');
   assert.equal(result.coverage.controlFlow, 'SYNTACTIC_SUCCESSORS');
   assert.equal(result.coverage.dataFlow, 'NOT_IMPLEMENTED');
-  assert.equal(result.coverage.finallyPropagation, 'NOT_MODELED');
+  assert.equal(result.coverage.finallyPropagation, 'SYNTACTIC_NOT_DUPLICATED');
   assert.equal(catalogLanguageCapabilities().semanticAnalysis, 'NOT_IMPLEMENTED');
   const body = region(result, 'choose');
   const nodes = result.nodes.filter(node => node.id !== body.exit && node.id !== body.abnormal);
@@ -74,6 +74,80 @@ test('loops back to the header and a catch is lexical', () => {
   const catchReturn = result.nodes.find(node => node.kind === 'return' && outs(result, node.id).some(edge => edge.to === body.exit));
   assert.ok(catchReturn);
   assert.equal(caught, undefined);
+});
+
+test('a return inside try enters finally before the function exit', () => {
+  const source = [
+    'export function finish(value: number): number {',
+    '  try {',
+    '    if (value < 0) throw new Error("executed");',
+    '    return value;',
+    '  } finally {',
+    '    value = 1;',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+  const result = extractSyntacticControlFlow(source, 'src/finish.ts');
+  assert.equal(result.executed, false);
+  assert.equal(result.status, 'STRUCTURED');
+  assert.equal(result.coverage.finallyPropagation, 'SYNTACTIC_NOT_DUPLICATED');
+  assert.equal(result.coverage.dataFlow, 'NOT_IMPLEMENTED');
+  assert.equal(catalogLanguageCapabilities().semanticAnalysis, 'NOT_IMPLEMENTED');
+  const body = region(result, 'finish');
+  const returnNode = result.nodes.find(node => node.kind === 'return');
+  const throwNode = result.nodes.find(node => node.kind === 'throw');
+  const finallyExit = result.nodes.find(node => node.kind === 'finally-exit');
+  const assignment = result.nodes.find(node => node.kind === 'statement');
+  assert.ok(returnNode && throwNode && finallyExit && assignment);
+  assert.ok(outs(result, returnNode.id).some(edge => edge.kind === 'finally' && edge.to === assignment.id));
+  assert.equal(outs(result, returnNode.id).some(edge => edge.kind === 'return'), false);
+  assert.ok(outs(result, throwNode.id).some(edge => edge.kind === 'finally' && edge.to === assignment.id));
+  assert.ok(outs(result, finallyExit.id).some(edge => edge.kind === 'after-finally' && edge.to === body.exit));
+  assert.ok(outs(result, finallyExit.id).some(edge => edge.kind === 'after-finally' && edge.to === body.abnormal));
+  assert.ok(outs(result, finallyExit.id).some(edge => edge.kind === 'next'));
+  const inner = [
+    'export function nested(): number {',
+    '  while (true) { break; }',
+    '  try { while (true) { break; } return 1; } finally { return 2; }',
+    '}',
+    '',
+  ].join('\n');
+  const stayed = extractSyntacticControlFlow(inner, 'src/nested.ts');
+  const innerBody = region(stayed, 'nested');
+  const returns = stayed.nodes.filter(node => node.kind === 'return');
+  const continued = returns.find(node => outs(stayed, node.id).some(edge => edge.kind === 'finally'));
+  const breaks = stayed.nodes.filter(node => node.kind === 'break');
+  const innerBreak = breaks.find(node => outs(stayed, node.id).some(edge => edge.kind === 'break' && edge.to === continued.id));
+  const outerBreak = breaks.find(node => node !== innerBreak);
+  assert.equal(breaks.length, 2);
+  assert.ok(innerBreak && outerBreak && continued);
+  assert.equal(outs(stayed, innerBreak.id).some(edge => edge.kind === 'finally'), false);
+  assert.equal(outs(stayed, outerBreak.id).some(edge => edge.kind === 'finally'), false);
+  assert.equal(returns.filter(node => outs(stayed, node.id).some(edge => edge.kind === 'finally')).length, 1);
+  const finallyReturn = returns.find(node => outs(stayed, node.id).some(edge => edge.kind === 'return' && edge.to === innerBody.exit));
+  assert.ok(finallyReturn);
+  assert.equal(outs(stayed, finallyReturn.id).some(edge => edge.kind === 'finally'), false);
+  assert.equal(innerBody.kind, 'function');
+  const leaving = [
+    'export function leaves(): number {',
+    '  while (true) {',
+    '    try { break; } finally { return 1; }',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+  const left = extractSyntacticControlFlow(leaving, 'src/leaves.ts');
+  const leftBody = region(left, 'leaves');
+  const leftBreak = left.nodes.find(node => node.kind === 'break');
+  const leftReturn = left.nodes.find(node => node.kind === 'return');
+  assert.equal(left.executed, false);
+  assert.equal(left.status, 'STRUCTURED');
+  assert.ok(leftBreak && leftReturn);
+  assert.ok(outs(left, leftBreak.id).some(edge => edge.kind === 'finally' && edge.to === leftReturn.id));
+  assert.equal(outs(left, leftBreak.id).some(edge => edge.kind === 'break'), false);
+  assert.ok(outs(left, leftReturn.id).some(edge => edge.kind === 'return' && edge.to === leftBody.exit));
+  assert.equal(outs(left, leftReturn.id).some(edge => edge.kind === 'finally'), false);
 });
 
 test('rejects JSX, unsafe paths and syntax errors without a partial graph', () => {

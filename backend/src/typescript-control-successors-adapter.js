@@ -43,7 +43,7 @@ export function createTypeScriptControlFlowAdapter({execute, workerPath, maxSour
         parsed.compiler?.version !== PINNED_TYPESCRIPT_VERSION ||
         parsed.compiler?.implementationSha256 !== PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256 ||
         parsed.coverage?.controlFlow !== 'SYNTACTIC_SUCCESSORS' || parsed.coverage?.dataFlow !== 'NOT_IMPLEMENTED' ||
-        parsed.coverage?.catalogSemanticAnalysis !== 'NOT_IMPLEMENTED' || parsed.coverage?.finallyPropagation !== 'NOT_MODELED') {
+        parsed.coverage?.catalogSemanticAnalysis !== 'NOT_IMPLEMENTED' || parsed.coverage?.finallyPropagation !== 'SYNTACTIC_NOT_DUPLICATED') {
       throw Error('TypeScript control-flow evidence does not match the pinned compiler or source');
     }
     return {
