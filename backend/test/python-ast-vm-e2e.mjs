@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {mkdtemp,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {readStoredReport} from '../src/core.js';
 import {createPythonAstAdapter} from '../src/python-ast-adapter.js';
 import {createPythonVmExecutor} from '../src/vm-python-ast-runner.js';
 import {HcieSourceStore} from '../src/hcie-source-store.js';
@@ -21,6 +22,7 @@ const reportRoot=join(root,'reports');
 const storeRoot=join(root,'source-store');
 await Promise.all([mkdir(workspaceRoot,{mode:0o700}),mkdir(reportRoot,{mode:0o700}),mkdir(storeRoot,{mode:0o700})]);
 const sourceBytes=Buffer.from('import math\nVALUE = 3\ndef add(a: int, b: int) -> int:\n    return a + b\n');
+const logicalPath='src/π example.py';
 const revisionSha256=hash('immutable-python-project-revision');
 const execute=createPythonVmExecutor({
  kernel,initrd,toolchainManifest,workspaceRoot,reportRoot,
@@ -31,7 +33,7 @@ const parse=createPythonAstAdapter({
  approvedToolchain:toolchainManifest
 });
 try{
- const result=await parse({path:'src/example.py',sourceBytes,revisionSha256});
+ const result=await parse({path:logicalPath,sourceBytes,revisionSha256});
  assert.equal(result.parseStatus,'PARSED');
  assert.equal(result.sourceFile.language,'python');
  assert.equal(result.sourceFile.languageVersion,'3.12.8');
@@ -45,7 +47,7 @@ try{
  assert.ok(result.references.every(reference=>reference.resolution==='UNRESOLVED'));
  assert.ok(result.dependencies.some(edge=>edge.requested==='math'&&edge.status==='UNRESOLVED'));
 
- const inventoryEntry={path:'src/example.py',sha256:result.sourceSha256,bytes:sourceBytes.length,status:'INDEXED',reason:null};
+ const inventoryEntry={path:logicalPath,sha256:result.sourceSha256,bytes:sourceBytes.length,status:'INDEXED',reason:null};
  const inventoryDigest=hash(Buffer.from(revisionSha256+'\n'+JSON.stringify(inventoryEntry)+'\n'));
  const bundle=createSemanticEvidenceBundle({
   tenantId:'tenant-python-e2e',runId:'run-python-e2e',revisionSha256,inventoryDigest,
@@ -61,8 +63,9 @@ try{
  await writeFile(sourcePath,sourceBytes,{mode:0o400});
  const sourceStore=new HcieSourceStore(storeRoot);
  const captured=await sourceStore.capture(sourcePath);
- const entry={...captured,path:'src/example.py',status:'INDEXED'};
+ const entry={...captured,path:logicalPath,status:'INDEXED'};
  const chunks=new HcieChunkStore(join(root,'chunks.sqlite'),{revisionSha256});
+ let grammarChunks=0;
  try{
   const chunkReport=await chunks.index({
    store:sourceStore,entry,maxChunkBytes:1024,parserEvidence:result.parserEvidence,
@@ -73,16 +76,21 @@ try{
    })
   });
   assert.ok(chunkReport.grammarBoundaryChunks>=1);
+  grammarChunks=chunkReport.grammarBoundaryChunks;
   const page=chunks.page({path:entry.path,after:-1,limit:20});
   assert.ok(page.entries.some(chunk=>chunk.partitionMode==='AST_BOUNDARY'));
   assert.ok(page.entries.every(chunk=>chunk.runtimeSha256===toolchainManifest.runtimeSha256));
  }finally{chunks.close();}
  const reports=await readdir(reportRoot);
  assert.ok(reports.length>=1,'sealed VM execution report was not persisted');
+ const report=await readStoredReport(reportRoot,result.executionReportId);
+ assert.equal(report.sourcePath,logicalPath);
+ assert.equal(report.sourceRevision,revisionSha256);
+ assert.equal(report.parseStatus,'PARSED');
  console.log(JSON.stringify({
   status:'PASS',parseStatus:result.parseStatus,language:'python',pythonVersion:result.sourceFile.languageVersion,
   symbols:result.symbols.length,references:result.references.length,imports:result.dependencies.length,
-  grammarChunks:bundle.coverage.inventoriedFiles,vmReport:result.executionReportId,
+  grammarChunks,vmReport:result.executionReportId,
   toolchainSha256:toolchainManifest.runtimeSha256,reportFiles:reports.length
  }));
 }catch(error){

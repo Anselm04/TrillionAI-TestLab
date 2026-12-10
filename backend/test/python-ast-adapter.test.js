@@ -51,6 +51,16 @@ test('partial, failed and unsupported parses never produce grammar chunk evidenc
  }
 });
 
+test('keeps the original approved fingerprints across parser dispatch',async()=>{
+ const toolchain={...approvedToolchain};
+ const parse=createPythonAstAdapter({workerPath,approvedToolchain:toolchain,execute:async()=>{
+  toolchain.runtimeSha256=hash('unapproved runtime');
+  return {exitCode:0,stdout:JSON.stringify(output()),cleanupVerified:true};
+ }});
+ const result=await parse({path:'src/example.py',sourceBytes:Buffer.from('x = 1\n'),revisionSha256:'d'.repeat(64)});
+ assert.equal(result.parserEvidence.runtimeSha256,approvedToolchain.runtimeSha256);
+});
+
 test('rejects unverified cleanup, changed toolchain and source substitution',async()=>{
  const sourceBytes=Buffer.from('x = 1\n');
  const unsafe=adapter(async()=>({exitCode:0,stdout:JSON.stringify(output({sourceBytes})),cleanupVerified:false}));

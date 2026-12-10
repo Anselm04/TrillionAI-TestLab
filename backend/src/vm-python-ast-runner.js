@@ -1,7 +1,7 @@
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {createReadStream} from 'node:fs';
-import {chmod,lstat,mkdir,mkdtemp,open,realpath,rm,readFile,writeFile} from 'node:fs/promises';
-import {dirname,isAbsolute,join,normalize} from 'node:path';
+import {chmod,lstat,mkdir,mkdtemp,open,realpath,rm,readFile} from 'node:fs/promises';
+import {isAbsolute,join,normalize} from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {makeObservation,sealReport} from './evidence.js';
 import {persistReport} from './core.js';
@@ -11,6 +11,7 @@ const sha=/^[a-f0-9]{64}$/;
 const absPath=value=>typeof value==='string'&&isAbsolute(value)&&normalize(value)===value&&!/[\r\n,=\0]/.test(value);
 const relativePath=value=>typeof value==='string'&&value.length>0&&value.length<=4096&&
  !value.startsWith('/')&&!value.includes('\\')&&!/[\x00-\x1f\x7f]/.test(value)&&
+ Buffer.from(value,'utf8').toString('utf8')===value&&
  value.split('/').every(part=>part&&part!=='.'&&part!=='..');
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const MAX_SOURCE_BYTES=8*1024*1024;
@@ -43,6 +44,9 @@ function canonicalRequest(input){
  if(source.toString('base64')!==request.sourceBase64||source.length>MAX_SOURCE_BYTES||hash(source)!==request.sourceSha256)throw Error('Python VM source digest or size mismatch');
  return {request,source};
 }
+function sourceInventoryDigest(revisionSha256,path,sha256,bytes){
+ return hash('testlab-python-source-v2\n'+revisionSha256+'\n'+JSON.stringify({path,sha256,bytes})+'\n');
+}
 export function pythonGuestArguments({kernel,initrd,payload,challenge,revisionSha256,acceleration='tcg'}={}){
  if(![kernel,initrd,payload].every(absPath)||!sha.test(challenge??'')||!sha.test(revisionSha256??'')||!['kvm','tcg'].includes(acceleration))throw Error('Invalid Python guest execution policy');
  return ['-no-user-config','-nodefaults','-machine','q35,accel='+acceleration,'-cpu',acceleration==='kvm'?'host':'max',
@@ -60,7 +64,8 @@ function decodeBase64(value,maxBytes){
 }
 export function parsePythonGuestResult(processResult,{challenge,revisionSha256,sourcePath,sourceSha256,sourceBytes,toolchainManifest}={}){
  const blocked=(error,cleanup=processResult?.cleanupVerified===true)=>({exitCode:null,error,stdout:'',stderr:'',cleanupVerified:cleanup,timedOut:processResult?.timedOut===true,truncated:processResult?.truncated===true});
- if(!sha.test(challenge??'')||!sha.test(revisionSha256??'')||!relativePath(sourcePath)||!sha.test(sourceSha256??''))return blocked('GUEST_CONTEXT_REQUIRED');
+ if(!sha.test(challenge??'')||!sha.test(revisionSha256??'')||!relativePath(sourcePath)||!sha.test(sourceSha256??'')||
+    !Number.isSafeInteger(sourceBytes)||sourceBytes<0||sourceBytes>MAX_SOURCE_BYTES)return blocked('GUEST_CONTEXT_REQUIRED');
  if(processResult?.cleanupVerified!==true||processResult.error||processResult.truncated||processResult.timedOut||processResult.exitCode!==0)return blocked('GUEST_PROCESS_OR_CLEANUP_UNCONFIRMED');
  try{
   if(typeof processResult.stdout!=='string'||Buffer.byteLength(processResult.stdout)>1024*1024)throw Error('Invalid guest serial stream');
@@ -69,9 +74,10 @@ export function parsePythonGuestResult(processResult,{challenge,revisionSha256,s
   const encoded=lines[0].slice('TESTLAB_PYTHON_AST_RESULT:'.length);
   const reportBytes=decodeBase64(encoded,768*1024);
   const report=JSON.parse(reportBytes.toString('utf8'));
-  if(report.schemaVersion!==1||report.challenge!==challenge||report.revisionSha256!==revisionSha256||
+  if(report.schemaVersion!==2||report.challenge!==challenge||report.revisionSha256!==revisionSha256||
      report.inputVerified!==true||report.toolchainVerified!==true||report.sourcePath!==sourcePath||
      report.sourceSha256!==sourceSha256||report.runtimeSha256!==toolchainManifest.runtimeSha256||
+     report.inventoryDigest!==sourceInventoryDigest(revisionSha256,sourcePath,sourceSha256,sourceBytes)||
      report.childUid!==1000||report.childGid!==1000||report.cleanupVerified!==true||
      report.timedOut!==false||report.truncated!==false||report.workerExitCode!==0)throw Error('Python guest context or cleanup mismatch');
   const stdout=decodeBase64(report.stdoutBase64,MAX_WORKER_OUTPUT);
@@ -110,13 +116,15 @@ export async function executeVmPythonAst({
     !sha.test(toolchainManifest.initrdSha256??'')||!/^python@sha256:[a-f0-9]{64}$/.test(toolchainManifest.baseImage??'')||
     !['tcg','kvm'].includes(acceleration)||!Number.isSafeInteger(timeoutMs)||timeoutMs<1000||timeoutMs>180000||
     typeof project!=='string'||!project.trim()||project.length>128)throw Error('Unprivileged Linux x64 Python VM and pinned toolchain required');
+ const {source,request:validated}=canonicalRequest(request);
+ toolchainManifest=Object.freeze({...toolchainManifest});
  await privateDirectory(workspaceRoot);
  await privateDirectory(reportRoot);
  const [kernelDigest,initrdDigest]=await Promise.all([
   protectedFileDigest(kernel,32*1024*1024),protectedFileDigest(initrd,512*1024*1024)
  ]);
  if(kernelDigest!==toolchainManifest.kernelSha256||initrdDigest!==toolchainManifest.initrdSha256)throw Error('Python guest image digest mismatch');
- const {source,request:validated}=canonicalRequest(request);
+ const inventoryDigest=sourceInventoryDigest(validated.revisionSha256,validated.path,validated.sourceSha256,source.length);
  const challenge=randomBytes(32).toString('hex'),id=randomUUID(),startedAt=new Date().toISOString();
  let temporary=null,payload=null,payloadSha256=null,raw=null,runnerResult={exitCode:null,error:'PYTHON_VM_NOT_STARTED',stdout:'',stderr:'',cleanupVerified:false};
  let tempCleanupVerified=false,guestMilliseconds=0;
@@ -126,16 +134,14 @@ export async function executeVmPythonAst({
   await chmod(temporary,0o700);
   const sourceRoot=join(temporary,'source');
   await mkdir(sourceRoot,{mode:0o700});
-  const sourcePath=join(sourceRoot,...validated.path.split('/'));
-  await mkdir(dirname(sourcePath),{recursive:true,mode:0o700});
+  const sourcePath=join(sourceRoot,'payload.bin');
   const sourceHandle=await open(sourcePath,'wx',0o400);
   try{await sourceHandle.writeFile(source);await sourceHandle.sync();}finally{await sourceHandle.close();}
   const sourceInfo=await lstat(sourcePath);
   if(!sourceInfo.isFile()||(sourceInfo.mode&0o222)!==0||hash(await readFile(sourcePath))!==validated.sourceSha256)throw Error('Python VM source staging mismatch');
   const entry={path:validated.path,sha256:validated.sourceSha256,bytes:source.length};
-  const inventoryDigest=hash(Buffer.from('testlab-python-source-v1\n'+JSON.stringify(entry)+'\n'));
   const manifest={
-   version:1,revisionSha256:validated.revisionSha256,inventoryDigest,
+   version:2,revisionSha256:validated.revisionSha256,inventoryDigest,
    entries:[entry],
    toolchain:{pythonVersion:toolchainManifest.pythonVersion,analyzerSha256:toolchainManifest.analyzerSha256,
     grammarSha256:toolchainManifest.grammarSha256,runtimeSha256:toolchainManifest.runtimeSha256}
@@ -183,8 +189,9 @@ export async function executeVmPythonAst({
  const finishedAt=new Date().toISOString();
  const report=sealReport({
   schemaVersion:1,id,project,profile:'python-ast-parse',sourceRevision:validated.revisionSha256,
-  sourcePath:validated.path,sourceSha256:validated.sourceSha256,startedAt,finishedAt,status:observation.status,
-  checks:[{name:'CPython 3.12.8 AST extraction',status:observation.status,exitCode:observation.exitCode}],
+  sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceInventorySha256:inventoryDigest,
+  startedAt,finishedAt,status:observation.status,parseStatus:parsedOutput?.parseStatus??null,
+  checks:[{name:'CPython 3.12.8 isolated parser process',status:observation.status,exitCode:observation.exitCode}],
   scope:'One immutable source file parsed as data in an unprivileged isolated VM; not a semantic correctness certificate',
   execution:{engine:'qemu-python-ast-v1',kernelSha256:kernelDigest,initrdSha256:initrdDigest,payloadSha256,
    baseImage:toolchainManifest.baseImage,network:'disabled',sourceReadOnly:true,childUid:1000,childGid:1000,

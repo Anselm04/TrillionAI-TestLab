@@ -36,6 +36,11 @@ The requested execution profile is Python `/usr/local/bin/python3 -I -S -B`, no 
 
 The staged VM implementation adds a CPython 3.12.8 Alpine guest, read-only source ISO, no virtual network device, an unprivileged parser child, CPU/memory/file/process limits, bounded serial output, QEMU process cleanup checks and durable execution reports. The build script resolves the Python base image to an immutable digest and records kernel, initrd, worker, grammar and runtime fingerprints. The end-to-end VM test feeds actual parser output into both the semantic evidence contract and grammar-aware HCIE chunk store.
 
+The input ISO stores source bytes at a fixed path. A one-file manifest contains
+the logical repository path, revision, byte count and source hash. The guest
+recomputes the manifest digest and returns it in the execution receipt. The
+execution report records the process outcome and parser outcome separately.
+
 ## Qualification still required
 
 1. Complete the new QEMU Python guest build and end-to-end CI qualification on the pinned Ubuntu 24.04 runner.

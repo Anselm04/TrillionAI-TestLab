@@ -48,3 +48,20 @@ test('an admission check started before cancellation cannot race past an unsettl
  j.cancel(run.runId);admit(true);assert.equal((await competing).status,'IDLE_OR_BUSY');assert.equal(count,1);
  release();await pending;
 });
+
+test('cancelled execution retains its blocked state until independently verified completed receipt',async t=>{
+ let started,release;
+ const ready=new Promise(r=>{started=r;});
+ const j=await fixture(t,async c=>{started();await new Promise(r=>{release=r;});return {...c,evidenceId:c.runId,status:'PASSED'};});
+ const run=submit(j),pending=j.runNext({checkCapacity:async()=>true});
+ await ready;
+ j.cancel(run.runId);release();await pending;
+ const observation={runId:run.runId,profileId:run.profileId,definitionSha256:run.definitionSha256,revisionSha256:run.revisionSha256,evidenceId:run.runId,status:'PASSED'};
+ assert.equal(await j.confirmRecovered({runId:run.runId,observation,verifyStored:async()=>false}),null);
+ assert.equal(j.get(run.runId).result.reason,'CANCEL_REQUESTED');
+ assert.equal(await j.confirmRecovered({runId:run.runId,observation:{...observation,revisionSha256:'c'.repeat(64)},verifyStored:async()=>assert.fail('Wrong revision reached verifier')}),null);
+ const recovered=await j.confirmRecovered({runId:run.runId,observation,verifyStored:async()=>true});
+ assert.equal(recovered.state,'VERIFIED');
+ assert.deepEqual(recovered.result.recovery,{reason:'CANCEL_REQUESTED',disposition:'COMPLETED_RECEIPT_INDEPENDENTLY_VERIFIED'});
+ assert.equal(await j.confirmRecovered({runId:run.runId,observation,verifyStored:async()=>true}),null);
+});

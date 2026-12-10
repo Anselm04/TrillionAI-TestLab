@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import {generateKeyPairSync, sign} from 'node:crypto';
+import {chmod, copyFile, mkdir, mkdtemp, readdir, rename, rm, symlink, truncate, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {test} from 'node:test';
+import {ApiResources} from '../src/api-resources.js';
+import {EvidenceLedger} from '../src/evidence-ledger.js';
+import {
+  beginRecoveryInspection, createRetentionTrust, createSimulatedCheckpointCustody,
+  qualifyInterruptedRecovery, readInactiveDatabase, retentionKeyId, signRetentionPolicy
+} from '../src/interrupted-recovery.js';
+
+const manifestSha256 = 'a'.repeat(64);
+const reviewSha256 = 'b'.repeat(64);
+const sourceRevision = 'c'.repeat(64);
+const subjectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+async function fixture(t, {unconfirmed = true, runId = 'interrupted-run'} = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'testlab-recovery-security-'));
+  const workspaceRoot = join(root, 'workspace');
+  await mkdir(workspaceRoot, {mode: 0o700});
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const apiPath = join(root, 'api.sqlite');
+  const ledgerPath = join(root, 'ledger.sqlite');
+  const ledgerKeys = generateKeyPairSync('ed25519');
+  const policyKeys = generateKeyPairSync('ed25519');
+  const custodyKeys = generateKeyPairSync('ed25519');
+  const api = new ApiResources(apiPath);
+  const ledger = new EvidenceLedger(ledgerPath, {privateKey: ledgerKeys.privateKey});
+  const tenantId = 'tenant-a';
+  try {
+    api.configureExecutionCredits(true);
+    api.applyExecutionCreditEvent({id: tenantId + '-plan', tenant: tenantId, kind: 'ENTITLEMENT',
+      generation: 1, expires: Date.now() + 600000, spendLimit: 500000, simultaneous: 2});
+    api.applyExecutionCreditEvent({id: tenantId + '-credit', tenant: tenantId, kind: 'CREDIT', units: 500000});
+    api.bindExecution({
+      jobId: runId, tenant: tenantId, expiresAt: Date.now() + 60000,
+      authority: {userId: subjectId, aal2: true},
+      credit: {requestId: runId, project: 'fixture', revision: sourceRevision}
+    });
+    api.blockExecution(runId, {unconfirmed});
+    ledger.append({runId, manifestSha256, reviewSha256});
+  } finally {
+    api.close();
+    ledger.close();
+  }
+  await chmod(apiPath, 0o600);
+  await chmod(ledgerPath, 0o600);
+  const closed = new EvidenceLedger(ledgerPath, {privateKey: ledgerKeys.privateKey});
+  const checkpoint = closed.checkpoint();
+  closed.close();
+  const now = Date.now();
+  const policy = signRetentionPolicy({
+    schemaVersion: 1, tenantId, authorityKeyId: retentionKeyId(policyKeys.privateKey), algorithm: 'Ed25519',
+    financialRecords: 'RETAIN', evidenceRecords: 'RETAIN', deletionAuthorized: false,
+    permittedActions: ['RETAIN_EVIDENCE', 'RETAIN_FINANCIAL'], minimumRetentionDays: 2555,
+    notBefore: now - 60_000, notAfter: now + 86_400_000
+  }, policyKeys.privateKey);
+  const custody = createSimulatedCheckpointCustody({privateKey: custodyKeys.privateKey});
+  const request = {
+    tenantId, runId, manifestSha256, reviewSha256, workspaceRoot, apiDatabase: apiPath, ledgerDatabase: ledgerPath,
+    checkpoint, ledgerPublicKey: ledgerKeys.publicKey, retentionPolicy: policy,
+    retentionTrust: createRetentionTrust([{publicKey: policyKeys.publicKey, status: 'ACTIVE', notBefore: 0, notAfter: now + 86_400_000 * 365}]),
+    custody, custodyReceipt: custody.attest({
+      tenantId, runId, sourceRevision, manifestSha256, reviewSha256, checkpoint, retentionPolicy: policy,
+      ledgerKeyId: retentionKeyId(ledgerKeys.publicKey)
+    })
+  };
+  return {root, request, policyKeys, ledgerKeys, custodyKeys, now};
+}
+
+test('authorised retention policy qualifies an inactive hold without activating it', async t => {
+  const {request, root} = await fixture(t);
+  const observed = await qualifyInterruptedRecovery({...request, activationAuthorized: true, retentionPublicKey: request.ledgerPublicKey});
+  assert.equal(observed.activationAuthorized, false);
+  assert.equal(observed.deletionAuthorized, false);
+  assert.equal(observed.custody, 'SIMULATED_LOCAL_NOT_EXTERNAL');
+  assert.equal(observed.executionState, 'NEEDS_RECONCILIATION');
+  assert.equal(observed.creditState, 'RECONCILIATION');
+  assert.equal(observed.heldUnits, 180000);
+  const again = await readInactiveDatabase(request.apiDatabase, request.workspaceRoot, database =>
+    database.prepare('SELECT state FROM api_credit_jobs WHERE job_id=?').get(request.runId));
+  assert.equal(again.state, 'RECONCILIATION');
+  const names = await readdir(root);
+  assert.equal(names.some(name => name.startsWith('.interrupted-read-') || name.endsWith('-wal')), false);
+});
+
+test('unknown, forged, revoked, expired, malformed and self-authorised retention is refused', async t => {
+  const {request, policyKeys, ledgerKeys, now} = await fixture(t);
+  const stranger = generateKeyPairSync('ed25519');
+  const foreign = signRetentionPolicy({
+    ...request.retentionPolicy.body, authorityKeyId: retentionKeyId(stranger.privateKey)
+  }, stranger.privateKey);
+  await assert.rejects(qualifyInterruptedRecovery({
+    ...request, retentionPolicy: foreign, retentionPublicKey: stranger.publicKey
+  }), /Unknown retention authority/);
+  const forged = structuredClone(request.retentionPolicy);
+  forged.signature = 'A'.repeat(86) + '==';
+  await assert.rejects(qualifyInterruptedRecovery({...request, retentionPolicy: forged}), /signature is not authentic/);
+  const rotated = generateKeyPairSync('ed25519');
+  const retiredBody = {...request.retentionPolicy.body, authorityKeyId: retentionKeyId(policyKeys.privateKey)};
+  await assert.rejects(qualifyInterruptedRecovery({
+    ...request,
+    retentionTrust: createRetentionTrust([
+      {publicKey: policyKeys.publicKey, status: 'REVOKED', notBefore: 0, notAfter: now + 86_400_000},
+      {publicKey: rotated.publicKey, status: 'ACTIVE', notBefore: 0, notAfter: now + 86_400_000}
+    ])
+  }), /Revoked retention authority/);
+  const expiredBody = {...retiredBody, notBefore: now - 120_000, notAfter: now - 1_000};
+  const expired = signRetentionPolicy(expiredBody, policyKeys.privateKey);
+  await assert.rejects(qualifyInterruptedRecovery({...request, retentionPolicy: expired, now}), /expired or not yet valid/);
+  await assert.rejects(qualifyInterruptedRecovery({
+    ...request, retentionPolicy: {...request.retentionPolicy, signature: 'not-a-signature'}
+  }), /Malformed retention signature/);
+  const ledgerPolicy = signRetentionPolicy({
+    ...request.retentionPolicy.body, authorityKeyId: retentionKeyId(ledgerKeys.privateKey)
+  }, ledgerKeys.privateKey);
+  await assert.rejects(qualifyInterruptedRecovery({
+    ...request, retentionPolicy: ledgerPolicy,
+    retentionTrust: createRetentionTrust([{publicKey: ledgerKeys.publicKey, status: 'ACTIVE', notBefore: 0, notAfter: now + 86_400_000}])
+  }), /independently of the evidence ledger/);
+  await assert.rejects(qualifyInterruptedRecovery({
+    ...request, retentionPolicy: {...request.retentionPolicy, publicKey: policyKeys.publicKey}
+  }), /does not preserve financial and evidence records/);
+  assert.throws(() => createRetentionTrust([]), /Invalid retention trust configuration/);
+  assert.throws(() => createRetentionTrust([{publicKey: policyKeys.publicKey, status: 'ACTIVE', algorithm: 'RSA-SHA256', notBefore: 0, notAfter: now + 1000}]), /Invalid retention trust configuration/);
+  await assert.rejects(qualifyInterruptedRecovery({...request, retentionTrust: {algorithm: 'Ed25519'}}), /Invalid retention trust configuration/);
+  await assert.rejects(qualifyInterruptedRecovery({...request, custody: {kind: 'SIMULATED_LOCAL_CUSTODY', hostedExternally: false, verify() { return {}; }}}), /simulated custody provider required/);
+});
+
+test('missing, stale, substituted and cross-tenant custody receipts are refused', async t => {
+  const {request, custodyKeys} = await fixture(t);
+  await assert.rejects(qualifyInterruptedRecovery({...request, custodyReceipt: null}), /Missing simulated custody receipt/);
+  const staleCustody = createSimulatedCheckpointCustody({privateKey: custodyKeys.privateKey});
+  const older = staleCustody.attest({
+    tenantId: request.tenantId, runId: request.runId, sourceRevision, manifestSha256, reviewSha256,
+    checkpoint: request.checkpoint, retentionPolicy: request.retentionPolicy,
+    ledgerKeyId: retentionKeyId(request.ledgerPublicKey)
+  });
+  staleCustody.attest({
+    tenantId: request.tenantId, runId: request.runId, sourceRevision, manifestSha256, reviewSha256,
+    checkpoint: request.checkpoint, retentionPolicy: request.retentionPolicy,
+    ledgerKeyId: retentionKeyId(request.ledgerPublicKey)
+  });
+  await assert.rejects(qualifyInterruptedRecovery({...request, custody: staleCustody, custodyReceipt: older}), /Stale or rolled-back custody receipt/);
+  const substituted = structuredClone(request.checkpoint);
+  substituted.body = {...substituted.body, count: substituted.body.count + 1};
+  await assert.rejects(qualifyInterruptedRecovery({...request, checkpoint: substituted}), /Custody receipt does not match/);
+  const otherTenant = createSimulatedCheckpointCustody({privateKey: custodyKeys.privateKey});
+  const foreignReceipt = otherTenant.attest({
+    tenantId: 'tenant-b', runId: request.runId, sourceRevision, manifestSha256, reviewSha256,
+    checkpoint: request.checkpoint, retentionPolicy: {...request.retentionPolicy, body: {...request.retentionPolicy.body, tenantId: 'tenant-b'}},
+    ledgerKeyId: retentionKeyId(request.ledgerPublicKey)
+  });
+  await assert.rejects(qualifyInterruptedRecovery({...request, custody: otherTenant, custodyReceipt: foreignReceipt}), /Cross-tenant checkpoint is refused/);
+  await assert.rejects(qualifyInterruptedRecovery({...request, manifestSha256: 'd'.repeat(64)}), /Custody receipt does not match/);
+  await assert.rejects(qualifyInterruptedRecovery({...request, reviewSha256: 'e'.repeat(64)}), /Custody receipt does not match/);
+  const malformed = structuredClone(request.custodyReceipt);
+  malformed.signature = '%%%';
+  await assert.rejects(qualifyInterruptedRecovery({...request, custodyReceipt: malformed}), /Malformed custody signature/);
+});
+
+test('duplicate, concurrent, traversal, symlink, partial, budget and released-hold restores are refused', async t => {
+  const {request, root} = await fixture(t);
+  const release = beginRecoveryInspection(request.apiDatabase);
+  try {
+    await assert.rejects(qualifyInterruptedRecovery(request), /Concurrent restoration is refused/);
+  } finally {
+    release();
+  }
+  const observed = await qualifyInterruptedRecovery(request);
+  assert.equal(observed.activationAuthorized, false);
+  const copyRoot = join(root, 'other');
+  await mkdir(copyRoot, {mode: 0o700});
+  const apiCopy = join(copyRoot, 'api.sqlite');
+  const ledgerCopy = join(copyRoot, 'ledger.sqlite');
+  await copyFile(request.apiDatabase, apiCopy);
+  await copyFile(request.ledgerDatabase, ledgerCopy);
+  await chmod(apiCopy, 0o600);
+  await chmod(ledgerCopy, 0o600);
+  await assert.rejects(qualifyInterruptedRecovery({...request, apiDatabase: apiCopy, ledgerDatabase: ledgerCopy}), /Duplicate restoration is refused/);
+  await assert.rejects(readInactiveDatabase(`${request.workspaceRoot}/../api.sqlite`, request.workspaceRoot, () => true), /not canonical/);
+  const link = join(root, 'api-link.sqlite');
+  await symlink(request.apiDatabase, link);
+  await assert.rejects(readInactiveDatabase(link, request.workspaceRoot, () => true), /Symlink substitution is refused/);
+  await assert.rejects(readInactiveDatabase(request.apiDatabase, request.workspaceRoot, () => true, {
+    afterByteRead: async () => {
+      await rename(request.apiDatabase, request.apiDatabase + '.moved');
+      await writeFile(request.apiDatabase, 'replacement');
+      await chmod(request.apiDatabase, 0o600);
+    }
+  }), /changed during inspection/);
+  await rename(request.apiDatabase + '.moved', request.apiDatabase);
+  await chmod(request.apiDatabase, 0o600);
+  await assert.rejects(qualifyInterruptedRecovery({...request, ledgerDatabase: join(root, 'missing.sqlite')}), /Partial restoration is refused/);
+  await truncate(request.ledgerDatabase, 32);
+  await assert.rejects(qualifyInterruptedRecovery(request), /could not be read/);
+  const leftovers = await readdir(root);
+  assert.equal(leftovers.some(name => name.startsWith('.interrupted-read-')), false);
+  await assert.rejects(qualifyInterruptedRecovery({...request, maxStoreBytes: 32}), /byte budget/);
+
+  const released = await fixture(t, {unconfirmed: false, runId: 'released-run'});
+  await assert.rejects(qualifyInterruptedRecovery(released.request), /hold was released or is uncertain/);
+});

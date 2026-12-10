@@ -76,7 +76,8 @@ def runtime_manifest():
 
 def source_inventory_digest(entry, revision):
     row = {"path": entry["path"], "sha256": entry["sha256"], "bytes": entry["bytes"]}
-    payload = b"testlab-python-source-v1\n" + json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+    encoded = json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    payload = b"testlab-python-source-v2\n" + revision.encode("ascii") + b"\n" + encoded + b"\n"
     return digest(payload)
 
 
@@ -226,7 +227,7 @@ def main():
         raise ValueError("MANIFEST_METADATA")
     with open(manifest_path, "rb") as stream:
         manifest = json.loads(stream.read(MAX_MANIFEST_BYTES + 1).decode("utf-8"))
-    if (manifest.get("version") != 1 or manifest.get("revisionSha256") != revision or
+    if (manifest.get("version") != 2 or manifest.get("revisionSha256") != revision or
             not isinstance(manifest.get("entries"), list) or len(manifest["entries"]) != 1):
         raise ValueError("MANIFEST_SCOPE")
     entry = manifest["entries"][0]
@@ -235,12 +236,12 @@ def main():
             not isinstance(entry.get("sha256"), str) or len(entry["sha256"]) != 64 or
             any(c not in "0123456789abcdef" for c in entry["sha256"])):
         raise ValueError("MANIFEST_ENTRY")
-    if manifest.get("inventoryDigest") != source_inventory_digest(entry, revision):
+    inventory_digest = source_inventory_digest(entry, revision)
+    if manifest.get("inventoryDigest") != inventory_digest:
         raise ValueError("INVENTORY_DIGEST")
-    if list_source_files("/inputs/source") != [entry["path"]]:
+    if list_source_files("/inputs/source") != ["payload.bin"]:
         raise ValueError("SOURCE_INVENTORY_MISMATCH")
-    source_path = os.path.join("/inputs/source", *entry["path"].split("/"))
-    source = read_source(source_path, entry["bytes"], entry["sha256"])
+    source = read_source("/inputs/source/payload.bin", entry["bytes"], entry["sha256"])
 
     expected = manifest.get("toolchain")
     if not isinstance(expected, dict):
@@ -261,8 +262,9 @@ def main():
     }
     worker = worker_run(json.dumps(request, separators=(",", ":")).encode("utf-8"))
     report = {
-        "schemaVersion": 1, "challenge": challenge, "revisionSha256": revision,
+        "schemaVersion": 2, "challenge": challenge, "revisionSha256": revision,
         "inputVerified": True, "sourcePath": entry["path"], "sourceSha256": entry["sha256"],
+        "inventoryDigest": inventory_digest,
         "toolchainVerified": True, "runtimeSha256": runtime["runtimeSha256"],
         "workerExitCode": worker["exitCode"], "timedOut": worker["timedOut"],
         "truncated": worker["truncated"], "cleanupVerified": worker["cleanupVerified"],
@@ -280,7 +282,7 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except Exception as error:
         failure = {
-            "schemaVersion": 1, "challenge": argument("testlab_challenge="),
+            "schemaVersion": 2, "challenge": argument("testlab_challenge="),
             "revisionSha256": argument("testlab_revision="),
             "inputVerified": False, "error": type(error).__name__,
             "cleanupVerified": str(error) != "CLEANUP_UNVERIFIED", "timedOut": False, "truncated": False
