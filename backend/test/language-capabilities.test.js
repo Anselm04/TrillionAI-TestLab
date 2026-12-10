@@ -81,6 +81,11 @@ test('language execution coverage is separate from source identification and run
       assert.deepEqual(coverage.syntacticReachability.profiles, []);
       assert.ok(coverage.syntacticReachability.limitations.some(limit => /not fixture-qualified/i.test(limit)));
       assert.ok(coverage.syntacticReachability.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
+      assert.equal(coverage.syntacticDataFlow.qualification, 'PARTIAL');
+      assert.equal(coverage.syntacticDataFlow.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.syntacticDataFlow.profiles, []);
+      assert.ok(coverage.syntacticDataFlow.limitations.some(limit => /not fixture-qualified/i.test(limit)));
+      assert.ok(coverage.syntacticDataFlow.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',
