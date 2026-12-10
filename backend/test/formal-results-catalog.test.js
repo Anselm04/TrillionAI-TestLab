@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {generateKeyPairSync} from 'node:crypto';
-import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {chmod, mkdir, mkdtemp, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -43,6 +43,9 @@ test('formal result access verifies both signatures and enforces tenant and proj
   try {
     const observation = await worker.produce({model, scope});
     const catalog = await openFormalResultsCatalog({path, workspaceRoot});
+    await assert.rejects(catalog.get(user, scope.runId), /FORMAL_EVIDENCE_UNAVAILABLE/);
+    await writeFile(file, JSON.stringify({observation}), {mode: 0o600});
+    await assert.rejects(catalog.get(user, scope.runId), /FORMAL_EVIDENCE_UNAVAILABLE/);
     const definitive = await reviewers[0].review({model, scope, observation});
     await writeFile(file, JSON.stringify(definitive), {mode: 0o600});
     const permitted = await catalog.get(user, scope.runId);
@@ -62,4 +65,43 @@ test('formal result access verifies both signatures and enforces tenant and proj
     for (const reviewer of reviewers) reviewer.close();
     worker.close();
   }
+});
+
+test('formal result registrations require separate trust roots in private operator storage', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'testlab-formal-trust-roots-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const workspaceRoot = join(root, 'workspace');
+  const keys = join(root, 'keys');
+  await Promise.all([mkdir(workspaceRoot, {mode: 0o700}), mkdir(keys, {mode: 0o700})]);
+  const workerPublicKey = join(keys, 'worker.pub');
+  const reviewerPublicKey = join(keys, 'reviewer.pub');
+  const sharedPublicKey = join(keys, 'shared.pub');
+  const repeatedWorkerKey = join(keys, 'same-worker.pub');
+  const submittedPublicKey = join(workspaceRoot, 'reviewer.pub');
+  const symlinkedKeys = join(root, 'symlinked-keys');
+  const workerPem = generateKeyPairSync('ed25519').publicKey.export({type: 'spki', format: 'pem'});
+  const reviewerPem = generateKeyPairSync('ed25519').publicKey.export({type: 'spki', format: 'pem'});
+  await Promise.all([
+    writeFile(workerPublicKey, workerPem, {mode: 0o600}),
+    writeFile(reviewerPublicKey, reviewerPem, {mode: 0o600}),
+    writeFile(sharedPublicKey, reviewerPem, {mode: 0o644}),
+    writeFile(repeatedWorkerKey, workerPem, {mode: 0o600}),
+    writeFile(submittedPublicKey, reviewerPem, {mode: 0o600}),
+    symlink(keys, symlinkedKeys)
+  ]);
+  await chmod(sharedPublicKey, 0o644);
+  const path = join(root, 'catalog.json');
+  const evidenceFile = join(root, 'evidence.json');
+  async function openWith(pathToReviewerKey) {
+    await writeFile(path, JSON.stringify({version: 1, entries: [
+      {scope, model, project: 'fixture', evidenceFile, workerPublicKey, reviewerPublicKey: pathToReviewerKey}
+    ]}), {mode: 0o600});
+    return openFormalResultsCatalog({path, workspaceRoot});
+  }
+
+  assert.equal(typeof (await openWith(reviewerPublicKey)).get, 'function');
+  await assert.rejects(openWith(submittedPublicKey), /outside submitted sources/);
+  await assert.rejects(openWith(sharedPublicKey), /Private database file required/);
+  await assert.rejects(openWith(join(symlinkedKeys, 'reviewer.pub')), /Canonical private directory required/);
+  await assert.rejects(openWith(repeatedWorkerKey), /Distinct formal worker and reviewer trust roots required/);
 });

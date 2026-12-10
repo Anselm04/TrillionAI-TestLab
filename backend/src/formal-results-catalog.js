@@ -9,6 +9,11 @@ const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
 const sha = /^[a-f0-9]{64}$/;
 const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
 
+async function loadFormalTrustRoot(path, workspaceRoot) {
+  await requireProtectedDatabase(path, workspaceRoot);
+  return loadServiceKey(path, {protectedFile: true});
+}
+
 export async function openFormalResultsCatalog({path, workspaceRoot} = {}) {
   await requireProtectedDatabase(path, workspaceRoot);
   const {version, entries} = await readProtectedConfig(path);
@@ -17,13 +22,17 @@ export async function openFormalResultsCatalog({path, workspaceRoot} = {}) {
   }
   const records = new Map();
   for (const entry of entries) {
-    const {scope, project, model, evidenceFile, workerPublicKey, reviewerPublicKey} = entry ?? {};
+    const {scope, project, model, evidenceFile} = entry ?? {};
     if (!matches(scope?.runId, uuid) || !matches(scope.tenantId, id) || !matches(scope.solverSha256, sha) ||
         !matches(project, id) || records.has(scope.runId)) throw Error('Invalid formal result registration');
     const registered = normalizeFormalModel(model);
     await requireProtectedDatabase(evidenceFile, workspaceRoot);
-    records.set(scope.runId, {scope, project, model, registered, evidenceFile,
-      workerPublicKey: await loadServiceKey(workerPublicKey), reviewerPublicKey: await loadServiceKey(reviewerPublicKey)});
+    const [workerPublicKey, reviewerPublicKey] = await Promise.all([
+      loadFormalTrustRoot(entry.workerPublicKey, workspaceRoot),
+      loadFormalTrustRoot(entry.reviewerPublicKey, workspaceRoot)
+    ]);
+    if (workerPublicKey.equals(reviewerPublicKey)) throw Error('Distinct formal worker and reviewer trust roots required');
+    records.set(scope.runId, {scope, project, model, registered, evidenceFile, workerPublicKey, reviewerPublicKey});
   }
   return Object.freeze({
     async get(principal, runId) {
