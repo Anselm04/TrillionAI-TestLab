@@ -60,6 +60,7 @@ const typescriptDataFlowRevision = '53012e8c906e459978c3d489184669bde4041afe';
 const typescriptDependencyRevision = '9cb50ac5521f26115515baa2facdb1db2e34dde9';
 const typescriptReexportRevision = '75d41f5cbcafac24db7930d799513cbea644dd53';
 const typescriptLiteralRevision = 'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23';
+const typescriptSubmittedAnalysisRevision = '18a2d4c35747a3b36687ed8bcb086dd78d6bcbe1';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const bindingProfiles = new Map([
@@ -363,43 +364,79 @@ const submittedTypeCheckProfiles = new Map([
 
 const literalIntegrationProfiles = new Map([
   ['typescript', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SINGLE_FILE',
     limitations: [
       'Applies literal boolean decisions to a copy of the syntactic edges',
       'Pinned syntactic reachability stays NOT_DECIDED and is not mutated',
       'Identifiers, calls, breaks and throws stay undecided',
-      'Not fixture-qualified',
+      'Backend job only; not a QEMU guest run',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'JSX and .tsx are unsupported',
     ],
-    profiles: [],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-literal-boolean-integration',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Does not change the pinned NOT_DECIDED reachability result',
+          'Not a QEMU guest run',
+        ],
+        evidence: {
+          revision: typescriptSubmittedAnalysisRevision,
+          runId: '48670810384',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-literal-integration.test.js'],
+        },
+      },
+    ],
   }],
 ]);
 
 const submittedSymbolProfiles = new Map([
   ['typescript', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SUBMITTED_SET',
     limitations: [
       'Joins intra-file reads with import bindings in the submitted set',
       'Direct identifier aliases of imports are followed up to eight copies',
       'Object fields, calls and the host filesystem are not modeled',
-      'Not fixture-qualified',
+      'Backend job only; not a QEMU guest run',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'JSX and .tsx are unsupported',
     ],
-    profiles: [],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-submitted-symbols',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Import bindings and direct aliases only',
+          'Not a QEMU guest run',
+        ],
+        evidence: {
+          revision: typescriptSubmittedAnalysisRevision,
+          runId: '48670810384',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-submitted-symbols.test.js'],
+        },
+      },
+    ],
   }],
 ]);
 
 const submittedCallProfiles = new Map([
   ['typescript', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SUBMITTED_SET',
     limitations: [
@@ -407,29 +444,65 @@ const submittedCallProfiles = new Map([
       'Expansion stops at eight hops or a cycle',
       'Methods, callbacks and nested functions are not targets',
       'Source is not executed',
-      'Not fixture-qualified',
+      'Backend job only; not a QEMU guest run',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'JSX and .tsx are unsupported',
     ],
-    profiles: [],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-submitted-direct-calls',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Direct identifier calls only',
+          'Not a QEMU guest run',
+        ],
+        evidence: {
+          revision: typescriptSubmittedAnalysisRevision,
+          runId: '48670810384',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-submitted-calls.test.js'],
+        },
+      },
+    ],
   }],
 ]);
 
 const submittedProgramProfiles = new Map([
   ['typescript', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SUBMITTED_SET',
     limitations: [
       'Composes submitted dependencies, symbols, direct calls, literal edges and noLib type checking',
       'The host filesystem is not read and lib types are omitted',
-      'Not fixture-qualified',
+      'Backend job only; not a QEMU guest run',
       'Not catalog semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'JSX and .tsx are unsupported',
     ],
-    profiles: [],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-submitted-program-composition',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Composition of the submitted-set analyses, not a proof',
+          'Not a QEMU guest run and not catalog semantic analysis',
+        ],
+        evidence: {
+          revision: typescriptSubmittedAnalysisRevision,
+          runId: '48670810384',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-submitted-program.test.js'],
+        },
+      },
+    ],
   }],
 ]);
 

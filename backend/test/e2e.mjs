@@ -85,11 +85,16 @@ try {
   assert.equal(typescript.coverage.submittedTypeCheck.profiles[0].id,'typescript-6.0.3-submitted-set-no-lib');
   assert.equal(typescript.coverage.submittedTypeCheck.profiles[0].evidence.runId,'48664957541');
   assert.equal(typescript.coverage.submittedTypeCheck.profiles[0].evidence.revision,'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23');
-  for (const group of ['literalIntegration','submittedSymbols','submittedCalls','submittedProgram']) {
-    assert.equal(typescript.coverage[group].qualification,'PARTIAL',group);
-    assert.equal(typescript.coverage[group].runStatus,'NOT_EXECUTED',group);
-    assert.deepEqual(typescript.coverage[group].profiles,[],group);
-  }
+  assert.equal(typescript.coverage.literalIntegration.qualification,'FIXTURE_QUALIFIED');
+  assert.equal(typescript.coverage.literalIntegration.runStatus,'NOT_EXECUTED');
+  assert.equal(typescript.coverage.literalIntegration.profiles[0].id,'typescript-6.0.3-literal-boolean-integration');
+  assert.equal(typescript.coverage.literalIntegration.profiles[0].evidence.runId,'48670810384');
+  assert.equal(typescript.coverage.literalIntegration.profiles[0].evidence.revision,'18a2d4c35747a3b36687ed8bcb086dd78d6bcbe1');
+  assert.equal(typescript.coverage.submittedSymbols.profiles[0].id,'typescript-6.0.3-submitted-symbols');
+  assert.equal(typescript.coverage.submittedCalls.profiles[0].id,'typescript-6.0.3-submitted-direct-calls');
+  assert.equal(typescript.coverage.submittedProgram.profiles[0].id,'typescript-6.0.3-submitted-program-composition');
+  assert.equal(typescript.coverage.submittedProgram.profiles[0].evidence.runId,'48670810384');
+  assert.equal(languageCatalog.semanticAnalysis,'NOT_IMPLEMENTED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'FIXTURE_QUALIFIED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.profiles[0].id,'javascript-bounded-declaration-scan');
