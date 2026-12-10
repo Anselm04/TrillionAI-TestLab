@@ -51,6 +51,7 @@ const typescriptRevision = '9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0';
 const javascriptSyntaxRevision = 'a32f80038a541f2d4bbf58f75539922f3be060c3';
 const javascriptGrammarRevision = '73e28959617c3fbb7fdc92f81a20356d8145c2a5';
 const typescriptSyntaxRevision = '38dd39f17933abf738cb8f414da27295c4a6ee29';
+const typescriptTypecheckRevision = '3c134b88f7b73c27935a7bdf60536e30736eebd9';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const unsupportedParsing = {
@@ -118,8 +119,9 @@ const parsingProfiles = new Map([
     runStatus: 'NOT_EXECUTED',
     capabilities: ['DECLARATIONS', 'IMPORTS', 'TYPE_SYNTAX'],
     limitations: [
-      'TypeScript 6.0.3 createSourceFile only',
+      'TypeScript 6.0.3 createSourceFile does not type-check',
       'Syntactic extraction is not name resolution, type checking or semantic analysis',
+      'The single-file check uses noLib and noResolve, omits global library diagnostics, and is not semantic analysis',
       'JSX and .tsx are unsupported',
       'Submitted source is parsed as data and is not executed',
       'Recorded evidence is the runner unit test, not a QEMU guest run',
@@ -155,6 +157,27 @@ const parsingProfiles = new Map([
           fixtures: [
             'backend/test/typescript-syntax.test.js',
             'backend/test/typescript-syntax-adapter.test.js',
+          ],
+        },
+      },
+      {
+        id: 'typescript-6.0.3-single-file-no-lib',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'noLib and noResolve',
+          'Global library diagnostic 2318 is omitted rather than checked',
+          'Not semantic analysis and not a QEMU guest run',
+          'JSX and .tsx are unsupported',
+        ],
+        evidence: {
+          revision: typescriptTypecheckRevision,
+          runId: '48541765034',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: [
+            'backend/test/typescript-typecheck.test.js',
           ],
         },
       },
