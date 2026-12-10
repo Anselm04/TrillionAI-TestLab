@@ -53,6 +53,7 @@ const javascriptGrammarRevision = '73e28959617c3fbb7fdc92f81a20356d8145c2a5';
 const typescriptSyntaxRevision = '38dd39f17933abf738cb8f414da27295c4a6ee29';
 const typescriptTypecheckRevision = '3c134b88f7b73c27935a7bdf60536e30736eebd9';
 const typescriptBindingRevision = 'da005f0e28d484b8e8f54080cd61195dc5785f90';
+const typescriptControlFlowRevision = '30b39c59d1510bd77930596ca1dea1c6d52987d4';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const bindingProfiles = new Map([
@@ -80,6 +81,54 @@ const bindingProfiles = new Map([
           workflow: '.github/workflows/ci.yml',
           job: 'backend-tests',
           fixtures: ['backend/test/typescript-bindings.test.js'],
+        },
+      },
+    ],
+  }],
+]);
+
+const controlFlowProfiles = new Map([
+  ['typescript', {
+    qualification: 'FIXTURE_QUALIFIED',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SINGLE_FILE',
+    limitations: [
+      'Structural branch summary and syntactic successor edges as of revision 30b39c59d1510bd77930596ca1dea1c6d52987d4',
+      'That successor evidence does not include syntactic finally propagation',
+      'Not reachability, data flow, or semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'Backend job only; not a QEMU guest run',
+      'JSX and .tsx are unsupported',
+    ],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-structural-control-flow',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        evidence: {
+          revision: typescriptControlFlowRevision,
+          runId: '48552900780',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-control-flow.test.js'],
+        },
+      },
+      {
+        id: 'typescript-6.0.3-syntactic-successors',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Recorded before syntactic finally propagation',
+          'Not a QEMU guest run',
+        ],
+        evidence: {
+          revision: typescriptControlFlowRevision,
+          runId: '48552900780',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-control-successors.test.js'],
         },
       },
     ],
@@ -294,6 +343,11 @@ export function catalogLanguageCapabilities() {
       assertClosed(bindings, `${language.id} bindings`);
       for (const profile of bindings.profiles) assertClosed(profile, profile.id);
     }
+    const controlFlow = controlFlowProfiles.get(language.id);
+    if (controlFlow) {
+      assertClosed(controlFlow, `${language.id} control flow`);
+      for (const profile of controlFlow.profiles) assertClosed(profile, profile.id);
+    }
     const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
     return {
       ...language,
@@ -303,6 +357,7 @@ export function catalogLanguageCapabilities() {
         executionProfiles: structuredClone(profiles),
         parsing: structuredClone(parsing),
         ...(bindings ? {intraFileBindings: structuredClone(bindings)} : {}),
+        ...(controlFlow ? {syntacticControlFlow: structuredClone(controlFlow)} : {}),
       },
     };
   });
