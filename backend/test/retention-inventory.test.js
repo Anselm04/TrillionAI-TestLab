@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import {chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {DatabaseSync} from 'node:sqlite';
+import {ApiResources} from '../src/api-resources.js';
+import {SubmissionAdmission} from '../src/submission-admission.js';
+import {HcieRunAdmission} from '../src/hcie-run-admission.js';
+import {inventoryAccountRetention} from '../src/retention-inventory.js';
+
+const sha = 'a'.repeat(64);
+const subjectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const otherSubject = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+async function layout(t) {
+  const root = await mkdtemp(join(tmpdir(), 'testlab-retention-'));
+  const workspaceRoot = join(root, 'workspace');
+  await mkdir(workspaceRoot);
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const stores = Object.fromEntries(['api', 'submissions', 'hcie'].map(name => [name, join(root, name + '.sqlite')]));
+  return {root, tenantId: 'tenant-a', subjectId, workspaceRoot, stores};
+}
+
+test('inactive snapshots report account-specific execution and retain shared, financial and tenant custody', async t => {
+  const f = await layout(t);
+  const api = new ApiResources(f.stores.api);
+  try {
+    api.configureExecutionCredits(true);
+    for (const tenant of ['tenant-a', 'tenant-b']) {
+      api.applyExecutionCreditEvent({id: tenant + '-plan', tenant, kind: 'ENTITLEMENT',
+        generation: 1, expires: Date.now() + 300000, spendLimit: 500000, simultaneous: 2});
+      api.applyExecutionCreditEvent({id: tenant + '-receipt', tenant, kind: 'CREDIT', units: 500000});
+      api.bind('run', tenant + '-report', tenant);
+    }
+    for (const [jobId, tenant, userId] of [
+      ['target-job', 'tenant-a', subjectId], ['other-job', 'tenant-a', otherSubject],
+      ['foreign-job', 'tenant-b', subjectId]
+    ]) {
+      api.bindExecution({jobId, tenant, expiresAt: Date.now() + 60000, authority: {userId, aal2: true},
+        credit: {requestId: jobId, project: 'fixture', revision: sha}});
+    }
+    api.blockExecution('target-job', {unconfirmed: true});
+  } finally {
+    api.close();
+  }
+  const submissions = new SubmissionAdmission(f.stores.submissions);
+  const limits = {runs: 2, sourceBytes: 1000, tasks: 2, workers: 2, storageBytes: 10000};
+  const hcie = new HcieRunAdmission(f.stores.hcie, {tenant: limits, global: limits});
+  try {
+    const entries = [{path: 'fixture.js', type: 'file', bytes: 5, sha256: sha}];
+    for (const tenantId of ['tenant-a', 'tenant-b']) {
+      submissions.reserve({tenantId, entries});
+      hcie.reserve({runId: tenantId + '-analysis', tenantId, coordinatorPath: join(f.root, tenantId),
+        revisionSha256: sha, policySha256: sha, maxSourceBytes: 100, maxTasks: 1, maxActive: 1, maxStorageBytes: 1000});
+    }
+  } finally {
+    hcie.close();
+    submissions.close();
+  }
+  await Promise.all(Object.values(f.stores).map(path => chmod(path, 0o600)));
+  const observed = await inventoryAccountRetention(f);
+  assert.equal(observed.deletionAuthorized, false);
+  assert.deepEqual(observed.stores.api.subjectExecutions, [{state: 'NEEDS_RECONCILIATION', count: 1}]);
+  assert.deepEqual(observed.stores.api.tenantAssets, [{kind: 'execution', count: 2}, {kind: 'run', count: 1}]);
+  assert.equal(observed.stores.api.creditEvents, 2);
+  assert.deepEqual(observed.stores.submissions.states, [{state: 'RESERVED', count: 1, bytes: 5}]);
+  assert.equal(observed.stores.hcie.count, 1);
+  assert.equal(observed.stores.hcie.accountedStorageBytes, 1000);
+  assert.equal(observed.stores.api.storeSha256, createHash('sha256').update(await readFile(f.stores.api)).digest('hex'));
+  assert.doesNotMatch(JSON.stringify(observed), /foreign-job|other-job|tenant-b/);
+});
+
+test('live SQLite stores and symlinks are refused and omitted stores are disclosed', async t => {
+  const f = await layout(t);
+  const apiOnly = {...f, stores: {api: f.stores.api}};
+  const api = new ApiResources(f.stores.api);
+  try {
+    await chmod(f.stores.api, 0o600);
+    api.bind('run', 'fixture', 'tenant-a');
+    await assert.rejects(inventoryAccountRetention(apiOnly), /inactive restored SQLite copy/);
+  } finally {
+    api.close();
+  }
+  const observed = await inventoryAccountRetention(apiOnly);
+  assert.equal(observed.stores.submissions.status, 'NOT_INCLUDED');
+  assert.equal(observed.stores.hcie.status, 'NOT_INCLUDED');
+  const link = join(f.root, 'alias.sqlite');
+  await symlink(f.stores.api, link);
+  await assert.rejects(inventoryAccountRetention({...f, stores: {api: link}}), /Private database file/);
+  await assert.rejects(inventoryAccountRetention({...apiOnly, tenantId: 'tenant-a OR 1=1'}), /Authorized subject/);
+  const configPath = join(f.root, 'config.json');
+  await writeFile(configPath, JSON.stringify(apiOnly), {mode: 0o600});
+  const cli = fileURLToPath(new URL('../../scripts/testlab-retention.mjs', import.meta.url));
+  const outcome = spawnSync(process.execPath, [cli, configPath], {encoding: 'utf8', timeout: 10000});
+  assert.equal(outcome.status, 0, outcome.stderr);
+  assert.deepEqual(JSON.parse(outcome.stdout), observed);
+});
+
+test('legacy custody is visible while missing subject and credit records stay unknown', async t => {
+  const f = await layout(t);
+  const old = new DatabaseSync(f.stores.api);
+  try {
+    old.exec('CREATE TABLE api_ownership(kind TEXT,id TEXT,tenant TEXT)');
+    old.prepare('INSERT INTO api_ownership VALUES(?,?,?)').run('run', 'legacy-run', f.tenantId);
+  } finally {
+    old.close();
+  }
+  await chmod(f.stores.api, 0o600);
+  const observed = await inventoryAccountRetention({...f, stores: {api: f.stores.api}});
+  assert.deepEqual(observed.stores.api.tenantAssets, [{kind: 'run', count: 1}]);
+  assert.equal(observed.stores.api.subjectExecutions, null);
+  assert.equal(observed.stores.api.creditEvents, null);
+});

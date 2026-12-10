@@ -29,6 +29,12 @@ node scripts/testlab-formal-evidence.mjs verify /absolute/private/verifier.json 
 
 Use distinct operator accounts and state directories for collection and review. Both journals reuse the existing bounded, durable review receipt. An exact completed request returns its original result after restart. A replaced or interrupted request requires investigation. The reviewer signs a positive attestation only after reproducing the recorded definitive outcome. Incomplete observations retain their signed status with a no-verdict review.
 
+## Testkube orchestration
+
+Register `createFormalTestkubeProfile` in a durable execution journal with a pinned model, solver digest, tenant, workload fixture and worker/reviewer public keys. Reuse the [Testkube supervisor](INTERNAL_ENGINE_WRAPAROUND.md) for external workload identity and cleanup. The workload collector must bind the observed trusted artifact to the SHA-256 of the compact JSON formal bundle. The independent workload witness confirms the engine identity and artifact. The formal reviewer separately reproduces the mathematical outcome.
+
+The journal records the precise `formalStatus`. A reproducible counterexample produces a failed property verdict even when the evidence collection process exits successfully. A bounded pass retains its bound. An incomplete run cannot publish a definitive verdict. Its signed worker and reviewer receipts remain available through the operator CLI.
+
 | Result | Interpretation |
 |---|---|
 | `PROVEN_WITHIN_STATED_ASSUMPTIONS` | Independent enumeration reached closure of all reachable states and the Z3 bounded query agreed. |
@@ -45,4 +51,4 @@ Property-based testing has its own empirical result contract. The formal CLI iss
 
 The adapter accepts up to eight Boolean variables, eight actions, eight steps, 384 expression nodes and 64 KiB of generated solver input. The unprivileged child has fixed memory, CPU, output and wall time bounds. It opens the solver library it hashes and spawns without a shell. The caller supplies registered data and the adapter generates all SMT-LIB. Customer-supplied SMT-LIB and executable proof inputs are outside the current adapter.
 
-Next, connect the signed model evidence to durable Testkube dispatch and HCIE dependency-based invalidation. Add implementation-linked model fixtures, independent host containment and key custody qualification. Concurrency properties beyond finite interleavings, broader input types and ecosystem-wide formal verification remain open.
+Next, connect the registered Testkube formal profile to the protected deployment topology and HCIE dependency-based invalidation. Add implementation-linked model fixtures and qualify independent host containment and key custody. Concurrency properties beyond finite interleavings, broader input types and ecosystem-wide formal verification remain open.
