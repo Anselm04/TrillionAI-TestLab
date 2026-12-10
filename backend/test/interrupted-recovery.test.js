@@ -22,7 +22,7 @@ async function layout(t) {
   const workspaceRoot = join(root, 'workspace');
   await mkdir(workspaceRoot, {mode: 0o700});
   t.after(() => rm(root, {recursive: true, force: true}));
-  const replayJournal = await openRecoveryReplayJournal(join(root, 'replay.sqlite'));
+  const replayJournal = await openRecoveryReplayJournal(join(root, 'replay.sqlite'), {workspaceRoot});
   t.after(() => replayJournal.close());
   return {root, workspaceRoot, tenantId: 'tenant-a', apiPath: join(root, 'api.sqlite'), ledgerPath: join(root, 'ledger.sqlite'), replayJournal};
 }

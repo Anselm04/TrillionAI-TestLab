@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import {generateKeyPairSync, sign} from 'node:crypto';
-import {chmod, copyFile, mkdir, mkdtemp, readdir, rename, rm, symlink, truncate, writeFile} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {generateKeyPairSync, randomUUID, sign} from 'node:crypto';
+import {chmod, copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, truncate, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
+import {promisify} from 'node:util';
 import {ApiResources} from '../src/api-resources.js';
 import {EvidenceLedger} from '../src/evidence-ledger.js';
 import {
@@ -15,6 +18,7 @@ const manifestSha256 = 'a'.repeat(64);
 const reviewSha256 = 'b'.repeat(64);
 const sourceRevision = 'c'.repeat(64);
 const subjectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const runNode = promisify(execFile);
 
 async function fixture(t, {unconfirmed = true, runId = 'interrupted-run'} = {}) {
   const root = await mkdtemp(join(tmpdir(), 'testlab-recovery-security-'));
@@ -47,7 +51,7 @@ async function fixture(t, {unconfirmed = true, runId = 'interrupted-run'} = {}) 
   }
   await chmod(apiPath, 0o600);
   await chmod(ledgerPath, 0o600);
-  const replayJournal = await openRecoveryReplayJournal(join(root, 'replay.sqlite'));
+  const replayJournal = await openRecoveryReplayJournal(join(root, 'replay.sqlite'), {workspaceRoot});
   t.after(() => replayJournal.close());
   const closed = new EvidenceLedger(ledgerPath, {privateKey: ledgerKeys.privateKey});
   const checkpoint = closed.checkpoint();
@@ -196,7 +200,9 @@ test('duplicate, concurrent, traversal, symlink, partial, budget and released-ho
   }), /changed during inspection/);
   await rename(request.apiDatabase + '.moved', request.apiDatabase);
   await chmod(request.apiDatabase, 0o600);
-  await assert.rejects(qualifyInterruptedRecovery({...request, ledgerDatabase: join(root, 'missing.sqlite')}), /Partial restoration is refused/);
+  const partial = await fixture(t, {runId: 'partial-run'});
+  await rm(partial.request.ledgerDatabase);
+  await assert.rejects(qualifyInterruptedRecovery(partial.request), /Partial restoration is refused/);
   await truncate(request.ledgerDatabase, 32);
   await assert.rejects(qualifyInterruptedRecovery(request), /could not be read/);
   const leftovers = await readdir(root);
@@ -207,23 +213,122 @@ test('duplicate, concurrent, traversal, symlink, partial, budget and released-ho
   await assert.rejects(qualifyInterruptedRecovery(released.request), /hold was released or is uncertain/);
 });
 
-test('a replay journal survives reopen and a protected trust file rejects revoked or private keys', async t => {
-  const {request, root, policyKeys} = await fixture(t);
+test('reopening the replay journal preserves exact snapshot bindings and simulated custody fails closed on recreation', async t => {
+  const {request, root, custodyKeys} = await fixture(t);
+  const {workspaceRoot} = request;
   await assert.rejects(qualifyInterruptedRecovery({...request, replayJournal: {lookup() { return null; }, remember() {}}}), /Durable recovery replay journal required/);
-  await assert.rejects(openRecoveryReplayJournal('relative.sqlite'), /Absolute recovery replay journal required/);
+  await assert.rejects(qualifyInterruptedRecovery({...request, workspaceRoot: root}), /Durable recovery replay journal required/);
   const first = await qualifyInterruptedRecovery(request);
   assert.equal(first.replay, 'DURABLE_LOCAL_JOURNAL');
   assert.equal(first.deletionAuthorized, false);
   request.replayJournal.close();
-  const reopened = await openRecoveryReplayJournal(join(root, 'replay.sqlite'));
+  const reopened = await openRecoveryReplayJournal(join(root, 'replay.sqlite'), {workspaceRoot});
   t.after(() => reopened.close());
-  const again = await qualifyInterruptedRecovery({...request, replayJournal: reopened});
-  assert.equal(again.heldUnits, first.heldUnits);
+  const reread = {...request, replayJournal: reopened};
+  const again = await qualifyInterruptedRecovery(reread);
+  assert.deepEqual(again, first);
   const apiCopy = join(root, 'substituted-api.sqlite');
   await copyFile(request.apiDatabase, apiCopy);
   await chmod(apiCopy, 0o600);
-  await assert.rejects(qualifyInterruptedRecovery({...request, replayJournal: reopened, apiDatabase: apiCopy}), /Duplicate restoration is refused/);
+  await assert.rejects(qualifyInterruptedRecovery({...reread, apiDatabase: apiCopy}), /Duplicate restoration is refused/);
 
+  const ledgerCopy = join(root, 'substituted-ledger.sqlite');
+  await copyFile(request.ledgerDatabase, ledgerCopy);
+  await chmod(ledgerCopy, 0o600);
+  await assert.rejects(qualifyInterruptedRecovery({...reread, ledgerDatabase: ledgerCopy}), /Duplicate restoration is refused/);
+  const changedSnapshot = new DatabaseSync(apiCopy);
+  try {
+    changedSnapshot.exec('PRAGMA user_version=42');
+  } finally {
+    changedSnapshot.close();
+  }
+  await rename(apiCopy, request.apiDatabase);
+  await assert.rejects(qualifyInterruptedRecovery(reread), /Duplicate restoration is refused/);
+  await assert.rejects(qualifyInterruptedRecovery({
+    ...reread, custody: createSimulatedCheckpointCustody({privateKey: custodyKeys.privateKey})
+  }), /Missing simulated custody receipt/);
+});
+
+test('the replay journal refuses insecure paths and preserves existing files', async t => {
+  const {root, request} = await fixture(t);
+  const options = {workspaceRoot: request.workspaceRoot};
+  const parent = join(root, 'public-directory');
+  await mkdir(parent);
+  await chmod(parent, 0o755);
+  await assert.rejects(openRecoveryReplayJournal(join(parent, 'replay.sqlite'), options), /Private owner directory required/);
+  await assert.rejects(openRecoveryReplayJournal('relative.sqlite', options), /Absolute recovery replay journal required/);
+  await assert.rejects(openRecoveryReplayJournal(`${parent}/../replay.sqlite`, options), /path is not canonical/);
+  await assert.rejects(openRecoveryReplayJournal(join(request.workspaceRoot, 'replay.sqlite'), options), /Database must be outside submitted sources/);
+
+  const foreignPath = join(root, 'foreign.sqlite');
+  await writeFile(foreignPath, 'dummy');
+  await chmod(foreignPath, 0o644);
+  await assert.rejects(openRecoveryReplayJournal(foreignPath, options), /Private database file required/);
+  assert.equal((await lstat(foreignPath)).mode & 0o777, 0o644);
+  const symlinkPath = join(root, 'alias.sqlite');
+  await symlink(foreignPath, symlinkPath);
+  await assert.rejects(openRecoveryReplayJournal(symlinkPath, options), /Private database file required/);
+  await assert.rejects(openRecoveryReplayJournal(join(root, 'replay.sqlite'), {workspaceRoot: symlinkPath}), /Canonical workspace root required/);
+  const hardlinkPath = join(root, 'hardlink.sqlite');
+  await chmod(foreignPath, 0o600);
+  await link(foreignPath, hardlinkPath);
+  await assert.rejects(openRecoveryReplayJournal(hardlinkPath, options), /Private database file required/);
+  assert.equal(await readFile(foreignPath, 'utf8'), 'dummy');
+
+  const alternativePath = join(root, 'alternative.sqlite');
+  const unsafeSidecar = alternativePath + '-journal';
+  await symlink(foreignPath, unsafeSidecar);
+  await assert.rejects(openRecoveryReplayJournal(alternativePath, options), /Private recovery replay journal file required/);
+  await assert.rejects(lstat(alternativePath), {code: 'ENOENT'});
+  await rm(unsafeSidecar);
+  const otherDatabase = new DatabaseSync(alternativePath);
+  otherDatabase.exec('CREATE TABLE unrelated(value INTEGER); INSERT INTO unrelated VALUES (1)');
+  otherDatabase.close();
+  await chmod(alternativePath, 0o600);
+  const before = await readFile(alternativePath);
+  await assert.rejects(openRecoveryReplayJournal(alternativePath, options), /Dedicated recovery replay database required/);
+  assert.deepEqual(await readFile(alternativePath), before);
+
+  const journalPath = join(root, 'replay.sqlite');
+  assert.equal((await lstat(journalPath)).mode & 0o777, 0o600);
+  await rename(journalPath, join(root, 'retired-journal.sqlite'));
+  await writeFile(journalPath, '', {mode: 0o600});
+  await assert.rejects(qualifyInterruptedRecovery(request), /Protected recovery replay journal changed/);
+});
+
+test('independent processes persist one binding for a receipt and refuse a conflicting binding', async t => {
+  const {root, request} = await fixture(t);
+  const path = join(root, 'concurrent.sqlite');
+  const receiptId = randomUUID();
+  const run = async snapshotSha256 => {
+    const {stdout} = await runNode(process.execPath, ['--input-type=module', '--eval', `
+      import {openRecoveryReplayJournal} from ${JSON.stringify(new URL('../src/interrupted-recovery.js', import.meta.url).href)};
+      const [path, workspaceRoot, receiptId, apiDatabase, ledgerDatabase, snapshotSha256] = process.argv.slice(1);
+      const journal = await openRecoveryReplayJournal(path, {workspaceRoot});
+      try {
+        const inserted = journal.remember({receiptId, tenantId: 'tenant-a', runId: 'run-a', apiDatabase, ledgerDatabase,
+          checkpointDigest: 'a'.repeat(64), snapshotSha256, recorded: Date.now()});
+        console.log(inserted ? 'recorded' : 'reopened');
+      } catch (error) {
+        if (error.message !== 'Duplicate restoration is refused') throw error;
+        console.log('conflict');
+      } finally {
+        journal.close();
+      }
+    `, path, request.workspaceRoot, receiptId, request.apiDatabase, request.ledgerDatabase, snapshotSha256], {timeout: 15_000});
+    return stdout.trim();
+  };
+  const first = 'b'.repeat(64);
+  const second = 'c'.repeat(64);
+  const results = await Promise.all([run(first), run(second)]);
+  assert.deepEqual([...results].sort(), ['conflict', 'recorded']);
+  const winner = results[0] === 'recorded' ? first : second;
+  assert.equal(await run(winner), 'reopened');
+  assert.equal(await run(winner === first ? second : first), 'conflict');
+});
+
+test('a protected retention trust file rejects revoked or private keys', async t => {
+  const {request, root, policyKeys} = await fixture(t);
   const revokedKeys = generateKeyPairSync('ed25519');
   const trustPath = join(root, 'retention-trust.json');
   const authority = (key, status) => ({
@@ -234,12 +339,12 @@ test('a replay journal survives reopen and a protected trust file rejects revoke
     authorities: [authority(policyKeys.publicKey, 'ACTIVE'), authority(revokedKeys.publicKey, 'REVOKED')]
   }), {mode: 0o600});
   const loaded = await loadRetentionTrust(trustPath);
-  const trusted = await qualifyInterruptedRecovery({...request, replayJournal: reopened, retentionTrust: loaded});
+  const trusted = await qualifyInterruptedRecovery({...request, retentionTrust: loaded});
   assert.equal(trusted.retention.authorityKeyId, retentionKeyId(policyKeys.publicKey));
   const revokedBody = {...request.retentionPolicy.body, authorityKeyId: retentionKeyId(revokedKeys.privateKey)};
   const revokedPolicy = signRetentionPolicy(revokedBody, revokedKeys.privateKey);
   await assert.rejects(qualifyInterruptedRecovery({
-    ...request, replayJournal: reopened, retentionTrust: loaded, retentionPolicy: revokedPolicy
+    ...request, retentionTrust: loaded, retentionPolicy: revokedPolicy
   }), /Revoked retention authority/);
   const link = join(root, 'trust-link.json');
   await symlink(trustPath, link);

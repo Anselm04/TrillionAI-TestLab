@@ -1,6 +1,6 @@
 import {createHash, createPublicKey, randomUUID, sign, verify} from 'node:crypto';
-import {constants} from 'node:fs';
-import {chmod, lstat, open, rm} from 'node:fs/promises';
+import {constants, lstatSync} from 'node:fs';
+import {lstat, open, realpath, rm} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {dirname, isAbsolute, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -16,9 +16,11 @@ const permittedActions = ['RETAIN_EVIDENCE', 'RETAIN_FINANCIAL'];
 const policyFields = ['algorithm', 'authorityKeyId', 'deletionAuthorized', 'evidenceRecords', 'financialRecords', 'minimumRetentionDays', 'notAfter', 'notBefore', 'permittedActions', 'schemaVersion', 'tenantId'];
 const trustBrand = Symbol('testlab.retentionTrust');
 const custodyBrand = Symbol('testlab.simulatedCustody');
-const replayBrand = Symbol('testlab.recoveryReplay');
+const replayJournals = new WeakMap();
 const inflight = new Set();
 const receiptPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const recoveryReplayApplicationId = 0x544c524a;
+const recoveryReplaySidecars = ['-journal', '-wal', '-shm'];
 
 const digest = value => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex');
 
@@ -108,26 +110,58 @@ export async function loadRetentionTrust(path) {
   }));
 }
 
-export async function openRecoveryReplayJournal(path) {
+export async function openRecoveryReplayJournal(path, {workspaceRoot} = {}) {
   if (typeof path !== 'string' || !isAbsolute(path)) throw Error('Absolute recovery replay journal required');
+  canonicalRecoveryPath(path);
+  if (typeof workspaceRoot !== 'string' || !isAbsolute(workspaceRoot) || await realpath(workspaceRoot) !== workspaceRoot) {
+    throw Error('Canonical workspace root required for recovery replay journal');
+  }
+  await requireProtectedDatabase(path, workspaceRoot);
+  const fileStat = candidate => {
+    const stat = lstatSync(candidate, {bigint: true});
+    if (!stat.isFile() || stat.nlink !== 1n || (stat.mode & 0o077n) !== 0n || Number(stat.uid) !== process.getuid?.()) {
+      throw Error('Private recovery replay journal file required');
+    }
+    return stat;
+  };
+  const checkSidecars = () => {
+    for (const suffix of recoveryReplaySidecars) {
+      try {
+        fileStat(path + suffix);
+        if (suffix !== '-journal') throw Error('Recovery replay journal must use rollback journaling');
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+  };
+  checkSidecars();
+  try {
+    const created = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    await created.close();
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  const file = fileStat(path);
+  const parent = dirname(path);
+  const directory = lstatSync(parent, {bigint: true});
+  const checkStorage = () => {
+    const current = fileStat(path);
+    const currentDirectory = lstatSync(parent, {bigint: true});
+    if (current.dev !== file.dev || current.ino !== file.ino ||
+        !currentDirectory.isDirectory() || Number(currentDirectory.uid) !== process.getuid?.() || (currentDirectory.mode & 0o077n) !== 0n ||
+        currentDirectory.dev !== directory.dev || currentDirectory.ino !== directory.ino) {
+      throw Error('Protected recovery replay journal changed');
+    }
+    checkSidecars();
+  };
+  checkStorage();
   const database = new DatabaseSync(path);
-  await chmod(path, 0o600);
-  database.exec(`
-    CREATE TABLE IF NOT EXISTS recovery_replay(
-      receipt_id TEXT PRIMARY KEY,
-      tenant_id TEXT NOT NULL,
-      run_id TEXT NOT NULL,
-      api_database TEXT NOT NULL,
-      checkpoint_digest TEXT NOT NULL,
-      recorded INTEGER NOT NULL
-    );
-  `);
-  const read = database.prepare('SELECT tenant_id, run_id, api_database, checkpoint_digest FROM recovery_replay WHERE receipt_id=?');
-  const insert = database.prepare('INSERT INTO recovery_replay(receipt_id, tenant_id, run_id, api_database, checkpoint_digest, recorded) VALUES (?,?,?,?,?,?)');
   const transaction = operation => {
+    checkStorage();
     database.exec('BEGIN IMMEDIATE');
     try {
       const value = operation();
+      checkStorage();
       database.exec('COMMIT');
       return value;
     } catch (error) {
@@ -135,30 +169,78 @@ export async function openRecoveryReplayJournal(path) {
       throw error;
     }
   };
+  let read;
+  let insert;
+  try {
+    database.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=EXTRA; PRAGMA trusted_schema=OFF;');
+    if (database.prepare('PRAGMA journal_mode').get().journal_mode !== 'delete') {
+      throw Error('Recovery replay journal must use rollback journaling');
+    }
+    transaction(() => {
+      const {application_id: applicationId} = database.prepare('PRAGMA application_id').get();
+      const {user_version: version} = database.prepare('PRAGMA user_version').get();
+      if (applicationId === recoveryReplayApplicationId && version === 1) return;
+      if (applicationId !== 0 || version !== 0 || database.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) {
+        throw Error('Dedicated recovery replay database required');
+      }
+      database.exec(`
+        PRAGMA application_id=${recoveryReplayApplicationId};
+        PRAGMA user_version=1;
+        CREATE TABLE recovery_replay(
+          receipt_id TEXT PRIMARY KEY NOT NULL,
+          tenant_id TEXT NOT NULL,
+          run_id TEXT NOT NULL,
+          api_database TEXT NOT NULL,
+          ledger_database TEXT NOT NULL,
+          checkpoint_digest TEXT NOT NULL,
+          snapshot_sha256 TEXT NOT NULL,
+          recorded INTEGER NOT NULL
+        ) STRICT;
+      `);
+    });
+    const directoryHandle = await open(parent, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    try {
+      await directoryHandle.sync();
+    } finally {
+      await directoryHandle.close();
+    }
+    checkStorage();
+    read = database.prepare(`
+      SELECT tenant_id AS tenantId, run_id AS runId, api_database AS apiDatabase, ledger_database AS ledgerDatabase,
+        checkpoint_digest AS checkpointDigest, snapshot_sha256 AS snapshotSha256
+      FROM recovery_replay WHERE receipt_id=?
+    `);
+    insert = database.prepare('INSERT INTO recovery_replay VALUES (?,?,?,?,?,?,?,?)');
+  } catch (error) {
+    database.close();
+    throw error;
+  }
   let closed = false;
   const journal = {
     lookup(receiptId) {
       if (closed) throw Error('Durable recovery replay journal required');
       if (typeof receiptId !== 'string' || !receiptPattern.test(receiptId)) throw Error('Invalid recovery replay binding');
-      const row = read.get(receiptId);
-      return row ? {tenantId: row.tenant_id, runId: row.run_id, apiDatabase: row.api_database, checkpointDigest: row.checkpoint_digest} : null;
+      checkStorage();
+      return read.get(receiptId) ?? null;
     },
-    remember({receiptId, tenantId, runId, apiDatabase, checkpointDigest, recorded}) {
+    remember({receiptId, tenantId, runId, apiDatabase, ledgerDatabase, checkpointDigest, snapshotSha256, recorded}) {
       if (closed) throw Error('Durable recovery replay journal required');
       if (typeof receiptId !== 'string' || !receiptPattern.test(receiptId) || typeof tenantId !== 'string' || !tenantPattern.test(tenantId) ||
           typeof runId !== 'string' || !runPattern.test(runId) || typeof apiDatabase !== 'string' || !isAbsolute(apiDatabase) ||
-          typeof checkpointDigest !== 'string' || !shaPattern.test(checkpointDigest) || !Number.isSafeInteger(recorded) || recorded < 0) {
+          typeof ledgerDatabase !== 'string' || !isAbsolute(ledgerDatabase) || typeof checkpointDigest !== 'string' ||
+          !shaPattern.test(checkpointDigest) || typeof snapshotSha256 !== 'string' || !shaPattern.test(snapshotSha256) ||
+          !Number.isSafeInteger(recorded) || recorded < 0) {
         throw Error('Invalid recovery replay binding');
       }
       return transaction(() => {
         const prior = read.get(receiptId);
         if (prior) {
-          if (prior.tenant_id !== tenantId || prior.run_id !== runId || prior.api_database !== apiDatabase || prior.checkpoint_digest !== checkpointDigest) {
+          if (!sameReplayScope(prior, {tenantId, runId, apiDatabase, ledgerDatabase, checkpointDigest}) || prior.snapshotSha256 !== snapshotSha256) {
             throw Error('Duplicate restoration is refused');
           }
           return false;
         }
-        insert.run(receiptId, tenantId, runId, apiDatabase, checkpointDigest, recorded);
+        insert.run(receiptId, tenantId, runId, apiDatabase, ledgerDatabase, checkpointDigest, snapshotSha256, recorded);
         return true;
       });
     },
@@ -168,12 +250,17 @@ export async function openRecoveryReplayJournal(path) {
       database.close();
     }
   };
-  Object.defineProperty(journal, replayBrand, {value: true});
-  return journal;
+  replayJournals.set(journal, workspaceRoot);
+  return Object.freeze(journal);
 }
 
-function requireReplay(journal) {
-  if (!journal || journal[replayBrand] !== true) throw Error('Durable recovery replay journal required');
+function sameReplayScope(prior, {tenantId, runId, apiDatabase, ledgerDatabase, checkpointDigest}) {
+  return prior.tenantId === tenantId && prior.runId === runId && prior.apiDatabase === apiDatabase &&
+    prior.ledgerDatabase === ledgerDatabase && prior.checkpointDigest === checkpointDigest;
+}
+
+function requireReplay(journal, workspaceRoot) {
+  if (!replayJournals.has(journal) || replayJournals.get(journal) !== workspaceRoot) throw Error('Durable recovery replay journal required');
   return journal;
 }
 
@@ -328,7 +415,7 @@ export async function readInactiveDatabase(path, workspaceRoot, read, {maxStoreB
     }
     try {
       database.exec('PRAGMA query_only=ON');
-      return read(database);
+      return read(database, createHash('sha256').update(bytes).digest('hex'));
     } catch (error) {
       if (/^(Interrupted |Evidence |Use an inactive|Partial )/.test(error?.message ?? '')) throw error;
       throw Error('Interrupted recovery store could not be read');
@@ -399,7 +486,7 @@ export async function qualifyInterruptedRecovery({
 } = {}) {
   const registry = requireTrust(retentionTrust);
   const provider = requireCustody(custody);
-  const journal = requireReplay(replayJournal);
+  const journal = requireReplay(replayJournal, workspaceRoot);
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId) || typeof runId !== 'string' || !runPattern.test(runId) ||
       typeof manifestSha256 !== 'string' || !shaPattern.test(manifestSha256) || typeof reviewSha256 !== 'string' || !shaPattern.test(reviewSha256) ||
       !checkpoint || typeof checkpoint !== 'object' || Array.isArray(checkpoint) || !Number.isSafeInteger(now)) {
@@ -421,18 +508,21 @@ export async function qualifyInterruptedRecovery({
         trusted.retentionPolicyId !== digest(retentionPolicy.body) || trusted.checkpointDigest !== checkpointDigest) {
       throw Error('Custody receipt does not match the interrupted execution');
     }
+    const replayScope = {tenantId, runId, apiDatabase, ledgerDatabase, checkpointDigest};
     const prior = journal.lookup(trusted.receiptId);
-    if (prior && (prior.tenantId !== tenantId || prior.runId !== runId || prior.apiDatabase !== apiDatabase || prior.checkpointDigest !== checkpointDigest)) {
+    if (prior && !sameReplayScope(prior, replayScope)) {
       throw Error('Duplicate restoration is refused');
     }
-    const usage = await readInactiveDatabase(apiDatabase, workspaceRoot, database => hold(database, tenantId, runId), {maxStoreBytes: limit});
+    const {usage, apiSha256} = await readInactiveDatabase(apiDatabase, workspaceRoot,
+      (database, apiSha256) => ({usage: hold(database, tenantId, runId), apiSha256}), {maxStoreBytes: limit});
     if (!usage || usage.executionState !== 'NEEDS_RECONCILIATION' || usage.creditState !== 'RECONCILIATION' ||
         !Number.isSafeInteger(usage.reserved) || usage.reserved < 1 || usage.reserved > maximumGuestMilliseconds ||
         usage.consumed !== 0 || usage.refunded !== 0 || !Number.isSafeInteger(usage.held) || usage.held < usage.reserved ||
         usage.sourceRevision !== trusted.sourceRevision) {
       throw Error('Interrupted execution hold was released or is uncertain');
     }
-    const records = await readInactiveDatabase(ledgerDatabase, workspaceRoot, ledgerRecords, {maxStoreBytes: limit});
+    const {records, ledgerSha256} = await readInactiveDatabase(ledgerDatabase, workspaceRoot,
+      (database, ledgerSha256) => ({records: ledgerRecords(database), ledgerSha256}), {maxStoreBytes: limit});
     const covered = records.find(item => item.body.runId === runId);
     const verified = verifyEvidenceLedger({records, publicKey: ledgerPublicKey, checkpoint});
     if (!covered || !verified.valid || !verified.checkpointVerified || covered.body.seq > checkpoint.body?.count ||
@@ -442,7 +532,8 @@ export async function qualifyInterruptedRecovery({
     if (covered.body.manifestSha256 !== manifestSha256 || covered.body.reviewSha256 !== reviewSha256) {
       throw Error('Evidence digest does not match the retained ledger record');
     }
-    journal.remember({receiptId: trusted.receiptId, tenantId, runId, apiDatabase, checkpointDigest, recorded: now});
+    const snapshotSha256 = digest({apiSha256, ledgerSha256});
+    journal.remember({receiptId: trusted.receiptId, ...replayScope, snapshotSha256, recorded: now});
     return {
       schemaVersion: 1,
       mode: 'INACTIVE_INTERRUPTED_RECOVERY',
@@ -450,6 +541,7 @@ export async function qualifyInterruptedRecovery({
       deletionAuthorized: false,
       custody: 'SIMULATED_LOCAL_NOT_EXTERNAL',
       replay: 'DURABLE_LOCAL_JOURNAL',
+      snapshotSha256,
       tenantId,
       runId,
       sourceRevision: usage.sourceRevision,
