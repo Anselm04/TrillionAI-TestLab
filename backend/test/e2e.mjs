@@ -45,7 +45,8 @@ try {
   assert.equal(languageCatalog.languages.find(language=>language.id==='typescript').coverage.qualification,'UNSUPPORTED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='typescript').coverage.parsing.qualification,'UNSUPPORTED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
-  assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'UNSUPPORTED');
+  assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'FIXTURE_QUALIFIED');
+  assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.profiles[0].id,'javascript-bounded-declaration-scan');
   const python=languageCatalog.languages.find(language=>language.id==='python');
   assert.equal(python.coverage.qualification,'PARTIAL');
   assert.deepEqual(python.coverage.executionProfiles,[]);

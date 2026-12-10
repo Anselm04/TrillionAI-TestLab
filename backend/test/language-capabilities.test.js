@@ -28,8 +28,13 @@ test('language execution coverage is separate from source identification and run
       assert.deepEqual(coverage.executionProfiles.map(profile => profile.id), [
         'node.builtin-test', 'qemu-node',
       ]);
-      assert.equal(coverage.parsing.qualification, 'UNSUPPORTED');
-      assert.deepEqual(coverage.parsing.profiles, []);
+      assert.equal(coverage.parsing.qualification, 'FIXTURE_QUALIFIED');
+      assert.deepEqual(coverage.parsing.capabilities, ['DECLARATIONS', 'IMPORTS']);
+      assert.deepEqual(coverage.parsing.profiles.map(profile => profile.id), [
+        'javascript-bounded-declaration-scan',
+      ]);
+      assert.equal(coverage.parsing.profiles[0].evidence.runId, '48533085600');
+      assert.ok(coverage.parsing.limitations.some(limit => /not an ECMAScript grammar/i.test(limit)));
     } else if (id === 'python') {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.deepEqual(coverage.executionProfiles, []);
