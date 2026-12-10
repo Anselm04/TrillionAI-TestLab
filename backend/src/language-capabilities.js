@@ -62,6 +62,7 @@ const typescriptReexportRevision = '75d41f5cbcafac24db7930d799513cbea644dd53';
 const typescriptLiteralRevision = 'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23';
 const typescriptSubmittedAnalysisRevision = '18a2d4c35747a3b36687ed8bcb086dd78d6bcbe1';
 const typescriptArgumentRevision = 'e96030e2732695ce8324de353c42e51aa5eb9102';
+const typescriptReturnRevision = '46378c940f24210bf3042a252524b67ac32c0014';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const bindingProfiles = new Map([
@@ -543,20 +544,37 @@ const submittedArgumentProfiles = new Map([
 
 const submittedReturnProfiles = new Map([
   ['typescript', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SUBMITTED_SET',
     limitations: [
       'A resolved direct call can record a parameter return or identical literal returns',
       'Local identifiers, calls in return position, and differing returns are not modeled',
       'Reachability stays NOT_DECIDED',
-      'Not fixture-qualified',
-      'Backend implementation only; not a QEMU guest run',
+      'Backend job only; not a QEMU guest run',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'JSX and .tsx are unsupported',
     ],
-    profiles: [],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-submitted-return-classification',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Not a QEMU guest run and not catalog semantic analysis',
+          'Reachability stays NOT_DECIDED',
+        ],
+        evidence: {
+          revision: typescriptReturnRevision,
+          runId: '48674906952',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-submitted-returns.test.js'],
+        },
+      },
+    ],
   }],
 ]);
 

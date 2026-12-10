@@ -127,11 +127,12 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.submittedArguments.profiles[0].evidence.runId, '48672555612');
       assert.equal(coverage.submittedArguments.profiles[0].evidence.revision, 'e96030e2732695ce8324de353c42e51aa5eb9102');
       assert.ok(coverage.submittedArguments.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
-      assert.equal(coverage.submittedReturns.qualification, 'PARTIAL');
+      assert.equal(coverage.submittedReturns.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.submittedReturns.runStatus, 'NOT_EXECUTED');
-      assert.deepEqual(coverage.submittedReturns.profiles, []);
+      assert.equal(coverage.submittedReturns.profiles[0].id, 'typescript-6.0.3-submitted-return-classification');
+      assert.equal(coverage.submittedReturns.profiles[0].evidence.runId, '48674906952');
+      assert.equal(coverage.submittedReturns.profiles[0].evidence.revision, '46378c940f24210bf3042a252524b67ac32c0014');
       assert.ok(coverage.submittedReturns.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
-      assert.ok(coverage.submittedReturns.limitations.some(limit => /not fixture-qualified/i.test(limit)));
       assert.ok(coverage.submittedReturns.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
       for (const group of ['submittedSymbols', 'submittedCalls', 'submittedProgram']) {
         assert.equal(coverage[group].qualification, 'FIXTURE_QUALIFIED', group);
@@ -286,6 +287,16 @@ test('qualified profile declarations have traceable fixtures and isolated respon
     assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
     assert.equal(profile.evidence.runId, '48672555612');
     assert.equal(profile.evidence.revision, 'e96030e2732695ce8324de353c42e51aa5eb9102');
+    for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+      await access(new URL(`../../${path}`, import.meta.url));
+    }
+  }
+  const returnProfiles = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'typescript').coverage.submittedReturns.profiles;
+  for (const profile of returnProfiles) {
+    assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+    assert.equal(profile.evidence.runId, '48674906952');
+    assert.equal(profile.evidence.revision, '46378c940f24210bf3042a252524b67ac32c0014');
     for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
       await access(new URL(`../../${path}`, import.meta.url));
     }
