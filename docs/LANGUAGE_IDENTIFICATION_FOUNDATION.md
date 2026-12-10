@@ -23,8 +23,8 @@ language has a qualified parser, compiler, test runner or semantic analyzer.
 
 Authenticated `GET /languages` also exposes a versioned `coverage` object for
 each recognized language. The execution registry records platform, toolchains,
-prerequisites, scope limits, and CI workflow and fixture paths for each declared
-profile. JavaScript has partial coverage through the Docker and QEMU Node.js 22
+prerequisites, scope limits, and the observed revision, CI run, workflow and
+fixture paths for each declared profile. JavaScript has partial coverage through the Docker and QEMU Node.js 22
 test profiles. Fixture qualification applies to those profiles in their
 documented CI environments. All other language execution entries and unlisted
 languages are `UNSUPPORTED`. Every entry starts `NOT_EXECUTED` for a customer

@@ -46,6 +46,8 @@ test('qualified profile declarations have traceable fixtures and isolated respon
     assert.ok(profile.toolchains.length);
     assert.ok(profile.prerequisites.length);
     assert.ok(profile.limitations.length);
+    assert.match(profile.evidence.revision, /^[0-9a-f]{40}$/);
+    assert.match(profile.evidence.runId, /^[0-9]+$/);
     assert.ok(profile.evidence.job);
     assert.ok(profile.evidence.fixtures.length);
     for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
