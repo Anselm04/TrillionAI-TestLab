@@ -10,48 +10,101 @@
       "requirement": "Automatic language, dialect, version and framework identification",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "Critical",
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 144,
+          "head": "124af5e658e677743c27a2a9ccc81b0c19a40dd2",
+          "finding": "Extension/shebang/magic identification; version/framework unresolved."
+        }
+      ]
     },
     {
       "id": "LANG-02",
       "requirement": "Grammar-aware source parsing",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "Critical",
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 146,
+          "head": "3efdbf0c90ecaf39d67ba5604c062a61ad6960f0",
+          "finding": "Reviewed AST boundary chunking, byte fallback and provenance; integration qualification needed."
+        },
+        {
+          "pr": 147,
+          "head": "bd747862fb29d8e42e61853d5fb5c9fd6aa44ae3",
+          "finding": "Pinned CPython AST worker, ranges and import evidence; broader semantics and language coverage outstanding."
+        },
+        {
+          "pr": 148,
+          "head": "4909a089c0b7a5f0a0a24b852bbc3cbdffa0f484",
+          "finding": "QEMU isolated CPython runner and guest qualification; broader host acceptance outstanding."
+        }
+      ]
     },
     {
       "id": "LANG-03",
       "requirement": "Abstract syntax trees with exact source ranges",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "Critical",
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 146,
+          "head": "3efdbf0c90ecaf39d67ba5604c062a61ad6960f0",
+          "finding": "Reviewed AST boundary chunking, byte fallback and provenance; integration qualification needed."
+        },
+        {
+          "pr": 147,
+          "head": "bd747862fb29d8e42e61853d5fb5c9fd6aa44ae3",
+          "finding": "Pinned CPython AST worker, ranges and import evidence; broader semantics and language coverage outstanding."
+        },
+        {
+          "pr": 148,
+          "head": "4909a089c0b7a5f0a0a24b852bbc3cbdffa0f484",
+          "finding": "QEMU isolated CPython runner and guest qualification; broader host acceptance outstanding."
+        }
+      ]
     },
     {
       "id": "LANG-04",
       "requirement": "Native compiler and interpreter integration",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "Critical",
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 147,
+          "head": "bd747862fb29d8e42e61853d5fb5c9fd6aa44ae3",
+          "finding": "Pinned CPython AST worker, ranges and import evidence; broader semantics and language coverage outstanding."
+        },
+        {
+          "pr": 148,
+          "head": "4909a089c0b7a5f0a0a24b852bbc3cbdffa0f484",
+          "finding": "QEMU isolated CPython runner and guest qualification; broader host acceptance outstanding."
+        }
+      ]
     },
     {
       "id": "LANG-05",
@@ -70,12 +123,19 @@
       "requirement": "Functions, symbols, references and scope resolution",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "Critical",
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 145,
+          "head": "970a11ef2d345a789ed8674bdff1508a4dd086fd",
+          "finding": "Semantic evidence contract and validation, not semantic extraction."
+        }
+      ]
     },
     {
       "id": "LANG-07",
@@ -94,12 +154,24 @@
       "requirement": "Automatic dependency graph generation",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "Critical",
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 145,
+          "head": "970a11ef2d345a789ed8674bdff1508a4dd086fd",
+          "finding": "Semantic evidence contract and validation, not semantic extraction."
+        },
+        {
+          "pr": 147,
+          "head": "bd747862fb29d8e42e61853d5fb5c9fd6aa44ae3",
+          "finding": "Pinned CPython AST worker, ranges and import evidence; broader semantics and language coverage outstanding."
+        }
+      ]
     },
     {
       "id": "LANG-09",
@@ -250,24 +322,38 @@
       "requirement": "Structured semantic evidence and reporting",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "Critical",
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 145,
+          "head": "970a11ef2d345a789ed8674bdff1508a4dd086fd",
+          "finding": "Semantic evidence contract and validation, not semantic extraction."
+        }
+      ]
     },
     {
       "id": "LANG-22",
       "requirement": "Incremental semantic and proof invalidation",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "High",
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 146,
+          "head": "3efdbf0c90ecaf39d67ba5604c062a61ad6960f0",
+          "finding": "Reviewed AST boundary chunking, byte fallback and provenance; integration qualification needed."
+        }
+      ]
     },
     {
       "id": "LANG-23",
@@ -514,12 +600,19 @@
       "requirement": "Language adapter security and governance",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "Signed adapter manifests, pinned dependencies, limited permissions, isolation, independent qualification, revocation and rollback; reject unapproved adapters.",
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 148,
+          "head": "4909a089c0b7a5f0a0a24b852bbc3cbdffa0f484",
+          "finding": "QEMU isolated CPython runner and guest qualification; broader host acceptance outstanding."
+        }
+      ]
     },
     {
       "id": "LANG-44",
@@ -658,12 +751,19 @@
       "requirement": "Implement read-only Node.js API and Flutter reporting for property-level status, scope, assumptions, counterexamples, tool versions and evidence links. Separate model checking, implementation proof, bounded analysis and runtime test coverage. Never aggregate a partial result into universal correctness or certification.",
       "source": "docs/DEFERRED_FORMAL_VERIFICATION_ENGINE.md",
       "acceptance": null,
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 141,
+          "head": "6e71ac2b85a7e5b6ce981e7261ce40634344c276",
+          "finding": "Protected signed read-only reporting; simulated solver API fixture; catalog capped at 200; merge conflicts."
+        }
+      ]
     },
     {
       "id": "FV-06",
@@ -718,12 +818,19 @@
       "requirement": "private distributed worker topology",
       "source": "docs/DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md",
       "acceptance": null,
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 151,
+          "head": "59407bb19979ad0e955af1375d564bcd56e37c62",
+          "finding": "Documentation reconciliation only."
+        }
+      ]
     },
     {
       "id": "TL-HTTP-CONTRACT",
@@ -742,24 +849,43 @@
       "requirement": "physical storage and fleet reservations",
       "source": "docs/DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md",
       "acceptance": null,
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 150,
+          "head": "82747b96134e7e0f5a823d744009cd908698d8ab",
+          "finding": "Disposable ext4 loopback quota/remount workflow; actual fleet acceptance remains."
+        },
+        {
+          "pr": 151,
+          "head": "59407bb19979ad0e955af1375d564bcd56e37c62",
+          "finding": "Documentation reconciliation only."
+        }
+      ]
     },
     {
       "id": "TL-S3-DEP",
       "requirement": "production analyzer dependency evidence",
       "source": "docs/DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md",
       "acceptance": null,
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
-      "liveAcceptance": "UNREVIEWED"
+      "liveAcceptance": "UNREVIEWED",
+      "branchEvidence": [
+        {
+          "pr": 151,
+          "head": "59407bb19979ad0e955af1375d564bcd56e37c62",
+          "finding": "Documentation reconciliation only."
+        }
+      ]
     },
     {
       "id": "TL-PA-RUNTIME",
@@ -14133,7 +14259,7 @@
     ]
   },
   "cancellation": {
-    "status": "IMPLEMENTED_QUALIFICATION_PENDING",
+    "status": "IMPLEMENTED_CI_PASSED_SCOPE_LIMITED",
     "paths": [
       "backend/src/durable-execution.js",
       "backend/src/execution-api.js",
@@ -14141,8 +14267,279 @@
       "backend/test/node-execution-review.test.js"
     ],
     "evidence": [
-      "https://github.com/Anselm04/TrillionAI-TestLab/commit/013726cf13b36dcc89881400d1cd52ed1893582c"
+      "https://github.com/Anselm04/TrillionAI-TestLab/commit/013726cf13b36dcc89881400d1cd52ed1893582c",
+      "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48440080350",
+      "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48440080397"
     ],
-    "remaining": "Verify exact revision CI; qualify partial-cleanup and missing-receipt branches."
-  }
+    "remaining": "Preserve completed-receipt recovery; independently qualify uncertain termination/partial cleanup and operational custody."
+  },
+  "pullRequestAudit": [
+    {
+      "number": 141,
+      "head": "6e71ac2b85a7e5b6ce981e7261ce40634344c276",
+      "base": "31688952749ccbc2d204ad996d097b2d9e4527e2",
+      "mergeable": false,
+      "mergeableState": "dirty",
+      "reviewScope": "SELECTED_DIFF_INSPECTION_NOT_EXHAUSTIVE",
+      "requirementRefs": [
+        "FV-05"
+      ],
+      "finding": "Protected signed read-only reporting; simulated solver API fixture; catalog capped at 200; merge conflicts.",
+      "runs": [
+        {
+          "name": "testlab-ci",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/47803114847"
+        },
+        {
+          "name": "testlab-vm-qualification",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/47803114943"
+        },
+        {
+          "name": "testlab-platform-builds",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/47803115859"
+        }
+      ],
+      "remaining": "Reconcile against current main and execute integrated regression before acceptance."
+    },
+    {
+      "number": 142,
+      "head": "bb84851299a96d57e36af3ed0a289b7bdc527458",
+      "base": "064342d880bc40baaee85021d1b5247b6b9ee726",
+      "mergeable": false,
+      "mergeableState": "dirty",
+      "reviewScope": "SELECTED_DIFF_INSPECTION_NOT_EXHAUSTIVE",
+      "requirementRefs": [
+        "ACCOUNT-DELETION"
+      ],
+      "finding": "MFA-gated tenant/subject request and withdrawal only; no erasure execution; merge conflicts.",
+      "runs": [
+        {
+          "name": "testlab-ci",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/47803620881"
+        },
+        {
+          "name": "testlab-vm-qualification",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/47803620783"
+        },
+        {
+          "name": "testlab-platform-builds",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/47803620806"
+        }
+      ],
+      "remaining": "Reconcile against current main and execute integrated regression before acceptance."
+    },
+    {
+      "number": 144,
+      "head": "124af5e658e677743c27a2a9ccc81b0c19a40dd2",
+      "base": "5623928e9c873134f9ff200f1401faf9ef91acb7",
+      "mergeable": true,
+      "mergeableState": "clean",
+      "reviewScope": "SELECTED_DIFF_INSPECTION_NOT_EXHAUSTIVE",
+      "requirementRefs": [
+        "LANG-01"
+      ],
+      "finding": "Extension/shebang/magic identification; version/framework unresolved.",
+      "runs": [
+        {
+          "name": "testlab-ci",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48150572602"
+        },
+        {
+          "name": "testlab-vm-qualification",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48150572377"
+        }
+      ],
+      "remaining": "Reconcile against current main and execute integrated regression before acceptance."
+    },
+    {
+      "number": 145,
+      "head": "970a11ef2d345a789ed8674bdff1508a4dd086fd",
+      "base": "124af5e658e677743c27a2a9ccc81b0c19a40dd2",
+      "mergeable": true,
+      "mergeableState": "clean",
+      "reviewScope": "SELECTED_DIFF_INSPECTION_NOT_EXHAUSTIVE",
+      "requirementRefs": [
+        "LANG-06",
+        "LANG-08",
+        "LANG-21"
+      ],
+      "finding": "Semantic evidence contract and validation, not semantic extraction.",
+      "runs": [
+        {
+          "name": "testlab-vm-qualification",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48150976682"
+        },
+        {
+          "name": "testlab-ci",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48150976698"
+        }
+      ],
+      "remaining": "Reconcile against current main and execute integrated regression before acceptance."
+    },
+    {
+      "number": 146,
+      "head": "3efdbf0c90ecaf39d67ba5604c062a61ad6960f0",
+      "base": "970a11ef2d345a789ed8674bdff1508a4dd086fd",
+      "mergeable": true,
+      "mergeableState": "clean",
+      "reviewScope": "SELECTED_DIFF_INSPECTION_NOT_EXHAUSTIVE",
+      "requirementRefs": [
+        "LANG-02",
+        "LANG-03",
+        "LANG-22"
+      ],
+      "finding": "Reviewed AST boundary chunking, byte fallback and provenance; integration qualification needed.",
+      "runs": [
+        {
+          "name": "testlab-ci",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48152130484"
+        },
+        {
+          "name": "testlab-vm-qualification",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48152130483"
+        }
+      ],
+      "remaining": "Reconcile against current main and execute integrated regression before acceptance."
+    },
+    {
+      "number": 147,
+      "head": "bd747862fb29d8e42e61853d5fb5c9fd6aa44ae3",
+      "base": "3efdbf0c90ecaf39d67ba5604c062a61ad6960f0",
+      "mergeable": true,
+      "mergeableState": "clean",
+      "reviewScope": "SELECTED_DIFF_INSPECTION_NOT_EXHAUSTIVE",
+      "requirementRefs": [
+        "LANG-02",
+        "LANG-03",
+        "LANG-04",
+        "LANG-08"
+      ],
+      "finding": "Pinned CPython AST worker, ranges and import evidence; broader semantics and language coverage outstanding.",
+      "runs": [
+        {
+          "name": "testlab-vm-qualification",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48154079589"
+        },
+        {
+          "name": "testlab-ci",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48154079581"
+        }
+      ],
+      "remaining": "Reconcile against current main and execute integrated regression before acceptance."
+    },
+    {
+      "number": 148,
+      "head": "4909a089c0b7a5f0a0a24b852bbc3cbdffa0f484",
+      "base": "bd747862fb29d8e42e61853d5fb5c9fd6aa44ae3",
+      "mergeable": true,
+      "mergeableState": "clean",
+      "reviewScope": "SELECTED_DIFF_INSPECTION_NOT_EXHAUSTIVE",
+      "requirementRefs": [
+        "LANG-02",
+        "LANG-03",
+        "LANG-04",
+        "LANG-43"
+      ],
+      "finding": "QEMU isolated CPython runner and guest qualification; broader host acceptance outstanding.",
+      "runs": [
+        {
+          "name": "testlab-ci",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48160564737"
+        },
+        {
+          "name": "testlab-vm-qualification",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48160564777"
+        }
+      ],
+      "remaining": "Reconcile against current main and execute integrated regression before acceptance."
+    },
+    {
+      "number": 150,
+      "head": "82747b96134e7e0f5a823d744009cd908698d8ab",
+      "base": "76713b9ab5313853d6ad4ef4626375d23dc24df8",
+      "mergeable": true,
+      "mergeableState": "clean",
+      "reviewScope": "SELECTED_DIFF_INSPECTION_NOT_EXHAUSTIVE",
+      "requirementRefs": [
+        "TL-S3-VOL"
+      ],
+      "finding": "Disposable ext4 loopback quota/remount workflow; actual fleet acceptance remains.",
+      "runs": [
+        {
+          "name": "hcie-volume-qualification",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48161858884"
+        },
+        {
+          "name": "testlab-ci",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48161859705"
+        },
+        {
+          "name": "testlab-vm-qualification",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48161859256"
+        }
+      ],
+      "remaining": "Reconcile against current main and execute integrated regression before acceptance."
+    },
+    {
+      "number": 151,
+      "head": "59407bb19979ad0e955af1375d564bcd56e37c62",
+      "base": "2b9d662fae6bf641a66c3780cdb2bb61fed1c948",
+      "mergeable": true,
+      "mergeableState": "clean",
+      "reviewScope": "SELECTED_DIFF_INSPECTION_NOT_EXHAUSTIVE",
+      "requirementRefs": [
+        "TL-S3-NET",
+        "TL-S3-VOL",
+        "TL-S3-DEP"
+      ],
+      "finding": "Documentation reconciliation only.",
+      "runs": [
+        {
+          "name": "testlab-ci",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48162093775"
+        }
+      ],
+      "remaining": "Reconcile against current main and execute integrated regression before acceptance."
+    }
+  ]
 }
