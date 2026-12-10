@@ -17,7 +17,7 @@ PRs #144 through #148 are merged. They do not close the universal language miles
 | PR #147 | First concrete grammar parser: CPython 3.12.8 | Merged. Vendored PEG grammar and PSF licence; bounded AST worker; exact byte ranges; unresolved bindings are not guessed. The worker parses source as data. |
 | PR #148 | Dedicated CPython 3.12.8 QEMU guest | Merged. `isolated-python-ast-execution` succeeded on `bbb2688f0fc462fadd0eea339bdd3d3fa62e4301` in run `48524887727`. The toolchain manifest is not signed or enrolled, and there is no independent production parser reviewer. |
 
-The catalog reports Python parsing as `PARTIAL` / `FIXTURE_QUALIFIED` and semantic analysis as `NOT_IMPLEMENTED`. JavaScript execution profiles remain fixture-qualified. TypeScript parsing and execution remain `UNSUPPORTED`. No customer run is reported as executed by the catalog.
+The catalog reports Python parsing as `PARTIAL` / `FIXTURE_QUALIFIED` and semantic analysis as `NOT_IMPLEMENTED`. JavaScript execution profiles remain fixture-qualified. A bounded JavaScript declaration worker can extract top-level imports and named declarations without evaluating source. It is not an ECMAScript grammar, it does not parse TypeScript or JSX, and it is not catalogued as fixture-qualified until a recorded CI run is pinned. TypeScript parsing and execution remain `UNSUPPORTED`. No customer run is reported as executed by the catalog.
 
 ## Mandatory requirements
 All items initially require reconciliation against current code; do not mark complete without executable evidence.

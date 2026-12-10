@@ -85,7 +85,7 @@ Reconcile the full tracked path inventory and the exact PR diff with [the archit
 - Abbreviated commit `3406f96` was not found in the fetched history and was not invented.
 - Still open: [#165](https://github.com/Anselm04/TrillionAI-TestLab/pull/165) (register conflict), [#151](https://github.com/Anselm04/TrillionAI-TestLab/pull/151) (conflicting Stage 3 records), [#153](https://github.com/Anselm04/TrillionAI-TestLab/pull/153) (draft inventory).
 - AppForge qualification remains `NOT_EXECUTED` for all 19 requirements. TestLab is not production-ready.
-- Next software: grammar-backed TypeScript and JavaScript parsing for AppForge, executed only through an isolated worker, then the #165 and #151 reconciliations.
+- Next software: pin this JavaScript worker to a recorded CI run before reporting it as fixture-qualified. TypeScript and JSX remain unsupported. Then reconcile [#165](https://github.com/Anselm04/TrillionAI-TestLab/pull/165) and [#151](https://github.com/Anselm04/TrillionAI-TestLab/pull/151).
 - Reconciliation tests before this commit, parent main `2d8845c29b105779e4ace94a41e8650e20f389fb`: `node --test test/account-deletion-requests.test.js test/retention-inventory.test.js` passed 4; `node --test test/api-identity-integration.test.js` passed 1. Deletion remains unauthorized.
 
 ## Formal verification engineering
