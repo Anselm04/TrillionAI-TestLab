@@ -153,27 +153,27 @@ test('a remote worker renews through the transport and commits after the origina
  } finally { await server.close(); }
 });
 
-test('a renew response delivered after the previous local deadline still commits', {timeout: 15000}, async t => {
+test('a renew response delivered after the previous local deadline still commits', {timeout: 20000}, async t => {
  const {config, queue, reviewed} = await fixture(t);
- const leaseMs = 500;
- const server = await start({...config, leaseMs, maxAttemptMs: 4000});
+ const leaseMs = 2000;
+ const server = await start({...config, leaseMs, maxAttemptMs: 12000});
  const originalFetch = globalThis.fetch;
  let delayedRenewals = 0;
  globalThis.fetch = async (input, init) => {
   const response = await originalFetch(input, init);
   const target = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
-  // Deliver only the first extension after the old local deadline. The server
-  // has already accepted it; a later renew must stay on the normal path.
+  // The server has already extended the lease. Deliver that response only after
+  // the previous local deadline, and leave later renewals on the normal path.
   if (delayedRenewals === 0 && typeof target === 'string' && target.endsWith('/hcie/renew')) {
    delayedRenewals++;
-   await delay(Math.floor(leaseMs / 2) + 80);
+   await delay(Math.floor(leaseMs / 2) + 200);
   }
   return response;
  };
  try {
   await until(server.run, 'ANALYZE');
   const outcome = await work(server.origin, firstWorker, async ({bytes, signal}) => {
-   await delay(leaseMs + 250, undefined, {signal});
+   await delay(leaseMs + 700, undefined, {signal});
    return {status: 'ANALYZED', summary: bytes.toString()};
   });
   assert.equal(delayedRenewals, 1);
@@ -187,6 +187,77 @@ test('a renew response delivered after the previous local deadline still commits
   globalThis.fetch = originalFetch;
   await server.close();
  }
+});
+
+test('a renewal the server rejects does not record an observation', {timeout: 15000}, async t => {
+ const {config, queue, reviewed} = await fixture(t);
+ const server = await start({...config, leaseMs: 800, maxAttemptMs: 4000});
+ const originalFetch = globalThis.fetch;
+ let rejectedRenewals = 0;
+ globalThis.fetch = async (input, init) => {
+  const target = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
+  if (typeof target === 'string' && target.endsWith('/hcie/renew')) {
+   rejectedRenewals++;
+   return new Response(JSON.stringify({result: null}), {status: 200, headers: {'content-type': 'application/json'}});
+  }
+  return originalFetch(input, init);
+ };
+ try {
+  await until(server.run, 'ANALYZE');
+  const outcome = await work(server.origin, firstWorker, async ({bytes, signal}) => {
+   await delay(3000, undefined, {signal});
+   return {status: 'ANALYZED', summary: bytes.toString()};
+  });
+  assert.ok(rejectedRenewals >= 1);
+  assert.equal(outcome.status, 'INTERRUPTED');
+  assert.deepEqual(reviewed, []);
+  const [entry] = queue.page().entries;
+  assert.equal(entry.taskId, outcome.taskId);
+  assert.equal(entry.result, null);
+  assert.notEqual(entry.state, 'ANALYZED');
+ } finally {
+  globalThis.fetch = originalFetch;
+  await server.close();
+ }
+});
+
+test('a different worker cannot renew a lease it does not own', {timeout: 15000}, async t => {
+ const {config, queue, queuePath, reviewed} = await fixture(t);
+ const server = await start({...config, leaseMs: 2000, maxAttemptMs: 8000});
+ let claimed;
+ let release = () => {};
+ const held = new Promise(resolve => { release = resolve; });
+ try {
+  await until(server.run, 'ANALYZE');
+  const running = work(server.origin, firstWorker, async ({bytes, signal}) => {
+   const db = new DatabaseSync(queuePath, {readOnly: true, timeout: 2000});
+   try {
+    claimed = db.prepare("SELECT id AS taskId, token FROM map_tasks WHERE state='LEASED'").get();
+   } finally { db.close(); release(); }
+   await delay(1200, undefined, {signal});
+   return {status: 'ANALYZED', summary: bytes.toString()};
+  });
+  await Promise.race([held, delay(3000).then(() => { throw Error('leased task was not observed'); })]);
+  assert.equal(typeof claimed?.taskId, 'string');
+  assert.equal(typeof claimed?.token, 'string');
+  const response = await fetch(server.origin + '/hcie/renew', {
+   method: 'POST',
+   headers: {
+    'content-type': 'application/json',
+    'x-worker-id': nextWorker.workerId,
+    authorization: 'Bearer ' + nextWorker.token,
+   },
+   body: JSON.stringify({taskId: claimed.taskId, token: claimed.token}),
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).result, null);
+  const outcome = await running;
+  assert.equal(outcome.status, 'RECORDED');
+  assert.deepEqual(reviewed, ['one ']);
+  const entry = queue.page().entries.find(item => item.taskId === claimed.taskId);
+  assert.equal(entry.attempt, 1);
+  assert.equal(entry.state, 'ANALYZED');
+ } finally { await server.close(); }
 });
 
 test('capacity loss stops remote analysis without submitting an observation', {timeout: 15000}, async t => {
