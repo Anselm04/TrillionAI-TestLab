@@ -78,14 +78,16 @@ Reconcile the full tracked path inventory and the exact PR diff with [the archit
 - Repository: `Anselm04/TrillionAI-TestLab`.
 - Main before this coverage correction: `fe509ca39f6e623f325132400f081722f63618fd` (merge of [PR #163](https://github.com/Anselm04/TrillionAI-TestLab/pull/163)).
 - Merged immediately before this checkpoint, in order: [#169](https://github.com/Anselm04/TrillionAI-TestLab/pull/169), [#166](https://github.com/Anselm04/TrillionAI-TestLab/pull/166), [#167](https://github.com/Anselm04/TrillionAI-TestLab/pull/167), [#168](https://github.com/Anselm04/TrillionAI-TestLab/pull/168), [#147](https://github.com/Anselm04/TrillionAI-TestLab/pull/147), [#148](https://github.com/Anselm04/TrillionAI-TestLab/pull/148), [#170](https://github.com/Anselm04/TrillionAI-TestLab/pull/170), [#154](https://github.com/Anselm04/TrillionAI-TestLab/pull/154), [#141](https://github.com/Anselm04/TrillionAI-TestLab/pull/141), [#163](https://github.com/Anselm04/TrillionAI-TestLab/pull/163).
-- This change makes `GET /languages` report Python syntactic parsing as fixture-qualified and leaves semantic analysis `NOT_IMPLEMENTED`. JavaScript keeps its two execution profiles and has no parser. Every other catalog language stays `UNSUPPORTED`. No entry can use a run status other than `NOT_EXECUTED`.
+- This change makes `GET /languages` report Python syntactic parsing and the bounded JavaScript declaration scan as fixture-qualified. Semantic analysis stays `NOT_IMPLEMENTED`. TypeScript, JSX and every other catalog language stay unsupported for parsing. No entry can use a run status other than `NOT_EXECUTED`.
 - Parser evidence: job `python-ast-parser`, run `48524886699`, revision `bbb2688f0fc462fadd0eea339bdd3d3fa62e4301`.
 - QEMU evidence: job `isolated-python-ast-execution`, run `48524887727`, same revision. This is not production-host qualification.
-- Combined CI `48531997998` and VM qualification `48531997990` for `fe509ca` were still running when this branch was opened. Do not record them as passed here.
 - Abbreviated commit `3406f96` was not found in the fetched history and was not invented.
-- Still open: [#165](https://github.com/Anselm04/TrillionAI-TestLab/pull/165) (register conflict), [#151](https://github.com/Anselm04/TrillionAI-TestLab/pull/151) (conflicting Stage 3 records), [#153](https://github.com/Anselm04/TrillionAI-TestLab/pull/153) (draft inventory).
+- Combined CI `48531997998` and VM qualification `48531997990` later succeeded on `fe509ca39f6e623f325132400f081722f63618fd`.
+- [#171](https://github.com/Anselm04/TrillionAI-TestLab/pull/171), [#165](https://github.com/Anselm04/TrillionAI-TestLab/pull/165), [#174](https://github.com/Anselm04/TrillionAI-TestLab/pull/174) and [#173](https://github.com/Anselm04/TrillionAI-TestLab/pull/173) are merged. Current main before this pin is `7c950d446c6d9001d84205d6ee3d5cf00d381411`.
+- JavaScript declaration scanning is fixture-qualified only for backend job `48533085600` on `a32f80038a541f2d4bbf58f75539922f3be060c3`. That run did not execute the worker inside QEMU. TypeScript and JSX remain unsupported.
+- Still open: [#153](https://github.com/Anselm04/TrillionAI-TestLab/pull/153) is a draft inventory and is not merged.
 - AppForge qualification remains `NOT_EXECUTED` for all 19 requirements. TestLab is not production-ready.
-- Next software: pin this JavaScript worker to a recorded CI run before reporting it as fixture-qualified. TypeScript and JSX remain unsupported. Then reconcile [#165](https://github.com/Anselm04/TrillionAI-TestLab/pull/165) and [#151](https://github.com/Anselm04/TrillionAI-TestLab/pull/151).
+- Next software: a pinned TypeScript parser that does not execute source, then draft #153 only if its inventory matches the source after these merges.
 - Reconciliation tests before this commit, parent main `2d8845c29b105779e4ace94a41e8650e20f389fb`: `node --test test/account-deletion-requests.test.js test/retention-inventory.test.js` passed 4; `node --test test/api-identity-integration.test.js` passed 1. Deletion remains unauthorized.
 
 ## Formal verification engineering

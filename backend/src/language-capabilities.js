@@ -47,6 +47,7 @@ const executionProfiles = new Map([
   ]],
 ]);
 
+const javascriptSyntaxRevision = 'a32f80038a541f2d4bbf58f75539922f3be060c3';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const unsupportedParsing = {
@@ -57,6 +58,36 @@ const unsupportedParsing = {
 };
 
 const parsingProfiles = new Map([
+  ['javascript', {
+    qualification: 'FIXTURE_QUALIFIED',
+    runStatus: 'NOT_EXECUTED',
+    capabilities: ['DECLARATIONS', 'IMPORTS'],
+    limitations: [
+      'Bounded declaration scan, not an ECMAScript grammar',
+      'TypeScript, JSX and destructuring are unsupported',
+      'Syntactic extraction is not name resolution or semantic analysis',
+      'Submitted source is parsed as data and is not executed',
+      'Recorded evidence is the runner unit test, not a QEMU guest run',
+    ],
+    profiles: [
+      {
+        id: 'javascript-bounded-declaration-scan',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22'],
+        evidence: {
+          revision: javascriptSyntaxRevision,
+          runId: '48533085600',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: [
+            'backend/test/javascript-syntax.test.js',
+            'backend/test/javascript-syntax-adapter.test.js',
+          ],
+        },
+      },
+    ],
+  }],
   ['python', {
     qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',

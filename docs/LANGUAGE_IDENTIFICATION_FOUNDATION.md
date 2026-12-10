@@ -26,8 +26,10 @@ language has a qualified parser, compiler, test runner or semantic analyzer.
 
 Authenticated `GET /languages` also exposes a versioned `coverage` object for
 each recognized language. Coverage schema version 2 separates execution
-profiles from parsing profiles. JavaScript has partial execution coverage
-through the Docker and QEMU Node.js 22 test profiles and no parser.
+profiles from parsing profiles. JavaScript has partial execution coverage through the Docker and QEMU Node.js 22
+test profiles and a fixture-qualified bounded declaration scan. That scan is
+not an ECMAScript grammar, does not parse TypeScript or JSX, and its recorded
+evidence is a runner unit test rather than a QEMU guest run.
 Python has fixture-qualified CPython 3.12.8 syntactic parsing, including the
 recorded QEMU guest, and no execution profile. That parsing is not semantic
 analysis: bindings are not resolved and customer source is not executed.
