@@ -89,7 +89,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
    const uid=identities[role+'Uid'];assert.equal(spawnSync('chown',['-R',uid+':'+uid,dir]).status,0);
   }
  }
- const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:separated?['approved',submissionProject]:['approved'],permissions:['runs:read','runs:submit','mobile:submit',...(separated?['usage:read']:[])],requireMfa:true}));
+ const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:separated?['approved',submissionProject]:['approved'],permissions:['runs:read','runs:submit','mobile:submit',...(separated?['usage:read']:[]),...(!isolated?['account:erasure']:[])],requireMfa:true}));
  const grantFile=join(apiRoot,'grants.json');
  async function publishGrants(generation,grants) {
   const pending=grantFile+'.next';
@@ -153,7 +153,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   await writeFile(nodeConfig,JSON.stringify({profiles:controllerProfiles,snapshotRoot:join(apiRoot,'job-snapshots'),bundleRoot:join(apiRoot,'bundles'),database:join(apiRoot,'execution.sqlite'),...(separated?{...identities,workerPort,workerToken,workerPublicKey:join(root,'worker.pub')}:{workerPrivateKey:join(root,'worker.key')}),reviewerPublicKey:join(root,'reviewer.pub'),reviewerPort,controllerToken:reviewToken}),{mode:0o600});
   await own(nodeConfig,'controller');
  }
- const child=spawn(process.execPath,[resolve('src/server.js')],{...account('controller'),env:{...process.env,PORT:'0',TESTLAB_HOST:'127.0.0.1',TESTLAB_AUTH_MODE:'identity',TESTLAB_IDENTITY_ORIGIN:issuer.slice(0,-8),TESTLAB_IDENTITY_PUBLISHABLE_KEY:'public-fixture-key',TESTLAB_ACCESS_GRANTS:managed?undefined:JSON.stringify(grants),TESTLAB_ACCESS_GRANTS_FILE:managed?grantFile:undefined,TESTLAB_IDENTITY_SESSION_REVOCATION:managed?'1':undefined,TESTLAB_EXECUTION_CREDITS:separated?'1':undefined,TESTLAB_API_DB:db,TESTLAB_REPORT_ROOT:reports,TESTLAB_TRUSTED_PROJECTS:JSON.stringify(separated?[]:profiles),TESTLAB_WORKSPACE_ROOT:workspace,TESTLAB_SNAPSHOT_ROOT:separated?'':snapshots,TESTLAB_NODE_EXECUTION_CONFIG:nodeConfig,TESTLAB_RACK_DB:'',TESTLAB_DEVICE_ALLOWLIST:'',TESTLAB_MOBILE_JOB_DB:'',TESTLAB_TESTKUBE_ORIGIN:'',NODE_EXTRA_CA_CERTS:cert},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,[resolve('src/server.js')],{...account('controller'),env:{...process.env,PORT:'0',TESTLAB_HOST:'127.0.0.1',TESTLAB_AUTH_MODE:'identity',TESTLAB_IDENTITY_ORIGIN:issuer.slice(0,-8),TESTLAB_IDENTITY_PUBLISHABLE_KEY:'public-fixture-key',TESTLAB_ACCESS_GRANTS:managed?undefined:JSON.stringify(grants),TESTLAB_ACCESS_GRANTS_FILE:managed?grantFile:undefined,TESTLAB_IDENTITY_SESSION_REVOCATION:managed?'1':undefined,TESTLAB_EXECUTION_CREDITS:separated?'1':undefined,TESTLAB_ACCOUNT_DELETION_REQUESTS:isolated?undefined:'1',TESTLAB_API_DB:db,TESTLAB_REPORT_ROOT:reports,TESTLAB_TRUSTED_PROJECTS:JSON.stringify(separated?[]:profiles),TESTLAB_WORKSPACE_ROOT:workspace,TESTLAB_SNAPSHOT_ROOT:separated?'':snapshots,TESTLAB_NODE_EXECUTION_CONFIG:nodeConfig,TESTLAB_RACK_DB:'',TESTLAB_DEVICE_ALLOWLIST:'',TESTLAB_MOBILE_JOB_DB:'',TESTLAB_TESTKUBE_ORIGIN:'',NODE_EXTRA_CA_CERTS:cert},stdio:['ignore','pipe','pipe']});
  t.after(async()=>{if(child.exitCode!==null)return;child.kill('SIGTERM');const timer=setTimeout(()=>child.kill('SIGKILL'),2000);try{await once(child,'exit');}finally{clearTimeout(timer);}});
  const origin=await new Promise((yes,no)=>{
   let output='';const timer=setTimeout(()=>no(Error('API startup timeout')),5000);
@@ -253,6 +253,18 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  assert.equal((await request('/mobile-jobs',tokenA,{profileId:'unapproved'})).status,403);
  assert.equal((await request('/capabilities','forged')).status,401);
  if(!isolated) {
+  const deletionPath='/account/deletion-request';
+  assert.deepEqual(await (await request(deletionPath)).json(),{status:'NO_REQUEST'});
+  assert.equal((await request(deletionPath,tokenA,{requestId:'fixture-request'})).status,400);
+  const deletion=await request(deletionPath,tokenA,{requestId:'fixture-request',confirmation:'REQUEST_TESTLAB_DELETION'});
+  assert.equal(deletion.status,202);
+  const identified=await deletion.json();
+  assert.equal(identified.status,'REQUESTED');
+  assert.deepEqual(await (await request(deletionPath,tokenB)).json(),{status:'NO_REQUEST'});
+  assert.equal((await request(deletionPath+'/'+identified.id+'/cancel',tokenB,{})).status,404);
+  const withdrawal=await request(deletionPath+'/'+identified.id+'/cancel',tokenA,{});
+  assert.equal(withdrawal.status,200);
+  assert.equal((await withdrawal.json()).status,'CANCELLED');
   assert.equal((await request('/identity/session/revoke',tokenA,{sessionId:sessionB})).status,400);
   assert.equal((await request('/identity/session/revoke',tokenA,{})).status,200);
   assert.equal((await request('/identity/session/revoke',renewedA,{})).status,200);
