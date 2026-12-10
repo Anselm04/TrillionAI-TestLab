@@ -210,3 +210,65 @@ test('cancel after durable worker commit retains hold until independently review
   release();await api.stop();journal.close();resources.close();durableWorker.close();
  }
 });
+
+test('cancellation during partial cleanup keeps the hold while the worker receipt is uncertain',{timeout:15000},async t=>{
+ const root=await directory(t),workspaceRoot=join(root,'workspace');
+ await mkdir(workspaceRoot);
+ let workerRuns=0,reviewRuns=0,started,failCleanup;
+ const cleaning=new Promise(resolve=>{started=resolve;});
+ const failed=new Promise(resolve=>{failCleanup=resolve;});
+ const durableWorker=createDurableNodeWorker({database:join(root,'worker.sqlite'),execute:async()=>{
+  workerRuns++;
+  started();
+  await failed;
+  throw Error('PARTIAL_CLEANUP');
+ }});
+ const dispatch=async expected=>durableWorker.execute(expected);
+ dispatch.lookup=async expected=>durableWorker.lookup(expected);
+ const runtime=await createNodeProfileRuntime({profiles:[profile],workspaceRoot,snapshotRoot:join(root,'snapshots'),
+  reportRoot:join(root,'reports'),bundleRoot:join(root,'bundles'),workerPublicKey:worker.publicKey,
+  dispatchWorker:dispatch,reviewerPublicKey:reviewer.publicKey,checkCapacity:async()=>true,
+  review:async body=>review(body.report,body.attestation,body.expected,async()=>{reviewRuns++;return report('FAILED');})});
+ const resources=new ApiResources(join(root,'resources.sqlite'));
+ resources.configureExecutionCredits(true);
+ const a={tenantId:'tenant-a',userId:'fixture-user',aal2:true,projects:['fixture'],permissions:['runs:submit','runs:read']};
+ resources.applyExecutionCreditEvent({id:'entitlement',tenant:a.tenantId,kind:'ENTITLEMENT',generation:1,
+  expires:Date.now()+600000,spendLimit:300000,simultaneous:1});
+ resources.applyExecutionCreditEvent({id:'credit',tenant:a.tenantId,kind:'CREDIT',units:300000});
+ const journal=new DurableExecution(join(root,'journal.sqlite'),{profiles:runtime.profiles});
+ const api=createExecutionApi({journal,runtime,resources,profiles:[profile],creditMode:true,
+  mayDispatch:async()=>true,checkCapacity:async()=>true,schedule:()=>{}});
+ try{
+  const job=await api.submit(a,profile.project,'partial-cleanup');
+  const pending=api.pump();
+  await cleaning;
+  assert.equal(api.cancel(a,job.runId).status,'CANCEL_REQUESTED');
+  failCleanup();
+  await pending;
+  const expected={runId:job.runId,profileId:profile.id,definitionSha256:nodeProfileDefinition(profile),revisionSha256:profile.revisionSha256};
+  assert.equal((await durableWorker.lookup(expected)).status,'UNCERTAIN');
+  const held=resources.executionCreditUsage(a.tenantId).held;
+  assert.ok(held>0);
+  await api.pump();
+  await api.pump();
+  assert.equal(resources.executionJob(job.runId).state,'NEEDS_RECONCILIATION');
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,held);
+  assert.equal(resources.executionCreditUsage(a.tenantId).spent,0);
+  assert.equal(reviewRuns,0);
+  assert.equal(workerRuns,1);
+  const partial=report('FAILED');
+  partial.execution.cleanupVerified=false;
+  assert.throws(()=>attest(partial,expected),/not eligible/);
+  dispatch.lookup=async()=>{throw Error('Replaced, interrupted or corrupt review');};
+  await api.pump();
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,held);
+  assert.equal(resources.executionCreditUsage(a.tenantId).spent,0);
+  assert.equal(resources.executionJob(job.runId).state,'NEEDS_RECONCILIATION');
+ }finally{
+  failCleanup();
+  await api.stop();
+  journal.close();
+  resources.close();
+  durableWorker.close();
+ }
+});
