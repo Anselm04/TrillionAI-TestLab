@@ -40,6 +40,11 @@ try {
   assert.ok(languageCatalog.languages.length>=47);
   assert.ok(languageCatalog.languages.some(language=>language.id==='rust'));
   assert.ok(languageCatalog.languages.some(language=>language.id==='dart'));
+  assert.equal(languageCatalog.coverageSchemaVersion,1);
+  assert.deepEqual(languageCatalog.unlistedLanguage,{qualification:'UNSUPPORTED',runStatus:'NOT_EXECUTED'});
+  assert.equal(languageCatalog.languages.find(language=>language.id==='typescript').coverage.qualification,'UNSUPPORTED');
+  assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
+  assert.ok(languageCatalog.languages.every(language=>language.coverage.runStatus==='NOT_EXECUTED'));
   const templateUrl='http://127.0.0.1:'+port+'/qualification/templates/appforge';
   assert.equal((await fetch(templateUrl)).status,401);
   const templateResponse=await fetch(templateUrl,{headers:{Authorization:'Bearer '+token}});

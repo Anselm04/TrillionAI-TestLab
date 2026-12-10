@@ -4,7 +4,7 @@ import {mkdir} from 'node:fs/promises';
 import { executeRun, readStoredReport } from './core.js';
 import { compareRunReports } from './report-comparison.js';
 import { catalogCapabilities } from './capability-registry.js';
-import { listLanguageCatalog } from './language-intelligence.js';
+import { catalogLanguageCapabilities } from './language-capabilities.js';
 import { appForgeQualificationTemplate } from './appforge-qualification.js';
 import { createTestkubeClient } from './testkube-client.js';
 import { DurableDeviceLeases } from './durable-device-leases.js';
@@ -179,15 +179,7 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
    return send(res,result?200:404,result??{error:'NOT_FOUND'});
   }
   if (req.url === '/languages' && req.method === 'GET') {
-    return send(res,200,{
-      schemaVersion:1,
-      scope:'DECLARED_IDENTIFICATION_CATALOG',
-      identification:'DETERMINISTIC_EXTENSION_SHEBANG_AND_BINARY_MAGIC',
-      parsing:'NOT_IMPLEMENTED',
-      semanticAnalysis:'NOT_IMPLEMENTED',
-      productionReady:false,
-      languages:listLanguageCatalog()
-    });
+    return send(res,200,catalogLanguageCapabilities());
   }
   if (req.url === '/qualification/templates/appforge' && req.method === 'GET') {
     return send(res,200,appForgeQualificationTemplate());
