@@ -34,6 +34,8 @@ export async function describeGrammarSourceChunks({
     parserEvidence.revisionSha256!==revisionSha256||parserEvidence.sourcePath!==sourcePath||
     parserEvidence.sourceSha256!==sourceHash||!text(parserEvidence.language,64)||
     !text(parserEvidence.languageVersion,128)||!sha.test(parserEvidence.analyzerSha256??'')||
+    (parserEvidence.runtimeSha256!==undefined&&
+     (typeof parserEvidence.runtimeSha256!=='string'||!sha.test(parserEvidence.runtimeSha256)))||
     !sha.test(parserEvidence.grammarSha256??'')||!Array.isArray(parserEvidence.topLevelNodes)||
     parserEvidence.topLevelNodes.length>1000000){
   throw Error('Parser evidence does not match immutable source scope');
@@ -51,7 +53,9 @@ export async function describeGrammarSourceChunks({
  const normalizedEvidence=deepFreeze({
   schemaVersion:1,revisionSha256,sourcePath,sourceSha256:sourceHash,
   language:parserEvidence.language,languageVersion:parserEvidence.languageVersion,
-  analyzerSha256:parserEvidence.analyzerSha256,grammarSha256:parserEvidence.grammarSha256,
+  analyzerSha256:parserEvidence.analyzerSha256,
+  ...(parserEvidence.runtimeSha256===undefined?{}:{runtimeSha256:parserEvidence.runtimeSha256}),
+  grammarSha256:parserEvidence.grammarSha256,
   topLevelNodes:nodes
  });
  await guard();
@@ -95,7 +99,9 @@ export async function describeGrammarSourceChunks({
    const body={
     revisionSha256,sourcePath,sourceHash,index:count,
     startByte:offset,endByte, startLine,endLine,chunkSha256:hash(data),
-    partitionMode,parserEvidenceSha256,grammarSha256:normalizedEvidence.grammarSha256,
+    partitionMode,parserEvidenceSha256,
+    ...(normalizedEvidence.runtimeSha256===undefined?{}:{runtimeSha256:normalizedEvidence.runtimeSha256}),
+    grammarSha256:normalizedEvidence.grammarSha256,
     language:normalizedEvidence.language,languageVersion:normalizedEvidence.languageVersion,
     parserReviewerId:reviewerId,parserReviewerDefinitionSha256:reviewerDefinitionSha256
    };
@@ -114,6 +120,7 @@ export async function describeGrammarSourceChunks({
    status:'CHUNKS_VERIFIED',revisionSha256,sourcePath,sourceHash,
    bytes:sourceBytes,chunkCount:count,chunkManifestSha256:manifestHash.digest('hex'),
    partitioning:'GRAMMAR_AWARE_WITH_BOUNDED_BYTE_FALLBACK',parserEvidenceSha256,
+   ...(normalizedEvidence.runtimeSha256===undefined?{}:{runtimeSha256:normalizedEvidence.runtimeSha256}),
    grammarSha256:normalizedEvidence.grammarSha256,language:normalizedEvidence.language,
    languageVersion:normalizedEvidence.languageVersion,grammarBoundaryChunks,byteFallbackChunks,
    analysisComplete:false,testingComplete:false

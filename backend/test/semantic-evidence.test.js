@@ -11,14 +11,14 @@ const hash=char=>char.repeat(64);
 function fixture(overrides={}){
  const sourceFiles=[
   {path:'src/a.ts',sourceSha256:hash('a'),bytes:40,language:'typescript',languageVersion:'UNKNOWN',frameworks:[],parseStatus:'PARSED',
-   toolchain:{analyzerId:'ts-parser',analyzerVersion:'5.9.3',analyzerSha256:hash('b'),grammarId:'typescript-grammar',grammarVersion:'0.23.2',grammarSha256:hash('c')}},
+   toolchain:{analyzerId:'ts-parser',analyzerVersion:'5.9.3',analyzerSha256:hash('b'),runtimeSha256:hash('9'),grammarId:'typescript-grammar',grammarVersion:'0.23.2',grammarSha256:hash('c')}},
   {path:'src/b.ts',sourceSha256:hash('d'),bytes:32,language:'typescript',languageVersion:'UNKNOWN',frameworks:['node'],parseStatus:'PARTIAL',
-   toolchain:{analyzerId:'ts-parser',analyzerVersion:'5.9.3',analyzerSha256:hash('b'),grammarId:'typescript-grammar',grammarVersion:'0.23.2',grammarSha256:hash('c')}}
+   toolchain:{analyzerId:'ts-parser',analyzerVersion:'5.9.3',analyzerSha256:hash('b'),runtimeSha256:hash('9'),grammarId:'typescript-grammar',grammarVersion:'0.23.2',grammarSha256:hash('c')}}
  ];
  const inventoryEntries=sourceFiles.map(file=>({path:file.path,sha256:file.sourceSha256,bytes:file.bytes,status:'INDEXED',reason:null}));
  const revisionSha256=hash('e');
  const inventoryDigest=createHash('sha256').update(revisionSha256+'\n'+inventoryEntries.map(entry=>JSON.stringify(entry)+'\n').join('')).digest('hex');
- const symbols=[{symbolId:'sym:a:1',name:'build',kind:'function',path:'src/a.ts',sourceSha256:hash('a'),startByte:0,endByte:12,startLine:1,endLine:1,scopeId:null,exported:true}];
+ const symbols=[{symbolId:'sym:a:1',name:'build',kind:'function',path:'src/a.ts',sourceSha256:hash('a'),startByte:0,endByte:12,startLine:1,endLine:1,scopeId:null,exported:true,visibilityBasis:'PYTHON_PUBLIC_NAME_CONVENTION'}];
  const references=[{referenceId:'ref:b:1',name:'build',kind:'CALL',path:'src/b.ts',sourceSha256:hash('d'),startByte:0,endByte:5,startLine:1,endLine:1,resolution:'RESOLVED',targetSymbolIds:['sym:a:1']}];
  const dependencies=[{fromPath:'src/b.ts',toPath:'src/a.ts',kind:'IMPORT',status:'RESOLVED_INTERNAL'}];
  return {tenantId:'tenant-a',runId:'run-1',revisionSha256,inventoryDigest,policySha256:hash('1'),inventoryEntries,sourceFiles,symbols,references,dependencies,completedCapabilities:['AST','SYMBOLS','REFERENCES','IMPORTS'],...overrides};
@@ -27,10 +27,23 @@ function fixture(overrides={}){
 test('creates a revision, tenant, policy and toolchain-bound semantic index with honest coverage',()=>{
  const bundle=createSemanticEvidenceBundle(fixture());
  assert.equal(bundle.evidenceType,'TESTLAB_SOURCE_SEMANTIC_INDEX');
+ assert.equal(bundle.schemaVersion,2);
+ assert.equal(bundle.symbols[0].visibilityBasis,'PYTHON_PUBLIC_NAME_CONVENTION');
  assert.deepEqual(bundle.coverage,{inventoriedFiles:2,indexedFiles:2,pendingFiles:0,unreadableFiles:0,excludedFiles:0,unsupportedInventoryFiles:0,parsedFiles:1,partialFiles:1,failedFiles:0,unsupportedFiles:0,symbols:1,references:1,unresolvedReferences:0,ambiguousReferences:0,dependencies:1,unresolvedDependencies:0,externalDependencies:0});
  assert.equal(bundle.bundleSha256.length,64);
  assert.equal(verifySemanticEvidenceBundle(bundle),true);
  assert.equal(bundle.limitations.includes('PARSER_OUTPUT_IS_NOT_PROOF_OF_SEMANTIC_CORRECTNESS'),true);
+});
+
+test('legacy semantic records preserve their schema and digest',()=>{
+ const input=fixture();
+ for(const file of input.sourceFiles)delete file.toolchain.runtimeSha256;
+ delete input.symbols[0].visibilityBasis;
+ const bundle=createSemanticEvidenceBundle(input);
+ assert.equal(bundle.schemaVersion,1);
+ assert.equal(bundle.bundleSha256,'757bf80409d3b814df0228d02b32189bf13800ce4039da50b7b1dc217c85879c');
+ assert.equal(verifySemanticEvidenceBundle(JSON.parse(JSON.stringify(bundle))),true);
+ assert.throws(()=>createSemanticEvidenceBundle({...fixture(),schemaVersion:1}),/schema version/);
 });
 
 test('canonical digest is independent of input ordering',()=>{
@@ -101,6 +114,27 @@ test('rejects contradictory reference targets and dependency resolutions',()=>{
  assert.throws(()=>createSemanticEvidenceBundle(reference),/Reference resolution contradicts/);
  const dependency=fixture();dependency.dependencies[0].status='RESOLVED_INTERNAL';dependency.dependencies[0].toPath='not-in-inventory.ts';
  assert.throws(()=>createSemanticEvidenceBundle(dependency),/Dependency resolution contradicts/);
+});
+
+test('retains toolchain fingerprints when a parser rejects an unsupported source encoding',()=>{
+ const input=fixture();
+ input.sourceFiles[0].parseStatus='UNSUPPORTED';
+ input.sourceFiles[0].toolchain={analyzerId:'python-ast',analyzerVersion:'0.1.0',analyzerSha256:hash('b'),runtimeSha256:hash('9'),grammarId:'cpython-peg-python',grammarVersion:'3.12.8',grammarSha256:hash('c')};
+ input.symbols=[];input.references=[];input.dependencies=[];
+ const bundle=createSemanticEvidenceBundle(input);
+ assert.equal(bundle.sourceFiles[0].parseStatus,'UNSUPPORTED');
+ assert.equal(bundle.sourceFiles[0].toolchain.runtimeSha256,hash('9'));
+});
+
+test('preserves unresolved external module names and resolution reasons',()=>{
+ const input=fixture();
+ input.dependencies=[{fromPath:'src/b.ts',toPath:null,kind:'PYTHON_IMPORT',status:'UNRESOLVED',
+  requested:'package.module',unresolvedReason:'PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED'}];
+ const bundle=createSemanticEvidenceBundle(input);
+ assert.equal(bundle.dependencies[0].requested,'package.module');
+ assert.equal(bundle.dependencies[0].unresolvedReason,'PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED');
+ const missing=fixture();missing.dependencies=[{fromPath:'src/b.ts',toPath:null,kind:'PYTHON_IMPORT',status:'UNRESOLVED',unresolvedReason:'No module resolver'}];
+ assert.throws(()=>createSemanticEvidenceBundle(missing),/Dependency resolution contradicts/);
 });
 
 test('rejects unresolved symbol scopes and duplicate dependency edges',()=>{

@@ -21,7 +21,7 @@ async function fixture(t,data,nodes){
  const parserEvidence={
   schemaVersion:1,revisionSha256,sourcePath:entry.path,sourceSha256:entry.sha256,
   language:'typescript',languageVersion:'5.9.3',analyzerSha256:'c'.repeat(64),
-  grammarSha256:'d'.repeat(64),topLevelNodes:nodes
+  runtimeSha256:'e'.repeat(64),grammarSha256:'d'.repeat(64),topLevelNodes:nodes
  };
  return {root,store,entry,revisionSha256,parserEvidence};
 }
@@ -122,6 +122,7 @@ test('uses the source and provenance snapshots that were accepted by the reviewe
    f.parserEvidence.language='javascript';
    f.parserEvidence.languageVersion='changed-version';
    f.parserEvidence.grammarSha256=hash('different grammar');
+   f.parserEvidence.runtimeSha256=hash('different runtime');
    f.parserEvidence.topLevelNodes[0].endByte=1;
    mutableReview=accept(input);
    return mutableReview;
@@ -135,6 +136,7 @@ test('uses the source and provenance snapshots that were accepted by the reviewe
  const [chunk]=chunks;
  assert.equal(chunk.endByte,data.length);
  assert.equal(chunk.grammarSha256,originalEvidence.grammarSha256);
+ assert.equal(chunk.runtimeSha256,originalEvidence.runtimeSha256);
  assert.equal(chunk.language,originalEvidence.language);
  assert.equal(chunk.languageVersion,originalEvidence.languageVersion);
  assert.equal(chunk.parserReviewerId,reviewer.reviewerId);
@@ -196,4 +198,24 @@ test('empty source remains valid with a reviewed empty syntax tree',async t=>{
  const f=await fixture(t,Buffer.alloc(0),[]);
  const {chunks,report}=await collect({...f,checkCapacity:async()=>true,verifyParserEvidence:async input=>accept(input)});
  assert.equal(chunks.length,0);assert.equal(report.chunkCount,0);
+});
+
+test('preserves sealed grammar chunks written before runtime fingerprints were recorded',async t=>{
+ const data=Buffer.from('const answer = 42;');
+ const f=await fixture(t,data,[
+  {nodeId:'decl',kind:'VariableStatement',startByte:0,endByte:data.length,startLine:1,endLine:1}
+ ]);
+ const {runtimeSha256,...legacyEvidence}=f.parserEvidence;
+ const dbPath=join(f.root,'chunks.sqlite');
+ const options={store:f.store,entry:f.entry,verifyParserEvidence:accept,checkCapacity:async()=>true};
+ const original=new HcieChunkStore(dbPath,{revisionSha256});
+ try{await original.index({...options,parserEvidence:legacyEvidence});}
+ finally{original.close();}
+ const reopened=new HcieChunkStore(dbPath,{revisionSha256});
+ try{
+  const page=reopened.page({path:f.entry.path});
+  assert.equal(page.entries.length,1);
+  assert.equal(Object.hasOwn(page.entries[0],'runtimeSha256'),false);
+  await assert.rejects(reopened.index({...options,parserEvidence:{...legacyEvidence,runtimeSha256}}),/Conflicting stored chunk/);
+ }finally{reopened.close();}
 });

@@ -18,6 +18,12 @@ parsed file. A resolved edge can still point to an indexed file whose own parser
 coverage is unavailable. Dynamic dispatch, external dependencies, and other
 unresolved edges remain visible.
 
+Schema version 2 adds parser runtime digests, visibility provenance and requested
+modules on unresolved imports. An attempted parser can report its fingerprints
+when it rejects an unsupported encoding. The result remains unsupported and
+cannot contribute semantic observations. Version 1 bundles retain their
+original canonical representation and remain verifiable.
+
 The digest is deterministic and order-independent. It detects modification of the
 canonical bundle but does not establish who produced it; a separately enrolled
 signer and independent reviewer are still required. A parser output is not proof
