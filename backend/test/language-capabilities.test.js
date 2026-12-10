@@ -121,6 +121,11 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.submittedSymbols.profiles[0].id, 'typescript-6.0.3-submitted-symbols');
       assert.equal(coverage.submittedCalls.profiles[0].id, 'typescript-6.0.3-submitted-direct-calls');
       assert.equal(coverage.submittedProgram.profiles[0].id, 'typescript-6.0.3-submitted-program-composition');
+      assert.equal(coverage.submittedArguments.qualification, 'PARTIAL');
+      assert.equal(coverage.submittedArguments.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.submittedArguments.profiles, []);
+      assert.ok(coverage.submittedArguments.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
+      assert.ok(coverage.submittedArguments.limitations.some(limit => /Not fixture-qualified/i.test(limit)));
       for (const group of ['submittedSymbols', 'submittedCalls', 'submittedProgram']) {
         assert.equal(coverage[group].qualification, 'FIXTURE_QUALIFIED', group);
         assert.equal(coverage[group].runStatus, 'NOT_EXECUTED', group);

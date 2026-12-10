@@ -94,6 +94,9 @@ try {
   assert.equal(typescript.coverage.submittedCalls.profiles[0].id,'typescript-6.0.3-submitted-direct-calls');
   assert.equal(typescript.coverage.submittedProgram.profiles[0].id,'typescript-6.0.3-submitted-program-composition');
   assert.equal(typescript.coverage.submittedProgram.profiles[0].evidence.runId,'48670810384');
+  assert.equal(typescript.coverage.submittedArguments.qualification,'PARTIAL');
+  assert.equal(typescript.coverage.submittedArguments.runStatus,'NOT_EXECUTED');
+  assert.deepEqual(typescript.coverage.submittedArguments.profiles,[]);
   assert.equal(languageCatalog.semanticAnalysis,'NOT_IMPLEMENTED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'FIXTURE_QUALIFIED');
