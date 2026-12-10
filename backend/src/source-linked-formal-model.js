@@ -1,0 +1,81 @@
+import {DatabaseSync} from 'node:sqlite';
+import {isAbsolute} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {formalDigest, normalizeFormalModel} from './formal-model.js';
+
+const sha = /^[a-f0-9]{64}$/;
+const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const kinds = new Set(['submission', 'hcie']);
+
+function sourceOf(source) {
+  if (!kinds.has(source?.kind) || typeof source.tenantId !== 'string' || !id.test(source.tenantId) ||
+      typeof source.recordId !== 'string' || !id.test(source.recordId) ||
+      typeof source.revisionSha256 !== 'string' || !sha.test(source.revisionSha256)) {
+    throw Error('Recorded source revision required');
+  }
+  return {kind: source.kind, tenantId: source.tenantId, recordId: source.recordId, revisionSha256: source.revisionSha256};
+}
+
+function view(status, reason, evidenceCurrent) {
+  return {schemaVersion: 1, status, reason, evidenceCurrent, implementationLinked: false, sourceProved: false};
+}
+
+export function openSourceLinkedModels(path) {
+  if (typeof path !== 'string' || !isAbsolute(path)) throw Error('Absolute source-link database required');
+  const database = new DatabaseSync(path);
+  database.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+    CREATE TABLE IF NOT EXISTS source_formal_links(
+      id TEXT PRIMARY KEY, model_id TEXT NOT NULL, model_sha256 TEXT NOT NULL,
+      source_kind TEXT NOT NULL, tenant TEXT NOT NULL, record_id TEXT NOT NULL,
+      revision_sha256 TEXT NOT NULL, status TEXT NOT NULL, linked INTEGER NOT NULL,
+      CHECK(status IN ('CURRENT','INVALIDATED')));
+    CREATE UNIQUE INDEX IF NOT EXISTS source_formal_link_current
+      ON source_formal_links(model_id, source_kind, tenant, record_id) WHERE status='CURRENT';`);
+  const current = database.prepare(`SELECT id, model_sha256 AS modelSha256, revision_sha256 AS revisionSha256
+    FROM source_formal_links WHERE model_id=? AND source_kind=? AND tenant=? AND record_id=? AND status='CURRENT'`);
+  const invalidate = database.prepare("UPDATE source_formal_links SET status='INVALIDATED' WHERE id=? AND status='CURRENT'");
+  const insert = database.prepare('INSERT INTO source_formal_links VALUES (?,?,?,?,?,?,?,?,?)');
+  function bound(model) {
+    const registered = normalizeFormalModel(model);
+    return {registered, modelSha256: formalDigest(registered)};
+  }
+  return {
+    link(model, source) {
+      const {registered, modelSha256} = bound(model);
+      const recorded = sourceOf(source);
+      if (registered.revisionSha256 !== recorded.revisionSha256) throw Error('Model revision does not match the recorded source');
+      database.exec('BEGIN IMMEDIATE');
+      try {
+        const existing = current.get(registered.id, recorded.kind, recorded.tenantId, recorded.recordId);
+        if (existing?.modelSha256 === modelSha256 && existing.revisionSha256 === recorded.revisionSha256) {
+          database.exec('COMMIT');
+          return view('CURRENT', 'MODEL_BOUND_TO_SOURCE_REVISION', false);
+        }
+        if (existing) invalidate.run(existing.id);
+        insert.run(randomUUID(), registered.id, modelSha256, recorded.kind, recorded.tenantId, recorded.recordId,
+          recorded.revisionSha256, 'CURRENT', Date.now());
+        database.exec('COMMIT');
+      } catch (error) {
+        try { database.exec('ROLLBACK'); } catch { /* the transaction may already be closed */ }
+        throw error;
+      }
+      return view('CURRENT', 'MODEL_BOUND_TO_SOURCE_REVISION', false);
+    },
+    assess(model, source, evidence = null) {
+      const {registered, modelSha256} = bound(model);
+      const recorded = sourceOf(source);
+      const existing = current.get(registered.id, recorded.kind, recorded.tenantId, recorded.recordId);
+      if (!existing) return view('NOT_LINKED', 'NO_SOURCE_LINK', false);
+      const sameSource = existing.revisionSha256 === recorded.revisionSha256 && registered.revisionSha256 === recorded.revisionSha256;
+      const sameModel = existing.modelSha256 === modelSha256;
+      if (!sameSource || !sameModel) {
+        invalidate.run(existing.id);
+        return view('INVALIDATED', sameSource ? 'MODEL_DIGEST_CHANGED' : 'SOURCE_DIGEST_CHANGED', false);
+      }
+      const evidenceCurrent = Boolean(evidence) && evidence.modelSha256 === modelSha256 &&
+        evidence.revisionSha256 === recorded.revisionSha256 && evidence.modelId === registered.id;
+      return view('CURRENT', 'MODEL_BOUND_TO_SOURCE_REVISION', evidenceCurrent);
+    },
+    close() { database.close(); }
+  };
+}
