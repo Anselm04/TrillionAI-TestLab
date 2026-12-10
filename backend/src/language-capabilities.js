@@ -3,6 +3,7 @@ import { listLanguageCatalog } from './language-intelligence.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
 const observedRevision = '2d7ee8f39f59feb975c1465fdbe2ee6345ae3873';
+const pythonParserRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const executionProfiles = new Map([
   ['javascript', [
@@ -47,12 +48,57 @@ const executionProfiles = new Map([
   ]],
 ]);
 
+// Grammar-backed parsing is not program execution and not semantic analysis.
+const comprehensionProfiles = new Map([
+  ['python', [
+    {
+      id: 'cpython-peg-ast-3.12.8',
+      qualification: 'FIXTURE_QUALIFIED',
+      kind: 'GRAMMAR_BACKED_PARSE',
+      platform: 'linux-x64',
+      toolchains: ['CPython 3.12.8', 'CPython PEG grammar 3.12.8', 'QEMU'],
+      prerequisites: [
+        'operator-approved immutable guest',
+        'pinned grammar, analyzer and runtime digests',
+        'unprivileged guest uid 1000',
+      ],
+      limitations: [
+        'Submitted source is parsed as data and is not executed',
+        'Symbols, imports and ranges are syntactic observations, not semantic understanding',
+        'Type, control-flow, data-flow and concurrency analysis are not implemented',
+        'Fixture qualification is the recorded CI guest, not a customer repository or production host',
+      ],
+      evidence: {
+        revision: pythonParserRevision,
+        runId: '48524887727',
+        workflow: '.github/workflows/vm-qualification.yml',
+        job: 'isolated-python-ast-execution',
+        fixtures: [
+          'backend/test/python-ast-vm-e2e.mjs',
+          'backend/test/python_ast_worker_test.py',
+          'backend/grammars/python/3.12.8/python.gram',
+        ],
+      },
+    },
+  ]],
+]);
+
+function publishedProfiles(profiles) {
+  for (const profile of profiles) {
+    if (profile.qualification !== 'FIXTURE_QUALIFIED') {
+      throw new Error('Unsupported capability cannot be reported as tested');
+    }
+  }
+  return structuredClone(profiles);
+}
+
 export function catalogLanguageCapabilities() {
   return {
     schemaVersion: 1,
     scope: 'DECLARED_IDENTIFICATION_CATALOG',
     identification: 'DETERMINISTIC_EXTENSION_SHEBANG_AND_BINARY_MAGIC',
-    parsing: 'NOT_IMPLEMENTED',
+    parsing: 'PARTIAL',
+    parsingScope: 'PYTHON_CPYTHON_3_12_8_GRAMMAR_FIXTURE_ONLY',
     semanticAnalysis: 'NOT_IMPLEMENTED',
     productionReady: false,
     coverageSchemaVersion: 1,
@@ -61,13 +107,15 @@ export function catalogLanguageCapabilities() {
       runStatus: 'NOT_EXECUTED',
     },
     languages: listLanguageCatalog().map(language => {
-      const profiles = executionProfiles.get(language.id) ?? [];
+      const execution = publishedProfiles(executionProfiles.get(language.id) ?? []);
+      const comprehension = publishedProfiles(comprehensionProfiles.get(language.id) ?? []);
       return {
         ...language,
         coverage: {
-          qualification: profiles.length ? 'PARTIAL' : 'UNSUPPORTED',
+          qualification: execution.length || comprehension.length ? 'PARTIAL' : 'UNSUPPORTED',
           runStatus: 'NOT_EXECUTED',
-          executionProfiles: structuredClone(profiles),
+          executionProfiles: execution,
+          comprehensionProfiles: comprehension,
         },
       };
     }),

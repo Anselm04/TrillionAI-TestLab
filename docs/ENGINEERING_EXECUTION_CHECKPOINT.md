@@ -81,3 +81,24 @@ git fetch origin
 git checkout engineering/interrupted-recovery-linkage
 node --test backend/test/interrupted-recovery.test.js backend/test/interrupted-recovery-security.test.js
 ```
+
+
+## Checkpoint — 2026-12-10 integrated qualification recovery
+
+Status date: 2026-12-10. This section is the continuation record. Earlier sections in this file remain historical and are not current main.
+
+- Repository: `Anselm04/TrillionAI-TestLab`
+- Last main commit before the comprehension-coverage change: `fe509ca39f6e623f325132400f081722f63618fd`
+- Merged onto main in this recovery, in order: #169, #166, #167, #168, #147, #148, #170, #154, #141, #163
+- Abbreviated commit `3406f96` is not present in the fetched repository history and was not reconstructed
+- Open and not merged: #165 (conflicts with the #163 register edit), #151 (conflicts), #153 (draft source inventory)
+- Combined main CI and VM runs for the merge burst were cancelled by workflow concurrency. Those cancelled runs are not qualification evidence. The pull request opened from this checkpoint is the verification for the Python comprehension declaration.
+- Python grammar parsing is `FIXTURE_QUALIFIED` only for the recorded CPython 3.12.8 guest (`isolated-python-ast-execution`, run `48524887727`, revision `bbb2688f0fc462fadd0eea339bdd3d3fa62e4301`). Customer runs stay `NOT_EXECUTED`. Semantic analysis stays `NOT_IMPLEMENTED`. Unsupported languages stay `UNSUPPORTED`.
+- Production readiness: not established. AppForge qualification: not executed (19 requirements remain `NOT_EXECUTED`).
+
+## Next engineering task
+
+1. Wait until this pull request's GitHub checks succeed, then merge it. Do not merge while checks are pending or cancelled.
+2. Rebase #165 onto that main and keep both TI-06 and TI-07 in the register. Merge only after its checks succeed.
+3. Reconcile #151 against the current production registers. Leave #153 draft until the inventory is regenerated from the merged tree.
+4. Continue LANG comprehension one adapter at a time. Do not report an unsupported language as tested.

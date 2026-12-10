@@ -34,7 +34,8 @@ try {
   assert.equal(languageResponse.status,200);
   const languageCatalog=await languageResponse.json();
   assert.equal(languageCatalog.scope,'DECLARED_IDENTIFICATION_CATALOG');
-  assert.equal(languageCatalog.parsing,'NOT_IMPLEMENTED');
+  assert.equal(languageCatalog.parsing,'PARTIAL');
+  assert.equal(languageCatalog.parsingScope,'PYTHON_CPYTHON_3_12_8_GRAMMAR_FIXTURE_ONLY');
   assert.equal(languageCatalog.semanticAnalysis,'NOT_IMPLEMENTED');
   assert.equal(languageCatalog.productionReady,false);
   assert.ok(languageCatalog.languages.length>=47);
@@ -44,6 +45,9 @@ try {
   assert.deepEqual(languageCatalog.unlistedLanguage,{qualification:'UNSUPPORTED',runStatus:'NOT_EXECUTED'});
   assert.equal(languageCatalog.languages.find(language=>language.id==='typescript').coverage.qualification,'UNSUPPORTED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
+  assert.equal(languageCatalog.languages.find(language=>language.id==='python').coverage.qualification,'PARTIAL');
+  assert.deepEqual(languageCatalog.languages.find(language=>language.id==='python').coverage.executionProfiles,[]);
+  assert.equal(languageCatalog.languages.find(language=>language.id==='python').coverage.comprehensionProfiles[0].kind,'GRAMMAR_BACKED_PARSE');
   assert.ok(languageCatalog.languages.every(language=>language.coverage.runStatus==='NOT_EXECUTED'));
   const templateUrl='http://127.0.0.1:'+port+'/qualification/templates/appforge';
   assert.equal((await fetch(templateUrl)).status,401);

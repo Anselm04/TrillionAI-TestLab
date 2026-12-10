@@ -8,7 +8,8 @@ test('language execution coverage is separate from source identification and run
   const registry = catalogLanguageCapabilities();
   assert.equal(registry.coverageSchemaVersion, 1);
   assert.equal(registry.productionReady, false);
-  assert.equal(registry.parsing, 'NOT_IMPLEMENTED');
+  assert.equal(registry.parsing, 'PARTIAL');
+  assert.equal(registry.parsingScope, 'PYTHON_CPYTHON_3_12_8_GRAMMAR_FIXTURE_ONLY');
   assert.equal(registry.semanticAnalysis, 'NOT_IMPLEMENTED');
   assert.deepEqual(registry.unlistedLanguage, {
     qualification: 'UNSUPPORTED',
@@ -21,19 +22,30 @@ test('language execution coverage is separate from source identification and run
 
   for (const { id, coverage } of registry.languages) {
     assert.equal(coverage.runStatus, 'NOT_EXECUTED', id);
-    if (id !== 'javascript') {
+    if (id !== 'javascript' && id !== 'python') {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',
         runStatus: 'NOT_EXECUTED',
         executionProfiles: [],
+        comprehensionProfiles: [],
       }, id);
     }
   }
-  const { coverage } = registry.languages.find(language => language.id === 'javascript');
-  assert.equal(coverage.qualification, 'PARTIAL');
-  assert.deepEqual(coverage.executionProfiles.map(profile => profile.id), [
+  const javascript = registry.languages.find(language => language.id === 'javascript').coverage;
+  assert.equal(javascript.qualification, 'PARTIAL');
+  assert.deepEqual(javascript.executionProfiles.map(profile => profile.id), [
     'node.builtin-test', 'qemu-node',
   ]);
+  assert.deepEqual(javascript.comprehensionProfiles, []);
+  const python = registry.languages.find(language => language.id === 'python').coverage;
+  assert.equal(python.qualification, 'PARTIAL');
+  assert.deepEqual(python.executionProfiles, []);
+  assert.deepEqual(python.comprehensionProfiles.map(profile => profile.id), [
+    'cpython-peg-ast-3.12.8',
+  ]);
+  assert.equal(python.comprehensionProfiles[0].kind, 'GRAMMAR_BACKED_PARSE');
+  assert.equal(python.comprehensionProfiles[0].qualification, 'FIXTURE_QUALIFIED');
+  assert.ok(python.comprehensionProfiles[0].limitations.some(limit => limit.includes('not executed')));
 });
 
 test('qualified profile declarations have traceable fixtures and isolated response copies', async () => {
@@ -60,4 +72,14 @@ test('qualified profile declarations have traceable fixtures and isolated respon
   const fresh = snapshot();
   assert.ok(fresh[0].toolchains.length);
   assert.ok(fresh[1].evidence.fixtures.length);
+
+  const python = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'python').coverage.comprehensionProfiles;
+  for (const path of [python[0].evidence.workflow, ...python[0].evidence.fixtures]) {
+    await access(new URL(`../../${path}`, import.meta.url));
+  }
+  python[0].limitations.length = 0;
+  const reread = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'python').coverage.comprehensionProfiles;
+  assert.ok(reread[0].limitations.length);
 });

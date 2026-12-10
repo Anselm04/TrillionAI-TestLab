@@ -27,12 +27,16 @@ language has a qualified parser, compiler, test runner or semantic analyzer.
 Authenticated `GET /languages` also exposes a versioned `coverage` object for
 each recognized language. The execution registry records platform, toolchains,
 prerequisites, scope limits, and the observed revision, CI run, workflow and
-fixture paths for each declared profile. JavaScript has partial coverage through the Docker and QEMU Node.js 22
-test profiles. Fixture qualification applies to those profiles in their
-documented CI environments. All other language execution entries and unlisted
-languages are `UNSUPPORTED`. Every entry starts `NOT_EXECUTED` for a customer
-run, regardless of fixture qualification. The endpoint does not initialize or
-test the local toolchains.
+fixture paths for each declared profile. JavaScript has partial execution
+coverage through the Docker and QEMU Node.js 22 test profiles. Python has a
+separate grammar-backed parse profile for pinned CPython 3.12.8. That profile
+parses submitted source as data inside the recorded QEMU guest. It does not
+execute a Python program, and catalog-level semantic analysis stays
+`NOT_IMPLEMENTED`. Fixture qualification applies only to the recorded CI
+environments. Every other language, and every unlisted language, stays
+`UNSUPPORTED`. Every entry starts `NOT_EXECUTED` for a customer run, regardless
+of fixture qualification. The endpoint does not initialize or test the local
+toolchains.
 
 Run `node --test test/language-capabilities.test.js` from `backend` to check
 the coverage declarations. CI's Docker end-to-end test exercises the
