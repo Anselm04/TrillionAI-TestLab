@@ -48,6 +48,10 @@ try {
   assert.deepEqual(typescript.coverage.executionProfiles,[]);
   assert.equal(typescript.coverage.runStatus,'NOT_EXECUTED');
   assert.deepEqual(typescript.coverage.parsing.profiles.map(profile=>profile.evidence.runId).sort(),['48536226365','48536905488','48541765034']);
+  assert.equal(languageCatalog.semanticAnalysis,'NOT_IMPLEMENTED');
+  assert.equal(typescript.coverage.intraFileBindings.qualification,'FIXTURE_QUALIFIED');
+  assert.equal(typescript.coverage.intraFileBindings.profiles[0].evidence.runId,'48548907331');
+  assert.equal(typescript.coverage.intraFileBindings.profiles[0].evidence.revision,'da005f0e28d484b8e8f54080cd61195dc5785f90');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'FIXTURE_QUALIFIED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.profiles[0].id,'javascript-bounded-declaration-scan');
