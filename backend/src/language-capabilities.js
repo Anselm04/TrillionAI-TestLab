@@ -54,6 +54,7 @@ const typescriptSyntaxRevision = '38dd39f17933abf738cb8f414da27295c4a6ee29';
 const typescriptTypecheckRevision = '3c134b88f7b73c27935a7bdf60536e30736eebd9';
 const typescriptBindingRevision = 'da005f0e28d484b8e8f54080cd61195dc5785f90';
 const typescriptControlFlowRevision = '30b39c59d1510bd77930596ca1dea1c6d52987d4';
+const typescriptFinallyRevision = '53012e8c906e459978c3d489184669bde4041afe';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const bindingProfiles = new Map([
@@ -95,6 +96,7 @@ const controlFlowProfiles = new Map([
     limitations: [
       'Structural branch summary and syntactic successor edges as of revision 30b39c59d1510bd77930596ca1dea1c6d52987d4',
       'That successor evidence does not include syntactic finally propagation',
+      'Syntactic finally propagation is a separate profile and does not duplicate or execute finally bodies',
       'Not reachability, data flow, or semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'Backend job only; not a QEMU guest run',
@@ -126,6 +128,23 @@ const controlFlowProfiles = new Map([
         evidence: {
           revision: typescriptControlFlowRevision,
           runId: '48552900780',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-control-successors.test.js'],
+        },
+      },
+      {
+        id: 'typescript-6.0.3-syntactic-finally',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Enclosing finally blocks are recorded in order and are not cloned',
+          'Not reachability, data flow, semantic analysis, or a QEMU guest run',
+        ],
+        evidence: {
+          revision: typescriptFinallyRevision,
+          runId: '48653118111',
           workflow: '.github/workflows/ci.yml',
           job: 'backend-tests',
           fixtures: ['backend/test/typescript-control-successors.test.js'],

@@ -54,8 +54,10 @@ try {
   assert.equal(typescript.coverage.intraFileBindings.profiles[0].evidence.revision,'da005f0e28d484b8e8f54080cd61195dc5785f90');
   assert.equal(typescript.coverage.syntacticControlFlow.qualification,'FIXTURE_QUALIFIED');
   assert.equal(typescript.coverage.syntacticControlFlow.runStatus,'NOT_EXECUTED');
-  assert.deepEqual(typescript.coverage.syntacticControlFlow.profiles.map(profile=>profile.id),['typescript-6.0.3-structural-control-flow','typescript-6.0.3-syntactic-successors']);
-  assert.ok(typescript.coverage.syntacticControlFlow.profiles.every(profile=>profile.evidence.runId==='48552900780'&&profile.evidence.revision==='30b39c59d1510bd77930596ca1dea1c6d52987d4'));
+  assert.deepEqual(typescript.coverage.syntacticControlFlow.profiles.map(profile=>profile.id),['typescript-6.0.3-structural-control-flow','typescript-6.0.3-syntactic-successors','typescript-6.0.3-syntactic-finally']);
+  assert.ok(typescript.coverage.syntacticControlFlow.profiles.slice(0,2).every(profile=>profile.evidence.runId==='48552900780'&&profile.evidence.revision==='30b39c59d1510bd77930596ca1dea1c6d52987d4'));
+  assert.equal(typescript.coverage.syntacticControlFlow.profiles[2].evidence.runId,'48653118111');
+  assert.equal(typescript.coverage.syntacticControlFlow.profiles[2].evidence.revision,'53012e8c906e459978c3d489184669bde4041afe');
   assert.equal(typescript.coverage.syntacticReachability.qualification,'PARTIAL');
   assert.equal(typescript.coverage.syntacticReachability.runStatus,'NOT_EXECUTED');
   assert.deepEqual(typescript.coverage.syntacticReachability.profiles,[]);
