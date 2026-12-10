@@ -81,7 +81,7 @@ export function createSemanticEvidenceBundle({
   const unavailable=['UNREADABLE','EXCLUDED','UNSUPPORTED'].includes(entry?.status);
   if(!pathOK(entry?.path)||!inventoryStates.has(entry.status)||
      !(entry.sha256===null&&unavailable||digest(entry.sha256))||
-     !(entry.bytes===null&&unavailable||integer(entry.bytes,0,2147483648))||
+     !(entry.bytes===null&&unavailable||integer(entry.bytes,0,Number.MAX_SAFE_INTEGER))||
      !(entry.reason===null||typeof entry.reason==='string'&&entry.reason.length<=1024)){
    fail('Invalid immutable inventory entry');
   }
@@ -98,7 +98,7 @@ export function createSemanticEvidenceBundle({
   const inventoryEntry=indexedEntries.get(file?.path);
   if(!pathOK(file?.path)||files.has(file.path)||!inventoryEntry||
      file.sourceSha256!==inventoryEntry.sha256||file.bytes!==inventoryEntry.bytes||
-     !digest(file.sourceSha256)||!integer(file.bytes,0,2147483648)||!language.test(file.language??'')||
+     !digest(file.sourceSha256)||!integer(file.bytes,0,Number.MAX_SAFE_INTEGER)||!language.test(file.language??'')||
      !text(file.languageVersion,128)||!Array.isArray(file.frameworks)||file.frameworks.length>64||
      file.frameworks.some(x=>!text(x,128))||new Set(file.frameworks).size!==file.frameworks.length||
      !parseStates.has(file.parseStatus))fail('Invalid source inventory record');
@@ -161,7 +161,8 @@ export function createSemanticEvidenceBundle({
  }
  const dependencyKeys=new Set();
  const canonicalDependencies=dependencies.map(edge=>{
-  if(!pathOK(edge?.fromPath)||!files.has(edge.fromPath)||!text(edge.kind,128)||!dependencyStates.has(edge.status)){
+  const source=files.get(edge?.fromPath);
+  if(!source||!['PARSED','PARTIAL'].includes(source.parseStatus)||!text(edge.kind,128)||!dependencyStates.has(edge.status)){
    fail('Invalid semantic dependency edge');
   }
   if(edge.status==='RESOLVED_INTERNAL'&&(!pathOK(edge.toPath)||!files.has(edge.toPath)||edge.externalRef!=null)||

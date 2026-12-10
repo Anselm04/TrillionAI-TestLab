@@ -11,8 +11,12 @@ references, dependency edges, and explicit unresolved/ambiguous states.
 
 Coverage denominators are derived from the complete sealed source inventory. Pending,
 unreadable, excluded and inventory-unsupported files remain visible separately;
-indexed files without a qualified parser remain visible as parser-unsupported. Dynamic dispatch, external dependencies,
-and other unresolved edges cannot be silently treated as complete.
+indexed files without a qualified parser remain visible as parser-unsupported.
+An oversized file excluded from capture retains its observed byte count in the
+inventory. A semantic dependency edge must come from a successfully or partially
+parsed file. A resolved edge can still point to an indexed file whose own parser
+coverage is unavailable. Dynamic dispatch, external dependencies, and other
+unresolved edges remain visible.
 
 The digest is deterministic and order-independent. It detects modification of the
 canonical bundle but does not establish who produced it; a separately enrolled
