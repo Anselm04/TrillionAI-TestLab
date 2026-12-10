@@ -50,17 +50,21 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   providerRequests++;
   const user=accepted.get(req.headers.authorization);
   if(req.url!=='/auth/v1/user'||req.headers.apikey!=='public-fixture-key'||!user){res.writeHead(401);res.end('{}');return;}
-  res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({id:user,email:'fixture@example.com',email_confirmed_at:'2026-01-01',user_metadata:{tenantId:'tenant-b',permissions:['farm:read']}}));
+  const factors=user===b?[{id:'verified-totp',factor_type:'totp',status:'verified'}]:[];
+  res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({id:user,email:'fixture@example.com',email_confirmed_at:'2026-01-01',factors,user_metadata:{tenantId:'tenant-b',permissions:['farm:read']}}));
  });
  await new Promise((yes,no)=>{provider.once('error',no);provider.listen(0,'127.0.0.1',yes);});
  t.after(()=>new Promise(r=>provider.close(r)));
  const issuer='https://localhost:'+provider.address().port+'/auth/v1';
- const claims={iss:issuer,aud:'authenticated',role:'authenticated',aal:'aal2',exp:Math.floor(Date.now()/1000)+300};
+ const timestamp=Math.floor(Date.now()/1000);
+ const claims={iss:issuer,aud:'authenticated',role:'authenticated',aal:'aal2',amr:[{method:'totp',timestamp}],exp:timestamp+300};
  const tokenA=token({...claims,sub:a,session_id:sessionA}),tokenB=token({...claims,sub:b,session_id:sessionB});
  const renewedA=token({...claims,sub:a,session_id:sessionA,exp:claims.exp+60});
  const stillActive=token({...claims,sub:a,session_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaf'});
- const weak=token({...claims,sub:a,session_id:sessionA,aal:'aal1'});
- for(const [value,user] of [[tokenA,a],[renewedA,a],[stillActive,a],[tokenB,b],[weak,a]])accepted.set('Bearer '+value,user);
+ const passwordClaims={...claims,aal:'aal1',amr:[{method:'password',timestamp}]};
+ const weak=token({...passwordClaims,sub:a,session_id:sessionA});
+ const weakEnrolled=token({...passwordClaims,sub:b,session_id:sessionB});
+ for(const [value,user] of [[tokenA,a],[renewedA,a],[stillActive,a],[tokenB,b],[weak,a],[weakEnrolled,b]])accepted.set('Bearer '+value,user);
  const apiRoot=separated?await privateDir('api-state','controller'):root;
  const reports=join(apiRoot,'reports'),db=join(apiRoot,'access.sqlite');
  for(const id of [reportA,reportB])await persistReport(reports,sealReport({schemaVersion:1,id,project:'approved',status:'PASSED',productionReady:false,observations:[{status:'PASSED',exitCode:0,timedOut:false,evidence:{executorError:null}}]}));
@@ -89,7 +93,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
    const uid=identities[role+'Uid'];assert.equal(spawnSync('chown',['-R',uid+':'+uid,dir]).status,0);
   }
  }
- const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:separated?['approved',submissionProject]:['approved'],permissions:['runs:read','runs:submit','mobile:submit',...(separated?['usage:read']:[]),...(!isolated?['account:erasure']:[])],requireMfa:true}));
+ const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:separated?['approved',submissionProject]:['approved'],permissions:['runs:read','runs:submit','mobile:submit',...(separated?['usage:read']:[]),...(!isolated?['account:erasure']:[])],requireMfa:i===0}));
  const grantFile=join(apiRoot,'grants.json');
  async function publishGrants(generation,grants) {
   const pending=grantFile+'.next';
@@ -169,6 +173,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  assert.equal((await request('/runs/compare/'+reportA+'/'+reportB)).status,404);
  assert.equal((await request('/device-farm')).status,403);
  assert.equal((await request('/capabilities',weak)).status,403);
+ assert.equal((await request('/capabilities',weakEnrolled)).status,403);
  const before=providerRequests;
  assert.equal((await request('/capabilities',token({...claims,sub:a,aud:'other'}))).status,401);
  assert.equal(providerRequests,before,'Wrong audience must not reach the provider');

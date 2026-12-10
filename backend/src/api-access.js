@@ -51,7 +51,8 @@ export function createApiAccess({mode='local',localToken,host='127.0.0.1',identi
   try{claims=JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString('utf8'));if(!claims||typeof claims!=='object'||Array.isArray(claims))throw Error('Invalid claims');}catch{throw new AccessError(401,'UNAUTHORIZED');}
   // These restrictions do not verify a signature. The provider below must
   // validate this exact token before any claim is used for authorization.
-  if(claims.iss!==origin.origin+'/auth/v1'||claims.aud!=='authenticated'||claims.role!=='authenticated'||Object.hasOwn(claims,'client_id')||claims.is_anonymous===true||!uuid.test(claims.sub??'')||!Number.isSafeInteger(claims.exp)||claims.exp*1000<=now()||(claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf*1000>now())))throw new AccessError(401,'UNAUTHORIZED');
+  if(claims.iss!==origin.origin+'/auth/v1'||claims.aud!=='authenticated'||claims.role!=='authenticated'||Object.hasOwn(claims,'client_id')||!uuid.test(claims.sub??'')||!Number.isSafeInteger(claims.exp)||claims.exp*1000<=now()||(claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf*1000>now())))throw new AccessError(401,'UNAUTHORIZED');
+  if(claims.is_anonymous!==undefined&&claims.is_anonymous!==false)throw new AccessError(401,'UNAUTHORIZED');
   if(requireSessionId&&(typeof claims.session_id!=='string'||!uuid.test(claims.session_id)))throw new AccessError(401,'UNAUTHORIZED');
   let response,user;
   try{
@@ -64,12 +65,22 @@ export function createApiAccess({mode='local',localToken,host='127.0.0.1',identi
    user=JSON.parse(Buffer.concat(chunks).toString('utf8'));
   }catch(e){if(e instanceof AccessError)throw e;throw new AccessError(503,'IDENTITY_UNAVAILABLE');}
   if(user?.id!==claims.sub||!user.email_confirmed_at||!user.email)throw new AccessError(401,'UNAUTHORIZED');
+  if(user.is_anonymous!==undefined&&user.is_anonymous!==false)throw new AccessError(401,'UNAUTHORIZED');
+  // Match Identity's account-session assurance profile after the provider has
+  // authenticated the exact token and confirmed its subject.
+  const {aal,amr}=claims;
+  if((aal!=='aal1'&&aal!=='aal2')||!Array.isArray(amr)||amr.length>32||
+     amr.some(method=>!method||typeof method!=='object'||Array.isArray(method))){
+   throw new AccessError(401,'UNAUTHORIZED');
+  }
+  if(user.factors!=null&&!Array.isArray(user.factors))throw new AccessError(503,'IDENTITY_UNAVAILABLE');
+  const requiresTotp=user.factors?.some(factor=>factor?.factor_type==='totp'&&factor.status==='verified');
   const grant = (loadGrants ? await loadGrants() : users).get(user.id);
   if (claims.exp * 1000 <= now()) throw new AccessError(401,'UNAUTHORIZED');
-  if(!grant||(grant.requireMfa&&claims.aal!=='aal2'))throw new AccessError(403,'ACCESS_DENIED');
+  if(!grant||((grant.requireMfa||requiresTotp)&&aal!=='aal2'))throw new AccessError(403,'ACCESS_DENIED');
   const sessionSha256=requireSessionId?
    digest(JSON.stringify([user.id.toLowerCase(),claims.session_id.toLowerCase()])).toString('hex'):undefined;
-  return {...structuredClone(grant),expiresAt:claims.exp*1000,local:false,...(loadGrants ? {aal2:claims.aal==='aal2'} : {}),
+  return {...structuredClone(grant),expiresAt:claims.exp*1000,local:false,...(loadGrants ? {aal2:aal==='aal2'} : {}),
    ...(sessionSha256?{sessionSha256}:{})};
  }};
 }
