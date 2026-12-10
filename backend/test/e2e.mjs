@@ -68,9 +68,10 @@ try {
   assert.equal(typescript.coverage.syntacticDataFlow.profiles[0].id,'typescript-6.0.3-syntactic-reaching-definitions');
   assert.equal(typescript.coverage.syntacticDataFlow.profiles[0].evidence.runId,'48653118111');
   assert.equal(typescript.coverage.syntacticDataFlow.profiles[0].evidence.revision,'53012e8c906e459978c3d489184669bde4041afe');
-  assert.equal(typescript.coverage.submittedDependencies.qualification,'PARTIAL');
+  assert.equal(typescript.coverage.submittedDependencies.qualification,'FIXTURE_QUALIFIED');
   assert.equal(typescript.coverage.submittedDependencies.runStatus,'NOT_EXECUTED');
-  assert.deepEqual(typescript.coverage.submittedDependencies.profiles,[]);
+  assert.equal(typescript.coverage.submittedDependencies.profiles[0].evidence.runId,'48658398687');
+  assert.equal(typescript.coverage.submittedDependencies.profiles[0].evidence.revision,'9cb50ac5521f26115515baa2facdb1db2e34dde9');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'FIXTURE_QUALIFIED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.profiles[0].id,'javascript-bounded-declaration-scan');
