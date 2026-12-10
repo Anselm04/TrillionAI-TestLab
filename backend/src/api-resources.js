@@ -3,11 +3,13 @@ import {isAbsolute} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {AccessError} from './api-access.js';
 import {ExecutionCredits} from './execution-credits.js';
+import {AccountDeletionRequests} from './account-deletion-requests.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha=/^[a-f0-9]{64}$/;
 // One API coordinator owns durable admission, ownership and usage accounting.
 export class ApiResources {
  #db; #credits; #creditMode=false;
+ #accountDeletion;
  constructor(path){
   if(typeof path!=='string'||!isAbsolute(path))throw Error('Absolute persistent API database required');
   this.#db=new DatabaseSync(path);
@@ -26,6 +28,34 @@ export class ApiResources {
    CREATE TABLE IF NOT EXISTS api_execution_session(job_id TEXT PRIMARY KEY,digest TEXT NOT NULL);
   `);
   this.#credits=new ExecutionCredits(this.#db);
+  this.#accountDeletion=new AccountDeletionRequests(this.#db);
+  this.#db.exec(`CREATE TABLE IF NOT EXISTS api_account_deletion_bindings(
+    request_id TEXT PRIMARY KEY, tenant TEXT NOT NULL, subject TEXT NOT NULL,
+    inventory_sha256 TEXT NOT NULL, summary TEXT NOT NULL, bound INTEGER NOT NULL,
+    deletion_authorized INTEGER NOT NULL CHECK(deletion_authorized=0),
+    erasure_executed INTEGER NOT NULL CHECK(erasure_executed=0));`);
+ }
+ getAccountDeletion(principal) { return this.#accountDeletion.latest(principal); }
+ requestAccountDeletion(principal, requestId) {
+  return this.#transaction(()=>this.#accountDeletion.request(principal,requestId));
+ }
+ cancelAccountDeletion(principal, requestId) { return this.#accountDeletion.cancel(principal,requestId); }
+ recordDeletionInventoryBinding(principal, {requestId, inventorySha256, summary}={}) {
+  return this.#transaction(()=>{
+   const request=this.#accountDeletion.latest(principal);
+   if(!request||request.status!=='REQUESTED'||request.id!==requestId)throw Error('Open deletion request required');
+   if(typeof inventorySha256!=='string'||!sha.test(inventorySha256)||!summary||typeof summary!=='object'||Array.isArray(summary))throw Error('Inactive retention inventory required');
+   const encoded=JSON.stringify(summary);
+   if(Buffer.byteLength(encoded)>8192)throw Error('Inactive retention inventory required');
+   const existing=this.#db.prepare('SELECT inventory_sha256,summary,bound FROM api_account_deletion_bindings WHERE request_id=? AND tenant=? AND subject=?').get(requestId,principal.tenantId,principal.userId);
+   if(existing){
+    if(existing.inventory_sha256!==inventorySha256)throw Error('Deletion request is already bound to another inventory');
+    return {requestId,inventorySha256,summary:JSON.parse(existing.summary),boundAt:existing.bound,deletionAuthorized:false,erasureExecuted:false};
+   }
+   const bound=Date.now();
+   this.#db.prepare('INSERT INTO api_account_deletion_bindings VALUES (?,?,?,?,?,?,0,0)').run(requestId,principal.tenantId,principal.userId,inventorySha256,encoded,bound);
+   return {requestId,inventorySha256,summary:JSON.parse(encoded),boundAt:bound,deletionAuthorized:false,erasureExecuted:false};
+  });
  }
  configureExecutionCredits(enabled) {
   this.#transaction(()=>this.#credits.configureMode(enabled));

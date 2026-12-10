@@ -39,8 +39,9 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    let bundle;
    if(job.state==='VERIFIED'){
     bundle=await runtime.readBundle(job.runId).catch(()=>null);
-   }else if(job.state==='BLOCKED'&&['INTERRUPTED_EXECUTION_REQUIRES_REVIEW','EXECUTION_OR_VERIFICATION_FAILED'].includes(job.result?.reason)){
+   }else if(job.state==='BLOCKED'&&['INTERRUPTED_EXECUTION_REQUIRES_REVIEW','EXECUTION_OR_VERIFICATION_FAILED','CANCEL_REQUESTED'].includes(job.result?.reason)){
     const {runId,profileId,definitionSha256,revisionSha256}=job;
+    // Recovery may look up an existing committed worker receipt only; no worker redispatch.
     const restored=await runtime.recover({runId,profileId,definitionSha256,revisionSha256},signal);
     if(!restored||signal.aborted)return;
     bundle=restored.bundle;

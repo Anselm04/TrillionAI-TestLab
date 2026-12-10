@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {test} from 'node:test';
+import {HcieInventoryStore} from '../src/hcie-inventory-store.js';
 import {createSemanticEvidenceBundle,verifySemanticEvidenceBundle} from '../src/semantic-evidence.js';
 
 const hash=char=>char.repeat(64);
@@ -74,6 +78,24 @@ test('verifies the complete immutable inventory digest and parser denominator',(
  assert.equal(bundle.coverage.indexedFiles,2);
 });
 
+test('preserves the observed size of a file excluded by the capture limit in a sealed HCIE inventory',t=>{
+ const input=fixture();
+ const excluded={path:'large.bin',sha256:null,bytes:2147483649,status:'EXCLUDED',reason:'FILE_SIZE_LIMIT'};
+ const entries=[excluded,...input.inventoryEntries];
+ const dir=mkdtempSync(join(tmpdir(),'semantic-inventory-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const inventory=new HcieInventoryStore(join(dir,'inventory.sqlite'),{revisionSha256:input.revisionSha256});
+ try{
+  inventory.append(entries);
+  const expectedDigest=createHash('sha256').update(input.revisionSha256+'\n'+entries.map(entry=>JSON.stringify(entry)+'\n').join('')).digest('hex');
+  const seal=inventory.seal({expectedFileCount:entries.length,expectedDigest});
+  const bundle=createSemanticEvidenceBundle({...input,inventoryEntries:inventory.page().entries,inventoryDigest:seal.inventoryDigest});
+  assert.equal(bundle.coverage.excludedFiles,1);
+  assert.equal(bundle.inventoryEntries[0].bytes,excluded.bytes);
+  assert.equal(verifySemanticEvidenceBundle(bundle),true);
+ }finally{inventory.close();}
+});
+
 test('rejects contradictory reference targets and dependency resolutions',()=>{
  const reference=fixture();reference.references[0].resolution='UNRESOLVED';
  assert.throws(()=>createSemanticEvidenceBundle(reference),/Reference resolution contradicts/);
@@ -100,6 +122,21 @@ test('unsupported files cannot claim a parser toolchain and remain in the denomi
  assert.equal(bundle.coverage.indexedFiles,3);
  assert.equal(bundle.coverage.unsupportedFiles,1);
  assert.equal(bundle.coverage.parsedFiles,1);
+});
+
+test('requires parser output from the originating file for a semantic dependency edge',()=>{
+ for(const parseStatus of ['FAILED','UNSUPPORTED']){
+  const input=fixture({references:[]});
+  const source=input.sourceFiles[1];
+  source.parseStatus=parseStatus;
+  if(parseStatus==='UNSUPPORTED')source.toolchain=null;
+  assert.throws(()=>createSemanticEvidenceBundle(input),/Invalid semantic dependency edge/);
+
+  input.dependencies=[{fromPath:'src/a.ts',toPath:source.path,kind:'IMPORT',status:'RESOLVED_INTERNAL'}];
+  const bundle=createSemanticEvidenceBundle(input);
+  assert.equal(bundle.coverage.dependencies,1);
+  assert.equal(verifySemanticEvidenceBundle(bundle),true);
+ }
 });
 
 test('rejects unknown capabilities and tampered bundles',()=>{

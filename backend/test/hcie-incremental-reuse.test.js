@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {HcieChunkStore} from '../src/hcie-chunk-store.js';
 import {createHcieDistributedRun} from '../src/hcie-distributed-run.js';
-import {hcieDependencyManifestPayload,isChunkAnalysisContextEquivalent} from '../src/hcie-incremental-reuse.js';
+import {hcieAnalysisContextDigest, hcieDependencyManifestPayload, isChunkAnalysisContextEquivalent} from '../src/hcie-incremental-reuse.js';
 import {HcieInventoryStore} from '../src/hcie-inventory-store.js';
 import {HcieMapQueue} from '../src/hcie-map-queue.js';
 import {HcieReductionStore} from '../src/hcie-reduction-store.js';
@@ -18,6 +18,15 @@ const policySha256 = 'c'.repeat(64);
 const worker = {workerId: 'worker', token: 'd'.repeat(64)};
 const maxTasks = 24;
 const hash = value => createHash('sha256').update(value).digest('hex');
+const analysisContext = Object.freeze({
+ analyzerSha256: hash('fixture-analyzer-v1'),
+ manifestProducerSha256: hash('fixture-manifest-producer-v1'),
+ runtimeSha256: hash('node-runtime-v22-pinned'),
+ resolverSha256: hash('typescript-resolver-v5-pinned'),
+ configurationSha256: hash('build-and-runtime-configuration-v1'),
+ externalInputsSha256: hash('external-input-lock-manifest-v1')
+});
+const analysisContextSha256 = hcieAnalysisContextDigest(analysisContext);
 
 async function fixture(t, root, runAdmission, runId, files) {
  const dir = join(root, runId);
@@ -30,10 +39,10 @@ async function fixture(t, root, runAdmission, runId, files) {
  const queue = new HcieMapQueue(join(dir, 'queue.sqlite'), settings);
  t.after(() => {queue.close(); chunks.close(); inventory.close();});
  const entries = [];
- for (const [path, contents] of Object.entries(files)) {
-  const input = join(dir, path);
+ for (const [sourcePath, contents] of Object.entries(files)) {
+  const input = join(dir, sourcePath);
   await writeFile(input, contents);
-  entries.push({path, sha256: hash(contents), bytes: Buffer.byteLength(contents), status: 'INDEXED', reason: null});
+  entries.push({path: sourcePath, sha256: hash(contents), bytes: Buffer.byteLength(contents), status: 'INDEXED', reason: null});
   assert.deepEqual(await store.capture(input), {sha256: hash(contents), bytes: Buffer.byteLength(contents)});
  }
  inventory.append(entries);
@@ -42,7 +51,8 @@ async function fixture(t, root, runAdmission, runId, files) {
  const config = {
   runId, coordinatorPath: join(dir, 'coordinator.sqlite'), inventory, store, chunks, queue, runAdmission,
   options: {...settings, expectedInventoryDigest, expectedFileCount: entries.length,
-   maxSourceBytes: 1024, reductionPath: join(dir, 'reduction.sqlite'), fanout: 2},
+   maxSourceBytes: 2048, reductionPath: join(dir, 'reduction.sqlite'), fanout: 2,
+   analyzerSha256: analysisContext.analyzerSha256, analysisContextSha256},
   workers: [worker], maxActive: 1, checkCapacity: () => true,
   review({scope, bytes, observation, observationSha256}) {
    return {accepted: observation.summary === bytes.toString(), observationSha256,
@@ -53,7 +63,7 @@ async function fixture(t, root, runAdmission, runId, files) {
 }
 
 async function until(run, phase) {
- for (let i = 0; i < 100 && run.status().phase !== phase; i++) await run.step();
+ for (let i = 0; i < 160 && run.status().phase !== phase; i++) await run.step();
  assert.equal(run.status().phase, phase);
 }
 
@@ -86,50 +96,87 @@ test('incremental reuse requires identical parser, grammar, language and reviewe
  assert.equal(isChunkAnalysisContextEquivalent(base,{...base,endByte:11}),false);
 });
 
-test('incremental scheduling reuses only unchanged complete dependency closures with fresh review', async t => {
+function graphRows(files, variant) {
+ const edges = {
+  a: ['a'], b: ['c'], c: ['d'], g: [variant === 'old' ? 'h' : 'i'],
+  j: ['h'], k: ['package-lock.json'], m: ['tsconfig.json']
+ };
+ return Object.keys(files).map(path => ({
+  path, dependencies: edges[path] ?? [],
+  unresolvedExternal: path === 'u' ? ['npm:missing-package'] : [],
+  coverage: variant === 'new' && path === 'f' ? 'UNKNOWN' : 'COMPLETE'
+ }));
+}
+
+test('signed incremental manifests bind analyzer, runtime, resolver, configuration and external inputs', () => {
+ assert.throws(() => hcieAnalysisContextDigest({...analysisContext, runtimeSha256: undefined}), /Complete analyzer/);
+ assert.throws(() => hcieAnalysisContextDigest({...analysisContext, resolverSha256: 'bad'}), /Complete analyzer/);
+ assert.notEqual(analysisContextSha256, hcieAnalysisContextDigest({
+  ...analysisContext, runtimeSha256: hash('different-runtime')
+ }));
+ assert.notEqual(analysisContextSha256, hcieAnalysisContextDigest({
+  ...analysisContext, manifestProducerSha256: hash('different-manifest-producer')
+ }));
+ assert.notEqual(analysisContextSha256, hcieAnalysisContextDigest({
+  ...analysisContext, resolverSha256: hash('different-resolver')
+ }));
+ assert.notEqual(analysisContextSha256, hcieAnalysisContextDigest({
+  ...analysisContext, configurationSha256: hash('different-configuration')
+ }));
+ assert.notEqual(analysisContextSha256, hcieAnalysisContextDigest({
+  ...analysisContext, externalInputsSha256: hash('different-external-inputs')
+ }));
+});
+
+test('incremental scheduling reuses only complete signed closures and matches independent full reanalysis', async t => {
  const root = await mkdtemp(join(tmpdir(), 'hcie-incremental-'));
  t.after(() => rm(root, {recursive: true, force: true}));
- const budget = {runs: 2, sourceBytes: 2048, tasks: maxTasks * 2, workers: 2};
+ const budget = {runs: 3, sourceBytes: 6144, tasks: maxTasks * 3, workers: 3};
  const admission = new HcieRunAdmission(join(root, 'budgets.sqlite'), {tenant: budget, global: budget});
  t.after(() => admission.close());
- const before = {a: 'keep', b: 'dependent', c: 'bridge', d: 'old', e: 'reject', f: 'unknown',
-  g: 'changes edges', h: 'removed', j: 'lost dependency'};
- const after = {a: 'keep', b: 'dependent', c: 'bridge', d: 'new', e: 'reject', f: 'unknown',
-  g: 'changes edges', i: 'added', j: 'lost dependency'};
+ const before = {
+  a: 'keep', b: 'dependent', c: 'bridge', d: 'old', e: 'reject', f: 'unknown',
+  g: 'changes edges', h: 'removed', j: 'lost dependency', k: 'lockfile dependent',
+  m: 'configuration dependent', 'tsconfig.json': '{"strict":true}',
+  'package-lock.json': '{"lockfileVersion":3}', u: 'external import'
+ };
+ const after = {
+  a: 'keep', b: 'dependent', c: 'bridge', d: 'new', e: 'reject', f: 'unknown',
+  g: 'changes edges', i: 'added', j: 'lost dependency', k: 'lockfile dependent',
+  m: 'configuration dependent', 'tsconfig.json': '{"strict":false}',
+  'package-lock.json': '{"lockfileVersion":3}', u: 'external import'
+ };
  const old = await fixture(t, root, admission, 'old', before);
  const current = await fixture(t, root, admission, 'new', after);
- const oldGraph = Object.keys(before).map(path => ({
-  path, dependencies: {a: ['a'], b: ['c'], c: ['d'], g: ['h'], j: ['h']}[path] ?? []
- }));
- const newGraph = Object.keys(after).filter(path => path !== 'f').map(path => ({
-  path, dependencies: {a: ['a'], b: ['c'], c: ['d'], g: ['i'], j: ['h']}[path] ?? []
- }));
+ const oldGraph = graphRows(before, 'old');
+ const newGraph = graphRows(after, 'new');
  let previousReport;
  const previous = createHcieDistributedRun(old);
- const analyze = ({bytes}) => ({status: 'ANALYZED', summary: bytes.toString()});
+ const analyzeBaseline = ({bytes}) => ({status: 'ANALYZED', summary: bytes.toString()});
  try {
   await until(previous, 'ANALYZE');
-  assert.equal(await drain(previous, old, analyze), 9);
+  assert.equal(await drain(previous, old, analyzeBaseline), Object.keys(before).length);
   await until(previous, 'DONE');
   previousReport = previous.status().report;
  } finally { previous.close(); }
- const oldA = old.queue.page().entries[0];
  const baseline = {
   runId: old.runId, maxTasks, report: previousReport, inventory: old.inventory,
-  chunks: old.chunks, queue: old.queue, dependencies: oldGraph
+  chunks: old.chunks, queue: old.queue, dependencies: oldGraph,
+  analyzerSha256: analysisContext.analyzerSha256, analysisContextSha256
  };
  const reviewed = [];
  const {publicKey, privateKey} = generateKeyPairSync('ed25519');
- const analyzerSha256 = hash('fixture-analyzer-v1');
  function signed(config, rows) {
-  const {tenantId, revisionSha256, expectedInventoryDigest} = config.options;
+  const {tenantId, revisionSha256, expectedInventoryDigest, analyzerSha256} = config.options;
   const payload = hcieDependencyManifestPayload({
-   tenantId, revisionSha256, inventoryDigest: expectedInventoryDigest, policySha256, analyzerSha256
+   tenantId, revisionSha256, inventoryDigest: expectedInventoryDigest, policySha256,
+   analyzerSha256, analysisContextSha256
   }, rows);
   return sign(null, payload, privateKey).toString('base64');
  }
  baseline.signature = signed(old, oldGraph);
- current.dependencyTrust = {publicKey, analyzerSha256};
+ const signerSha256 = hash(publicKey.export({type: 'spki', format: 'der'}));
+ current.dependencyTrust = {publicKey, signerSha256, analyzerSha256: analysisContext.analyzerSha256, analysisContextSha256};
  current.incremental = {baseline, dependencies: newGraph};
  current.incremental.signature = signed(current, newGraph);
  const review = current.review;
@@ -145,59 +192,116 @@ test('incremental scheduling reuses only unchanged complete dependency closures 
   ...current, incremental: {...current.incremental, baseline: {...baseline, runId: 'another-run'}}
  }), /Worker queue scope mismatch/);
  assert.throws(() => createHcieDistributedRun({
+  ...current, incremental: {...current.incremental, baseline: {...baseline,
+   report: {...previousReport, revisionSha256: hash('wrong-revision')}}}
+ }), /Worker queue scope mismatch/);
+ assert.throws(() => createHcieDistributedRun({
   ...current, incremental: {...current.incremental, baseline: {...baseline, report: {...previousReport, policySha256: hash('other-policy')}}}
  }), /Invalid incremental baseline/);
  assert.throws(() => createHcieDistributedRun({
   ...current, dependencyTrust: {...current.dependencyTrust, analyzerSha256: hash('another-analyzer')}
- }), /signature or scope mismatch/);
- assert.throws(() => createHcieDistributedRun({...current, dependencyTrust: undefined}), /require an enrolled signer/);
+ }), /analyzer or analysis-context mismatch|signature or scope mismatch/);
+ assert.throws(() => createHcieDistributedRun({
+  ...current, dependencyTrust: {...current.dependencyTrust, signerSha256: hash('untrusted-signer')}
+ }), /signer not enrolled/);
+ const changedRuntime = hcieAnalysisContextDigest({...analysisContext, runtimeSha256: hash('runtime-v2')});
+ assert.throws(() => createHcieDistributedRun({
+  ...current, options: {...current.options, analysisContextSha256: changedRuntime}
+ }), /analyzer or analysis-context mismatch/);
+ assert.throws(() => createHcieDistributedRun({
+  ...current, dependencyTrust: {...current.dependencyTrust, analysisContextSha256: changedRuntime}
+ }), /analyzer or analysis-context mismatch/);
+ assert.throws(() => createHcieDistributedRun({...current, dependencyTrust: undefined}), /enrolled signer and signed manifests/);
+ assert.throws(() => createHcieDistributedRun({
+  ...current, dependencyTrust: undefined,
+  incremental: {...current.incremental, signature: undefined, baseline: {...baseline, signature: undefined}}
+ }), /enrolled signer and signed manifests/);
  assert.throws(() => createHcieDistributedRun({
   ...current, incremental: {...current.incremental, signature: baseline.signature}
  }), /signature or scope mismatch/);
  assert.throws(() => createHcieDistributedRun({
   ...current, incremental: {...current.incremental, dependencies: []}
- }), /signature or scope mismatch/);
+ }), /Dependency manifest coverage mismatch/);
  let run = createHcieDistributedRun(current);
+ let cached = [];
+ let report;
  try {
   await until(run, 'REUSE');
   assert.equal(await drain(run, current, () => assert.fail('Claimed during reuse')), 0);
   await run.step();
   assert.deepEqual(reviewed, ['a']);
   run.close();
+  const changedExternalGraph = newGraph.map(row => row.path === 'u' ? {...row, unresolvedExternal: ['npm:other-package']} : row);
   assert.throws(() => createHcieDistributedRun({
-   ...current, incremental: {...current.incremental, dependencies: [], signature: signed(current, [])}
+   ...current, incremental: {...current.incremental, dependencies: changedExternalGraph,
+    signature: signed(current, changedExternalGraph)}
   }), /Coordinator policy mismatch/);
   run = createHcieDistributedRun(current);
   await until(run, 'ANALYZE');
-  assert.deepEqual(reviewed, ['a', 'e']);
+  assert.ok(reviewed.includes('e'));
+  assert.equal(reviewed.includes('u'), false);
+  assert.equal(reviewed.includes('m'), false);
   const {entries} = current.queue.page();
-  const cached = entries.filter(entry => entry.result?.reuseEvidence);
-  assert.equal(cached.length, 1);
-  const [reused] = cached;
-  assert.equal(reused.path, 'a');
-  assert.equal(reused.attempt, 0);
-  assert.equal(reused.result.reuseEvidence.baselineTaskId, oldA.taskId);
-  assert.equal(reused.result.reuseEvidence.baselineObservationSha256, oldA.result.reviewEvidence.observationSha256);
-  assert.notEqual(reused.result.reviewEvidence.observationSha256, oldA.result.reviewEvidence.observationSha256);
-  assert.ok(entries.slice(1).every(entry => entry.state === 'QUEUED' && entry.attempt === 0));
+  cached = entries.filter(entry => entry.result?.reuseEvidence);
+  assert.equal(cached.length, 3);
+  assert.deepEqual(cached.map(entry => entry.path).sort(), ['a', 'k', 'package-lock.json']);
+  for (const entry of cached) {
+   const prior = old.queue.page().entries.find(candidate => candidate.path === entry.path);
+   assert.ok(prior);
+   assert.equal(entry.attempt, 0);
+   assert.equal(entry.result.reuseEvidence.baselineTaskId, prior.taskId);
+   assert.equal(entry.result.reuseEvidence.baselineObservationSha256, prior.result.reviewEvidence.observationSha256);
+   assert.notEqual(entry.result.reviewEvidence.observationSha256, prior.result.reviewEvidence.observationSha256);
+  }
+  assert.ok(entries.filter(entry => !entry.result?.reuseEvidence).every(entry => entry.state === 'QUEUED' && entry.attempt === 0));
   const analyzed = [];
-  assert.equal(await drain(run, current, ({scope, bytes}) => {
-   const path = scope.descriptor.sourcePath;
-   analyzed.push(path);
-   return {status: 'ANALYZED', summary: path === 'e' ? 'fresh:' + bytes : bytes.toString()};
-  }), 8);
-  assert.deepEqual(analyzed, ['b', 'c', 'd', 'e', 'f', 'g', 'i', 'j']);
+  const analyzeCurrent = ({scope, bytes}) => {
+   const sourcePath = scope.descriptor.sourcePath;
+   analyzed.push(sourcePath);
+   return {status: 'ANALYZED', summary: sourcePath === 'e' ? 'fresh:' + bytes.toString() : bytes.toString()};
+  };
+  assert.equal(await drain(run, current, analyzeCurrent), Object.keys(after).length - cached.length);
+  assert.deepEqual(analyzed.sort(), ['b', 'c', 'd', 'e', 'f', 'g', 'i', 'j', 'm', 'tsconfig.json', 'u'].sort());
   await until(run, 'DONE');
-  const report = run.status().report;
-  assert.equal(report.reused, 1);
-  assert.equal(report.analyzed, 9);
+  report = run.status().report;
+  assert.equal(report.reused, cached.length);
+  assert.equal(report.analyzed, Object.keys(after).length);
   assert.equal(report.incomplete, 0);
   assert.equal(report.testingComplete, false);
   const reduction = new HcieReductionStore(current.options.reductionPath, {...report, fanout: 2});
   try {
-   let node = reduction.getNode(report.rootId);
-   while (node.kind === 'GROUP') node = reduction.getNode(node.children[0]);
-   assert.deepEqual(node.reuseEvidence, reused.result.reuseEvidence);
+   const collectReuse = id => {
+    const node = reduction.getNode(id);
+    return node.kind === 'GROUP' ? node.children.flatMap(collectReuse) : node.reuseEvidence ? [node.reuseEvidence] : [];
+   };
+   const reduced = collectReuse(report.rootId).sort((a, b) => a.baselineTaskId.localeCompare(b.baselineTaskId));
+   const expected = cached.map(entry => entry.result.reuseEvidence).sort((a, b) => a.baselineTaskId.localeCompare(b.baselineTaskId));
+   assert.deepEqual(reduced, expected);
   } finally { reduction.close(); }
+
+  const full = await fixture(t, root, admission, 'full', after);
+  full.review = current.review;
+  const fullRun = createHcieDistributedRun(full);
+  try {
+   await until(fullRun, 'ANALYZE');
+   const fullCount = await drain(fullRun, full, ({scope, bytes}) => ({
+    status: 'ANALYZED',
+    summary: scope.descriptor.sourcePath === 'e' ? 'fresh:' + bytes.toString() : bytes.toString()
+   }));
+   assert.equal(fullCount, Object.keys(after).length);
+   await until(fullRun, 'DONE');
+   const fullEntries = full.queue.page().entries;
+   for (const reused of cached) {
+    const independentlyAnalyzed = fullEntries.find(entry => entry.path === reused.path && entry.index === reused.index);
+    assert.equal(independentlyAnalyzed?.result?.status, 'ANALYZED');
+    assert.deepEqual(
+     {status: reused.result.status, summary: reused.result.summary, chunkId: reused.result.chunkId,
+      chunkSha256: reused.result.chunkSha256, policySha256: reused.result.policySha256},
+     {status: independentlyAnalyzed.result.status, summary: independentlyAnalyzed.result.summary,
+      chunkId: independentlyAnalyzed.result.chunkId, chunkSha256: independentlyAnalyzed.result.chunkSha256,
+      policySha256: independentlyAnalyzed.result.policySha256}
+    );
+   }
+  } finally { fullRun.close(); }
  } finally { run.close(); }
 });
