@@ -61,6 +61,7 @@ const typescriptDependencyRevision = '9cb50ac5521f26115515baa2facdb1db2e34dde9';
 const typescriptReexportRevision = '75d41f5cbcafac24db7930d799513cbea644dd53';
 const typescriptLiteralRevision = 'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23';
 const typescriptSubmittedAnalysisRevision = '18a2d4c35747a3b36687ed8bcb086dd78d6bcbe1';
+const typescriptArgumentRevision = 'e96030e2732695ce8324de353c42e51aa5eb9102';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const bindingProfiles = new Map([
@@ -508,18 +509,35 @@ const submittedProgramProfiles = new Map([
 
 const submittedArgumentProfiles = new Map([
   ['typescript', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SUBMITTED_SET',
     limitations: [
       'Identifier arguments of a resolved direct call bind to callee parameters',
       'Literals, expressions and arity mismatches are not modeled',
-      'Not fixture-qualified',
+      'Backend job only; not a QEMU guest run',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'JSX and .tsx are unsupported',
     ],
-    profiles: [],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-submitted-argument-binding',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Not a QEMU guest run and not catalog semantic analysis',
+        ],
+        evidence: {
+          revision: typescriptArgumentRevision,
+          runId: '48672555612',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-submitted-arguments.test.js'],
+        },
+      },
+    ],
   }],
 ]);
 
