@@ -57,6 +57,7 @@ const typescriptControlFlowRevision = '30b39c59d1510bd77930596ca1dea1c6d52987d4'
 const typescriptFinallyRevision = '53012e8c906e459978c3d489184669bde4041afe';
 const typescriptReachabilityRevision = '68aa4a7943ed4fe1a313bb434ec955dd8f624271';
 const typescriptDataFlowRevision = '53012e8c906e459978c3d489184669bde4041afe';
+const typescriptDependencyRevision = '9cb50ac5521f26115515baa2facdb1db2e34dde9';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const bindingProfiles = new Map([
@@ -229,7 +230,7 @@ const dataFlowProfiles = new Map([
 
 const dependencyProfiles = new Map([
   ['typescript', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SUBMITTED_SET',
     limitations: [
@@ -239,10 +240,27 @@ const dependencyProfiles = new Map([
       'Bare, node: and absolute specifiers stay unresolved',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
-      'Not fixture-qualified and not a QEMU guest run',
+      'Backend job only; not a QEMU guest run',
       'JSX and .tsx are unsupported',
     ],
-    profiles: [],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-submitted-relative-dependencies',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Not a QEMU guest run',
+        ],
+        evidence: {
+          revision: typescriptDependencyRevision,
+          runId: '48658398687',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-submitted-dependencies.test.js'],
+        },
+      },
+    ],
   }],
 ]);
 

@@ -90,10 +90,11 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.syntacticDataFlow.profiles[0].evidence.runId, '48653118111');
       assert.equal(coverage.syntacticDataFlow.profiles[0].evidence.revision, '53012e8c906e459978c3d489184669bde4041afe');
       assert.ok(coverage.syntacticDataFlow.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
-      assert.equal(coverage.submittedDependencies.qualification, 'PARTIAL');
+      assert.equal(coverage.submittedDependencies.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.submittedDependencies.runStatus, 'NOT_EXECUTED');
-      assert.deepEqual(coverage.submittedDependencies.profiles, []);
-      assert.ok(coverage.submittedDependencies.limitations.some(limit => /not fixture-qualified/i.test(limit)));
+      assert.equal(coverage.submittedDependencies.profiles[0].id, 'typescript-6.0.3-submitted-relative-dependencies');
+      assert.equal(coverage.submittedDependencies.profiles[0].evidence.runId, '48658398687');
+      assert.equal(coverage.submittedDependencies.profiles[0].evidence.revision, '9cb50ac5521f26115515baa2facdb1db2e34dde9');
       assert.ok(coverage.submittedDependencies.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
     } else {
       assert.deepEqual(coverage, {
@@ -197,6 +198,15 @@ test('qualified profile declarations have traceable fixtures and isolated respon
   for (const profile of dataFlow) {
     assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
     assert.equal(profile.evidence.runId, '48653118111');
+    for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+      await access(new URL(`../../${path}`, import.meta.url));
+    }
+  }
+  const dependencies = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'typescript').coverage.submittedDependencies.profiles;
+  for (const profile of dependencies) {
+    assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+    assert.equal(profile.evidence.runId, '48658398687');
     for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
       await access(new URL(`../../${path}`, import.meta.url));
     }
