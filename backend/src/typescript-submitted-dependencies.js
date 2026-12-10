@@ -1,6 +1,8 @@
 import ts from 'typescript';
 
 const extensions = new Set(['.ts', '.mts', '.cts']);
+const maxReExportHops = 8;
+const maxLookupSteps = 256;
 const relativePath = path => typeof path === 'string' && path.length > 0 && path.length <= 4096 &&
   !path.startsWith('/') && !path.includes('\\') && !/[\x00-\x1f\x7f]/.test(path) &&
   path.split('/').every(part => part && part !== '.' && part !== '..');
@@ -8,10 +10,12 @@ const relativePath = path => typeof path === 'string' && path.length > 0 && path
 /**
  * Relative TypeScript dependencies inside a caller-supplied file set.
  * createSourceFile does not execute source and this module does not read the host disk.
- * Bare, node: and absolute specifiers stay unresolved. Re-exports are not followed.
+ * Named re-exports and `export *` are followed only inside the set, at most eight hops.
+ * Bare, node: and absolute specifiers resolve only when `bindings` maps them to a submitted path.
+ * Namespace fields are syntactic property accesses, not object-property data flow.
  * This is not catalog semantic analysis.
  */
-export function resolveSubmittedTypeScriptDependencies(files) {
+export function resolveSubmittedTypeScriptDependencies(files, bindings) {
   if (!Array.isArray(files) || files.length < 1 || files.length > 32) throw Error('Invalid submitted TypeScript set');
   const byPath = new Map();
   let total = 0;
@@ -25,24 +29,24 @@ export function resolveSubmittedTypeScriptDependencies(files) {
     if (total > 4 * 1024 * 1024) throw Error('Submitted TypeScript set exceeds its byte budget');
     byPath.set(file.path, file.source);
   }
+  const bound = normalizeBindings(bindings, byPath);
   const parsed = [];
   for (const [path, source] of byPath) {
     const extension = path.slice(path.lastIndexOf('.'));
     if (!extensions.has(extension)) {
-      parsed.push({path, source, status: 'UNSUPPORTED', sourceFile: null, exports: emptyExports(), reexports: []});
+      parsed.push({path, source, status: 'UNSUPPORTED', sourceFile: null, exports: emptyExports()});
       continue;
     }
     const sourceFile = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     if ((sourceFile.parseDiagnostics ?? []).length) {
-      parsed.push({path, source, status: 'FAILED', sourceFile: null, exports: emptyExports(), reexports: []});
+      parsed.push({path, source, status: 'FAILED', sourceFile: null, exports: emptyExports()});
       continue;
     }
-    const symbols = collectExports(sourceFile);
-    parsed.push({path, source, status: 'PARSED', sourceFile, ...symbols});
+    parsed.push({path, source, status: 'PARSED', sourceFile, exports: collectExports(sourceFile)});
   }
   const present = new Map(parsed.filter(file => file.status === 'PARSED').map(file => [file.path, file]));
-  const filesOut = parsed.map(file => fileReport(file, present));
-  const unresolved = filesOut.some(file => file.status !== 'PARSED' || file.imports.some(item => item.status !== 'RESOLVED_SUBMITTED' || item.names.some(name => name.status !== 'EXPORTED' && name.status !== 'TYPE_EXPORTED')));
+  const filesOut = parsed.map(file => fileReport(file, present, bound));
+  const unresolved = filesOut.some(file => file.status !== 'PARSED' || file.imports.some(item => !edgeResolved(item)));
   return {
     schemaVersion: 1,
     status: unresolved ? 'UNRESOLVED_REMAINS' : 'RESOLVED',
@@ -51,8 +55,12 @@ export function resolveSubmittedTypeScriptDependencies(files) {
     files: filesOut,
     coverage: {
       scope: 'SUBMITTED_SET',
-      dependencies: 'RELATIVE_SPECIFIERS_ONLY',
-      reExports: 'NOT_FOLLOWED',
+      dependencies: 'RELATIVE_AND_CALLER_BOUND',
+      reExports: 'BOUNDED_RELATIVE',
+      reExportDepth: maxReExportHops,
+      aliases: 'IMPORT_RENAME_ONLY',
+      namespaceFields: 'SYNTACTIC_PROPERTY_ACCESS',
+      bareSpecifiers: 'CALLER_BOUND_OR_EXTERNAL',
       hostFilesystem: 'NOT_READ',
       semanticAnalysis: 'NOT_IMPLEMENTED',
       catalogSemanticAnalysis: 'NOT_IMPLEMENTED',
@@ -61,21 +69,40 @@ export function resolveSubmittedTypeScriptDependencies(files) {
   };
 }
 
+function normalizeBindings(bindings, byPath) {
+  if (bindings == null) return new Map();
+  if (typeof bindings !== 'object' || Array.isArray(bindings)) throw Error('Invalid submitted bindings');
+  const map = new Map();
+  for (const [specifier, target] of Object.entries(bindings)) {
+    if (typeof specifier !== 'string' || specifier.length < 1 || specifier.length > 4096) throw Error('Invalid submitted binding');
+    if (specifier.startsWith('./') || specifier.startsWith('../') || specifier.includes('\\') || specifier.includes('\0')) {
+      throw Error('Invalid submitted binding');
+    }
+    if (!relativePath(target) || !byPath.has(target) || map.has(specifier)) throw Error('Invalid submitted binding');
+    map.set(specifier, target);
+  }
+  if (map.size > 32) throw Error('Invalid submitted bindings');
+  return map;
+}
+
 function emptyExports() {
-  return {exported: new Set(), types: new Set(), reexportNames: new Set()};
+  return {exported: new Set(), types: new Set(), named: new Map(), stars: [], namespaces: new Map()};
 }
 
 function collectExports(sourceFile) {
   const locals = new Set();
-  const imported = new Set();
+  const imported = new Map();
   const exported = new Set();
   const types = new Set();
-  const reexportNames = new Set();
-  const reexports = [];
+  const named = new Map();
+  const stars = [];
+  const namespaces = new Map();
   for (const statement of sourceFile.statements) {
-    if (ts.isImportDeclaration(statement) && statement.importClause) collectImported(statement.importClause, imported);
+    if (ts.isImportDeclaration(statement) && statement.importClause && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
+      collectImported(statement, imported);
+    }
     const name = declarationName(statement);
-    if (name && !ts.isExportDeclaration(statement)) locals.add(name);
+    if (name && !ts.isExportDeclaration(statement) && !hasModifier(statement, ts.SyntaxKind.DefaultKeyword)) locals.add(name);
     if (ts.isVariableStatement(statement)) {
       for (const declaration of statement.declarationList.declarations) {
         if (ts.isIdentifier(declaration.name)) locals.add(declaration.name.text);
@@ -83,10 +110,15 @@ function collectExports(sourceFile) {
     }
   }
   for (const statement of sourceFile.statements) {
+    const isDefault = hasModifier(statement, ts.SyntaxKind.DefaultKeyword);
     if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) &&
-        hasExport(statement) && statement.name) exported.add(statement.name.text);
-    if ((ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) && hasExport(statement) && statement.name) {
-      types.add(statement.name.text);
+        (hasExport(statement) || isDefault)) {
+      if (isDefault) exported.add('default');
+      else if (statement.name) exported.add(statement.name.text);
+    }
+    if ((ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) &&
+        (hasExport(statement) || isDefault) && statement.name) {
+      types.add(isDefault ? 'default' : statement.name.text);
     }
     if (ts.isVariableStatement(statement) && hasExport(statement)) {
       for (const declaration of statement.declarationList.declarations) {
@@ -95,13 +127,19 @@ function collectExports(sourceFile) {
     }
     if (ts.isExportAssignment(statement)) exported.add('default');
     if (!ts.isExportDeclaration(statement)) continue;
+    const typeOnly = statement.isTypeOnly === true;
     if (statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
-      reexports.push(statement.moduleSpecifier.text);
+      const specifier = statement.moduleSpecifier.text;
       const clause = statement.exportClause;
       if (clause && ts.isNamedExports(clause)) {
-        for (const element of clause.elements) reexportNames.add(element.name.text);
-      } else if (clause && ts.isNamespaceExport(clause)) reexportNames.add('*');
-      else if (!clause) reexportNames.add('*');
+        for (const element of clause.elements) rememberNamed(named, element.name.text, {
+          local: (element.propertyName ?? element.name).text,
+          specifier,
+          typeOnly: typeOnly || element.isTypeOnly === true,
+        });
+      } else if (clause && ts.isNamespaceExport(clause)) {
+        if (!namespaces.has(clause.name.text)) namespaces.set(clause.name.text, specifier);
+      } else if (!clause) stars.push({specifier, typeOnly});
       continue;
     }
     const clause = statement.exportClause;
@@ -109,19 +147,48 @@ function collectExports(sourceFile) {
     for (const element of clause.elements) {
       const local = (element.propertyName ?? element.name).text;
       const published = element.name.text;
-      if (locals.has(local)) exported.add(published);
-      else if (imported.has(local)) reexportNames.add(published);
+      const elementType = typeOnly || element.isTypeOnly === true;
+      const binding = imported.get(local);
+      if (binding?.namespace) {
+        if (!namespaces.has(published)) namespaces.set(published, binding.specifier);
+      } else if (binding) {
+        rememberNamed(named, published, {
+          local: binding.exported,
+          specifier: binding.specifier,
+          typeOnly: elementType || binding.typeOnly,
+        });
+      } else if (locals.has(local)) {
+        if (elementType) types.add(published);
+        else exported.add(published);
+      }
     }
   }
-  return {exports: {exported, types, reexportNames}, reexports};
+  return {exported, types, named, stars, namespaces};
 }
 
-function collectImported(clause, imported) {
-  if (clause.name) imported.add(clause.name.text);
+function rememberNamed(named, published, record) {
+  if (!named.has(published)) named.set(published, record);
+}
+
+function collectImported(statement, imported) {
+  const clause = statement.importClause;
+  const specifier = statement.moduleSpecifier.text;
+  const typeOnly = clause.isTypeOnly === true;
+  if (clause.name) imported.set(clause.name.text, {specifier, exported: 'default', typeOnly, namespace: false});
   const bindings = clause.namedBindings;
   if (!bindings) return;
-  if (ts.isNamespaceImport(bindings)) imported.add(bindings.name.text);
-  else for (const element of bindings.elements) imported.add(element.name.text);
+  if (ts.isNamespaceImport(bindings)) {
+    imported.set(bindings.name.text, {specifier, exported: '*', typeOnly, namespace: true});
+    return;
+  }
+  for (const element of bindings.elements) {
+    imported.set(element.name.text, {
+      specifier,
+      exported: (element.propertyName ?? element.name).text,
+      typeOnly: typeOnly || element.isTypeOnly === true,
+      namespace: false,
+    });
+  }
 }
 
 function declarationName(statement) {
@@ -131,19 +198,21 @@ function declarationName(statement) {
 }
 
 function hasExport(node) {
-  return (node.modifiers ?? []).some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword);
+  return hasModifier(node, ts.SyntaxKind.ExportKeyword);
 }
 
-function fileReport(file, present) {
-  if (file.status !== 'PARSED') {
-    return {path: file.path, status: file.status, imports: []};
-  }
+function hasModifier(node, kind) {
+  return (node.modifiers ?? []).some(modifier => modifier.kind === kind);
+}
+
+function fileReport(file, present, bindings) {
+  if (file.status !== 'PARSED') return {path: file.path, status: file.status, imports: []};
   const imports = [];
   for (const statement of file.sourceFile.statements) {
     if (ts.isImportDeclaration(statement) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
-      imports.push(dependency(file.path, statement.moduleSpecifier.text, importNames(statement), present, false));
+      imports.push(dependency(file, statement.moduleSpecifier.text, importNames(statement), present, false, bindings));
     } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
-      imports.push(dependency(file.path, statement.moduleSpecifier.text, [], present, true));
+      imports.push(dependency(file, statement.moduleSpecifier.text, [], present, true, bindings));
     }
   }
   return {path: file.path, status: 'PARSED', imports};
@@ -154,7 +223,7 @@ function importNames(statement) {
   if (!clause) return [];
   const typeOnly = clause.isTypeOnly === true;
   const names = [];
-  if (clause.name) names.push({local: clause.name.text, exported: 'default', typeOnly});
+  if (clause.name) names.push({local: clause.name.text, exported: 'default', typeOnly, namespace: false});
   const bindings = clause.namedBindings;
   if (ts.isNamespaceImport(bindings)) names.push({local: bindings.name.text, exported: '*', typeOnly, namespace: true});
   else if (ts.isNamedImports(bindings)) {
@@ -163,31 +232,171 @@ function importNames(statement) {
         local: element.name.text,
         exported: (element.propertyName ?? element.name).text,
         typeOnly: typeOnly || element.isTypeOnly === true,
+        namespace: false,
       });
     }
   }
   return names;
 }
 
-function dependency(from, specifier, names, present, reexport) {
-  const resolved = resolveRelative(from, specifier, present);
-  const target = resolved ? present.get(resolved) : null;
+function dependency(file, specifier, names, present, reexport, bindings) {
+  const resolved = resolveSpecifier(file.path, specifier, present, bindings);
   const reportedNames = names.map(name => {
-    if (name.namespace) return {local: name.local, exported: '*', status: 'NAMESPACE_NOT_EXPANDED'};
-    if (!target) return {local: name.local, exported: name.exported, status: 'UNRESOLVED'};
-    if (name.typeOnly && target.exports.types.has(name.exported)) return {local: name.local, exported: name.exported, status: 'TYPE_EXPORTED'};
-    if (target.exports.exported.has(name.exported)) return {local: name.local, exported: name.exported, status: name.typeOnly ? 'TYPE_EXPORTED' : 'EXPORTED'};
-    if (target.exports.reexportNames.has(name.exported) || target.exports.reexportNames.has('*')) {
-      return {local: name.local, exported: name.exported, status: 'RE_EXPORT_NOT_FOLLOWED'};
+    if (name.namespace) return namespaceReport(file.sourceFile, name, resolved, present);
+    if (!resolved) {
+      return {local: name.local, exported: name.exported, alias: name.local !== name.exported, status: 'UNRESOLVED', originPath: null, originName: null};
     }
-    return {local: name.local, exported: name.exported, status: 'NOT_EXPORTED'};
+    const found = lookupExport(resolved, name.exported, present, new Set(), 0, name.typeOnly, {steps: 0});
+    return {
+      local: name.local,
+      exported: name.exported,
+      alias: name.local !== name.exported,
+      status: found.status,
+      originPath: found.originPath,
+      originName: found.originName,
+    };
   });
   let status = 'UNRESOLVED';
-  if (reexport) status = resolved ? 'RE_EXPORT_NOT_FOLLOWED' : 'UNRESOLVED';
+  if (resolved && reexport) status = 'RE_EXPORTED';
   else if (resolved) status = 'RESOLVED_SUBMITTED';
   else if (specifier.startsWith('./') || specifier.startsWith('../')) status = 'UNRESOLVED';
   else status = 'EXTERNAL_UNRESOLVED';
   return {specifier, status, resolvedPath: resolved, names: reportedNames};
+}
+
+function namespaceReport(sourceFile, name, resolved, present) {
+  const properties = referencedProperties(sourceFile, name.local);
+  if (!resolved) {
+    return {
+      local: name.local, exported: '*', alias: false, status: 'UNRESOLVED',
+      fields: properties.map(property => ({property, status: 'UNRESOLVED', originPath: null, originName: null})),
+    };
+  }
+  if (!properties.length) return {local: name.local, exported: '*', alias: false, status: 'NAMESPACE_NOT_EXPANDED', fields: []};
+  const fields = properties.map(property => {
+    const found = lookupExport(resolved, property, present, new Set(), 0, name.typeOnly, {steps: 0});
+    return {property, status: found.status, originPath: found.originPath, originName: found.originName};
+  });
+  return {local: name.local, exported: '*', alias: false, status: 'NAMESPACE_EXPANDED', fields};
+}
+
+function referencedProperties(sourceFile, local) {
+  const found = [];
+  const seen = new Set();
+  const visit = (node, shadowed) => {
+    if (shadowed || shadowsBinding(node, local)) return;
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === local && ts.isIdentifier(node.name)) {
+      if (!seen.has(node.name.text)) {
+        seen.add(node.name.text);
+        found.push(node.name.text);
+      }
+    }
+    ts.forEachChild(node, child => visit(child, false));
+  };
+  visit(sourceFile, false);
+  return found;
+}
+
+function shadowsBinding(node, local) {
+  if (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) ||
+      ts.isMethodDeclaration(node) || ts.isConstructorDeclaration(node) || ts.isGetAccessorDeclaration(node) || ts.isSetAccessorDeclaration(node)) {
+    if ((node.parameters ?? []).some(parameter => bindsName(parameter.name, local))) return true;
+    if (node.body && declaresName(node.body, local)) return true;
+  }
+  if ((ts.isClassDeclaration(node) || ts.isClassExpression(node)) && node.name?.text === local) return true;
+  if (ts.isCatchClause(node) && node.variableDeclaration && bindsName(node.variableDeclaration.name, local)) return true;
+  return false;
+}
+
+function declaresName(node, local) {
+  let found = false;
+  const visit = current => {
+    if (found) return;
+    if (ts.isVariableDeclaration(current) && bindsName(current.name, local)) found = true;
+    else if ((ts.isFunctionDeclaration(current) || ts.isClassDeclaration(current)) && current.name?.text === local) found = true;
+    else if (ts.isParameter(current) && bindsName(current.name, local)) found = true;
+    else ts.forEachChild(current, visit);
+  };
+  ts.forEachChild(node, visit);
+  return found;
+}
+
+function bindsName(name, local) {
+  if (!name) return false;
+  if (ts.isIdentifier(name)) return name.text === local;
+  if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
+    return name.elements.some(element => element.name && bindsName(element.name, local));
+  }
+  return false;
+}
+
+function lookupExport(path, name, present, stack, depth, typeOnly, budget) {
+  const missed = {status: 'NOT_EXPORTED', originPath: null, originName: null};
+  if (depth > maxReExportHops || budget.steps >= maxLookupSteps) return {status: 'CYCLE', originPath: null, originName: null};
+  const key = `${path}\0${name}\0${typeOnly ? 't' : 'v'}`;
+  if (stack.has(key)) return {status: 'CYCLE', originPath: null, originName: null};
+  budget.steps += 1;
+  const file = present.get(path);
+  if (!file) return {status: 'UNRESOLVED', originPath: null, originName: null};
+  if (file.exports.namespaces.has(name)) return {status: 'NAMESPACE_NOT_EXPANDED', originPath: null, originName: null};
+  if (file.exports.exported.has(name)) {
+    return {status: typeOnly ? 'TYPE_EXPORTED' : 'EXPORTED', originPath: path, originName: name};
+  }
+  if (file.exports.types.has(name)) {
+    return typeOnly
+      ? {status: 'TYPE_EXPORTED', originPath: path, originName: name}
+      : missed;
+  }
+  const link = file.exports.named.get(name);
+  if (link) {
+    if (link.typeOnly && !typeOnly) return missed;
+    const next = resolveRelative(path, link.specifier, present);
+    if (!next) return {status: 'UNRESOLVED', originPath: null, originName: null};
+    stack.add(key);
+    const found = lookupExport(next, link.local, present, stack, depth + 1, typeOnly || link.typeOnly, budget);
+    stack.delete(key);
+    return followResult(found, typeOnly || link.typeOnly);
+  }
+  let cycle = false;
+  for (const star of file.exports.stars) {
+    if (star.typeOnly && !typeOnly) continue;
+    const next = resolveRelative(path, star.specifier, present);
+    if (!next) continue;
+    stack.add(key);
+    const found = lookupExport(next, name, present, stack, depth + 1, typeOnly || star.typeOnly, budget);
+    stack.delete(key);
+    if (found.status === 'CYCLE') {
+      cycle = true;
+      continue;
+    }
+    if (found.status === 'EXPORTED' || found.status === 'TYPE_EXPORTED' || found.status === 'RE_EXPORTED') {
+      return followResult(found, typeOnly || star.typeOnly);
+    }
+  }
+  return cycle ? {status: 'CYCLE', originPath: null, originName: null} : missed;
+}
+
+function followResult(found, typeOnly) {
+  if (found.status !== 'EXPORTED' && found.status !== 'TYPE_EXPORTED' && found.status !== 'RE_EXPORTED') return found;
+  if (typeOnly) return {status: 'TYPE_EXPORTED', originPath: found.originPath, originName: found.originName};
+  if (found.status === 'TYPE_EXPORTED') return {status: 'NOT_EXPORTED', originPath: null, originName: null};
+  return {status: 'RE_EXPORTED', originPath: found.originPath, originName: found.originName};
+}
+
+function edgeResolved(item) {
+  if (item.status !== 'RESOLVED_SUBMITTED' && item.status !== 'RE_EXPORTED') return false;
+  return item.names.every(name => {
+    if (name.status === 'EXPORTED' || name.status === 'TYPE_EXPORTED' || name.status === 'RE_EXPORTED') return true;
+    if (name.status !== 'NAMESPACE_EXPANDED') return false;
+    return name.fields.every(field => field.status === 'EXPORTED' || field.status === 'TYPE_EXPORTED' || field.status === 'RE_EXPORTED');
+  });
+}
+
+function resolveSpecifier(from, specifier, present, bindings) {
+  const relative = resolveRelative(from, specifier, present);
+  if (relative) return relative;
+  const bound = bindings.get(specifier);
+  return bound && present.has(bound) ? bound : null;
 }
 
 function resolveRelative(from, specifier, present) {

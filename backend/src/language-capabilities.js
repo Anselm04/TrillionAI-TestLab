@@ -236,8 +236,9 @@ const dependencyProfiles = new Map([
     limitations: [
       'Relative specifiers only, inside the caller-supplied files',
       'The host filesystem is not read',
-      'Re-exports are not followed',
-      'Bare, node: and absolute specifiers stay unresolved',
+      'Run 48658398687 did not follow re-exports',
+      'Bounded re-export following in current source is not fixture-qualified by that run',
+      'Bare specifiers stay unresolved unless the caller binds them to a submitted path',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'Backend job only; not a QEMU guest run',
@@ -251,6 +252,7 @@ const dependencyProfiles = new Map([
         toolchains: ['Node.js 22', 'typescript@6.0.3'],
         limitations: [
           'Not a QEMU guest run',
+          'Recorded before re-exports were followed',
         ],
         evidence: {
           revision: typescriptDependencyRevision,
