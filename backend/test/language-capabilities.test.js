@@ -68,6 +68,14 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.intraFileBindings.profiles[0].evidence.revision, 'da005f0e28d484b8e8f54080cd61195dc5785f90');
       assert.ok(coverage.intraFileBindings.limitations.some(limit => /not resolved/i.test(limit)));
       assert.ok(coverage.intraFileBindings.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
+      assert.equal(coverage.syntacticControlFlow.qualification, 'FIXTURE_QUALIFIED');
+      assert.equal(coverage.syntacticControlFlow.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.syntacticControlFlow.profiles.map(profile => profile.id), [
+        'typescript-6.0.3-structural-control-flow', 'typescript-6.0.3-syntactic-successors',
+      ]);
+      assert.ok(coverage.syntacticControlFlow.profiles.every(profile => profile.evidence.runId === '48552900780' && profile.evidence.revision === '30b39c59d1510bd77930596ca1dea1c6d52987d4'));
+      assert.ok(coverage.syntacticControlFlow.limitations.some(limit => /finally propagation/i.test(limit)));
+      assert.ok(coverage.syntacticControlFlow.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',
@@ -143,6 +151,15 @@ test('qualified profile declarations have traceable fixtures and isolated respon
   for (const profile of bindings) {
     assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
     assert.equal(profile.evidence.runId, '48548907331');
+    for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+      await access(new URL(`../../${path}`, import.meta.url));
+    }
+  }
+  const controlFlow = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'typescript').coverage.syntacticControlFlow.profiles;
+  for (const profile of controlFlow) {
+    assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+    assert.equal(profile.evidence.runId, '48552900780');
     for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
       await access(new URL(`../../${path}`, import.meta.url));
     }
