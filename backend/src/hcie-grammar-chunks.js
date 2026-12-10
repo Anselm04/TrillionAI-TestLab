@@ -28,10 +28,11 @@ export async function describeGrammarSourceChunks({
     typeof verifyParserEvidence!=='function'||typeof onChunk!=='function'||typeof checkCapacity!=='function'){
   throw Error('Invalid grammar-aware chunk configuration');
  }
+ const {path:sourcePath,sha256:sourceHash,bytes:sourceBytes}=entry;
  const guard=async()=>{if(signal?.aborted||await checkCapacity()!==true||signal?.aborted)throw Error('GRAMMAR_CHUNKING_PAUSED');};
  if(!parserEvidence||parserEvidence.schemaVersion!==1||
-    parserEvidence.revisionSha256!==revisionSha256||parserEvidence.sourcePath!==entry.path||
-    parserEvidence.sourceSha256!==entry.sha256||!text(parserEvidence.language,64)||
+    parserEvidence.revisionSha256!==revisionSha256||parserEvidence.sourcePath!==sourcePath||
+    parserEvidence.sourceSha256!==sourceHash||!text(parserEvidence.language,64)||
     !text(parserEvidence.languageVersion,128)||!sha.test(parserEvidence.analyzerSha256??'')||
     !sha.test(parserEvidence.grammarSha256??'')||!Array.isArray(parserEvidence.topLevelNodes)||
     parserEvidence.topLevelNodes.length>1000000){
@@ -40,44 +41,48 @@ export async function describeGrammarSourceChunks({
  const nodeIds=new Set();let previousEnd=0;
  const nodes=parserEvidence.topLevelNodes.map(node=>{
   if(!node||!id.test(node.nodeId??'')||nodeIds.has(node.nodeId)||!text(node.kind,128)||
-     !integer(node.startByte,previousEnd,entry.bytes)||!integer(node.endByte,node.startByte+1,entry.bytes)||
+     !integer(node.startByte,previousEnd,sourceBytes)||!integer(node.endByte,node.startByte+1,sourceBytes)||
      !integer(node.startLine,1,Number.MAX_SAFE_INTEGER)||!integer(node.endLine,node.startLine,Number.MAX_SAFE_INTEGER)){
    throw Error('Invalid or overlapping top-level grammar node');
   }
   nodeIds.add(node.nodeId);previousEnd=node.endByte;
   return {nodeId:node.nodeId,kind:node.kind,startByte:node.startByte,endByte:node.endByte,startLine:node.startLine,endLine:node.endLine};
  });
- const normalizedEvidence={
-  schemaVersion:1,revisionSha256,sourcePath:entry.path,sourceSha256:entry.sha256,
+ const normalizedEvidence=deepFreeze({
+  schemaVersion:1,revisionSha256,sourcePath,sourceSha256:sourceHash,
   language:parserEvidence.language,languageVersion:parserEvidence.languageVersion,
   analyzerSha256:parserEvidence.analyzerSha256,grammarSha256:parserEvidence.grammarSha256,
   topLevelNodes:nodes
- };
- const parserEvidenceSha256=hash(JSON.stringify(normalizedEvidence));
- if(signal?.aborted)throw Error('GRAMMAR_CHUNKING_PAUSED');
- const reviewer=await verifyParserEvidence({
-  scope:Object.freeze({revisionSha256,sourcePath:entry.path,sourceSha256:entry.sha256,parserEvidenceSha256}),
-  parserEvidence:deepFreeze(normalizedEvidence),parserEvidenceSha256,signal
  });
- if(signal?.aborted||reviewer?.accepted!==true||reviewer.parserEvidenceSha256!==parserEvidenceSha256||
-    !id.test(reviewer.reviewerId??'')||!sha.test(reviewer.reviewerDefinitionSha256??'')){
+ await guard();
+ const parserEvidenceSha256=hash(JSON.stringify(normalizedEvidence));
+ const review=await verifyParserEvidence({
+  scope:Object.freeze({revisionSha256,sourcePath,sourceSha256:sourceHash,parserEvidenceSha256}),
+  parserEvidence:normalizedEvidence,parserEvidenceSha256,signal
+ });
+ const {accepted,parserEvidenceSha256:reviewedDigest,reviewerId,reviewerDefinitionSha256}=review??{};
+ if(signal?.aborted||accepted!==true||reviewedDigest!==parserEvidenceSha256||
+    typeof reviewerId!=='string'||!id.test(reviewerId)||
+    typeof reviewerDefinitionSha256!=='string'||!sha.test(reviewerDefinitionSha256)){
   throw Error('Independent parser evidence review rejected');
  }
  await guard();
  const root=await store.root();
- const fd=await open(join(root,entry.sha256),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+ const fd=await open(join(root,sourceHash),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
  const fileHash=createHash('sha256'),manifestHash=createHash('sha256');
- const boundaries=new Set(nodes.map(node=>node.endByte));
- let offset=0,line=1,count=0,grammarBoundaryChunks=0,byteFallbackChunks=0;
+ let offset=0,line=1,count=0,nextBoundary=0,grammarBoundaryChunks=0,byteFallbackChunks=0;
  try{
   const before=await fd.stat({bigint:true});
-  if(!before.isFile()||before.size!==BigInt(entry.bytes))throw Error('SOURCE_SIZE_MISMATCH');
-  while(offset<entry.bytes){
+  if(!before.isFile()||before.size!==BigInt(sourceBytes))throw Error('SOURCE_SIZE_MISMATCH');
+  while(offset<sourceBytes){
    await guard();
    if(count>=maxChunks)throw Error('CHUNK_BUDGET');
-   const limit=Math.min(entry.bytes,offset+maxChunkBytes);
-   let endByte=0;
-   for(const boundary of boundaries)if(boundary>offset&&boundary<=limit&&boundary>endByte)endByte=boundary;
+   const limit=Math.min(sourceBytes,offset+maxChunkBytes);
+   let endByte=offset;
+   while(nextBoundary<nodes.length&&nodes[nextBoundary].endByte<=limit){
+    endByte=nodes[nextBoundary].endByte;
+    nextBoundary++;
+   }
    const partitionMode=endByte>offset?'AST_BOUNDARY':'BYTE_FALLBACK';
    if(partitionMode==='BYTE_FALLBACK')endByte=limit;
    const length=endByte-offset;
@@ -88,12 +93,11 @@ export async function describeGrammarSourceChunks({
    for(const byte of data){endLine=line;if(byte===10)line++;}
    fileHash.update(data);
    const body={
-    revisionSha256,sourcePath:entry.path,sourceHash:entry.sha256,index:count,
+    revisionSha256,sourcePath,sourceHash,index:count,
     startByte:offset,endByte, startLine,endLine,chunkSha256:hash(data),
-    partitionMode,parserEvidenceSha256,grammarSha256:parserEvidence.grammarSha256,
-    language:parserEvidence.language,languageVersion:parserEvidence.languageVersion,
-    parserReviewerId:reviewer.reviewerId,
-    parserReviewerDefinitionSha256:reviewer.reviewerDefinitionSha256
+    partitionMode,parserEvidenceSha256,grammarSha256:normalizedEvidence.grammarSha256,
+    language:normalizedEvidence.language,languageVersion:normalizedEvidence.languageVersion,
+    parserReviewerId:reviewerId,parserReviewerDefinitionSha256:reviewerDefinitionSha256
    };
    const descriptor={...body,id:hash(JSON.stringify(body))};
    manifestHash.update(JSON.stringify(descriptor)+'\n');
@@ -103,15 +107,15 @@ export async function describeGrammarSourceChunks({
   }
   const after=await fd.stat({bigint:true});
   if(signal?.aborted||before.dev!==after.dev||before.ino!==after.ino||before.size!==after.size||
-     before.mtimeNs!==after.mtimeNs||before.ctimeNs!==after.ctimeNs||fileHash.digest('hex')!==entry.sha256){
+     before.mtimeNs!==after.mtimeNs||before.ctimeNs!==after.ctimeNs||fileHash.digest('hex')!==sourceHash){
    throw Error('SOURCE_INTEGRITY_FAILED');
   }
   return {
-   status:'CHUNKS_VERIFIED',revisionSha256,sourcePath:entry.path,sourceHash:entry.sha256,
-   bytes:entry.bytes,chunkCount:count,chunkManifestSha256:manifestHash.digest('hex'),
+   status:'CHUNKS_VERIFIED',revisionSha256,sourcePath,sourceHash,
+   bytes:sourceBytes,chunkCount:count,chunkManifestSha256:manifestHash.digest('hex'),
    partitioning:'GRAMMAR_AWARE_WITH_BOUNDED_BYTE_FALLBACK',parserEvidenceSha256,
-   grammarSha256:parserEvidence.grammarSha256,language:parserEvidence.language,
-   languageVersion:parserEvidence.languageVersion,grammarBoundaryChunks,byteFallbackChunks,
+   grammarSha256:normalizedEvidence.grammarSha256,language:normalizedEvidence.language,
+   languageVersion:normalizedEvidence.languageVersion,grammarBoundaryChunks,byteFallbackChunks,
    analysisComplete:false,testingComplete:false
   };
  }finally{await fd.close();}

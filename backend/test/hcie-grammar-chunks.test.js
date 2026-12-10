@@ -71,6 +71,84 @@ test('files without parser boundaries remain bounded and explicitly fall back',a
  assert.equal(report.byteFallbackChunks,3);
 });
 
+test('the forward boundary cursor preserves coverage and enforces the chunk budget',async t=>{
+ const count=2048;
+ const data=Buffer.from('abc'.repeat(count));
+ const nodes=Array.from({length:count},(_,index)=>({
+  nodeId:'node-'+index,kind:'Declaration',startByte:index*3+2,endByte:index*3+3,startLine:1,endLine:1
+ }));
+ const f=await fixture(t,data,nodes);
+ const options={...f,maxChunkBytes:2,checkCapacity:async()=>true,verifyParserEvidence:accept};
+ const {chunks,report}=await collect({...options,maxChunks:count*2});
+ assert.equal(report.grammarBoundaryChunks,count);
+ assert.equal(report.byteFallbackChunks,count);
+ let offset=0;
+ for(const [index,chunk] of chunks.entries()){
+  const fallback=index%2===0;
+  assert.equal(chunk.startByte,offset);
+  assert.equal(chunk.partitionMode,fallback?'BYTE_FALLBACK':'AST_BOUNDARY');
+  offset+=fallback?2:1;
+  assert.equal(chunk.endByte,offset);
+ }
+ assert.equal(offset,data.length);
+ await assert.rejects(collect({...options,maxChunks:count*2-1}),/CHUNK_BUDGET/);
+});
+
+test('uses the source and provenance snapshots that were accepted by the reviewer',async t=>{
+ const data=Buffer.from('const a = 1;');
+ const f=await fixture(t,data,[
+  {nodeId:'declaration',kind:'VariableStatement',startByte:0,endByte:data.length,startLine:1,endLine:1}
+ ]);
+ const originalEntry={...f.entry};
+ const originalEvidence={...f.parserEvidence};
+ let mutableReview;
+ const {chunks,report}=await collect({
+  ...f,
+  checkCapacity:async()=>{
+   if(mutableReview){
+    mutableReview.reviewerId='changed-reviewer';
+    mutableReview.reviewerDefinitionSha256=hash('changed definition');
+   }
+   return true;
+  },
+  verifyParserEvidence:async input=>{
+   assert.equal(input.scope.sourcePath,originalEntry.path);
+   assert.equal(input.scope.sourceSha256,originalEntry.sha256);
+   assert.equal(Object.isFrozen(input.parserEvidence.topLevelNodes[0]),true);
+   assert.equal(hash(JSON.stringify(input.parserEvidence)),input.parserEvidenceSha256);
+   f.entry.path='different-source.ts';
+   f.entry.sha256=hash('different content');
+   f.entry.bytes=0;
+   f.parserEvidence.language='javascript';
+   f.parserEvidence.languageVersion='changed-version';
+   f.parserEvidence.grammarSha256=hash('different grammar');
+   f.parserEvidence.topLevelNodes[0].endByte=1;
+   mutableReview=accept(input);
+   return mutableReview;
+  }
+ });
+ assert.equal(report.sourcePath,originalEntry.path);
+ assert.equal(report.sourceHash,originalEntry.sha256);
+ assert.equal(report.bytes,originalEntry.bytes);
+ assert.equal(report.grammarSha256,originalEvidence.grammarSha256);
+ assert.equal(chunks.length,1);
+ const [chunk]=chunks;
+ assert.equal(chunk.endByte,data.length);
+ assert.equal(chunk.grammarSha256,originalEvidence.grammarSha256);
+ assert.equal(chunk.language,originalEvidence.language);
+ assert.equal(chunk.languageVersion,originalEvidence.languageVersion);
+ assert.equal(chunk.parserReviewerId,reviewer.reviewerId);
+ assert.equal(chunk.parserReviewerDefinitionSha256,reviewer.reviewerDefinitionSha256);
+});
+
+test('stops before review or source access when capacity is unavailable',async t=>{
+ const f=await fixture(t,Buffer.from('abc'),[]);
+ const store={root:()=>assert.fail('Source access while paused')};
+ await assert.rejects(collect({
+  ...f,store,checkCapacity:async()=>false,verifyParserEvidence:()=>assert.fail('Review while paused')
+ }),/GRAMMAR_CHUNKING_PAUSED/);
+});
+
 test('rejects mismatched source, overlapping AST nodes and unreviewed parser evidence',async t=>{
  const f=await fixture(t,Buffer.from('abcdefghijklmnop'),[
   {nodeId:'a',kind:'FunctionDeclaration',startByte:0,endByte:10,startLine:1,endLine:1},
