@@ -99,6 +99,9 @@ try {
   assert.equal(typescript.coverage.submittedArguments.profiles[0].id,'typescript-6.0.3-submitted-argument-binding');
   assert.equal(typescript.coverage.submittedArguments.profiles[0].evidence.runId,'48672555612');
   assert.equal(typescript.coverage.submittedArguments.profiles[0].evidence.revision,'e96030e2732695ce8324de353c42e51aa5eb9102');
+  assert.equal(typescript.coverage.submittedReturns.qualification,'PARTIAL');
+  assert.equal(typescript.coverage.submittedReturns.runStatus,'NOT_EXECUTED');
+  assert.deepEqual(typescript.coverage.submittedReturns.profiles,[]);
   assert.equal(languageCatalog.semanticAnalysis,'NOT_IMPLEMENTED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'FIXTURE_QUALIFIED');
