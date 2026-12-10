@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {isHcieWorkerObservation} from './hcie-worker-admission.js';
+import {isHcieWorkerObservation, maximumHcieAttemptMs} from './hcie-worker-admission.js';
 
 const sha = /^[a-f0-9]{64}$/;
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -44,6 +44,9 @@ function decodeClaim(task, revisionSha256, policySha256) {
      task.revisionSha256 !== revisionSha256 || task.policySha256 !== policySha256) {
   throw Error('Invalid worker claim');
  }
+ const attemptExpiresAt = task.attemptExpiresAt === undefined ? task.expiresAt : task.attemptExpiresAt;
+ if (!Number.isSafeInteger(attemptExpiresAt) || attemptExpiresAt < task.expiresAt ||
+     attemptExpiresAt - task.expiresAt > maximumHcieAttemptMs) throw Error('Invalid worker claim deadline');
  const {id, ...body} = source.descriptor;
  const bytes = Buffer.from(source.bytes, 'base64');
  if (bytes.length === 0 || bytes.length > 65536 || bytes.toString('base64') !== source.bytes ||
@@ -53,7 +56,7 @@ function decodeClaim(task, revisionSha256, policySha256) {
      body.chunkSha256 !== task.chunkSha256 || task.chunkSha256 !== digest(bytes)) {
   throw Error('Worker source binding mismatch');
  }
- return {descriptor: Object.freeze(source.descriptor), bytes};
+ return {descriptor: Object.freeze(source.descriptor), bytes, attemptExpiresAt};
 }
 
 // Invoke from an approved worker on the coordinator host or through a private
@@ -84,32 +87,77 @@ export async function runHcieRemoteWorkerOnce({
  const claimTimeout = AbortSignal.timeout(10000);
  const task = await request('claim', {}, signal ? AbortSignal.any([signal, claimTimeout]) : claimTimeout);
  if (task === null) return {status: 'IDLE'};
- const {descriptor, bytes} = decodeClaim(task, revisionSha256, policySha256);
- const {taskId, token, expiresAt} = task;
- const deadline = AbortSignal.timeout(Math.max(1, Math.min(300000, expiresAt - Date.now())));
- const stop = signal ? AbortSignal.any([deadline, signal]) : deadline;
- if (stop.aborted || expiresAt <= Date.now()) return {taskId, status: 'INTERRUPTED'};
- const scope = Object.freeze({taskId, revisionSha256, policySha256, descriptor});
- let observation;
- try {
-  observation = await analyze({scope, bytes, signal: stop});
-  if (!isHcieWorkerObservation(observation)) throw Error('Invalid analyzer observation');
- } catch {
-  if (stop.aborted || expiresAt <= Date.now()) return {taskId, status: 'INTERRUPTED'};
-  const deferred = await request('defer', {taskId, token}, stop);
-  return {taskId, status: deferred === true ? 'DEFERRED' : 'STALE'};
+ const {descriptor, bytes, attemptExpiresAt} = decodeClaim(task, revisionSha256, policySha256);
+ const {taskId, token} = task;
+ const lease = new AbortController();
+ const stop = signal ? AbortSignal.any([lease.signal, signal]) : lease.signal;
+ const localDeadline = performance.now() + maximumHcieAttemptMs;
+ let expiresAt = task.expiresAt;
+ let expiryTimer;
+ const remaining = () => Math.min(expiresAt - Date.now(), localDeadline - performance.now());
+ const expired = () => stop.aborted || remaining() <= 0;
+ function trackExpiry() {
+  clearTimeout(expiryTimer);
+  expiryTimer = setTimeout(() => lease.abort(), Math.max(0, remaining()));
+  expiryTimer.unref();
  }
- if (stop.aborted || expiresAt <= Date.now()) return {taskId, status: 'INTERRUPTED'};
- for (let attempt = 0; ; attempt++) {
+ if (expired()) return {taskId, status: 'INTERRUPTED'};
+
+ const renewal = new AbortController();
+ const renewalSignal = AbortSignal.any([stop, renewal.signal]);
+ async function renewWhileAnalyzing() {
   try {
-   const recorded = await request('submit', {taskId, token, observation}, stop);
-   if (typeof recorded !== 'boolean') throw Error('Invalid worker submission response');
-   return {taskId, status: recorded ? 'RECORDED' : 'STALE'};
-  } catch (error) {
-   // Only repeat the identical, fenced submission. An acknowledged receipt
-   // survives coordinator restart and never invokes the reviewer a second time.
-   if (stop.aborted || attempt === 2 || (!error.retryable && !(error instanceof TypeError))) throw error;
-   await delay(100 * (attempt + 1), undefined, {signal: stop});
+   while (expiresAt < attemptExpiresAt) {
+    await delay(Math.max(1, Math.floor(remaining() / 2)), undefined, {signal: renewalSignal});
+    const updated = await request('renew', {taskId, token}, renewalSignal);
+    if (renewalSignal.aborted) return;
+    if (expired() || !Number.isSafeInteger(updated?.expiresAt) || updated.expiresAt < expiresAt ||
+        updated.expiresAt > attemptExpiresAt) {
+     lease.abort();
+     return;
+    }
+    expiresAt = updated.expiresAt;
+    trackExpiry();
+   }
+  } catch {
+   if (!renewalSignal.aborted) lease.abort();
   }
+ }
+
+ trackExpiry();
+ const scope = Object.freeze({taskId, revisionSha256, policySha256, descriptor});
+ try {
+  const renewals = renewWhileAnalyzing();
+  let observation = null;
+  try {
+   const candidate = await analyze({scope, bytes, signal: stop});
+   if (isHcieWorkerObservation(candidate)) observation = candidate;
+  } catch {
+   // Analyzer failures use the normal bounded deferral path.
+  } finally {
+   // Finalization uses the last confirmed lease. A renewal failure after
+   // commit must not cancel an in-flight submission or receipt lookup.
+   renewal.abort();
+   await renewals;
+  }
+  if (expired()) return {taskId, status: 'INTERRUPTED'};
+  if (observation === null) {
+   const deferred = await request('defer', {taskId, token}, stop);
+   return {taskId, status: deferred === true ? 'DEFERRED' : 'STALE'};
+  }
+  for (let attempt = 0; ; attempt++) {
+   try {
+    const recorded = await request('submit', {taskId, token, observation}, stop);
+    if (typeof recorded !== 'boolean') throw Error('Invalid worker submission response');
+    return {taskId, status: recorded ? 'RECORDED' : 'STALE'};
+   } catch (error) {
+    // Only repeat the identical, fenced submission. An acknowledged receipt
+    // survives coordinator restart and never invokes the reviewer a second time.
+    if (stop.aborted || attempt === 2 || (!error.retryable && !(error instanceof TypeError))) throw error;
+    await delay(100 * (attempt + 1), undefined, {signal: stop});
+   }
+  }
+ } finally {
+  clearTimeout(expiryTimer);
  }
 }

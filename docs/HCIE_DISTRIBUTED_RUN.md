@@ -21,7 +21,9 @@ ssh -N -T -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes \
   -L 127.0.0.1:18787:127.0.0.1:18787 hcie-worker@coordinator.example
 ```
 
-Invoke `runHcieRemoteWorkerOnce` with the local forwarded origin, the approved worker identity and secret, the pinned revision and policy digests, and a read-only analyzer. The worker verifies the descriptor and chunk digest. The coordinator rereads the immutable source independently before reviewing the observation. A rejected observation becomes incomplete. A stale lease cannot complete a task. Interrupted workers can be replaced after lease expiry with the durable attempt count intact. The worker can repeat the exact submission after a temporary transport failure. A receipt written with the result lets the original worker recover the acknowledgement after coordinator restart. Keep analyzer workloads within the lease deadline and enforce sandboxing and model budgets at the analyzer boundary.
+Invoke `runHcieRemoteWorkerOnce` with the local forwarded origin, the approved worker identity and secret, the pinned revision and policy digests, and a read-only analyzer. The worker verifies the descriptor and chunk digest. The coordinator rereads the immutable source independently before reviewing the observation. A rejected observation becomes incomplete. A stale lease cannot complete a task. Interrupted workers can be replaced after lease expiry with the durable attempt count intact. The worker can repeat the exact submission after a temporary transport failure. A receipt written with the result lets the original worker recover the acknowledgement after coordinator restart.
+
+The coordinator sets `leaseMs` (30 seconds by default) and `maxAttemptMs` (five minutes by default and at most five minutes) for each remote attempt. The worker renews while the analyzer is running, beginning halfway through the confirmed lease. Each renewal rechecks capacity, worker ownership and the task's current fencing token. The queue transaction caps the durable expiry at the original attempt deadline. Capacity denial, a rejected renewal, loss of contact or lease expiry aborts the analyzer signal and prevents submission. Reserve enough time for independent review and submission within the last confirmed lease. Analyzer isolation and cancellation enforcement belong to the runner that invokes the analysis tool.
 
 ## Incremental analysis
 
@@ -35,7 +37,7 @@ The coordinator pins both dependency manifests and the baseline in its durable r
 
 ## Qualification
 
-The standard backend suite covers remote worker submission, retry after restart, tenant scope, storage admission and unchanged local operation. To qualify a pinned, operator-approved source tree, use a clean evidence directory outside the source and supply an independently recorded SHA-256 for the input revision.
+The standard backend suite covers remote worker submission, retry after restart, tenant scope, storage admission and local operation. `hcie-distributed-run.test.js` runs an analyzer through the loopback transport beyond its first lease and checks that renewal preserves the original attempt and its independent review. It also verifies that capacity denial interrupts the analyzer, leaves no accepted observation, and permits fenced recovery by another worker. `hcie-map-queue.test.js` checks the expiry ceiling across SQLite connections. To qualify a pinned, operator-approved source tree, use a clean evidence directory outside the source and supply an independently recorded SHA-256 for the input revision.
 
 ```sh
 node backend/test/hcie-repository-qualification.mjs \

@@ -3,6 +3,7 @@ import {canonicalReviewEvidence} from './hcie-review-evidence.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const token=/^[a-f0-9]{64}$/;
 const hash=v=>createHash('sha256').update(v).digest();
+export const maximumHcieAttemptMs = 300000;
 
 export function isHcieWorkerObservation(observation) {
  return observation !== null && typeof observation === 'object'
@@ -14,8 +15,16 @@ export function isHcieWorkerObservation(observation) {
 // Trusted coordinator-side admission. Each instance is scoped to one protected
 // tenant/revision queue. Credentials never come from customer submissions.
 // Restart forgets active sessions; durable queue leases expire naturally.
-export function createHcieWorkerAdmission({queue,workers,maxActive=32,leaseMs=30000,checkCapacity,reviewObservation,loadSource}={}){
- if(!['claim','renew','defer'].every(k=>typeof queue?.[k]==='function')||!Array.isArray(workers)||!workers.length||workers.length>1024||!Number.isInteger(maxActive)||maxActive<1||maxActive>1024||!Number.isInteger(leaseMs)||leaseMs<100||leaseMs>300000||typeof checkCapacity!=='function')throw Error('Invalid worker admission policy');
+export function createHcieWorkerAdmission({
+ queue, workers, maxActive = 32, leaseMs = 30000, maxAttemptMs = maximumHcieAttemptMs,
+ checkCapacity, reviewObservation, loadSource
+} = {}) {
+ if (!['claim', 'renew', 'defer'].every(method => typeof queue?.[method] === 'function') ||
+     !Array.isArray(workers) || workers.length < 1 || workers.length > 1024 ||
+     !Number.isInteger(maxActive) || maxActive < 1 || maxActive > 1024 ||
+     !Number.isInteger(leaseMs) || leaseMs < 100 || !Number.isInteger(maxAttemptMs) ||
+     maxAttemptMs < leaseMs || maxAttemptMs > maximumHcieAttemptMs ||
+     typeof checkCapacity !== 'function') throw Error('Invalid worker admission policy');
  if(reviewObservation!==undefined&&(typeof reviewObservation!=='function'||typeof queue.complete!=='function'))throw Error('Independent result review configuration required');
  if (loadSource !== undefined && typeof loadSource !== 'function') throw Error('Invalid worker source loader');
  const reviewing=new Set();
@@ -43,8 +52,9 @@ export function createHcieWorkerAdmission({queue,workers,maxActive=32,leaseMs=30
    pending.add(workerId);
    try{
     if(await checkCapacity()!==true)return null;
-    const task=queue.claim({leaseMs});
-    if(!task)return null;
+    const claimed = queue.claim({leaseMs});
+    if (!claimed) return null;
+    const task = {...claimed, attemptExpiresAt: claimed.expiresAt + (maxAttemptMs - leaseMs)};
     let source;
     if (loadSource) {
      try {
@@ -60,11 +70,17 @@ export function createHcieWorkerAdmission({queue,workers,maxActive=32,leaseMs=30
     return loadSource ? {...task, source} : structuredClone(task);
    }finally{pending.delete(workerId);}
   },
-  renew(workerId,credential,{taskId,token:leaseToken}={}){
-   authenticate(workerId,credential);const task=owned(workerId,taskId,leaseToken);if(!task)return null;
-   const result=queue.renew({taskId,token:leaseToken,leaseMs});
-   if(!result){active.delete(workerId);return null;}
-   task.expiresAt=result.expiresAt;return {...result};
+  async renew(workerId, credential, {taskId, token: leaseToken} = {}) {
+   authenticate(workerId, credential);
+   const task = owned(workerId, taskId, leaseToken);
+   if (!task || await checkCapacity() !== true || owned(workerId, taskId, leaseToken) !== task) return null;
+   const result = queue.renew({taskId, token: leaseToken, leaseMs, attemptExpiresAt: task.attemptExpiresAt});
+   if (!result) {
+    active.delete(workerId);
+    return null;
+   }
+   task.expiresAt = result.expiresAt;
+   return {...result};
   },
   async submit(workerId,credential,{taskId,token:leaseToken,observation}={}){
    authenticate(workerId,credential);

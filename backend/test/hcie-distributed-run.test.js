@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {createHcieDistributedRun} from '../src/hcie-distributed-run.js';
 import {runHcieRemoteWorkerOnce} from '../src/hcie-remote-worker.js';
@@ -128,6 +129,57 @@ test('remote workers resume durable scheduling and reduce independently reviewed
   assert.equal(server.run.status().report.incomplete, 1);
   assert.equal(server.run.status().report.testingComplete, false);
   assert.deepEqual(await work(server.origin, nextWorker, analyzer), {status: 'IDLE'});
+ } finally { await server.close(); }
+});
+
+test('a remote worker renews through the transport and commits after the original lease', {timeout: 15000}, async t => {
+ const {config, queue, reviewed} = await fixture(t);
+ const leaseMs = 700;
+ const server = await start({...config, leaseMs, maxAttemptMs: 4000});
+ try {
+  await until(server.run, 'ANALYZE');
+  const outcome = await work(server.origin, firstWorker, async ({bytes, signal}) => {
+   await delay(leaseMs + 400, undefined, {signal});
+   return {status: 'ANALYZED', summary: bytes.toString()};
+  });
+  assert.equal(outcome.status, 'RECORDED');
+  assert.deepEqual(reviewed, ['one ']);
+  const [entry] = queue.page().entries;
+  assert.equal(entry.taskId, outcome.taskId);
+  assert.equal(entry.attempt, 1);
+  assert.equal(entry.state, 'ANALYZED');
+ } finally { await server.close(); }
+});
+
+test('capacity loss stops remote analysis without submitting an observation', {timeout: 15000}, async t => {
+ const {config, queue, reviewed} = await fixture(t);
+ let ready = true;
+ let refusedCapacityChecks = 0;
+ const server = await start({...config, leaseMs: 700, maxAttemptMs: 4000, checkCapacity: () => {
+  if (!ready) refusedCapacityChecks++;
+  return ready;
+ }});
+ try {
+  await until(server.run, 'ANALYZE');
+  const outcome = await work(server.origin, firstWorker, async ({bytes, signal}) => {
+   ready = false;
+   await delay(5000, undefined, {signal}).catch(() => {});
+   assert.equal(signal.aborted, true);
+   // Even if the callback returns an observation after interruption, it cannot be submitted.
+   return {status: 'ANALYZED', summary: bytes.toString()};
+  });
+  assert.equal(outcome.status, 'INTERRUPTED');
+  assert.equal(refusedCapacityChecks, 1);
+  assert.deepEqual(reviewed, []);
+  const [entry] = queue.page().entries;
+  assert.equal(entry.taskId, outcome.taskId);
+  assert.equal(entry.result, null);
+  ready = true;
+  // The next worker can reclaim the original bounded attempt after expiry.
+  await delay(800);
+  assert.equal((await work(server.origin, nextWorker, ({bytes}) =>
+   ({status: 'ANALYZED', summary: bytes.toString()}))).status, 'RECORDED');
+  assert.equal(queue.page().entries[0].attempt, 2);
  } finally { await server.close(); }
 });
 
