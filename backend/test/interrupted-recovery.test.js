@@ -8,7 +8,7 @@ import {ApiResources} from '../src/api-resources.js';
 import {EvidenceLedger} from '../src/evidence-ledger.js';
 import {createProtectedBackup, restoreProtectedBackup} from '../src/protected-backup.js';
 import {
-  createRetentionTrust, createSimulatedCheckpointCustody, qualifyInterruptedRecovery,
+  createRetentionTrust, createSimulatedCheckpointCustody, openRecoveryReplayJournal, qualifyInterruptedRecovery,
   retentionKeyId, signRetentionPolicy
 } from '../src/interrupted-recovery.js';
 
@@ -22,7 +22,9 @@ async function layout(t) {
   const workspaceRoot = join(root, 'workspace');
   await mkdir(workspaceRoot, {mode: 0o700});
   t.after(() => rm(root, {recursive: true, force: true}));
-  return {root, workspaceRoot, tenantId: 'tenant-a', apiPath: join(root, 'api.sqlite'), ledgerPath: join(root, 'ledger.sqlite')};
+  const replayJournal = await openRecoveryReplayJournal(join(root, 'replay.sqlite'), {workspaceRoot});
+  t.after(() => replayJournal.close());
+  return {root, workspaceRoot, tenantId: 'tenant-a', apiPath: join(root, 'api.sqlite'), ledgerPath: join(root, 'ledger.sqlite'), replayJournal};
 }
 
 function entitle(api, tenantId) {
