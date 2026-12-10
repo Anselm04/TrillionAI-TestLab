@@ -1,12 +1,12 @@
 import {createHash, createPublicKey, randomUUID, sign, verify} from 'node:crypto';
 import {constants} from 'node:fs';
-import {lstat, open, rm} from 'node:fs/promises';
+import {chmod, lstat, open, rm} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
-import {dirname, join} from 'node:path';
+import {dirname, isAbsolute, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {maximumGuestMilliseconds} from './execution-credits.js';
 import {verifyEvidenceLedger} from './evidence-ledger.js';
-import {requireProtectedDatabase} from './protected-config.js';
+import {readProtectedConfig, requireProtectedDatabase} from './protected-config.js';
 
 const tenantPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
 const runPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -16,8 +16,9 @@ const permittedActions = ['RETAIN_EVIDENCE', 'RETAIN_FINANCIAL'];
 const policyFields = ['algorithm', 'authorityKeyId', 'deletionAuthorized', 'evidenceRecords', 'financialRecords', 'minimumRetentionDays', 'notAfter', 'notBefore', 'permittedActions', 'schemaVersion', 'tenantId'];
 const trustBrand = Symbol('testlab.retentionTrust');
 const custodyBrand = Symbol('testlab.simulatedCustody');
+const replayBrand = Symbol('testlab.recoveryReplay');
 const inflight = new Set();
-const acceptedReceipts = new Map();
+const receiptPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const digest = value => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex');
 
@@ -82,6 +83,98 @@ export function createRetentionTrust(entries) {
 function requireTrust(registry) {
   if (!registry || registry[trustBrand] !== true || registry.algorithm !== 'Ed25519') throw Error('Invalid retention trust configuration');
   return registry;
+}
+
+export async function loadRetentionTrust(path) {
+  const config = await readProtectedConfig(path);
+  const keys = Object.keys(config).sort();
+  if (config.schemaVersion !== 1 || config.algorithm !== 'Ed25519' || keys.join(',') !== 'algorithm,authorities,schemaVersion' || !Array.isArray(config.authorities)) {
+    throw Error('Invalid retention trust configuration');
+  }
+  return createRetentionTrust(config.authorities.map(entry => {
+    const entryKeys = entry && typeof entry === 'object' && !Array.isArray(entry) ? Object.keys(entry).sort() : [];
+    if (entryKeys.join(',') !== 'notAfter,notBefore,publicKeyPem,status' || typeof entry.publicKeyPem !== 'string' ||
+        entry.publicKeyPem.includes('PRIVATE') || entry.publicKeyPem.length > 4096) {
+      throw Error('Invalid retention trust configuration');
+    }
+    let publicKey;
+    try {
+      publicKey = createPublicKey(entry.publicKeyPem);
+    } catch {
+      throw Error('Invalid retention trust configuration');
+    }
+    if (publicKey.asymmetricKeyType !== 'ed25519') throw Error('Invalid retention trust configuration');
+    return {publicKey, status: entry.status, notBefore: entry.notBefore, notAfter: entry.notAfter, algorithm: 'Ed25519'};
+  }));
+}
+
+export async function openRecoveryReplayJournal(path) {
+  if (typeof path !== 'string' || !isAbsolute(path)) throw Error('Absolute recovery replay journal required');
+  const database = new DatabaseSync(path);
+  await chmod(path, 0o600);
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS recovery_replay(
+      receipt_id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      run_id TEXT NOT NULL,
+      api_database TEXT NOT NULL,
+      checkpoint_digest TEXT NOT NULL,
+      recorded INTEGER NOT NULL
+    );
+  `);
+  const read = database.prepare('SELECT tenant_id, run_id, api_database, checkpoint_digest FROM recovery_replay WHERE receipt_id=?');
+  const insert = database.prepare('INSERT INTO recovery_replay(receipt_id, tenant_id, run_id, api_database, checkpoint_digest, recorded) VALUES (?,?,?,?,?,?)');
+  const transaction = operation => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const value = operation();
+      database.exec('COMMIT');
+      return value;
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  };
+  let closed = false;
+  const journal = {
+    lookup(receiptId) {
+      if (closed) throw Error('Durable recovery replay journal required');
+      if (typeof receiptId !== 'string' || !receiptPattern.test(receiptId)) throw Error('Invalid recovery replay binding');
+      const row = read.get(receiptId);
+      return row ? {tenantId: row.tenant_id, runId: row.run_id, apiDatabase: row.api_database, checkpointDigest: row.checkpoint_digest} : null;
+    },
+    remember({receiptId, tenantId, runId, apiDatabase, checkpointDigest, recorded}) {
+      if (closed) throw Error('Durable recovery replay journal required');
+      if (typeof receiptId !== 'string' || !receiptPattern.test(receiptId) || typeof tenantId !== 'string' || !tenantPattern.test(tenantId) ||
+          typeof runId !== 'string' || !runPattern.test(runId) || typeof apiDatabase !== 'string' || !isAbsolute(apiDatabase) ||
+          typeof checkpointDigest !== 'string' || !shaPattern.test(checkpointDigest) || !Number.isSafeInteger(recorded) || recorded < 0) {
+        throw Error('Invalid recovery replay binding');
+      }
+      return transaction(() => {
+        const prior = read.get(receiptId);
+        if (prior) {
+          if (prior.tenant_id !== tenantId || prior.run_id !== runId || prior.api_database !== apiDatabase || prior.checkpoint_digest !== checkpointDigest) {
+            throw Error('Duplicate restoration is refused');
+          }
+          return false;
+        }
+        insert.run(receiptId, tenantId, runId, apiDatabase, checkpointDigest, recorded);
+        return true;
+      });
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      database.close();
+    }
+  };
+  Object.defineProperty(journal, replayBrand, {value: true});
+  return journal;
+}
+
+function requireReplay(journal) {
+  if (!journal || journal[replayBrand] !== true) throw Error('Durable recovery replay journal required');
+  return journal;
 }
 
 export function createSimulatedCheckpointCustody({privateKey} = {}) {
@@ -301,11 +394,12 @@ function authorizePolicy({policy, registry, ledgerKeyId, tenantId, now}) {
 // Custody is simulated in-process storage, not an external hosted provider.
 export async function qualifyInterruptedRecovery({
   tenantId, runId, manifestSha256, reviewSha256, workspaceRoot, apiDatabase, ledgerDatabase,
-  checkpoint, ledgerPublicKey, retentionPolicy, retentionTrust, custodyReceipt, custody, now = Date.now(),
+  checkpoint, ledgerPublicKey, retentionPolicy, retentionTrust, custodyReceipt, custody, replayJournal, now = Date.now(),
   maxStoreBytes: limit
 } = {}) {
   const registry = requireTrust(retentionTrust);
   const provider = requireCustody(custody);
+  const journal = requireReplay(replayJournal);
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId) || typeof runId !== 'string' || !runPattern.test(runId) ||
       typeof manifestSha256 !== 'string' || !shaPattern.test(manifestSha256) || typeof reviewSha256 !== 'string' || !shaPattern.test(reviewSha256) ||
       !checkpoint || typeof checkpoint !== 'object' || Array.isArray(checkpoint) || !Number.isSafeInteger(now)) {
@@ -327,8 +421,8 @@ export async function qualifyInterruptedRecovery({
         trusted.retentionPolicyId !== digest(retentionPolicy.body) || trusted.checkpointDigest !== checkpointDigest) {
       throw Error('Custody receipt does not match the interrupted execution');
     }
-    const prior = acceptedReceipts.get(trusted.receiptId);
-    if (prior && (prior.apiDatabase !== apiDatabase || prior.checkpointDigest !== checkpointDigest)) {
+    const prior = journal.lookup(trusted.receiptId);
+    if (prior && (prior.tenantId !== tenantId || prior.runId !== runId || prior.apiDatabase !== apiDatabase || prior.checkpointDigest !== checkpointDigest)) {
       throw Error('Duplicate restoration is refused');
     }
     const usage = await readInactiveDatabase(apiDatabase, workspaceRoot, database => hold(database, tenantId, runId), {maxStoreBytes: limit});
@@ -348,13 +442,14 @@ export async function qualifyInterruptedRecovery({
     if (covered.body.manifestSha256 !== manifestSha256 || covered.body.reviewSha256 !== reviewSha256) {
       throw Error('Evidence digest does not match the retained ledger record');
     }
-    acceptedReceipts.set(trusted.receiptId, {apiDatabase, checkpointDigest});
+    journal.remember({receiptId: trusted.receiptId, tenantId, runId, apiDatabase, checkpointDigest, recorded: now});
     return {
       schemaVersion: 1,
       mode: 'INACTIVE_INTERRUPTED_RECOVERY',
       activationAuthorized: false,
       deletionAuthorized: false,
       custody: 'SIMULATED_LOCAL_NOT_EXTERNAL',
+      replay: 'DURABLE_LOCAL_JOURNAL',
       tenantId,
       runId,
       sourceRevision: usage.sourceRevision,

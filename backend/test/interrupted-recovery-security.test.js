@@ -7,8 +7,8 @@ import {test} from 'node:test';
 import {ApiResources} from '../src/api-resources.js';
 import {EvidenceLedger} from '../src/evidence-ledger.js';
 import {
-  beginRecoveryInspection, createRetentionTrust, createSimulatedCheckpointCustody,
-  qualifyInterruptedRecovery, readInactiveDatabase, retentionKeyId, signRetentionPolicy
+  beginRecoveryInspection, createRetentionTrust, createSimulatedCheckpointCustody, loadRetentionTrust,
+  openRecoveryReplayJournal, qualifyInterruptedRecovery, readInactiveDatabase, retentionKeyId, signRetentionPolicy
 } from '../src/interrupted-recovery.js';
 
 const manifestSha256 = 'a'.repeat(64);
@@ -47,6 +47,8 @@ async function fixture(t, {unconfirmed = true, runId = 'interrupted-run'} = {}) 
   }
   await chmod(apiPath, 0o600);
   await chmod(ledgerPath, 0o600);
+  const replayJournal = await openRecoveryReplayJournal(join(root, 'replay.sqlite'));
+  t.after(() => replayJournal.close());
   const closed = new EvidenceLedger(ledgerPath, {privateKey: ledgerKeys.privateKey});
   const checkpoint = closed.checkpoint();
   closed.close();
@@ -65,7 +67,8 @@ async function fixture(t, {unconfirmed = true, runId = 'interrupted-run'} = {}) 
     custody, custodyReceipt: custody.attest({
       tenantId, runId, sourceRevision, manifestSha256, reviewSha256, checkpoint, retentionPolicy: policy,
       ledgerKeyId: retentionKeyId(ledgerKeys.publicKey)
-    })
+    }),
+    replayJournal
   };
   return {root, request, policyKeys, ledgerKeys, custodyKeys, now};
 }
@@ -202,4 +205,51 @@ test('duplicate, concurrent, traversal, symlink, partial, budget and released-ho
 
   const released = await fixture(t, {unconfirmed: false, runId: 'released-run'});
   await assert.rejects(qualifyInterruptedRecovery(released.request), /hold was released or is uncertain/);
+});
+
+test('a replay journal survives reopen and a protected trust file rejects revoked or private keys', async t => {
+  const {request, root, policyKeys} = await fixture(t);
+  await assert.rejects(qualifyInterruptedRecovery({...request, replayJournal: {lookup() { return null; }, remember() {}}}), /Durable recovery replay journal required/);
+  await assert.rejects(openRecoveryReplayJournal('relative.sqlite'), /Absolute recovery replay journal required/);
+  const first = await qualifyInterruptedRecovery(request);
+  assert.equal(first.replay, 'DURABLE_LOCAL_JOURNAL');
+  assert.equal(first.deletionAuthorized, false);
+  request.replayJournal.close();
+  const reopened = await openRecoveryReplayJournal(join(root, 'replay.sqlite'));
+  t.after(() => reopened.close());
+  const again = await qualifyInterruptedRecovery({...request, replayJournal: reopened});
+  assert.equal(again.heldUnits, first.heldUnits);
+  const apiCopy = join(root, 'substituted-api.sqlite');
+  await copyFile(request.apiDatabase, apiCopy);
+  await chmod(apiCopy, 0o600);
+  await assert.rejects(qualifyInterruptedRecovery({...request, replayJournal: reopened, apiDatabase: apiCopy}), /Duplicate restoration is refused/);
+
+  const revokedKeys = generateKeyPairSync('ed25519');
+  const trustPath = join(root, 'retention-trust.json');
+  const authority = (key, status) => ({
+    publicKeyPem: key.export({type: 'spki', format: 'pem'}), status, notBefore: 0, notAfter: Date.now() + 86_400_000 * 365
+  });
+  await writeFile(trustPath, JSON.stringify({
+    schemaVersion: 1, algorithm: 'Ed25519',
+    authorities: [authority(policyKeys.publicKey, 'ACTIVE'), authority(revokedKeys.publicKey, 'REVOKED')]
+  }), {mode: 0o600});
+  const loaded = await loadRetentionTrust(trustPath);
+  const trusted = await qualifyInterruptedRecovery({...request, replayJournal: reopened, retentionTrust: loaded});
+  assert.equal(trusted.retention.authorityKeyId, retentionKeyId(policyKeys.publicKey));
+  const revokedBody = {...request.retentionPolicy.body, authorityKeyId: retentionKeyId(revokedKeys.privateKey)};
+  const revokedPolicy = signRetentionPolicy(revokedBody, revokedKeys.privateKey);
+  await assert.rejects(qualifyInterruptedRecovery({
+    ...request, replayJournal: reopened, retentionTrust: loaded, retentionPolicy: revokedPolicy
+  }), /Revoked retention authority/);
+  const link = join(root, 'trust-link.json');
+  await symlink(trustPath, link);
+  await assert.rejects(loadRetentionTrust(link), /Canonical protected operator configuration required/);
+  await chmod(trustPath, 0o644);
+  await assert.rejects(loadRetentionTrust(trustPath), /Private owner configuration required/);
+  await chmod(trustPath, 0o600);
+  await writeFile(trustPath, JSON.stringify({
+    schemaVersion: 1, algorithm: 'Ed25519',
+    authorities: [{publicKeyPem: policyKeys.privateKey.export({type: 'pkcs8', format: 'pem'}), status: 'ACTIVE', notBefore: 0, notAfter: Date.now() + 1000}]
+  }), {mode: 0o600});
+  await assert.rejects(loadRetentionTrust(trustPath), /Invalid retention trust configuration/);
 });
