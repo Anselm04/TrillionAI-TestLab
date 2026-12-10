@@ -54,10 +54,10 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');
       assert.deepEqual(coverage.parsing.capabilities, ['DECLARATIONS', 'IMPORTS', 'TYPE_SYNTAX']);
       assert.deepEqual(coverage.parsing.profiles.map(profile => profile.id), [
-        'typescript-6.0.3-parse-only', 'typescript-6.0.3-parse-only-main',
+        'typescript-6.0.3-parse-only', 'typescript-6.0.3-parse-only-main', 'typescript-6.0.3-single-file-no-lib',
       ]);
       assert.deepEqual(coverage.parsing.profiles.map(profile => profile.evidence.runId), [
-        '48536226365', '48536905488',
+        '48536226365', '48536905488', '48541765034',
       ]);
       assert.ok(coverage.parsing.limitations.some(limit => /not name resolution, type checking/i.test(limit)));
     } else {
@@ -125,7 +125,7 @@ test('qualified profile declarations have traceable fixtures and isolated respon
     .find(language => language.id === 'typescript').coverage.parsing.profiles;
   for (const profile of typescript) {
     assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
-    assert.ok(['48536226365', '48536905488'].includes(profile.evidence.runId));
+    assert.ok(['48536226365', '48536905488', '48541765034'].includes(profile.evidence.runId));
     for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
       await access(new URL(`../../${path}`, import.meta.url));
     }
