@@ -48,6 +48,7 @@ const executionProfiles = new Map([
 ]);
 
 const javascriptSyntaxRevision = 'a32f80038a541f2d4bbf58f75539922f3be060c3';
+const typescriptSyntaxRevision = '38dd39f17933abf738cb8f414da27295c4a6ee29';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const unsupportedParsing = {
@@ -83,6 +84,37 @@ const parsingProfiles = new Map([
           fixtures: [
             'backend/test/javascript-syntax.test.js',
             'backend/test/javascript-syntax-adapter.test.js',
+          ],
+        },
+      },
+    ],
+  }],
+  ['typescript', {
+    qualification: 'FIXTURE_QUALIFIED',
+    runStatus: 'NOT_EXECUTED',
+    capabilities: ['DECLARATIONS', 'IMPORTS', 'TYPE_SYNTAX'],
+    limitations: [
+      'TypeScript 6.0.3 createSourceFile only',
+      'Syntactic extraction is not name resolution, type checking or semantic analysis',
+      'JSX and .tsx are unsupported',
+      'Submitted source is parsed as data and is not executed',
+      'Recorded evidence is the runner unit test, not a QEMU guest run',
+      'Implementation digest 569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39',
+    ],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-parse-only',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        evidence: {
+          revision: typescriptSyntaxRevision,
+          runId: '48536226365',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: [
+            'backend/test/typescript-syntax.test.js',
+            'backend/test/typescript-syntax-adapter.test.js',
           ],
         },
       },

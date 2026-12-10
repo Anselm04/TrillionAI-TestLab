@@ -42,8 +42,12 @@ try {
   assert.ok(languageCatalog.languages.some(language=>language.id==='dart'));
   assert.equal(languageCatalog.coverageSchemaVersion,2);
   assert.deepEqual(languageCatalog.unlistedLanguage,{qualification:'UNSUPPORTED',runStatus:'NOT_EXECUTED'});
-  assert.equal(languageCatalog.languages.find(language=>language.id==='typescript').coverage.qualification,'UNSUPPORTED');
-  assert.equal(languageCatalog.languages.find(language=>language.id==='typescript').coverage.parsing.qualification,'UNSUPPORTED');
+  const typescript=languageCatalog.languages.find(language=>language.id==='typescript');
+  assert.equal(typescript.coverage.qualification,'PARTIAL');
+  assert.equal(typescript.coverage.parsing.qualification,'FIXTURE_QUALIFIED');
+  assert.equal(typescript.coverage.parsing.profiles[0].id,'typescript-6.0.3-parse-only');
+  assert.equal(typescript.coverage.parsing.profiles[0].evidence.runId,'48536226365');
+  assert.equal(typescript.coverage.runStatus,'NOT_EXECUTED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'FIXTURE_QUALIFIED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.profiles[0].id,'javascript-bounded-declaration-scan');
