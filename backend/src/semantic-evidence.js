@@ -30,16 +30,20 @@ function canonical(value){
  }
  return JSON.stringify(value);
 }
-function validateToolchain(toolchain,state){
- if(state==='UNSUPPORTED'&&(toolchain===null||toolchain===undefined))return null;
+function validateToolchain(toolchain,state,runtimeBound){
+ if(state==='UNSUPPORTED'){
+  if(toolchain===null||toolchain===undefined)return null;
+  if(!runtimeBound)fail('Unsupported source must not claim a parser toolchain');
+ }
  if(!toolchain||!text(toolchain.analyzerId,128)||!text(toolchain.analyzerVersion,128)||
-    !digest(toolchain.analyzerSha256)||!digest(toolchain.runtimeSha256)||!text(toolchain.grammarId,128)||
+    !digest(toolchain.analyzerSha256)||(runtimeBound&&!digest(toolchain.runtimeSha256))||!text(toolchain.grammarId,128)||
     !text(toolchain.grammarVersion,128)||!digest(toolchain.grammarSha256)){
   fail('Parsed source requires exact analyzer and grammar identity and digests');
  }
  return {
   analyzerId:toolchain.analyzerId,analyzerVersion:toolchain.analyzerVersion,
-  analyzerSha256:toolchain.analyzerSha256,runtimeSha256:toolchain.runtimeSha256,grammarId:toolchain.grammarId,
+  analyzerSha256:toolchain.analyzerSha256,
+  ...(runtimeBound?{runtimeSha256:toolchain.runtimeSha256}:{}),grammarId:toolchain.grammarId,
   grammarVersion:toolchain.grammarVersion,grammarSha256:toolchain.grammarSha256
  };
 }
@@ -62,7 +66,8 @@ function canonicalCapabilities(input){
  * semantic correctness, or independently authenticate the producer.
  */
 export function createSemanticEvidenceBundle({
- tenantId,runId,revisionSha256,inventoryDigest,policySha256,inventoryEntries,sourceFiles,symbols=[],references=[],dependencies=[],completedCapabilities=[]
+ schemaVersion,tenantId,runId,revisionSha256,inventoryDigest,policySha256,inventoryEntries,sourceFiles,
+ symbols=[],references=[],dependencies=[],completedCapabilities=[]
 }={}){
  if(!text(tenantId,96)||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(tenantId)||
     !text(runId,96)||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(runId)||
@@ -74,11 +79,16 @@ export function createSemanticEvidenceBundle({
     !Array.isArray(dependencies)||dependencies.length>4000000){
   fail('Invalid semantic evidence scope or collection budget');
  }
+ const hasRuntimeBoundFields=sourceFiles.some(file=>file?.toolchain?.runtimeSha256!==undefined)||
+  symbols.some(symbol=>symbol?.visibilityBasis!=null)||dependencies.some(edge=>edge?.requested!=null);
+ const version=schemaVersion??(hasRuntimeBoundFields?2:1);
+ if((version!==1&&version!==2)||(version===1&&hasRuntimeBoundFields))fail('Invalid semantic evidence schema version');
+ const runtimeBound=version===2;
  const canonicalInventoryEntries=inventoryEntries.map(entry=>{
   const unavailable=['UNREADABLE','EXCLUDED','UNSUPPORTED'].includes(entry?.status);
   if(!pathOK(entry?.path)||!inventoryStates.has(entry.status)||
      !(entry.sha256===null&&unavailable||digest(entry.sha256))||
-     !(entry.bytes===null&&unavailable||integer(entry.bytes,0,2147483648))||
+     !(entry.bytes===null&&unavailable||integer(entry.bytes,0,Number.MAX_SAFE_INTEGER))||
      !(entry.reason===null||typeof entry.reason==='string'&&entry.reason.length<=1024)){
    fail('Invalid immutable inventory entry');
   }
@@ -95,14 +105,14 @@ export function createSemanticEvidenceBundle({
   const inventoryEntry=indexedEntries.get(file?.path);
   if(!pathOK(file?.path)||files.has(file.path)||!inventoryEntry||
      file.sourceSha256!==inventoryEntry.sha256||file.bytes!==inventoryEntry.bytes||
-     !digest(file.sourceSha256)||!integer(file.bytes,0,2147483648)||!language.test(file.language??'')||
+     !digest(file.sourceSha256)||!integer(file.bytes,0,Number.MAX_SAFE_INTEGER)||!language.test(file.language??'')||
      !text(file.languageVersion,128)||!Array.isArray(file.frameworks)||file.frameworks.length>64||
      file.frameworks.some(x=>!text(x,128))||new Set(file.frameworks).size!==file.frameworks.length||
      !parseStates.has(file.parseStatus))fail('Invalid source inventory record');
   const normalized={
    path:file.path,sourceSha256:file.sourceSha256,bytes:file.bytes,language:file.language,
    languageVersion:file.languageVersion,frameworks:[...file.frameworks].sort(),
-   parseStatus:file.parseStatus,toolchain:validateToolchain(file.toolchain,file.parseStatus)
+   parseStatus:file.parseStatus,toolchain:validateToolchain(file.toolchain,file.parseStatus,runtimeBound)
   };
   files.set(file.path,normalized);
   return normalized;
@@ -122,7 +132,7 @@ export function createSemanticEvidenceBundle({
    symbolId:symbol.symbolId,name:symbol.name,kind:symbol.kind,path:symbol.path,
    sourceSha256:symbol.sourceSha256,startByte:symbol.startByte,endByte:symbol.endByte,
    startLine:symbol.startLine,endLine:symbol.endLine,scopeId:symbol.scopeId??null,exported:symbol.exported,
-   visibilityBasis:symbol.visibilityBasis??null
+   ...(runtimeBound?{visibilityBasis:symbol.visibilityBasis??null}:{})
   };
   symbolMap.set(normalized.symbolId,normalized);
   return normalized;
@@ -160,18 +170,21 @@ export function createSemanticEvidenceBundle({
  }
  const dependencyKeys=new Set();
  const canonicalDependencies=dependencies.map(edge=>{
-  if(!pathOK(edge?.fromPath)||!files.has(edge.fromPath)||!text(edge.kind,128)||!dependencyStates.has(edge.status)){
+  const source=files.get(edge?.fromPath);
+  if(!source||!['PARSED','PARTIAL'].includes(source.parseStatus)||!text(edge.kind,128)||!dependencyStates.has(edge.status)){
    fail('Invalid semantic dependency edge');
   }
-  if(edge.status==='RESOLVED_INTERNAL'&&(!pathOK(edge.toPath)||!files.has(edge.toPath)||edge.externalRef!=null||edge.requested!=null||edge.unresolvedReason!=null)||
-     edge.status==='RESOLVED_EXTERNAL'&&(edge.toPath!=null||!text(edge.externalRef,1024)||edge.requested!=null||edge.unresolvedReason!=null)||
-     edge.status==='UNRESOLVED'&&(edge.toPath!=null||edge.externalRef!=null||!text(edge.unresolvedReason,512)||!text(edge.requested,1024))){
+  const contradictoryResolution=runtimeBound&&(edge.requested!=null||edge.unresolvedReason!=null);
+  if(edge.status==='RESOLVED_INTERNAL'&&(!pathOK(edge.toPath)||!files.has(edge.toPath)||edge.externalRef!=null||contradictoryResolution)||
+     edge.status==='RESOLVED_EXTERNAL'&&(edge.toPath!=null||!text(edge.externalRef,1024)||contradictoryResolution)||
+     edge.status==='UNRESOLVED'&&(edge.toPath!=null||!text(edge.unresolvedReason,512)||
+      (runtimeBound&&(edge.externalRef!=null||!text(edge.requested,1024))))){
    fail('Dependency resolution contradicts its evidence');
   }
   const normalized={
    fromPath:edge.fromPath,toPath:edge.toPath??null,kind:edge.kind,status:edge.status,
    externalRef:edge.status==='RESOLVED_EXTERNAL'?edge.externalRef:null,
-   requested:edge.status==='UNRESOLVED'?edge.requested:null,
+   ...(runtimeBound?{requested:edge.status==='UNRESOLVED'?edge.requested:null}:{}),
    unresolvedReason:edge.status==='UNRESOLVED'?edge.unresolvedReason:null
   };
   const key=canonical(normalized);
@@ -199,7 +212,7 @@ export function createSemanticEvidenceBundle({
   externalDependencies:canonicalDependencies.filter(d=>d.status==='RESOLVED_EXTERNAL').length
  };
  const body={
-  schemaVersion:1,evidenceType:'TESTLAB_SOURCE_SEMANTIC_INDEX',tenantId,runId,
+  schemaVersion:version,evidenceType:'TESTLAB_SOURCE_SEMANTIC_INDEX',tenantId,runId,
   revisionSha256,inventoryDigest,policySha256,inventoryEntries:canonicalInventoryEntries,sourceFiles:canonicalFiles,
   symbols:canonicalSymbols,references:canonicalReferences,dependencies:canonicalDependencies,
   completedCapabilities:caps,coverage,
@@ -213,7 +226,7 @@ export function createSemanticEvidenceBundle({
 }
 
 export function verifySemanticEvidenceBundle(bundle){
- if(!bundle||typeof bundle!=='object'||bundle.schemaVersion!==1||
+ if(!bundle||typeof bundle!=='object'||(bundle.schemaVersion!==1&&bundle.schemaVersion!==2)||
     bundle.evidenceType!=='TESTLAB_SOURCE_SEMANTIC_INDEX')return false;
  const {bundleSha256,...body}=bundle;
  if(!digest(bundleSha256))return false;

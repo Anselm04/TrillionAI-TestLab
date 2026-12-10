@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {test} from 'node:test';
+import {HcieInventoryStore} from '../src/hcie-inventory-store.js';
 import {createSemanticEvidenceBundle,verifySemanticEvidenceBundle} from '../src/semantic-evidence.js';
 
 const hash=char=>char.repeat(64);
@@ -23,11 +27,23 @@ function fixture(overrides={}){
 test('creates a revision, tenant, policy and toolchain-bound semantic index with honest coverage',()=>{
  const bundle=createSemanticEvidenceBundle(fixture());
  assert.equal(bundle.evidenceType,'TESTLAB_SOURCE_SEMANTIC_INDEX');
+ assert.equal(bundle.schemaVersion,2);
  assert.equal(bundle.symbols[0].visibilityBasis,'PYTHON_PUBLIC_NAME_CONVENTION');
  assert.deepEqual(bundle.coverage,{inventoriedFiles:2,indexedFiles:2,pendingFiles:0,unreadableFiles:0,excludedFiles:0,unsupportedInventoryFiles:0,parsedFiles:1,partialFiles:1,failedFiles:0,unsupportedFiles:0,symbols:1,references:1,unresolvedReferences:0,ambiguousReferences:0,dependencies:1,unresolvedDependencies:0,externalDependencies:0});
  assert.equal(bundle.bundleSha256.length,64);
  assert.equal(verifySemanticEvidenceBundle(bundle),true);
  assert.equal(bundle.limitations.includes('PARSER_OUTPUT_IS_NOT_PROOF_OF_SEMANTIC_CORRECTNESS'),true);
+});
+
+test('legacy semantic records preserve their schema and digest',()=>{
+ const input=fixture();
+ for(const file of input.sourceFiles)delete file.toolchain.runtimeSha256;
+ delete input.symbols[0].visibilityBasis;
+ const bundle=createSemanticEvidenceBundle(input);
+ assert.equal(bundle.schemaVersion,1);
+ assert.equal(bundle.bundleSha256,'757bf80409d3b814df0228d02b32189bf13800ce4039da50b7b1dc217c85879c');
+ assert.equal(verifySemanticEvidenceBundle(JSON.parse(JSON.stringify(bundle))),true);
+ assert.throws(()=>createSemanticEvidenceBundle({...fixture(),schemaVersion:1}),/schema version/);
 });
 
 test('canonical digest is independent of input ordering',()=>{
@@ -73,6 +89,24 @@ test('verifies the complete immutable inventory digest and parser denominator',(
  assert.equal(bundle.coverage.inventoriedFiles,3);
  assert.equal(bundle.coverage.unreadableFiles,1);
  assert.equal(bundle.coverage.indexedFiles,2);
+});
+
+test('preserves the observed size of a file excluded by the capture limit in a sealed HCIE inventory',t=>{
+ const input=fixture();
+ const excluded={path:'large.bin',sha256:null,bytes:2147483649,status:'EXCLUDED',reason:'FILE_SIZE_LIMIT'};
+ const entries=[excluded,...input.inventoryEntries];
+ const dir=mkdtempSync(join(tmpdir(),'semantic-inventory-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const inventory=new HcieInventoryStore(join(dir,'inventory.sqlite'),{revisionSha256:input.revisionSha256});
+ try{
+  inventory.append(entries);
+  const expectedDigest=createHash('sha256').update(input.revisionSha256+'\n'+entries.map(entry=>JSON.stringify(entry)+'\n').join('')).digest('hex');
+  const seal=inventory.seal({expectedFileCount:entries.length,expectedDigest});
+  const bundle=createSemanticEvidenceBundle({...input,inventoryEntries:inventory.page().entries,inventoryDigest:seal.inventoryDigest});
+  assert.equal(bundle.coverage.excludedFiles,1);
+  assert.equal(bundle.inventoryEntries[0].bytes,excluded.bytes);
+  assert.equal(verifySemanticEvidenceBundle(bundle),true);
+ }finally{inventory.close();}
 });
 
 test('rejects contradictory reference targets and dependency resolutions',()=>{
@@ -122,6 +156,21 @@ test('unsupported files cannot claim a parser toolchain and remain in the denomi
  assert.equal(bundle.coverage.indexedFiles,3);
  assert.equal(bundle.coverage.unsupportedFiles,1);
  assert.equal(bundle.coverage.parsedFiles,1);
+});
+
+test('requires parser output from the originating file for a semantic dependency edge',()=>{
+ for(const parseStatus of ['FAILED','UNSUPPORTED']){
+  const input=fixture({references:[]});
+  const source=input.sourceFiles[1];
+  source.parseStatus=parseStatus;
+  if(parseStatus==='UNSUPPORTED')source.toolchain=null;
+  assert.throws(()=>createSemanticEvidenceBundle(input),/Invalid semantic dependency edge/);
+
+  input.dependencies=[{fromPath:'src/a.ts',toPath:source.path,kind:'IMPORT',status:'RESOLVED_INTERNAL'}];
+  const bundle=createSemanticEvidenceBundle(input);
+  assert.equal(bundle.coverage.dependencies,1);
+  assert.equal(verifySemanticEvidenceBundle(bundle),true);
+ }
 });
 
 test('rejects unknown capabilities and tampered bundles',()=>{

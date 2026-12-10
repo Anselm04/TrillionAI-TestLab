@@ -28,14 +28,15 @@ export class HcieChunkStore {
  #file(path){return this.#db.prepare('SELECT * FROM chunk_files WHERE path=?').get(path);}
  #validate(d,path,f,index,offset){
   const {id,...body}=d;
-  const grammarFields=['parserEvidenceSha256','runtimeSha256','grammarSha256','language','languageVersion','parserReviewerId','parserReviewerDefinitionSha256'];
+  const grammarFields=['parserEvidenceSha256','grammarSha256','language','languageVersion','parserReviewerId','parserReviewerDefinitionSha256'];
+  const hasRuntime=Object.hasOwn(d,'runtimeSha256');
   const grammarMode=Object.hasOwn(d,'partitionMode');
   if(grammarMode&&(!['AST_BOUNDARY','BYTE_FALLBACK'].includes(d.partitionMode)||
-     !grammarFields.every(field=>Object.hasOwn(d,field))||!valid(d.parserEvidenceSha256)||!valid(d.runtimeSha256)||
+     !grammarFields.every(field=>Object.hasOwn(d,field))||!valid(d.parserEvidenceSha256)||(hasRuntime&&!valid(d.runtimeSha256))||
      !valid(d.grammarSha256)||!language.test(d.language)||typeof d.languageVersion!=='string'||
      !d.languageVersion.trim()||d.languageVersion.length>128||!identifier.test(d.parserReviewerId)||
      !valid(d.parserReviewerDefinitionSha256)))throw Error('Invalid grammar chunk provenance');
-  if(!grammarMode&&grammarFields.some(field=>Object.hasOwn(d,field)))throw Error('Partial grammar chunk provenance');
+  if(!grammarMode&&(hasRuntime||grammarFields.some(field=>Object.hasOwn(d,field))))throw Error('Partial grammar chunk provenance');
   if(d.revisionSha256!==this.#revision||d.sourcePath!==path||d.sourceHash!==f.source||d.index!==index||d.startByte!==offset||!integer(d.endByte,offset+1,Math.min(f.bytes,offset+f.chunk_bytes))||!integer(d.startLine,1,f.bytes+1)||!integer(d.endLine,d.startLine,f.bytes+1)||!valid(d.chunkSha256)||!valid(id)||hash(JSON.stringify(body))!==id)throw Error('Invalid chunk descriptor');
  }
  async index({store,entry,maxChunkBytes=16384,maxChunks=100000,signal,checkCapacity,parserEvidence,verifyParserEvidence}={}){

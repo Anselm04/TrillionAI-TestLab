@@ -1,0 +1,32 @@
+name: hcie-volume-qualification
+
+on:
+  pull_request:
+    paths:
+      - 'backend/src/hcie-evidence-volume.js'
+      - 'backend/test/hcie-evidence-volume.test.js'
+      - 'scripts/acceptance/hcie-volume-loopback.sh'
+      - '.github/workflows/hcie-volume-qualification.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/src/hcie-evidence-volume.js'
+      - 'backend/test/hcie-evidence-volume.test.js'
+      - 'scripts/acceptance/hcie-volume-loopback.sh'
+      - '.github/workflows/hcie-volume-qualification.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ext4-loopback-volume:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Qualify hard filesystem capacity, ENOSPC pause/recovery and remount persistence
+        run: bash scripts/acceptance/hcie-volume-loopback.sh

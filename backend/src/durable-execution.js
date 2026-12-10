@@ -83,7 +83,7 @@ export class DurableExecution {
   const before=job?.result;
   const profile=this.#profiles.get(job?.profileId);
   if(job?.state!=='BLOCKED'||!job.integrity||!profile||profile.definitionSha256!==job.definitionSha256||
-     !['INTERRUPTED_EXECUTION_REQUIRES_REVIEW','EXECUTION_OR_VERIFICATION_FAILED'].includes(before?.reason)||
+     !['INTERRUPTED_EXECUTION_REQUIRES_REVIEW','EXECUTION_OR_VERIFICATION_FAILED','CANCEL_REQUESTED'].includes(before?.reason)||
      !observation||observation.runId!==runId||observation.profileId!==job.profileId||
      observation.definitionSha256!==job.definitionSha256||observation.revisionSha256!==job.revisionSha256||
      !valid(observation.evidenceId,id)||!['PASSED','FAILED'].includes(observation.status)||typeof verifyStored!=='function')return null;
@@ -91,7 +91,7 @@ export class DurableExecution {
   if(Buffer.byteLength(encoded)>262144)return null;
   const checked=JSON.parse(encoded);
   if(await verifyStored(checked,job)!==true||JSON.stringify(checked)!==encoded)return null;
-  const result=JSON.stringify({observation:checked});
+  const result=JSON.stringify({observation:checked,...(before.reason==='CANCEL_REQUESTED'?{recovery:{reason:'CANCEL_REQUESTED',disposition:'COMPLETED_RECEIPT_INDEPENDENTLY_VERIFIED'}}:{})});
   const updated=this.#db.prepare("UPDATE execution_runs SET state='VERIFIED',result=?,digest=? WHERE id=? AND state='BLOCKED' AND digest=?")
    .run(result,hash(result),runId,hash(JSON.stringify(before)));
   return updated.changes===1?this.get(runId):null;

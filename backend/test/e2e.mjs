@@ -29,6 +29,17 @@ try {
   assert.equal(catalog.domains.length,14);
   assert.ok(catalog.domains.every(d=>d.runStatus==='NOT_EXECUTED'));
   assert.equal(catalog.domains.find(d=>d.id==='functional').availableChecks[0].id,'node.builtin-test');
+  assert.equal((await fetch('http://127.0.0.1:'+port+'/languages')).status,401);
+  const languageResponse=await fetch('http://127.0.0.1:'+port+'/languages',{headers:{Authorization:'Bearer '+token}});
+  assert.equal(languageResponse.status,200);
+  const languageCatalog=await languageResponse.json();
+  assert.equal(languageCatalog.scope,'DECLARED_IDENTIFICATION_CATALOG');
+  assert.equal(languageCatalog.parsing,'NOT_IMPLEMENTED');
+  assert.equal(languageCatalog.semanticAnalysis,'NOT_IMPLEMENTED');
+  assert.equal(languageCatalog.productionReady,false);
+  assert.ok(languageCatalog.languages.length>=47);
+  assert.ok(languageCatalog.languages.some(language=>language.id==='rust'));
+  assert.ok(languageCatalog.languages.some(language=>language.id==='dart'));
   const templateUrl='http://127.0.0.1:'+port+'/qualification/templates/appforge';
   assert.equal((await fetch(templateUrl)).status,401);
   const templateResponse=await fetch(templateUrl,{headers:{Authorization:'Bearer '+token}});
