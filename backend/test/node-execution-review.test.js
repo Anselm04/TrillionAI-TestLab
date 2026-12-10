@@ -153,3 +153,60 @@ test('restore an interrupted hold and signed receipt, then reconcile a lost work
   resources.close();
  }
 });
+
+test('cancel after durable worker commit retains hold until independently reviewed receipt; no worker redispatch',{timeout:15000},async t=>{
+ const root=await directory(t),workspaceRoot=join(root,'workspace');
+ await mkdir(workspaceRoot);
+ let workerRuns=0,reviewRuns=0,committed,release;
+ const ready=new Promise(resolve=>{committed=resolve;});
+ const paused=new Promise(resolve=>{release=resolve;});
+ const durableWorker=createDurableNodeWorker({database:join(root,'worker.sqlite'),execute:async expected=>{
+  workerRuns++;
+  const {integrity,...fixture}=report('FAILED');
+  const metered=sealReport({...fixture,execution:{...fixture.execution,guestMilliseconds:240}});
+  return {report:metered,attestation:attest(metered,expected)};
+ }});
+ const dispatch=async expected=>{
+  const receipt=await durableWorker.execute(expected);
+  committed();await paused;return receipt;
+ };
+ let receiptAvailable=false;
+ dispatch.lookup=async expected=>receiptAvailable?durableWorker.lookup(expected):null;
+ const runtime=await createNodeProfileRuntime({profiles:[profile],workspaceRoot,snapshotRoot:join(root,'snapshots'),
+  reportRoot:join(root,'reports'),bundleRoot:join(root,'bundles'),workerPublicKey:worker.publicKey,
+  dispatchWorker:dispatch,reviewerPublicKey:reviewer.publicKey,checkCapacity:async()=>true,
+  review:async body=>review(body.report,body.attestation,body.expected,async()=>{reviewRuns++;return report('FAILED');})});
+ const resources=new ApiResources(join(root,'resources.sqlite'));
+ resources.configureExecutionCredits(true);
+ const a={tenantId:'tenant-a',userId:'fixture-user',aal2:true,projects:['fixture'],permissions:['runs:submit','runs:read']};
+ resources.applyExecutionCreditEvent({id:'entitlement',tenant:a.tenantId,kind:'ENTITLEMENT',generation:1,
+  expires:Date.now()+600000,spendLimit:300000,simultaneous:1});
+ resources.applyExecutionCreditEvent({id:'credit',tenant:a.tenantId,kind:'CREDIT',units:300000});
+ const journal=new DurableExecution(join(root,'journal.sqlite'),{profiles:runtime.profiles});
+ const api=createExecutionApi({journal,runtime,resources,profiles:[profile],creditMode:true,
+  mayDispatch:async()=>true,checkCapacity:async()=>true,schedule:()=>{}});
+ try{
+  const job=await api.submit(a,profile.project,'cancel-receipt');
+  const pending=api.pump();await ready;
+  assert.equal(api.cancel(a,job.runId).status,'CANCEL_REQUESTED');
+  release();await pending;
+  const held=resources.executionCreditUsage(a.tenantId).held;
+  assert.ok(held>0);
+  await api.pump();
+  assert.equal(resources.executionJob(job.runId).state,'NEEDS_RECONCILIATION');
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,held);
+  assert.equal(resources.executionCreditUsage(a.tenantId).spent,0);
+  assert.equal(reviewRuns,0);
+  receiptAvailable=true;
+  await api.pump();await api.pump();
+  const recovered=await api.get(a,job.runId);
+  assert.equal(recovered.state,'VERIFIED');
+  assert.equal(recovered.result.recovery.reason,'CANCEL_REQUESTED');
+  assert.equal(recovered.report.status,'FAILED');
+  assert.equal(resources.executionCreditUsage(a.tenantId).spent,240);
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
+  assert.equal(workerRuns,1);assert.equal(reviewRuns,1);
+ }finally{
+  release();await api.stop();journal.close();resources.close();durableWorker.close();
+ }
+});
