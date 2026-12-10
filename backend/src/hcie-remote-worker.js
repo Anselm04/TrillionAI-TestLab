@@ -107,13 +107,35 @@ export async function runHcieRemoteWorkerOnce({
  const renewalSignal = AbortSignal.any([stop, renewal.signal]);
  async function renewWhileAnalyzing() {
   try {
-   while (expiresAt < attemptExpiresAt) {
-    await delay(Math.max(1, Math.floor(remaining() / 2)), undefined, {signal: renewalSignal});
-    const updated = await request('renew', {taskId, token}, renewalSignal);
+   while (expiresAt < attemptExpiresAt && !renewalSignal.aborted) {
+    const wait = Math.floor(remaining() / 2);
+    if (wait > 0) await delay(wait, undefined, {signal: renewalSignal});
     if (renewalSignal.aborted) return;
-    if (expired() || !Number.isSafeInteger(updated?.expiresAt) || updated.expiresAt < expiresAt ||
-        updated.expiresAt > attemptExpiresAt) {
+    // A slow renew must not be cancelled by the previous lease timer.
+    // The server still rejects an expired lease. The attempt ceiling remains the bound.
+    if (remaining() <= 0 || Date.now() >= attemptExpiresAt) {
      lease.abort();
+     return;
+    }
+    clearTimeout(expiryTimer);
+    const renewBound = AbortSignal.timeout(Math.max(1, attemptExpiresAt - Date.now()));
+    const updated = await request('renew', {taskId, token}, AbortSignal.any([renewalSignal, renewBound]));
+    if (renewalSignal.aborted) {
+     // Analysis already finished. Retain an extension the server already
+     // granted so finalization can still submit. Do not renew again.
+     if (Number.isSafeInteger(updated?.expiresAt) && updated.expiresAt > Date.now() &&
+         updated.expiresAt >= expiresAt && updated.expiresAt <= attemptExpiresAt) {
+      expiresAt = updated.expiresAt;
+     }
+     return;
+    }
+    if (!Number.isSafeInteger(updated?.expiresAt) || updated.expiresAt <= Date.now() ||
+        updated.expiresAt < expiresAt || updated.expiresAt > attemptExpiresAt) {
+     lease.abort();
+     return;
+    }
+    if (updated.expiresAt === expiresAt) {
+     trackExpiry();
      return;
     }
     expiresAt = updated.expiresAt;
