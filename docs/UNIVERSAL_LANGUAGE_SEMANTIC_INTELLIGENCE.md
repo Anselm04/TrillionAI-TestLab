@@ -5,6 +5,20 @@ Owner authorised 2026-12-08. Mandatory TestLab engineering milestone before engi
 ## Source audit baseline
 Commit ce323d6fae4e6c351aa0891954a95c15ae7bb744. hcie-chunks.js uses byte/line boundaries, not grammar. hcie-map-worker.js and hcie-remote-worker.js accept injected analyzers; map observations primarily carry status and summary. hcie-incremental-reuse.js consumes dependency manifests rather than discovering semantics. adapters.js registers Node tests as implemented; Flutter, Python and web planned. hcie-distributed-run.test.js includes a bytes.toString() analyzer; large repository processing evidence is not semantic comprehension evidence. Preserve existing qualified infrastructure and reconcile newer code before implementing gaps.
 
+## Staged implementation progress — 2026-12-08
+
+These are open, stacked engineering pull requests. They are not merged into main and do not close the universal language milestone.
+
+| Stage | Work | Evidence / remaining limit |
+| --- | --- | --- |
+| PR #144 | Deterministic language identification foundation | 47 language/technology identifiers; explicit ambiguity and conflict handling; backend, Flutter, Docker E2E and isolated VM CI passed. Identification does not parse grammar. |
+| PR #145 | Revision-bound semantic evidence contract | Binds complete sealed HCIE inventory, source digests, analyzer/grammar/runtime digests, symbols, references and dependency edges; unresolved and unsupported coverage remains visible. Backend 441 tests, Flutter, Docker E2E and isolated VM CI passed. |
+| PR #146 | Grammar-aware HCIE chunking | Consumes independently reviewed top-level AST boundaries; preserves exact byte ranges; bounded byte fallback is explicit; parser/runtime provenance blocks unsafe incremental reuse. Backend 449 tests, formal checks, Flutter and Docker E2E passed; isolated VM qualification was still running at last check. |
+| PR #147 | First concrete grammar parser: CPython 3.12.8 | Vendored PEG grammar and PSF licence; bounded standard-library AST worker; UTF-8 byte ranges; declarations, syntactic references and imports; unresolved binding/imports are not guessed. Requires a pinned Python guest image and trusted isolated executor before production use. |
+| PR #148 | Dedicated CPython 3.12.8 QEMU guest | Immutable base-image digest; read-only ISO source input; no network device; UID/GID 1000 parser process; CPU/memory/file/process limits; cleanup verification; persisted execution report; parser output fed into semantic evidence and grammar-aware HCIE chunking. QEMU end-to-end CI pending. |
+
+The Python CI worker tests parse source as data and never execute the submitted program. The Node adapter refuses to spawn Python on the coordinator and requires an injected isolated executor with verified cleanup. PR #148 adds the dedicated Python guest profile and end-to-end QEMU test; that VM qualification must pass before the adapter can be treated as isolated-VM qualified. The toolchain manifest is not yet signed/enrolled and the independent production reviewer is not connected. Therefore Python parsing is not yet a production-qualified customer capability.
+
 ## Mandatory requirements
 All items initially require reconciliation against current code; do not mark complete without executable evidence.
 

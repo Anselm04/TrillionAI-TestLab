@@ -8,11 +8,11 @@ import {createApiAccess,requirePermission} from '../src/api-access.js';
 import {ApiResources} from '../src/api-resources.js';
 import {readJsonBody} from '../src/http-boundary.js';
 const userId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const claims={sub:userId,iss:'https://identity.example/auth/v1',aud:'authenticated',role:'authenticated',exp:2000000000,aal:'aal2'};
+const claims={sub:userId,iss:'https://identity.example/auth/v1',aud:'authenticated',role:'authenticated',exp:2000000000,aal:'aal2',amr:[{method:'totp',timestamp:1000000000}]};
 const token=c=>'Bearer '+Buffer.from('{"alg":"ES256"}').toString('base64url')+'.'+Buffer.from(JSON.stringify(c)).toString('base64url')+'.signature';
 const grant={userId,tenantId:'tenant-a',projects:['approved'],permissions:['runs:read','runs:submit'],requireMfa:true};
 const options={mode:'identity',identityOrigin:'https://identity.example',publishableKey:'publishable-key-fixture',grants:[grant],now:()=>1000000000000};
-const response=()=>Response.json({id:userId,email:'fixture@example.com',email_confirmed_at:'2026-01-01',user_metadata:{tenantId:'tenant-b',permissions:['farm:read']}});
+const response=(fields={})=>Response.json({id:userId,email:'fixture@example.com',email_confirmed_at:'2026-01-01',user_metadata:{tenantId:'tenant-b',permissions:['farm:read']},...fields});
 test('Identity validates the exact token at the pinned authority and ignores user metadata',async()=>{
  let called=0;
  const access=createApiAccess({...options,request:async(url,init)=>{
@@ -40,6 +40,33 @@ test('MFA and access grants are enforced after provider validation; outages fail
  await assert.rejects(access.authenticate(token({...claims,aal:'aal1'})),e=>e.status===403);
  await assert.rejects(createApiAccess({...options,grants:[{...grant,userId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'}],request:async()=>response()}).authenticate(token(claims)),e=>e.status===403);
  for(const request of [async()=>{throw Error('offline');},async()=>new Response('',{status:500}),async()=>new Response('x'.repeat(65537))])await assert.rejects(createApiAccess({...options,request}).authenticate(token(claims)),e=>e.status===503);
+});
+test('Identity requires a permanent account and valid first-party session assurance',async()=>{
+ const allowPassword={...grant,requireMfa:false};
+ const access=createApiAccess({...options,grants:[allowPassword],request:async()=>response({is_anonymous:false})});
+ assert.equal((await access.authenticate(token({...claims,is_anonymous:false}))).userId,userId);
+ for(const is_anonymous of [true,null,'false',0]){
+  await assert.rejects(access.authenticate(token({...claims,is_anonymous})),error=>error.status===401);
+  const rejected=createApiAccess({...options,request:async()=>response({is_anonymous})});
+  await assert.rejects(rejected.authenticate(token(claims)),error=>error.status===401);
+ }
+ for(const aal of [undefined,null,'aal3',1]){
+  await assert.rejects(access.authenticate(token({...claims,aal})),error=>error.status===401);
+ }
+ for(const amr of [undefined,{},[null],[[]],['totp'],Array.from({length:33},()=>({method:'password'}))]){
+  await assert.rejects(access.authenticate(token({...claims,amr})),error=>error.status===401);
+ }
+});
+test('provider-verified TOTP requires AAL2 even when the product grant allows AAL1',async()=>{
+ const allowPassword={...grant,requireMfa:false};
+ const passwordClaims={...claims,aal:'aal1',amr:[{method:'password',timestamp:1000000000}]};
+ const factor={id:'verified-totp',factor_type:'totp',status:'verified'};
+ const providerAccess=factors=>createApiAccess({...options,grants:[allowPassword],request:async()=>response({factors})});
+ assert.equal((await providerAccess(undefined).authenticate(token(passwordClaims))).userId,userId);
+ assert.equal((await providerAccess([{...factor,status:'unverified'}]).authenticate(token(passwordClaims))).userId,userId);
+ await assert.rejects(providerAccess([factor]).authenticate(token(passwordClaims)),error=>error.status===403);
+ assert.equal((await providerAccess([factor]).authenticate(token(claims))).userId,userId);
+ await assert.rejects(providerAccess({}).authenticate(token(passwordClaims)),error=>error.status===503);
 });
 test('authorization uses the current grants and token lifetime after provider I/O',async()=>{
  let time=1000000000000;

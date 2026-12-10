@@ -21,15 +21,19 @@ Permissions are `runs:read`, `runs:submit`, `mobile:read`, `mobile:submit`,
 automatically. Grants come from trusted operator configuration, never client
 input or user-editable account metadata. Email confirmation is required.
 
-Every token is checked with the pinned provider's `/auth/v1/user` endpoint,
-subject, issuer, audience, role, expiry and optional MFA assurance. Provider
-outages fail closed. The product never accepts a Supabase service-role token
-as a customer session. Public third-party OAuth client tokens and anonymous
-sessions are also rejected; this API accepts the embedded first-party account
-session profile only. Provider access-token expiry still bounds provider
-session revocation; this integration does not promise immediate global JWT
-revocation. For managed product grants, set `TESTLAB_ACCESS_GRANTS_FILE` to an
-absolute path outside submitted sources and unset `TESTLAB_ACCESS_GRANTS`. The
+TestLab validates the exact bearer at the pinned provider's `/auth/v1/user`
+endpoint and checks its subject, issuer, audience, role, expiry, and first-party
+session assurance. It rejects anonymous identities reported by the token or
+account response, service-role bearers, and third-party OAuth client tokens.
+Provider outages fail closed. An account with a verified TOTP factor must use
+an AAL2 session even when its product grant allows AAL1. The product grant can
+also require AAL2. The authorization unit tests and the local HTTPS API fixture
+verify these controls. Immediate ecosystem-wide session revocation, privileged
+step-up, and provider access-window enforcement remain separate acceptance gates.
+[Identity account guard](https://github.com/Anselm04/TrillionAI-Identity/blob/f9eca98686faade5863647035797caddfa8d3da8/backend/src/guards.ts)
+
+For managed product grants, set `TESTLAB_ACCESS_GRANTS_FILE` to an absolute path
+outside submitted sources and unset `TESTLAB_ACCESS_GRANTS`. The
 file and API database must be owned by the coordinator under private canonical
 directories. The file uses version 1 and a positive integer generation.
 

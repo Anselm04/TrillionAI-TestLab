@@ -103,18 +103,27 @@ export function createFormalEvidenceReviewer({database, verifier, workerPublicKe
 }
 
 export function verifyFormalEvidence({model, scope, bundle, workerPublicKey, reviewerPublicKey} = {}) {
+  return inspectFormalEvidence({model, scope, bundle, workerPublicKey, reviewerPublicKey})?.review === 'INDEPENDENTLY_REPRODUCED';
+}
+
+export function inspectFormalEvidence({model, scope, bundle, workerPublicKey, reviewerPublicKey} = {}) {
   try {
     requireKey(workerPublicKey, 'public');
     requireKey(reviewerPublicKey, 'public');
     const workerId = keyId(workerPublicKey);
     const reviewerId = keyId(reviewerPublicKey);
-    if (workerId === reviewerId) return false;
+    if (workerId === reviewerId) return null;
     const expected = context(model, scope);
     const observed = bundle?.observation;
-    return definitive.has(observed?.report?.status) &&
-      authentic(observed.attestation, workerBody(expected, observed.report, workerId), workerPublicKey) &&
-      authentic(bundle.review, reviewerBody(expected, observed, reviewerId, 'INDEPENDENTLY_REPRODUCED'), reviewerPublicKey);
+    if (!authentic(observed?.attestation, workerBody(expected, observed?.report, workerId), workerPublicKey)) return null;
+    const decision = bundle.review?.body?.decision;
+    if (!['INDEPENDENTLY_REPRODUCED', 'NO_INDEPENDENT_VERDICT'].includes(decision) ||
+        (decision === 'INDEPENDENTLY_REPRODUCED' && !definitive.has(observed.report.status)) ||
+        !authentic(bundle.review, reviewerBody(expected, observed, reviewerId, decision), reviewerPublicKey)) return null;
+    const status = decision === 'NO_INDEPENDENT_VERDICT' && definitive.has(observed.report.status)
+      ? 'INCONCLUSIVE' : observed.report.status;
+    return {status, review: decision, report: structuredClone(observed.report)};
   } catch {
-    return false;
+    return null;
   }
 }

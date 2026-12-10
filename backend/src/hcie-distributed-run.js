@@ -9,7 +9,7 @@ import {createHcieWorkerService} from './hcie-worker-transport.js';
 // revision. Forward the loopback listener only through a trusted tunnel.
 export function createHcieDistributedRun({
  runId, coordinatorPath, options, inventory, store, chunks, queue, workers, runAdmission, incremental, dependencyTrust,
- review, checkCapacity, maxActive = 32, leaseMs, maxRequests
+ review, checkCapacity, maxActive = 32, leaseMs, maxAttemptMs, maxRequests
 } = {}) {
  const policy = {...options, runId, maxTasks: options?.maxTasks ?? 1000000, workerMode: 'remote'};
  if (typeof review !== 'function' || typeof checkCapacity !== 'function' || typeof runAdmission?.reserve !== 'function') {
@@ -45,7 +45,7 @@ export function createHcieDistributedRun({
  try {
   const acceptsWork = () => ['ANALYZE', 'REDUCE'].includes(coordinator.status().phase);
   const admission = createHcieWorkerAdmission({
-   queue, workers, maxActive, leaseMs,
+   queue, workers, maxActive, leaseMs, maxAttemptMs,
    checkCapacity: async () => acceptsWork() && await checkCapacity() === true && acceptsWork(),
    async loadSource({task, signal}) {
     const {descriptor, bytes} = await retrieve(task, signal);

@@ -4,7 +4,7 @@ import {mkdir} from 'node:fs/promises';
 import { executeRun, readStoredReport } from './core.js';
 import { compareRunReports } from './report-comparison.js';
 import { catalogCapabilities } from './capability-registry.js';
-import { listLanguageCatalog } from './language-intelligence.js';
+import { catalogLanguageCapabilities } from './language-capabilities.js';
 import { appForgeQualificationTemplate } from './appforge-qualification.js';
 import { createTestkubeClient } from './testkube-client.js';
 import { DurableDeviceLeases } from './durable-device-leases.js';
@@ -29,6 +29,7 @@ import {loadServiceKey} from './service-keys.js';
 import {requireSeparatedServiceIdentity} from './service-identity.js';
 import {openManagedApiGrants,prepareManagedGrantDatabase} from './managed-api-grants.js';
 import {requireAccountDeletionAccess} from './account-deletion-requests.js';
+import {openFormalResultsCatalog} from './formal-results-catalog.js';
 
 const host = process.env.TESTLAB_HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
@@ -62,6 +63,9 @@ const mayDispatch=managedGrants?async (authority,project)=>{
  if(await managedGrants.mayDispatch(authority,project)!==true)return false;
  return !sessionRevocation||resources.hasActiveSession(authority.sessionSha256);
 }:undefined;
+const formalPath=process.env.TESTLAB_FORMAL_RESULTS_CONFIG;
+if(formalPath&&!managedGrants)throw Error('Formal result access requires managed Identity grants');
+const formalCatalog=formalPath?await openFormalResultsCatalog({path:formalPath,workspaceRoot}):null;
 if(access.mode==='identity'){
  await mkdir(reportRoot,{recursive:true,mode:0o700});
  if(process.env.TESTLAB_SNAPSHOT_ROOT)await mkdir(resolve(process.env.TESTLAB_SNAPSHOT_ROOT),{recursive:true,mode:0o700});
@@ -154,7 +158,8 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   if (req.url === '/capabilities' && req.method === 'GET') {
     return send(res,200,{schemaVersion:1,scope:'DECLARED_LOCAL_RUNNER',domains:catalogCapabilities(),productionReady:false,
       usesExecutionCredits:creditMode,supportsSessionRevocation:sessionRevocation,
-      supportsAccountDeletionRequests:accountRequests&&!principal.local&&principal.aal2===true&&principal.permissions.includes('account:erasure')});
+      supportsAccountDeletionRequests:accountRequests&&!principal.local&&principal.aal2===true&&principal.permissions.includes('account:erasure'),
+      supportsFormalResults:Boolean(formalCatalog)});
   }
   if(req.url==='/account/deletion-request'&&['GET','POST'].includes(req.method)){
    requireAccountDeletionAccess(principal);
@@ -179,18 +184,17 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
    return send(res,result?200:404,result??{error:'NOT_FOUND'});
   }
   if (req.url === '/languages' && req.method === 'GET') {
-    return send(res,200,{
-      schemaVersion:1,
-      scope:'DECLARED_IDENTIFICATION_CATALOG',
-      identification:'DETERMINISTIC_EXTENSION_SHEBANG_AND_BINARY_MAGIC',
-      parsing:'NOT_IMPLEMENTED',
-      semanticAnalysis:'NOT_IMPLEMENTED',
-      productionReady:false,
-      languages:listLanguageCatalog()
-    });
+    return send(res,200,catalogLanguageCapabilities());
   }
   if (req.url === '/qualification/templates/appforge' && req.method === 'GET') {
     return send(res,200,appForgeQualificationTemplate());
+  }
+  const formalMatch=/^\/formal-results\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(req.url||'');
+  if(formalMatch&&req.method==='GET'){
+   requirePermission(principal,'runs:read');
+   if(!formalCatalog)return send(res,503,{error:'FORMAL_RESULTS_NOT_CONFIGURED'});
+   const report=await formalCatalog.get(principal,formalMatch[1]);
+   return send(res,report?200:404,report??{error:'NOT_FOUND'});
   }
   if(req.url==='/execution-usage'&&req.method==='GET'){
    requirePermission(principal,'usage:read');

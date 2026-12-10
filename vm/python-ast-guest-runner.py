@@ -1,0 +1,292 @@
+#!/usr/local/bin/python3
+"""Root-owned guest supervisor for one bounded, unprivileged Python AST parse."""
+import base64
+import hashlib
+import json
+import os
+import platform
+import resource
+import signal
+import stat
+import subprocess
+import sys
+import sysconfig
+import time
+
+MAX_MANIFEST_BYTES = 128 * 1024
+MAX_SOURCE_BYTES = 8 * 1024 * 1024
+MAX_WORKER_OUTPUT = 384 * 1024
+MAX_WORKER_ERROR = 16 * 1024
+WORKER_PATH = "/testlab/backend/tools/python-ast-worker.py"
+GRAMMAR_PATH = "/testlab/backend/grammars/python/3.12.8/python.gram"
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_digest(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as stream:
+        while True:
+            block = stream.read(1024 * 1024)
+            if not block:
+                break
+            h.update(block)
+    return h.hexdigest()
+
+
+def path_ok(path):
+    return (isinstance(path, str) and 0 < len(path) <= 4096 and
+            not path.startswith("/") and "\\" not in path and not any(ord(char) < 32 or ord(char) == 127 for char in path) and
+            all(part not in ("", ".", "..") for part in path.split("/")))
+
+
+def cmdline():
+    with open("/proc/cmdline", "r", encoding="ascii") as stream:
+        return stream.read(8192).strip().split()
+
+
+def argument(prefix):
+    for item in cmdline():
+        if item.startswith(prefix):
+            return item[len(prefix):]
+    return None
+
+
+def runtime_manifest():
+    executable = os.path.realpath(sys.executable)
+    executable_sha = file_digest(executable)
+    library_name = sysconfig.get_config_var("LDLIBRARY")
+    library_dir = sysconfig.get_config_var("LIBDIR")
+    library_path = os.path.join(library_dir, library_name) if library_name and library_dir else None
+    library_sha = file_digest(library_path) if library_path and os.path.isfile(library_path) else None
+    runtime_body = {
+        "implementation": platform.python_implementation(),
+        "version": platform.python_version(),
+        "executableSha256": executable_sha,
+        "librarySha256": library_sha
+    }
+    return {
+        **runtime_body,
+        "uid": os.getuid(), "gid": os.getgid(),
+        "runtimeSha256": digest(json.dumps(runtime_body, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    }
+
+
+def source_inventory_digest(entry, revision):
+    row = {"path": entry["path"], "sha256": entry["sha256"], "bytes": entry["bytes"]}
+    encoded = json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    payload = b"testlab-python-source-v2\n" + revision.encode("ascii") + b"\n" + encoded + b"\n"
+    return digest(payload)
+
+
+def list_source_files(root):
+    root_info = os.lstat(root)
+    if not stat.S_ISDIR(root_info.st_mode):
+        raise ValueError("SOURCE_ROOT_TYPE")
+    found = []
+    for current, directories, files in os.walk(root, topdown=True, followlinks=False):
+        for name in list(directories):
+            path = os.path.join(current, name)
+            info = os.lstat(path)
+            if not stat.S_ISDIR(info.st_mode):
+                raise ValueError("SOURCE_DIRECTORY_TYPE")
+        for name in files:
+            path = os.path.join(current, name)
+            info = os.lstat(path)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("SOURCE_FILE_TYPE")
+            found.append(os.path.relpath(path, root).replace(os.sep, "/"))
+    return sorted(found, key=lambda value: value.encode("utf-8"))
+
+
+def read_source(path, expected_bytes, expected_sha):
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(path, flags)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_size != expected_bytes:
+            raise ValueError("SOURCE_FILE_METADATA")
+        chunks = []
+        h = hashlib.sha256()
+        total = 0
+        while True:
+            block = os.read(descriptor, 1024 * 1024)
+            if not block:
+                break
+            total += len(block)
+            if total > MAX_SOURCE_BYTES:
+                raise ValueError("SOURCE_BYTE_LIMIT")
+            h.update(block)
+            chunks.append(block)
+        if total != expected_bytes or h.hexdigest() != expected_sha:
+            raise ValueError("SOURCE_DIGEST_MISMATCH")
+        return b"".join(chunks)
+    finally:
+        os.close(descriptor)
+
+
+def apply_limits():
+    resource.setrlimit(resource.RLIMIT_CPU, (10, 10))
+    resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024, 256 * 1024 * 1024))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
+    resource.setrlimit(resource.RLIMIT_NPROC, (16, 16))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    os.umask(0o077)
+    os.setgroups([])
+    os.setgid(1000)
+    os.setuid(1000)
+
+
+def kill_and_reap(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        return False
+    try:
+        os.killpg(process.pid, 0)
+        return False
+    except ProcessLookupError:
+        return True
+
+
+def worker_run(request_bytes):
+    process = subprocess.Popen(
+        [sys.executable, "-I", "-S", "-B", WORKER_PATH],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        cwd="/tmp",
+        env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp",
+             "LANG": "C.UTF-8", "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"},
+        close_fds=True, start_new_session=True, preexec_fn=apply_limits
+    )
+    timed_out = False
+    cleanup = False
+    try:
+        try:
+            stdout, stderr = process.communicate(request_bytes, timeout=15)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            cleanup = kill_and_reap(process)
+            stdout, stderr = process.communicate()
+        else:
+            process.wait(timeout=3)
+            cleanup = True
+            try:
+                os.killpg(process.pid, 0)
+                cleanup = False
+            except ProcessLookupError:
+                cleanup = True
+        truncated = len(stdout) > MAX_WORKER_OUTPUT or len(stderr) > MAX_WORKER_ERROR
+        child_uid = child_gid = None
+        if process.returncode == 0 and not truncated:
+            parsed = json.loads(stdout.decode("utf-8"))
+            child_uid = parsed.get("runtime", {}).get("uid")
+            child_gid = parsed.get("runtime", {}).get("gid")
+        return {
+            "exitCode": process.returncode,
+            "timedOut": timed_out,
+            "truncated": truncated,
+            "cleanupVerified": cleanup,
+            "childUid": child_uid, "childGid": child_gid,
+            "stdout": stdout[:MAX_WORKER_OUTPUT],
+            "stderr": stderr[:MAX_WORKER_ERROR]
+        }
+    except Exception:
+        cleanup = kill_and_reap(process)
+        if not cleanup:
+            raise RuntimeError("CLEANUP_UNVERIFIED")
+        raise
+
+
+def main():
+    challenge = argument("testlab_challenge=")
+    revision = argument("testlab_revision=")
+    if (os.getuid() != 0 or not challenge or len(challenge) != 64 or
+            any(char not in "0123456789abcdef" for char in challenge) or
+            not revision or len(revision) != 64 or
+            any(char not in "0123456789abcdef" for char in revision)):
+        raise ValueError("GUEST_SCOPE_INVALID")
+    if platform.python_version() != "3.12.8":
+        raise ValueError("GUEST_PYTHON_VERSION")
+    if not os.path.ismount("/inputs") or not os.path.isdir("/testlab"):
+        raise ValueError("GUEST_MOUNTS_MISSING")
+    with open("/proc/mounts", "r", encoding="utf-8") as stream:
+        mounts = stream.read()
+    if not any(line.split()[1] == "/inputs" and "ro," in line.split()[3] + "," for line in mounts.splitlines() if len(line.split()) >= 4):
+        raise ValueError("INPUT_MOUNT_NOT_READ_ONLY")
+
+    manifest_path = "/inputs/manifest.json"
+    manifest_info = os.stat(manifest_path, follow_symlinks=False)
+    if not stat.S_ISREG(manifest_info.st_mode) or manifest_info.st_size > MAX_MANIFEST_BYTES:
+        raise ValueError("MANIFEST_METADATA")
+    with open(manifest_path, "rb") as stream:
+        manifest = json.loads(stream.read(MAX_MANIFEST_BYTES + 1).decode("utf-8"))
+    if (manifest.get("version") != 2 or manifest.get("revisionSha256") != revision or
+            not isinstance(manifest.get("entries"), list) or len(manifest["entries"]) != 1):
+        raise ValueError("MANIFEST_SCOPE")
+    entry = manifest["entries"][0]
+    if (not path_ok(entry.get("path")) or not isinstance(entry.get("bytes"), int) or
+            entry["bytes"] < 0 or entry["bytes"] > MAX_SOURCE_BYTES or
+            not isinstance(entry.get("sha256"), str) or len(entry["sha256"]) != 64 or
+            any(c not in "0123456789abcdef" for c in entry["sha256"])):
+        raise ValueError("MANIFEST_ENTRY")
+    inventory_digest = source_inventory_digest(entry, revision)
+    if manifest.get("inventoryDigest") != inventory_digest:
+        raise ValueError("INVENTORY_DIGEST")
+    if list_source_files("/inputs/source") != ["payload.bin"]:
+        raise ValueError("SOURCE_INVENTORY_MISMATCH")
+    source = read_source("/inputs/source/payload.bin", entry["bytes"], entry["sha256"])
+
+    expected = manifest.get("toolchain")
+    if not isinstance(expected, dict):
+        raise ValueError("TOOLCHAIN_MANIFEST_MISSING")
+    runtime = runtime_manifest()
+    analyzer_sha = file_digest(WORKER_PATH)
+    grammar_sha = file_digest(GRAMMAR_PATH)
+    if (expected.get("pythonVersion") != "3.12.8" or
+            expected.get("analyzerSha256") != analyzer_sha or
+            expected.get("grammarSha256") != grammar_sha or
+            expected.get("runtimeSha256") != runtime["runtimeSha256"]):
+        raise ValueError("TOOLCHAIN_DIGEST_MISMATCH")
+
+    request = {
+        "schemaVersion": 1, "path": entry["path"],
+        "revisionSha256": revision, "sourceSha256": entry["sha256"],
+        "sourceBase64": base64.b64encode(source).decode("ascii")
+    }
+    worker = worker_run(json.dumps(request, separators=(",", ":")).encode("utf-8"))
+    report = {
+        "schemaVersion": 2, "challenge": challenge, "revisionSha256": revision,
+        "inputVerified": True, "sourcePath": entry["path"], "sourceSha256": entry["sha256"],
+        "inventoryDigest": inventory_digest,
+        "toolchainVerified": True, "runtimeSha256": runtime["runtimeSha256"],
+        "workerExitCode": worker["exitCode"], "timedOut": worker["timedOut"],
+        "truncated": worker["truncated"], "cleanupVerified": worker["cleanupVerified"],
+        "childUid": worker["childUid"], "childGid": worker["childGid"],
+        "stdoutBase64": base64.b64encode(worker["stdout"]).decode("ascii"),
+        "stderrBase64": base64.b64encode(worker["stderr"]).decode("ascii")
+    }
+    encoded = base64.b64encode(json.dumps(report, separators=(",", ":")).encode("utf-8")).decode("ascii")
+    print("TESTLAB_PYTHON_AST_RESULT:" + encoded, flush=True)
+    return 0 if worker["exitCode"] == 0 and not worker["timedOut"] and not worker["truncated"] and worker["cleanupVerified"] else 1
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as error:
+        failure = {
+            "schemaVersion": 2, "challenge": argument("testlab_challenge="),
+            "revisionSha256": argument("testlab_revision="),
+            "inputVerified": False, "error": type(error).__name__,
+            "cleanupVerified": str(error) != "CLEANUP_UNVERIFIED", "timedOut": False, "truncated": False
+        }
+        encoded = base64.b64encode(json.dumps(failure, separators=(",", ":")).encode("utf-8")).decode("ascii")
+        print("TESTLAB_PYTHON_AST_RESULT:" + encoded, flush=True)
+        raise SystemExit(1)

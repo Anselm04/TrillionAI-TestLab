@@ -15,10 +15,40 @@ import {admitAndStageSubmission} from '../src/submission-intake.js';
 import {provisionSubmissionProject} from '../src/submission-worker-provision.js';
 import {assembleSubmissionProfiles} from '../src/submission-profile-assembly.js';
 import {sourceManifestDigest} from '../src/immutable-node-runner.js';
+import {createFormalEvidenceReviewer,createFormalEvidenceWorker} from '../src/formal-evidence.js';
+import {formalDigest,normalizeFormalModel} from '../src/formal-model.js';
 const a='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const reportA='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab',reportB='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc';
 const sessionA='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad',sessionB='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbe';
 const token=c=>Buffer.from('{"alg":"ES256"}').toString('base64url')+'.'+Buffer.from(JSON.stringify(c)).toString('base64url')+'.fixture-signature';
+const formalId='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+async function formalFixture(root){
+ const scope={runId:formalId,tenantId:'tenant-a',solverSha256:'d'.repeat(64)};
+ const model={version:1,id:'approval-model',revisionSha256:'a'.repeat(64),requirements:['TEST-APPROVAL'],
+  variables:['approved'],initial:'approved',invariant:'approved',steps:1,
+  actions:[{id:'retain',when:true,set:{approved:'approved'}}]};
+ const workerKeys=generateKeyPairSync('ed25519'),reviewerKeys=generateKeyPairSync('ed25519');
+ const workerPublicKey=join(root,'formal-worker.pub'),reviewerPublicKey=join(root,'formal-reviewer.pub');
+ const evidenceFile=join(root,'formal-evidence.json'),catalog=join(root,'formal-catalog.json');
+ await Promise.all([
+  writeFile(workerPublicKey,workerKeys.publicKey.export({type:'spki',format:'pem'}),{mode:0o600}),
+  writeFile(reviewerPublicKey,reviewerKeys.publicKey.export({type:'spki',format:'pem'}),{mode:0o600}),
+  writeFile(catalog,JSON.stringify({version:1,entries:[{scope,model,project:'approved',evidenceFile,workerPublicKey,reviewerPublicKey}]}),{mode:0o600})
+ ]);
+ const verifier={evaluate:async()=>({modelId:model.id,modelSha256:formalDigest(normalizeFormalModel(model)),
+  revisionSha256:model.revisionSha256,tool:{librarySha256:scope.solverSha256},assumptions:['Registered model fixture.'],
+  status:'BOUNDED_VERIFICATION_PASSED'}),verify:async()=>true};
+ const worker=createFormalEvidenceWorker({database:join(root,'formal-worker.sqlite'),verifier,privateKey:workerKeys.privateKey});
+ const reviewer=createFormalEvidenceReviewer({database:join(root,'formal-reviewer.sqlite'),verifier,
+  workerPublicKey:workerKeys.publicKey,privateKey:reviewerKeys.privateKey});
+ try {
+  const observation=await worker.produce({model,scope});
+  await writeFile(evidenceFile,JSON.stringify(await reviewer.review({model,scope,observation})),{mode:0o600});
+ } finally {
+  reviewer.close();worker.close();
+ }
+ return catalog;
+}
 test('actual API enforces provider authentication, MFA, tenant ownership and blocked execution boundaries', {timeout:process.env.TESTLAB_IDENTITY_VM_E2E==='1'?360000:30000}, async t=>{
  const root=await mkdtemp(join(tmpdir(),'identity-api-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const docker=process.env.TESTLAB_IDENTITY_DOCKER_E2E==='1';
@@ -50,17 +80,21 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   providerRequests++;
   const user=accepted.get(req.headers.authorization);
   if(req.url!=='/auth/v1/user'||req.headers.apikey!=='public-fixture-key'||!user){res.writeHead(401);res.end('{}');return;}
-  res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({id:user,email:'fixture@example.com',email_confirmed_at:'2026-01-01',user_metadata:{tenantId:'tenant-b',permissions:['farm:read']}}));
+  const factors=user===b?[{id:'verified-totp',factor_type:'totp',status:'verified'}]:[];
+  res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({id:user,email:'fixture@example.com',email_confirmed_at:'2026-01-01',factors,user_metadata:{tenantId:'tenant-b',permissions:['farm:read']}}));
  });
  await new Promise((yes,no)=>{provider.once('error',no);provider.listen(0,'127.0.0.1',yes);});
  t.after(()=>new Promise(r=>provider.close(r)));
  const issuer='https://localhost:'+provider.address().port+'/auth/v1';
- const claims={iss:issuer,aud:'authenticated',role:'authenticated',aal:'aal2',exp:Math.floor(Date.now()/1000)+300};
+ const timestamp=Math.floor(Date.now()/1000);
+ const claims={iss:issuer,aud:'authenticated',role:'authenticated',aal:'aal2',amr:[{method:'totp',timestamp}],exp:timestamp+300};
  const tokenA=token({...claims,sub:a,session_id:sessionA}),tokenB=token({...claims,sub:b,session_id:sessionB});
  const renewedA=token({...claims,sub:a,session_id:sessionA,exp:claims.exp+60});
  const stillActive=token({...claims,sub:a,session_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaf'});
- const weak=token({...claims,sub:a,session_id:sessionA,aal:'aal1'});
- for(const [value,user] of [[tokenA,a],[renewedA,a],[stillActive,a],[tokenB,b],[weak,a]])accepted.set('Bearer '+value,user);
+ const passwordClaims={...claims,aal:'aal1',amr:[{method:'password',timestamp}]};
+ const weak=token({...passwordClaims,sub:a,session_id:sessionA});
+ const weakEnrolled=token({...passwordClaims,sub:b,session_id:sessionB});
+ for(const [value,user] of [[tokenA,a],[renewedA,a],[stillActive,a],[tokenB,b],[weak,a],[weakEnrolled,b]])accepted.set('Bearer '+value,user);
  const apiRoot=separated?await privateDir('api-state','controller'):root;
  const reports=join(apiRoot,'reports'),db=join(apiRoot,'access.sqlite');
  for(const id of [reportA,reportB])await persistReport(reports,sealReport({schemaVersion:1,id,project:'approved',status:'PASSED',productionReady:false,observations:[{status:'PASSED',exitCode:0,timedOut:false,evidence:{executorError:null}}]}));
@@ -89,7 +123,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
    const uid=identities[role+'Uid'];assert.equal(spawnSync('chown',['-R',uid+':'+uid,dir]).status,0);
   }
  }
- const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:separated?['approved',submissionProject]:['approved'],permissions:['runs:read','runs:submit','mobile:submit',...(separated?['usage:read']:[]),...(!isolated?['account:erasure']:[])],requireMfa:true}));
+ const grants=[a,b].map((userId,i)=>({userId,tenantId:'tenant-'+(i?'b':'a'),projects:separated?['approved',submissionProject]:['approved'],permissions:['runs:read','runs:submit','mobile:submit',...(separated?['usage:read']:[]),...(!isolated?['account:erasure']:[])],requireMfa:i===0}));
  const grantFile=join(apiRoot,'grants.json');
  async function publishGrants(generation,grants) {
   const pending=grantFile+'.next';
@@ -153,7 +187,8 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   await writeFile(nodeConfig,JSON.stringify({profiles:controllerProfiles,snapshotRoot:join(apiRoot,'job-snapshots'),bundleRoot:join(apiRoot,'bundles'),database:join(apiRoot,'execution.sqlite'),...(separated?{...identities,workerPort,workerToken,workerPublicKey:join(root,'worker.pub')}:{workerPrivateKey:join(root,'worker.key')}),reviewerPublicKey:join(root,'reviewer.pub'),reviewerPort,controllerToken:reviewToken}),{mode:0o600});
   await own(nodeConfig,'controller');
  }
- const child=spawn(process.execPath,[resolve('src/server.js')],{...account('controller'),env:{...process.env,PORT:'0',TESTLAB_HOST:'127.0.0.1',TESTLAB_AUTH_MODE:'identity',TESTLAB_IDENTITY_ORIGIN:issuer.slice(0,-8),TESTLAB_IDENTITY_PUBLISHABLE_KEY:'public-fixture-key',TESTLAB_ACCESS_GRANTS:managed?undefined:JSON.stringify(grants),TESTLAB_ACCESS_GRANTS_FILE:managed?grantFile:undefined,TESTLAB_IDENTITY_SESSION_REVOCATION:managed?'1':undefined,TESTLAB_EXECUTION_CREDITS:separated?'1':undefined,TESTLAB_ACCOUNT_DELETION_REQUESTS:isolated?undefined:'1',TESTLAB_API_DB:db,TESTLAB_REPORT_ROOT:reports,TESTLAB_TRUSTED_PROJECTS:JSON.stringify(separated?[]:profiles),TESTLAB_WORKSPACE_ROOT:workspace,TESTLAB_SNAPSHOT_ROOT:separated?'':snapshots,TESTLAB_NODE_EXECUTION_CONFIG:nodeConfig,TESTLAB_RACK_DB:'',TESTLAB_DEVICE_ALLOWLIST:'',TESTLAB_MOBILE_JOB_DB:'',TESTLAB_TESTKUBE_ORIGIN:'',NODE_EXTRA_CA_CERTS:cert},stdio:['ignore','pipe','pipe']});
+ const formalCatalog=isolated?undefined:await formalFixture(apiRoot);
+ const child=spawn(process.execPath,[resolve('src/server.js')],{...account('controller'),env:{...process.env,PORT:'0',TESTLAB_HOST:'127.0.0.1',TESTLAB_AUTH_MODE:'identity',TESTLAB_IDENTITY_ORIGIN:issuer.slice(0,-8),TESTLAB_IDENTITY_PUBLISHABLE_KEY:'public-fixture-key',TESTLAB_ACCESS_GRANTS:managed?undefined:JSON.stringify(grants),TESTLAB_ACCESS_GRANTS_FILE:managed?grantFile:undefined,TESTLAB_IDENTITY_SESSION_REVOCATION:managed?'1':undefined,TESTLAB_EXECUTION_CREDITS:separated?'1':undefined,TESTLAB_ACCOUNT_DELETION_REQUESTS:isolated?undefined:'1',TESTLAB_FORMAL_RESULTS_CONFIG:formalCatalog,TESTLAB_API_DB:db,TESTLAB_REPORT_ROOT:reports,TESTLAB_TRUSTED_PROJECTS:JSON.stringify(separated?[]:profiles),TESTLAB_WORKSPACE_ROOT:workspace,TESTLAB_SNAPSHOT_ROOT:separated?'':snapshots,TESTLAB_NODE_EXECUTION_CONFIG:nodeConfig,TESTLAB_RACK_DB:'',TESTLAB_DEVICE_ALLOWLIST:'',TESTLAB_MOBILE_JOB_DB:'',TESTLAB_TESTKUBE_ORIGIN:'',NODE_EXTRA_CA_CERTS:cert},stdio:['ignore','pipe','pipe']});
  t.after(async()=>{if(child.exitCode!==null)return;child.kill('SIGTERM');const timer=setTimeout(()=>child.kill('SIGKILL'),2000);try{await once(child,'exit');}finally{clearTimeout(timer);}});
  const origin=await new Promise((yes,no)=>{
   let output='';const timer=setTimeout(()=>no(Error('API startup timeout')),5000);
@@ -169,6 +204,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  assert.equal((await request('/runs/compare/'+reportA+'/'+reportB)).status,404);
  assert.equal((await request('/device-farm')).status,403);
  assert.equal((await request('/capabilities',weak)).status,403);
+ assert.equal((await request('/capabilities',weakEnrolled)).status,403);
  const before=providerRequests;
  assert.equal((await request('/capabilities',token({...claims,sub:a,aud:'other'}))).status,401);
  assert.equal(providerRequests,before,'Wrong audience must not reach the provider');
@@ -265,12 +301,17 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   const withdrawal=await request(deletionPath+'/'+identified.id+'/cancel',tokenA,{});
   assert.equal(withdrawal.status,200);
   assert.equal((await withdrawal.json()).status,'CANCELLED');
+  const formal=await request('/formal-results/'+formalId);
+  assert.equal(formal.status,200);
+  assert.equal((await formal.json()).status,'BOUNDED_VERIFICATION_PASSED');
+  assert.equal((await request('/formal-results/'+formalId,tokenB)).status,404);
   assert.equal((await request('/identity/session/revoke',tokenA,{sessionId:sessionB})).status,400);
   assert.equal((await request('/identity/session/revoke',tokenA,{})).status,200);
   assert.equal((await request('/identity/session/revoke',renewedA,{})).status,200);
   const revoked=await request('/runs/'+reportA,renewedA);
   assert.equal(revoked.status,401);
   assert.equal((await revoked.json()).error,'TESTLAB_SESSION_REVOKED');
+  assert.equal((await request('/formal-results/'+formalId,renewedA)).status,401);
   assert.equal((await request('/runs/'+reportA,stillActive)).status,200);
   assert.equal((await request('/runs/'+reportB,tokenB)).status,200);
   const reopened=new ApiResources(db);

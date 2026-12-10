@@ -97,8 +97,10 @@ test('renewal survives coordinator reopen and fences stale workers across connec
   q.enqueue({...input,limit:1});
   const first=q.claim({leaseMs:30000});
   assert.equal(peer.renew({...first,token:'wrong',leaseMs:60000}),null);
-  const renewed=peer.renew({...first,leaseMs:60000});
-  assert.ok(renewed.expiresAt>first.expiresAt);
+  const attemptExpiresAt=first.expiresAt+1000;
+  const renewed=peer.renew({...first,leaseMs:60000,attemptExpiresAt});
+  assert.equal(renewed.expiresAt,attemptExpiresAt);
+  assert.deepEqual(q.renew({...first,leaseMs:60000,attemptExpiresAt}),renewed);
   assert.ok(q.renew({...first,leaseMs:100}).expiresAt>=renewed.expiresAt);
   assert.equal(peer.claim(),null);
   const sql=new DatabaseSync(db);

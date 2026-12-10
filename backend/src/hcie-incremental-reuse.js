@@ -158,6 +158,14 @@ function equivalentFiles(path, before, after) {
  return true;
 }
 
+export function isChunkAnalysisContextEquivalent(previous,current){
+ if(!previous||!current)return false;
+ return ['index','startByte','endByte','startLine','endLine','partitionMode',
+  'parserEvidenceSha256','runtimeSha256','grammarSha256','language','languageVersion',
+  'parserReviewerId','parserReviewerDefinitionSha256']
+  .every(field=>previous[field]===current[field]);
+}
+
 // Only opt in for a reviewed policy whose observation is portable when all
 // declared analysis inputs are unchanged. Existing review remains mandatory.
 export function createHcieIncrementalReuse({
@@ -206,7 +214,7 @@ export function createHcieIncrementalReuse({
    if (!oldChunk || !newChunk || newChunk.id !== task.chunkId ||
        current.manifestSha256 !== task.manifestSha256 || oldChunk.chunkSha256 !== task.chunkSha256 ||
        oldChunk.sourceHash !== newChunk.sourceHash || newChunk.sourceHash !== inventory.get(task.path)?.sha256 ||
-       ['index', 'startByte', 'endByte', 'startLine', 'endLine'].some(field => oldChunk[field] !== newChunk[field])) return;
+       !isChunkAnalysisContextEquivalent(oldChunk,newChunk)) return;
    const oldTask = baseline.queue.taskForChunk(oldChunk, prior.manifestSha256);
    if (oldTask?.state !== 'ANALYZED' || oldTask.result?.status !== 'ANALYZED') return;
    const timeout = AbortSignal.timeout(30000);

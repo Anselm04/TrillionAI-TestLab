@@ -7,6 +7,7 @@ import 'identity_gate.dart';
 import 'reviewed_jobs.dart';
 import 'execution_usage.dart';
 import 'account_deletion.dart';
+import 'formal_results.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -90,10 +91,11 @@ class FarmSnapshot {
 }
 
 class CapabilitySnapshot {
-  const CapabilitySnapshot(this.domains, {this.supportsSessionRevocation = false, this.supportsAccountDeletionRequests = false});
+  const CapabilitySnapshot(this.domains, {this.supportsSessionRevocation = false, this.supportsAccountDeletionRequests = false, this.supportsFormalResults = false});
   final List<Map<String, dynamic>> domains;
   final bool supportsSessionRevocation;
   final bool supportsAccountDeletionRequests;
+  final bool supportsFormalResults;
   factory CapabilitySnapshot.parse(Object? data) {
     if (data is! Map<String, dynamic> || data['schemaVersion'] != 1 ||
         data['scope'] != 'DECLARED_LOCAL_RUNNER' ||
@@ -114,7 +116,8 @@ class CapabilitySnapshot {
     if (domains.isEmpty) throw const FormatException('Empty capability catalog');
     return CapabilitySnapshot(List<Map<String, dynamic>>.unmodifiable(domains),
       supportsSessionRevocation: data['supportsSessionRevocation'] == true,
-      supportsAccountDeletionRequests: data['supportsAccountDeletionRequests'] == true);
+      supportsAccountDeletionRequests: data['supportsAccountDeletionRequests'] == true,
+      supportsFormalResults: data['supportsFormalResults'] == true);
   }
   int get partial => domains.where((d) => d['implementationStatus'] == 'PARTIAL').length;
 }
@@ -489,6 +492,10 @@ class _TestLabHomeState extends State<TestLabHome> {
         if (widget.accessToken != null) ...[
           const Divider(height: 32),
           ExecutionUsage(request: request),
+        ],
+        if (capabilities?.supportsFormalResults == true) ...[
+          const Divider(height: 32),
+          FormalResults(request: request),
         ],
         const Divider(height: 32),
         TextField(controller: project, enabled: !running, decoration: const InputDecoration(labelText: 'Workspace project directory')),
