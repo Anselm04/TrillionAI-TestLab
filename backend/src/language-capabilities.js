@@ -47,29 +47,114 @@ const executionProfiles = new Map([
   ]],
 ]);
 
+const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
+
+const unsupportedParsing = {
+  qualification: 'UNSUPPORTED',
+  runStatus: 'NOT_EXECUTED',
+  capabilities: [],
+  profiles: [],
+};
+
+const parsingProfiles = new Map([
+  ['python', {
+    qualification: 'FIXTURE_QUALIFIED',
+    runStatus: 'NOT_EXECUTED',
+    capabilities: ['AST', 'SYMBOLS', 'REFERENCES', 'IMPORTS'],
+    limitations: [
+      'CPython 3.12.8 PEG grammar only',
+      'Syntactic extraction is not name resolution, type checking or semantic analysis',
+      'Unresolved bindings and imports stay unresolved',
+      'Submitted source is parsed as data and is not executed',
+      'QEMU evidence is the recorded CI guest, not a production host',
+      'Toolchain manifest signing and an independent production reviewer are not enrolled',
+    ],
+    profiles: [
+      {
+        id: 'cpython-3.12.8-ast',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['CPython 3.12.8', 'vendored CPython PEG grammar'],
+        evidence: {
+          revision: pythonRevision,
+          runId: '48524886699',
+          workflow: '.github/workflows/ci.yml',
+          job: 'python-ast-parser',
+          fixtures: [
+            'backend/test/python_ast_worker_test.py',
+            'backend/test/python-ast-adapter.test.js',
+          ],
+        },
+      },
+      {
+        id: 'cpython-3.12.8-qemu',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'linux-x64',
+        toolchains: ['QEMU', 'CPython 3.12.8 guest', 'genisoimage'],
+        prerequisites: ['unprivileged Linux x64 host', 'SHA-256-pinned kernel, initrd and base image'],
+        limitations: [
+          'No virtual network device',
+          'Parser process is the guest UID 1000',
+          'Root on the host is refused',
+        ],
+        evidence: {
+          revision: pythonRevision,
+          runId: '48524887727',
+          workflow: '.github/workflows/vm-qualification.yml',
+          job: 'isolated-python-ast-execution',
+          fixtures: [
+            'backend/test/python-ast-vm-e2e.mjs',
+            'backend/test/vm-python-ast-runner.test.js',
+          ],
+        },
+      },
+    ],
+  }],
+]);
+
+const allowedQualification = new Set(['UNSUPPORTED', 'PARTIAL', 'FIXTURE_QUALIFIED']);
+
+function assertClosed(value, label) {
+  if (value?.runStatus !== undefined && value.runStatus !== 'NOT_EXECUTED') {
+    throw Error(`${label} cannot be reported as executed`);
+  }
+  if (value?.qualification !== undefined && !allowedQualification.has(value.qualification)) {
+    throw Error(`${label} has an unsupported qualification`);
+  }
+  if (value?.productionReady === true) throw Error(`${label} cannot be reported production ready`);
+}
+
 export function catalogLanguageCapabilities() {
+  const languages = listLanguageCatalog().map(language => {
+    const profiles = executionProfiles.get(language.id) ?? [];
+    const parsing = parsingProfiles.get(language.id) ?? unsupportedParsing;
+    for (const profile of profiles) assertClosed(profile, profile.id);
+    assertClosed(parsing, `${language.id} parsing`);
+    for (const profile of parsing.profiles) assertClosed(profile, profile.id);
+    const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
+    return {
+      ...language,
+      coverage: {
+        qualification: qualified ? 'PARTIAL' : 'UNSUPPORTED',
+        runStatus: 'NOT_EXECUTED',
+        executionProfiles: structuredClone(profiles),
+        parsing: structuredClone(parsing),
+      },
+    };
+  });
   return {
     schemaVersion: 1,
     scope: 'DECLARED_IDENTIFICATION_CATALOG',
     identification: 'DETERMINISTIC_EXTENSION_SHEBANG_AND_BINARY_MAGIC',
-    parsing: 'NOT_IMPLEMENTED',
+    parsing: languages.some(language => language.coverage.parsing.qualification === 'FIXTURE_QUALIFIED')
+      ? 'PARTIAL' : 'NOT_IMPLEMENTED',
     semanticAnalysis: 'NOT_IMPLEMENTED',
     productionReady: false,
-    coverageSchemaVersion: 1,
+    coverageSchemaVersion: 2,
     unlistedLanguage: {
       qualification: 'UNSUPPORTED',
       runStatus: 'NOT_EXECUTED',
     },
-    languages: listLanguageCatalog().map(language => {
-      const profiles = executionProfiles.get(language.id) ?? [];
-      return {
-        ...language,
-        coverage: {
-          qualification: profiles.length ? 'PARTIAL' : 'UNSUPPORTED',
-          runStatus: 'NOT_EXECUTED',
-          executionProfiles: structuredClone(profiles),
-        },
-      };
-    }),
+    languages,
   };
 }
