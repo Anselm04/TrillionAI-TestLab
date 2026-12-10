@@ -361,6 +361,78 @@ const submittedTypeCheckProfiles = new Map([
   }],
 ]);
 
+const literalIntegrationProfiles = new Map([
+  ['typescript', {
+    qualification: 'PARTIAL',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SINGLE_FILE',
+    limitations: [
+      'Applies literal boolean decisions to a copy of the syntactic edges',
+      'Pinned syntactic reachability stays NOT_DECIDED and is not mutated',
+      'Identifiers, calls, breaks and throws stay undecided',
+      'Not fixture-qualified',
+      'Not semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'JSX and .tsx are unsupported',
+    ],
+    profiles: [],
+  }],
+]);
+
+const submittedSymbolProfiles = new Map([
+  ['typescript', {
+    qualification: 'PARTIAL',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SUBMITTED_SET',
+    limitations: [
+      'Joins intra-file reads with import bindings in the submitted set',
+      'Direct identifier aliases of imports are followed up to eight copies',
+      'Object fields, calls and the host filesystem are not modeled',
+      'Not fixture-qualified',
+      'Not semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'JSX and .tsx are unsupported',
+    ],
+    profiles: [],
+  }],
+]);
+
+const submittedCallProfiles = new Map([
+  ['typescript', {
+    qualification: 'PARTIAL',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SUBMITTED_SET',
+    limitations: [
+      'Direct identifier calls only, inside the submitted set',
+      'Expansion stops at eight hops or a cycle',
+      'Methods, callbacks and nested functions are not targets',
+      'Source is not executed',
+      'Not fixture-qualified',
+      'Not semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'JSX and .tsx are unsupported',
+    ],
+    profiles: [],
+  }],
+]);
+
+const submittedProgramProfiles = new Map([
+  ['typescript', {
+    qualification: 'PARTIAL',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SUBMITTED_SET',
+    limitations: [
+      'Composes submitted dependencies, symbols, direct calls, literal edges and noLib type checking',
+      'The host filesystem is not read and lib types are omitted',
+      'Not fixture-qualified',
+      'Not catalog semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'JSX and .tsx are unsupported',
+    ],
+    profiles: [],
+  }],
+]);
+
 const unsupportedParsing = {
   qualification: 'UNSUPPORTED',
   runStatus: 'NOT_EXECUTED',
@@ -599,6 +671,26 @@ export function catalogLanguageCapabilities() {
       assertClosed(submittedTypeCheck, `${language.id} submitted type check`);
       for (const profile of submittedTypeCheck.profiles) assertClosed(profile, profile.id);
     }
+    const literalIntegration = literalIntegrationProfiles.get(language.id);
+    if (literalIntegration) {
+      assertClosed(literalIntegration, `${language.id} literal integration`);
+      for (const profile of literalIntegration.profiles) assertClosed(profile, profile.id);
+    }
+    const submittedSymbols = submittedSymbolProfiles.get(language.id);
+    if (submittedSymbols) {
+      assertClosed(submittedSymbols, `${language.id} submitted symbols`);
+      for (const profile of submittedSymbols.profiles) assertClosed(profile, profile.id);
+    }
+    const submittedCalls = submittedCallProfiles.get(language.id);
+    if (submittedCalls) {
+      assertClosed(submittedCalls, `${language.id} submitted calls`);
+      for (const profile of submittedCalls.profiles) assertClosed(profile, profile.id);
+    }
+    const submittedProgram = submittedProgramProfiles.get(language.id);
+    if (submittedProgram) {
+      assertClosed(submittedProgram, `${language.id} submitted program`);
+      for (const profile of submittedProgram.profiles) assertClosed(profile, profile.id);
+    }
     const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
     return {
       ...language,
@@ -614,6 +706,10 @@ export function catalogLanguageCapabilities() {
         ...(dependencies ? {submittedDependencies: structuredClone(dependencies)} : {}),
         ...(literals ? {literalConditions: structuredClone(literals)} : {}),
         ...(submittedTypeCheck ? {submittedTypeCheck: structuredClone(submittedTypeCheck)} : {}),
+        ...(literalIntegration ? {literalIntegration: structuredClone(literalIntegration)} : {}),
+        ...(submittedSymbols ? {submittedSymbols: structuredClone(submittedSymbols)} : {}),
+        ...(submittedCalls ? {submittedCalls: structuredClone(submittedCalls)} : {}),
+        ...(submittedProgram ? {submittedProgram: structuredClone(submittedProgram)} : {}),
       },
     };
   });

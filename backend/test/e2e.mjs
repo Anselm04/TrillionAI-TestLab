@@ -85,6 +85,11 @@ try {
   assert.equal(typescript.coverage.submittedTypeCheck.profiles[0].id,'typescript-6.0.3-submitted-set-no-lib');
   assert.equal(typescript.coverage.submittedTypeCheck.profiles[0].evidence.runId,'48664957541');
   assert.equal(typescript.coverage.submittedTypeCheck.profiles[0].evidence.revision,'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23');
+  for (const group of ['literalIntegration','submittedSymbols','submittedCalls','submittedProgram']) {
+    assert.equal(typescript.coverage[group].qualification,'PARTIAL',group);
+    assert.equal(typescript.coverage[group].runStatus,'NOT_EXECUTED',group);
+    assert.deepEqual(typescript.coverage[group].profiles,[],group);
+  }
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'FIXTURE_QUALIFIED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.profiles[0].id,'javascript-bounded-declaration-scan');
