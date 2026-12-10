@@ -8,5 +8,8 @@
     "test": "node --test test/*.test.js",
     "worker:mobile": "node src/worker-main.js",
     "reviewer:mobile": "node src/reviewer-main.js"
+  },
+  "dependencies": {
+    "typescript": "6.0.3"
   }
 }

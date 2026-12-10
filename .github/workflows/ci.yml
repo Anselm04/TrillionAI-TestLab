@@ -17,6 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: cd backend && npm ci --ignore-scripts
       - run: cd backend && npm test
       - name: Check the formal adapter against the runner's Z3 package
         run: |

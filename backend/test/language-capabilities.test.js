@@ -44,6 +44,11 @@ test('language execution coverage is separate from source identification and run
         'cpython-3.12.8-ast', 'cpython-3.12.8-qemu',
       ]);
       assert.ok(coverage.parsing.limitations.some(limit => /not name resolution/i.test(limit)));
+    } else if (id === 'typescript') {
+      assert.equal(coverage.qualification, 'UNSUPPORTED');
+      assert.equal(coverage.parsing.qualification, 'UNSUPPORTED');
+      assert.deepEqual(coverage.parsing.profiles, []);
+      assert.equal(coverage.runStatus, 'NOT_EXECUTED');
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',
