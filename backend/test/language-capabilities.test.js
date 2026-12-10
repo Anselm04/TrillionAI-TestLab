@@ -127,6 +127,12 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.submittedArguments.profiles[0].evidence.runId, '48672555612');
       assert.equal(coverage.submittedArguments.profiles[0].evidence.revision, 'e96030e2732695ce8324de353c42e51aa5eb9102');
       assert.ok(coverage.submittedArguments.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
+      assert.equal(coverage.submittedReturns.qualification, 'PARTIAL');
+      assert.equal(coverage.submittedReturns.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.submittedReturns.profiles, []);
+      assert.ok(coverage.submittedReturns.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
+      assert.ok(coverage.submittedReturns.limitations.some(limit => /not fixture-qualified/i.test(limit)));
+      assert.ok(coverage.submittedReturns.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
       for (const group of ['submittedSymbols', 'submittedCalls', 'submittedProgram']) {
         assert.equal(coverage[group].qualification, 'FIXTURE_QUALIFIED', group);
         assert.equal(coverage[group].runStatus, 'NOT_EXECUTED', group);

@@ -541,6 +541,25 @@ const submittedArgumentProfiles = new Map([
   }],
 ]);
 
+const submittedReturnProfiles = new Map([
+  ['typescript', {
+    qualification: 'PARTIAL',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SUBMITTED_SET',
+    limitations: [
+      'A resolved direct call can record a parameter return or identical literal returns',
+      'Local identifiers, calls in return position, and differing returns are not modeled',
+      'Reachability stays NOT_DECIDED',
+      'Not fixture-qualified',
+      'Backend implementation only; not a QEMU guest run',
+      'Not semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'JSX and .tsx are unsupported',
+    ],
+    profiles: [],
+  }],
+]);
+
 const unsupportedParsing = {
   qualification: 'UNSUPPORTED',
   runStatus: 'NOT_EXECUTED',
@@ -804,6 +823,11 @@ export function catalogLanguageCapabilities() {
       assertClosed(submittedArguments, `${language.id} submitted arguments`);
       for (const profile of submittedArguments.profiles) assertClosed(profile, profile.id);
     }
+    const submittedReturns = submittedReturnProfiles.get(language.id);
+    if (submittedReturns) {
+      assertClosed(submittedReturns, `${language.id} submitted returns`);
+      for (const profile of submittedReturns.profiles) assertClosed(profile, profile.id);
+    }
     const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
     return {
       ...language,
@@ -824,6 +848,7 @@ export function catalogLanguageCapabilities() {
         ...(submittedCalls ? {submittedCalls: structuredClone(submittedCalls)} : {}),
         ...(submittedProgram ? {submittedProgram: structuredClone(submittedProgram)} : {}),
         ...(submittedArguments ? {submittedArguments: structuredClone(submittedArguments)} : {}),
+        ...(submittedReturns ? {submittedReturns: structuredClone(submittedReturns)} : {}),
       },
     };
   });
