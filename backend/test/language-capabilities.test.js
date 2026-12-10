@@ -112,12 +112,21 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.submittedTypeCheck.profiles[0].evidence.runId, '48664957541');
       assert.equal(coverage.submittedTypeCheck.profiles[0].evidence.revision, 'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23');
       assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
-      for (const group of ['literalIntegration', 'submittedSymbols', 'submittedCalls', 'submittedProgram']) {
-        assert.equal(coverage[group].qualification, 'PARTIAL', group);
+      assert.equal(coverage.literalIntegration.qualification, 'FIXTURE_QUALIFIED');
+      assert.equal(coverage.literalIntegration.runStatus, 'NOT_EXECUTED');
+      assert.equal(coverage.literalIntegration.profiles[0].id, 'typescript-6.0.3-literal-boolean-integration');
+      assert.equal(coverage.literalIntegration.profiles[0].evidence.runId, '48670810384');
+      assert.equal(coverage.literalIntegration.profiles[0].evidence.revision, '18a2d4c35747a3b36687ed8bcb086dd78d6bcbe1');
+      assert.ok(coverage.literalIntegration.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
+      assert.equal(coverage.submittedSymbols.profiles[0].id, 'typescript-6.0.3-submitted-symbols');
+      assert.equal(coverage.submittedCalls.profiles[0].id, 'typescript-6.0.3-submitted-direct-calls');
+      assert.equal(coverage.submittedProgram.profiles[0].id, 'typescript-6.0.3-submitted-program-composition');
+      for (const group of ['submittedSymbols', 'submittedCalls', 'submittedProgram']) {
+        assert.equal(coverage[group].qualification, 'FIXTURE_QUALIFIED', group);
         assert.equal(coverage[group].runStatus, 'NOT_EXECUTED', group);
-        assert.deepEqual(coverage[group].profiles, [], group);
+        assert.equal(coverage[group].profiles[0].evidence.runId, '48670810384', group);
+        assert.equal(coverage[group].profiles[0].evidence.revision, '18a2d4c35747a3b36687ed8bcb086dd78d6bcbe1', group);
         assert.ok(coverage[group].limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)), group);
-        assert.ok(coverage[group].limitations.some(limit => /Not fixture-qualified/i.test(limit)), group);
       }
     } else {
       assert.deepEqual(coverage, {
@@ -241,6 +250,19 @@ test('qualified profile declarations have traceable fixtures and isolated respon
       assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(profile.evidence.runId, '48664957541');
       assert.equal(profile.evidence.revision, 'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23');
+      for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+        await access(new URL(`../../${path}`, import.meta.url));
+      }
+    }
+  }
+  for (const group of ['literalIntegration', 'submittedSymbols', 'submittedCalls', 'submittedProgram']) {
+    const profiles = catalogLanguageCapabilities().languages
+      .find(language => language.id === 'typescript').coverage[group].profiles;
+    assert.equal(profiles.length, 1, group);
+    for (const profile of profiles) {
+      assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+      assert.equal(profile.evidence.runId, '48670810384');
+      assert.equal(profile.evidence.revision, '18a2d4c35747a3b36687ed8bcb086dd78d6bcbe1');
       for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
         await access(new URL(`../../${path}`, import.meta.url));
       }
