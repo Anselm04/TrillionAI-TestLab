@@ -59,6 +59,7 @@ const typescriptReachabilityRevision = '68aa4a7943ed4fe1a313bb434ec955dd8f624271
 const typescriptDataFlowRevision = '53012e8c906e459978c3d489184669bde4041afe';
 const typescriptDependencyRevision = '9cb50ac5521f26115515baa2facdb1db2e34dde9';
 const typescriptReexportRevision = '75d41f5cbcafac24db7930d799513cbea644dd53';
+const typescriptLiteralRevision = 'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const bindingProfiles = new Map([
@@ -288,7 +289,7 @@ const dependencyProfiles = new Map([
 
 const literalConditionProfiles = new Map([
   ['typescript', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SINGLE_FILE',
     limitations: [
@@ -298,16 +299,34 @@ const literalConditionProfiles = new Map([
       'Break, return and throw are not decided',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
-      'Not fixture-qualified',
+      'Backend job only; not a QEMU guest run',
       'JSX and .tsx are unsupported',
     ],
-    profiles: [],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-literal-boolean-conditions',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Same backend run as the submitted-set type check, different test file',
+          'Not a QEMU guest run',
+        ],
+        evidence: {
+          revision: typescriptLiteralRevision,
+          runId: '48664957541',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-literal-conditions.test.js'],
+        },
+      },
+    ],
   }],
 ]);
 
 const submittedTypeCheckProfiles = new Map([
   ['typescript', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SUBMITTED_SET',
     limitations: [
@@ -317,10 +336,28 @@ const submittedTypeCheckProfiles = new Map([
       'The host filesystem is not read and source is not executed',
       'Not catalog semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
-      'Not fixture-qualified',
+      'Backend job only; not a QEMU guest run',
       'JSX and .tsx are unsupported',
     ],
-    profiles: [],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-submitted-set-no-lib',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Same backend run as the literal-condition fixture, different test file',
+          'Not a QEMU guest run and not catalog semantic analysis',
+        ],
+        evidence: {
+          revision: typescriptLiteralRevision,
+          runId: '48664957541',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-submitted-typecheck.test.js'],
+        },
+      },
+    ],
   }],
 ]);
 
