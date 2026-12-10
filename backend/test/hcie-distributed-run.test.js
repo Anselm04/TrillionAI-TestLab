@@ -138,6 +138,8 @@ test('a remote worker renews through the transport and commits after the origina
  const server = await start({...config, leaseMs, maxAttemptMs: 4000});
  try {
   await until(server.run, 'ANALYZE');
+  // The analyzer outlives the first lease. An in-flight renew must not be
+  // aborted by the worker's previous expiry timer; the server remains the authority.
   const outcome = await work(server.origin, firstWorker, async ({bytes, signal}) => {
    await delay(leaseMs + 400, undefined, {signal});
    return {status: 'ANALYZED', summary: bytes.toString()};
@@ -149,6 +151,42 @@ test('a remote worker renews through the transport and commits after the origina
   assert.equal(entry.attempt, 1);
   assert.equal(entry.state, 'ANALYZED');
  } finally { await server.close(); }
+});
+
+test('a renew response delivered after the previous local deadline still commits', {timeout: 15000}, async t => {
+ const {config, queue, reviewed} = await fixture(t);
+ const leaseMs = 500;
+ const server = await start({...config, leaseMs, maxAttemptMs: 4000});
+ const originalFetch = globalThis.fetch;
+ let delayedRenewals = 0;
+ globalThis.fetch = async (input, init) => {
+  const response = await originalFetch(input, init);
+  const target = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
+  // Deliver only the first extension after the old local deadline. The server
+  // has already accepted it; a later renew must stay on the normal path.
+  if (delayedRenewals === 0 && typeof target === 'string' && target.endsWith('/hcie/renew')) {
+   delayedRenewals++;
+   await delay(Math.floor(leaseMs / 2) + 80);
+  }
+  return response;
+ };
+ try {
+  await until(server.run, 'ANALYZE');
+  const outcome = await work(server.origin, firstWorker, async ({bytes, signal}) => {
+   await delay(leaseMs + 250, undefined, {signal});
+   return {status: 'ANALYZED', summary: bytes.toString()};
+  });
+  assert.equal(delayedRenewals, 1);
+  assert.equal(outcome.status, 'RECORDED');
+  assert.deepEqual(reviewed, ['one ']);
+  const [entry] = queue.page().entries;
+  assert.equal(entry.taskId, outcome.taskId);
+  assert.equal(entry.attempt, 1);
+  assert.equal(entry.state, 'ANALYZED');
+ } finally {
+  globalThis.fetch = originalFetch;
+  await server.close();
+ }
 });
 
 test('capacity loss stops remote analysis without submitting an observation', {timeout: 15000}, async t => {
