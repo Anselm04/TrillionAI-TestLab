@@ -58,6 +58,7 @@ const typescriptFinallyRevision = '53012e8c906e459978c3d489184669bde4041afe';
 const typescriptReachabilityRevision = '68aa4a7943ed4fe1a313bb434ec955dd8f624271';
 const typescriptDataFlowRevision = '53012e8c906e459978c3d489184669bde4041afe';
 const typescriptDependencyRevision = '9cb50ac5521f26115515baa2facdb1db2e34dde9';
+const typescriptReexportRevision = '75d41f5cbcafac24db7930d799513cbea644dd53';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const bindingProfiles = new Map([
@@ -237,7 +238,7 @@ const dependencyProfiles = new Map([
       'Relative specifiers only, inside the caller-supplied files',
       'The host filesystem is not read',
       'Run 48658398687 did not follow re-exports',
-      'Bounded re-export following in current source is not fixture-qualified by that run',
+      'Bounded re-exports, aliases, namespace fields and caller-bound bare specifiers are fixture-qualified only for run 48663071043',
       'Bare specifiers stay unresolved unless the caller binds them to a submitted path',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
@@ -262,6 +263,25 @@ const dependencyProfiles = new Map([
           fixtures: ['backend/test/typescript-submitted-dependencies.test.js'],
         },
       },
+      {
+        id: 'typescript-6.0.3-submitted-reexports',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Named re-exports and export-star inside the submitted set, at most eight hops',
+          'Import aliases, syntactic namespace fields and caller-bound bare specifiers',
+          'The host filesystem is not read',
+          'Not catalog semantic analysis and not a QEMU guest run',
+        ],
+        evidence: {
+          revision: typescriptReexportRevision,
+          runId: '48663071043',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-submitted-dependencies.test.js'],
+        },
+      },
     ],
   }],
 ]);
@@ -277,6 +297,25 @@ const literalConditionProfiles = new Map([
       'Does not change syntactic reachability, which stays NOT_DECIDED',
       'Break, return and throw are not decided',
       'Not semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'Not fixture-qualified',
+      'JSX and .tsx are unsupported',
+    ],
+    profiles: [],
+  }],
+]);
+
+const submittedTypeCheckProfiles = new Map([
+  ['typescript', {
+    qualification: 'PARTIAL',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SUBMITTED_SET',
+    limitations: [
+      'In-memory host for the caller-supplied files only',
+      'noLib; global library types are omitted',
+      'Bare specifiers stay unresolved unless the caller binds them to a submitted path',
+      'The host filesystem is not read and source is not executed',
+      'Not catalog semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'Not fixture-qualified',
       'JSX and .tsx are unsupported',
@@ -518,6 +557,11 @@ export function catalogLanguageCapabilities() {
       assertClosed(literals, `${language.id} literal conditions`);
       for (const profile of literals.profiles) assertClosed(profile, profile.id);
     }
+    const submittedTypeCheck = submittedTypeCheckProfiles.get(language.id);
+    if (submittedTypeCheck) {
+      assertClosed(submittedTypeCheck, `${language.id} submitted type check`);
+      for (const profile of submittedTypeCheck.profiles) assertClosed(profile, profile.id);
+    }
     const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
     return {
       ...language,
@@ -532,6 +576,7 @@ export function catalogLanguageCapabilities() {
         ...(dataFlow ? {syntacticDataFlow: structuredClone(dataFlow)} : {}),
         ...(dependencies ? {submittedDependencies: structuredClone(dependencies)} : {}),
         ...(literals ? {literalConditions: structuredClone(literals)} : {}),
+        ...(submittedTypeCheck ? {submittedTypeCheck: structuredClone(submittedTypeCheck)} : {}),
       },
     };
   });

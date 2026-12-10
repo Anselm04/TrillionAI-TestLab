@@ -95,12 +95,19 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.submittedDependencies.profiles[0].id, 'typescript-6.0.3-submitted-relative-dependencies');
       assert.equal(coverage.submittedDependencies.profiles[0].evidence.runId, '48658398687');
       assert.equal(coverage.submittedDependencies.profiles[0].evidence.revision, '9cb50ac5521f26115515baa2facdb1db2e34dde9');
+      assert.equal(coverage.submittedDependencies.profiles[1].id, 'typescript-6.0.3-submitted-reexports');
+      assert.equal(coverage.submittedDependencies.profiles[1].evidence.runId, '48663071043');
+      assert.equal(coverage.submittedDependencies.profiles[1].evidence.revision, '75d41f5cbcafac24db7930d799513cbea644dd53');
       assert.ok(coverage.submittedDependencies.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
       assert.equal(coverage.literalConditions.qualification, 'PARTIAL');
       assert.equal(coverage.literalConditions.runStatus, 'NOT_EXECUTED');
       assert.deepEqual(coverage.literalConditions.profiles, []);
       assert.ok(coverage.literalConditions.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
       assert.ok(coverage.literalConditions.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
+      assert.equal(coverage.submittedTypeCheck.qualification, 'PARTIAL');
+      assert.equal(coverage.submittedTypeCheck.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.submittedTypeCheck.profiles, []);
+      assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',
@@ -211,7 +218,7 @@ test('qualified profile declarations have traceable fixtures and isolated respon
     .find(language => language.id === 'typescript').coverage.submittedDependencies.profiles;
   for (const profile of dependencies) {
     assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
-    assert.equal(profile.evidence.runId, '48658398687');
+    assert.ok(['48658398687', '48663071043'].includes(profile.evidence.runId));
     for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
       await access(new URL(`../../${path}`, import.meta.url));
     }

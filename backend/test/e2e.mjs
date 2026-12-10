@@ -72,9 +72,15 @@ try {
   assert.equal(typescript.coverage.submittedDependencies.runStatus,'NOT_EXECUTED');
   assert.equal(typescript.coverage.submittedDependencies.profiles[0].evidence.runId,'48658398687');
   assert.equal(typescript.coverage.submittedDependencies.profiles[0].evidence.revision,'9cb50ac5521f26115515baa2facdb1db2e34dde9');
+  assert.equal(typescript.coverage.submittedDependencies.profiles[1].id,'typescript-6.0.3-submitted-reexports');
+  assert.equal(typescript.coverage.submittedDependencies.profiles[1].evidence.runId,'48663071043');
+  assert.equal(typescript.coverage.submittedDependencies.profiles[1].evidence.revision,'75d41f5cbcafac24db7930d799513cbea644dd53');
   assert.equal(typescript.coverage.literalConditions.qualification,'PARTIAL');
   assert.equal(typescript.coverage.literalConditions.runStatus,'NOT_EXECUTED');
   assert.deepEqual(typescript.coverage.literalConditions.profiles,[]);
+  assert.equal(typescript.coverage.submittedTypeCheck.qualification,'PARTIAL');
+  assert.equal(typescript.coverage.submittedTypeCheck.runStatus,'NOT_EXECUTED');
+  assert.deepEqual(typescript.coverage.submittedTypeCheck.profiles,[]);
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'FIXTURE_QUALIFIED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.profiles[0].id,'javascript-bounded-declaration-scan');
