@@ -55,6 +55,8 @@ const typescriptTypecheckRevision = '3c134b88f7b73c27935a7bdf60536e30736eebd9';
 const typescriptBindingRevision = 'da005f0e28d484b8e8f54080cd61195dc5785f90';
 const typescriptControlFlowRevision = '30b39c59d1510bd77930596ca1dea1c6d52987d4';
 const typescriptFinallyRevision = '53012e8c906e459978c3d489184669bde4041afe';
+const typescriptReachabilityRevision = '68aa4a7943ed4fe1a313bb434ec955dd8f624271';
+const typescriptDataFlowRevision = '53012e8c906e459978c3d489184669bde4041afe';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const bindingProfiles = new Map([
@@ -156,7 +158,7 @@ const controlFlowProfiles = new Map([
 
 const reachabilityProfiles = new Map([
   ['typescript', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SINGLE_FILE',
     limitations: [
@@ -165,16 +167,34 @@ const reachabilityProfiles = new Map([
       'A finally normal continuation is used only for a non-abrupt entry',
       'Not data flow and not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
-      'Not fixture-qualified and not a QEMU guest run',
+      'Backend job only; not a QEMU guest run',
       'JSX and .tsx are unsupported',
     ],
-    profiles: [],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-syntactic-reachability',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Recorded before the data-flow export was added',
+          'Not a QEMU guest run',
+        ],
+        evidence: {
+          revision: typescriptReachabilityRevision,
+          runId: '48652330444',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-syntactic-reachability.test.js'],
+        },
+      },
+    ],
   }],
 ]);
 
 const dataFlowProfiles = new Map([
   ['typescript', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SINGLE_FILE',
     limitations: [
@@ -182,10 +202,28 @@ const dataFlowProfiles = new Map([
       'Aliases, fields, calls, captures, compound assignments and intra-statement order are not modeled',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
-      'Not fixture-qualified and not a QEMU guest run',
+      'Backend job only; not a QEMU guest run',
       'JSX and .tsx are unsupported',
     ],
-    profiles: [],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-syntactic-reaching-definitions',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Same backend run as the finally fixture, different test file',
+          'Not a QEMU guest run',
+        ],
+        evidence: {
+          revision: typescriptDataFlowRevision,
+          runId: '48653118111',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-syntactic-dataflow.test.js'],
+        },
+      },
+    ],
   }],
 ]);
 

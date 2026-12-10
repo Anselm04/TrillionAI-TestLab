@@ -78,15 +78,17 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.syntacticControlFlow.profiles[2].evidence.revision, '53012e8c906e459978c3d489184669bde4041afe');
       assert.ok(coverage.syntacticControlFlow.limitations.some(limit => /finally propagation/i.test(limit)));
       assert.ok(coverage.syntacticControlFlow.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
-      assert.equal(coverage.syntacticReachability.qualification, 'PARTIAL');
+      assert.equal(coverage.syntacticReachability.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.syntacticReachability.runStatus, 'NOT_EXECUTED');
-      assert.deepEqual(coverage.syntacticReachability.profiles, []);
-      assert.ok(coverage.syntacticReachability.limitations.some(limit => /not fixture-qualified/i.test(limit)));
+      assert.equal(coverage.syntacticReachability.profiles[0].id, 'typescript-6.0.3-syntactic-reachability');
+      assert.equal(coverage.syntacticReachability.profiles[0].evidence.runId, '48652330444');
+      assert.equal(coverage.syntacticReachability.profiles[0].evidence.revision, '68aa4a7943ed4fe1a313bb434ec955dd8f624271');
       assert.ok(coverage.syntacticReachability.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
-      assert.equal(coverage.syntacticDataFlow.qualification, 'PARTIAL');
+      assert.equal(coverage.syntacticDataFlow.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.syntacticDataFlow.runStatus, 'NOT_EXECUTED');
-      assert.deepEqual(coverage.syntacticDataFlow.profiles, []);
-      assert.ok(coverage.syntacticDataFlow.limitations.some(limit => /not fixture-qualified/i.test(limit)));
+      assert.equal(coverage.syntacticDataFlow.profiles[0].id, 'typescript-6.0.3-syntactic-reaching-definitions');
+      assert.equal(coverage.syntacticDataFlow.profiles[0].evidence.runId, '48653118111');
+      assert.equal(coverage.syntacticDataFlow.profiles[0].evidence.revision, '53012e8c906e459978c3d489184669bde4041afe');
       assert.ok(coverage.syntacticDataFlow.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
     } else {
       assert.deepEqual(coverage, {
@@ -172,6 +174,24 @@ test('qualified profile declarations have traceable fixtures and isolated respon
   for (const profile of controlFlow) {
     assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
     assert.ok(['48552900780', '48653118111'].includes(profile.evidence.runId));
+    for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+      await access(new URL(`../../${path}`, import.meta.url));
+    }
+  }
+  const reachability = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'typescript').coverage.syntacticReachability.profiles;
+  for (const profile of reachability) {
+    assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+    assert.equal(profile.evidence.runId, '48652330444');
+    for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+      await access(new URL(`../../${path}`, import.meta.url));
+    }
+  }
+  const dataFlow = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'typescript').coverage.syntacticDataFlow.profiles;
+  for (const profile of dataFlow) {
+    assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+    assert.equal(profile.evidence.runId, '48653118111');
     for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
       await access(new URL(`../../${path}`, import.meta.url));
     }
