@@ -49,6 +49,7 @@ const executionProfiles = new Map([
 
 const typescriptRevision = '9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0';
 const javascriptSyntaxRevision = 'a32f80038a541f2d4bbf58f75539922f3be060c3';
+const javascriptGrammarRevision = '73e28959617c3fbb7fdc92f81a20356d8145c2a5';
 const typescriptSyntaxRevision = '38dd39f17933abf738cb8f414da27295c4a6ee29';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
@@ -66,7 +67,9 @@ const parsingProfiles = new Map([
     capabilities: ['DECLARATIONS', 'IMPORTS'],
     limitations: [
       'Bounded declaration scan, not an ECMAScript grammar',
-      'TypeScript, JSX and destructuring are unsupported',
+      'The bounded scan rejects destructuring, TypeScript and JSX',
+      'TypeScript 6.0.3 ScriptKind.JS parsing is not the ECMA-262 specification text',
+      'JSX remains unsupported',
       'Syntactic extraction is not name resolution or semantic analysis',
       'Submitted source is parsed as data and is not executed',
       'Recorded evidence is the runner unit test, not a QEMU guest run',
@@ -85,6 +88,26 @@ const parsingProfiles = new Map([
           fixtures: [
             'backend/test/javascript-syntax.test.js',
             'backend/test/javascript-syntax-adapter.test.js',
+          ],
+        },
+      },
+      {
+        id: 'typescript-6.0.3-javascript-syntax',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Not the official ECMA-262 grammar',
+          'JSX is unsupported',
+          'Not a QEMU guest run',
+        ],
+        evidence: {
+          revision: javascriptGrammarRevision,
+          runId: '48540748491',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: [
+            'backend/test/javascript-grammar.test.js',
           ],
         },
       },

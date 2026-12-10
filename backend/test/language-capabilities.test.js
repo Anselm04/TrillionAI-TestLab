@@ -31,9 +31,12 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.parsing.qualification, 'FIXTURE_QUALIFIED');
       assert.deepEqual(coverage.parsing.capabilities, ['DECLARATIONS', 'IMPORTS']);
       assert.deepEqual(coverage.parsing.profiles.map(profile => profile.id), [
-        'javascript-bounded-declaration-scan',
+        'javascript-bounded-declaration-scan', 'typescript-6.0.3-javascript-syntax',
       ]);
-      assert.equal(coverage.parsing.profiles[0].evidence.runId, '48533085600');
+      assert.deepEqual(coverage.parsing.profiles.map(profile => profile.evidence.runId), [
+        '48533085600', '48540748491',
+      ]);
+      assert.equal(coverage.parsing.profiles[1].evidence.revision, '73e28959617c3fbb7fdc92f81a20356d8145c2a5');
       assert.ok(coverage.parsing.limitations.some(limit => /not an ECMAScript grammar/i.test(limit)));
     } else if (id === 'python') {
       assert.equal(coverage.qualification, 'PARTIAL');
@@ -97,6 +100,15 @@ test('qualified profile declarations have traceable fixtures and isolated respon
   const fresh = snapshot();
   assert.ok(fresh[0].toolchains.length);
   assert.ok(fresh[1].evidence.fixtures.length);
+
+  const javascriptParsing = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'javascript').coverage.parsing.profiles;
+  for (const profile of javascriptParsing) {
+    assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+    for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+      await access(new URL(`../../${path}`, import.meta.url));
+    }
+  }
 
   const python = catalogLanguageCapabilities().languages
     .find(language => language.id === 'python').coverage.parsing.profiles;

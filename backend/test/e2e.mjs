@@ -51,6 +51,8 @@ try {
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.qualification,'FIXTURE_QUALIFIED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.profiles[0].id,'javascript-bounded-declaration-scan');
+  assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.profiles[1].id,'typescript-6.0.3-javascript-syntax');
+  assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.parsing.profiles[1].evidence.runId,'48540748491');
   const python=languageCatalog.languages.find(language=>language.id==='python');
   assert.equal(python.coverage.qualification,'PARTIAL');
   assert.deepEqual(python.coverage.executionProfiles,[]);
