@@ -42,7 +42,12 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
   const profile=profiles.find(candidate=>candidate.id===expected.profileId);
   if(!profile||expected.revisionSha256!==profile.revisionSha256||
      expected.definitionSha256!==nodeProfileDefinition(profile)||!runId.test(expected.runId??''))return null;
-  const receipt=await dispatchWorker.lookup(expected,signal);
+  let receipt;
+  try {
+   receipt=await dispatchWorker.lookup(expected,signal);
+  } catch {
+   return null;
+  }
   if(receipt?.status!=='RECORDED'||signal?.aborted)return null;
   const {report,attestation}=receipt.result??{};
   if(!verifyNodeAttestation({report,attestation,expected,profile,workerPublicKey}))return null;
