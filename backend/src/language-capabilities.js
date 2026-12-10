@@ -285,6 +285,25 @@ const literalConditionProfiles = new Map([
   }],
 ]);
 
+const submittedTypeCheckProfiles = new Map([
+  ['typescript', {
+    qualification: 'PARTIAL',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SUBMITTED_SET',
+    limitations: [
+      'In-memory host for the caller-supplied files only',
+      'noLib; global library types are omitted',
+      'Bare specifiers stay unresolved unless the caller binds them to a submitted path',
+      'The host filesystem is not read and source is not executed',
+      'Not catalog semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'Not fixture-qualified',
+      'JSX and .tsx are unsupported',
+    ],
+    profiles: [],
+  }],
+]);
+
 const unsupportedParsing = {
   qualification: 'UNSUPPORTED',
   runStatus: 'NOT_EXECUTED',
@@ -518,6 +537,11 @@ export function catalogLanguageCapabilities() {
       assertClosed(literals, `${language.id} literal conditions`);
       for (const profile of literals.profiles) assertClosed(profile, profile.id);
     }
+    const submittedTypeCheck = submittedTypeCheckProfiles.get(language.id);
+    if (submittedTypeCheck) {
+      assertClosed(submittedTypeCheck, `${language.id} submitted type check`);
+      for (const profile of submittedTypeCheck.profiles) assertClosed(profile, profile.id);
+    }
     const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
     return {
       ...language,
@@ -532,6 +556,7 @@ export function catalogLanguageCapabilities() {
         ...(dataFlow ? {syntacticDataFlow: structuredClone(dataFlow)} : {}),
         ...(dependencies ? {submittedDependencies: structuredClone(dependencies)} : {}),
         ...(literals ? {literalConditions: structuredClone(literals)} : {}),
+        ...(submittedTypeCheck ? {submittedTypeCheck: structuredClone(submittedTypeCheck)} : {}),
       },
     };
   });

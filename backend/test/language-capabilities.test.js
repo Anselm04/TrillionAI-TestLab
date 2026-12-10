@@ -101,6 +101,10 @@ test('language execution coverage is separate from source identification and run
       assert.deepEqual(coverage.literalConditions.profiles, []);
       assert.ok(coverage.literalConditions.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
       assert.ok(coverage.literalConditions.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
+      assert.equal(coverage.submittedTypeCheck.qualification, 'PARTIAL');
+      assert.equal(coverage.submittedTypeCheck.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.submittedTypeCheck.profiles, []);
+      assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',
