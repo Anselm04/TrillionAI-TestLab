@@ -3651,7 +3651,8 @@
       173,
       174,
       175,
-      176
+      176,
+      177
     ],
     "closedNotMerged": [
       145,
@@ -3970,7 +3971,9 @@
       "scope": "Existing Node and Python guest qualification. Not a TypeScript QEMU parser."
     },
     "draftPullRequest": 153,
-    "note": "Every requirement id from draft PR 153 is retained. TI-01 through TI-12 were missing from that draft and are appended as open. Tracked files are the main tree at baseline 9940cd9, not this inventory file. Pull request 177 changed contents of existing files and did not add or remove those tracked paths.",
-    "evidencePinPullRequest": 177
+    "note": "Every requirement id from draft PR 153 is retained. TI-01 through TI-12 were missing from that draft and are appended as open. Tracked files are the path tree of 9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0, which is identical to current main a435d38304bd56255add494f482f130aef435894. Pull request 177 changed contents of existing files and did not add or remove tracked paths. This inventory file is not part of that tree. Nothing here is production-complete.",
+    "evidencePinPullRequest": 177,
+    "currentMain": "a435d38304bd56255add494f482f130aef435894",
+    "pathTree": "IDENTICAL_TO_9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0"
   }
 }
