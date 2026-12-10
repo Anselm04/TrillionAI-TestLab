@@ -227,6 +227,25 @@ const dataFlowProfiles = new Map([
   }],
 ]);
 
+const dependencyProfiles = new Map([
+  ['typescript', {
+    qualification: 'PARTIAL',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SUBMITTED_SET',
+    limitations: [
+      'Relative specifiers only, inside the caller-supplied files',
+      'The host filesystem is not read',
+      'Re-exports are not followed',
+      'Bare, node: and absolute specifiers stay unresolved',
+      'Not semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'Not fixture-qualified and not a QEMU guest run',
+      'JSX and .tsx are unsupported',
+    ],
+    profiles: [],
+  }],
+]);
+
 const unsupportedParsing = {
   qualification: 'UNSUPPORTED',
   runStatus: 'NOT_EXECUTED',
@@ -450,6 +469,11 @@ export function catalogLanguageCapabilities() {
       assertClosed(dataFlow, `${language.id} data flow`);
       for (const profile of dataFlow.profiles) assertClosed(profile, profile.id);
     }
+    const dependencies = dependencyProfiles.get(language.id);
+    if (dependencies) {
+      assertClosed(dependencies, `${language.id} dependencies`);
+      for (const profile of dependencies.profiles) assertClosed(profile, profile.id);
+    }
     const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
     return {
       ...language,
@@ -462,6 +486,7 @@ export function catalogLanguageCapabilities() {
         ...(controlFlow ? {syntacticControlFlow: structuredClone(controlFlow)} : {}),
         ...(reachability ? {syntacticReachability: structuredClone(reachability)} : {}),
         ...(dataFlow ? {syntacticDataFlow: structuredClone(dataFlow)} : {}),
+        ...(dependencies ? {submittedDependencies: structuredClone(dependencies)} : {}),
       },
     };
   });
