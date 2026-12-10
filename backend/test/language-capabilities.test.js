@@ -45,10 +45,15 @@ test('language execution coverage is separate from source identification and run
       ]);
       assert.ok(coverage.parsing.limitations.some(limit => /not name resolution/i.test(limit)));
     } else if (id === 'typescript') {
-      assert.equal(coverage.qualification, 'UNSUPPORTED');
-      assert.equal(coverage.parsing.qualification, 'UNSUPPORTED');
-      assert.deepEqual(coverage.parsing.profiles, []);
+      assert.equal(coverage.qualification, 'PARTIAL');
+      assert.equal(coverage.parsing.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.parsing.capabilities, ['DECLARATIONS', 'IMPORTS', 'TYPE_SYNTAX']);
+      assert.deepEqual(coverage.parsing.profiles.map(profile => profile.id), ['typescript-6.0.3-parse-only']);
+      assert.equal(coverage.parsing.profiles[0].evidence.runId, '48536226365');
+      assert.equal(coverage.parsing.profiles[0].evidence.revision, '38dd39f17933abf738cb8f414da27295c4a6ee29');
+      assert.ok(coverage.parsing.limitations.some(limit => /not name resolution, type checking/i.test(limit)));
+      assert.deepEqual(coverage.executionProfiles, []);
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',
@@ -101,6 +106,15 @@ test('qualified profile declarations have traceable fixtures and isolated respon
     }
   }
   python[0].evidence.fixtures.length = 0;
+  const typescript = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'typescript').coverage.parsing.profiles;
+  for (const profile of typescript) {
+    assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+    assert.equal(profile.evidence.runId, '48536226365');
+    for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+      await access(new URL(`../../${path}`, import.meta.url));
+    }
+  }
   const freshPython = catalogLanguageCapabilities().languages
     .find(language => language.id === 'python').coverage.parsing.profiles;
   assert.ok(freshPython[0].evidence.fixtures.length);

@@ -1,6 +1,6 @@
 # TypeScript syntax adapter — TypeScript 6.0.3
 
-**Status: parse-only implementation. Not fixture-qualified, not type-checked, and not production-qualified.**
+**Status: parse-only fixture qualification on backend run `48536226365`, commit `38dd39f17933abf738cb8f414da27295c4a6ee29`. Not a QEMU guest run, not type-checked, and not production-qualified.**
 
 ## Pin
 
@@ -16,7 +16,7 @@ The module refuses to load if the installed compiler version or implementation d
 
 `createSourceFile` parses `.ts`, `.mts` and `.cts` as data. The worker does not call `createProgram`, the type checker, `transpile`, emit, or any evaluation of the submitted source. Extracted facts are top-level declaration names, syntactic import bindings, and module specifiers including unresolved dynamic imports. JSX and `.tsx` return `UNSUPPORTED`. A syntax error returns `FAILED` with no symbols.
 
-This is not name resolution, type checking, control-flow analysis or semantic analysis. Those fields stay `NOT_IMPLEMENTED`. The catalog does not report TypeScript parsing as fixture-qualified until a GitHub Actions run of these tests is recorded.
+This is not name resolution, type checking, control-flow analysis or semantic analysis. Those fields stay `NOT_IMPLEMENTED`. The catalog records parsing as `FIXTURE_QUALIFIED` only for backend job `backend-tests` run `48536226365` on `38dd39f17933abf738cb8f414da27295c4a6ee29`. Customer runs stay `NOT_EXECUTED`.
 
 ## Bounds
 
