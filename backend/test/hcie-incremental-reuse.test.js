@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {HcieChunkStore} from '../src/hcie-chunk-store.js';
 import {createHcieDistributedRun} from '../src/hcie-distributed-run.js';
-import {hcieAnalysisContextDigest, hcieDependencyManifestPayload} from '../src/hcie-incremental-reuse.js';
+import {hcieAnalysisContextDigest, hcieDependencyManifestPayload, isChunkAnalysisContextEquivalent} from '../src/hcie-incremental-reuse.js';
 import {HcieInventoryStore} from '../src/hcie-inventory-store.js';
 import {HcieMapQueue} from '../src/hcie-map-queue.js';
 import {HcieReductionStore} from '../src/hcie-reduction-store.js';
@@ -84,6 +84,17 @@ async function drain(run, config, analyze) {
   await new Promise(resolve => run.service.server.close(resolve));
  }
 }
+
+test('incremental reuse requires identical parser, grammar, language and reviewer provenance',()=>{
+ const base={index:0,startByte:0,endByte:10,startLine:1,endLine:1,partitionMode:'AST_BOUNDARY',
+  parserEvidenceSha256:hash('a'),grammarSha256:hash('b'),language:'typescript',languageVersion:'5.9.3',
+  parserReviewerId:'reviewer-a',parserReviewerDefinitionSha256:hash('c')};
+ assert.equal(isChunkAnalysisContextEquivalent(base,{...base}),true);
+ for(const field of ['partitionMode','parserEvidenceSha256','grammarSha256','language','languageVersion','parserReviewerId','parserReviewerDefinitionSha256']){
+  assert.equal(isChunkAnalysisContextEquivalent(base,{...base,[field]:field==='languageVersion'?'5.10.0':'changed'}),false,field);
+ }
+ assert.equal(isChunkAnalysisContextEquivalent(base,{...base,endByte:11}),false);
+});
 
 function graphRows(files, variant) {
  const edges = {
