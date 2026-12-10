@@ -106,6 +106,12 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.literalConditions.profiles[0].evidence.revision, 'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23');
       assert.ok(coverage.literalConditions.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
       assert.ok(coverage.literalConditions.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
+      assert.equal(coverage.numericLiteralConditions.qualification, 'PARTIAL');
+      assert.equal(coverage.numericLiteralConditions.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.numericLiteralConditions.profiles, []);
+      assert.ok(coverage.numericLiteralConditions.limitations.some(limit => /not fixture-qualified/i.test(limit)));
+      assert.ok(coverage.numericLiteralConditions.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
+      assert.ok(coverage.numericLiteralConditions.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
       assert.equal(coverage.submittedTypeCheck.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.submittedTypeCheck.runStatus, 'NOT_EXECUTED');
       assert.equal(coverage.submittedTypeCheck.profiles[0].id, 'typescript-6.0.3-submitted-set-no-lib');

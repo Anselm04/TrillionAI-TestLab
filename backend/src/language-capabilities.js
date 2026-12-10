@@ -327,6 +327,27 @@ const literalConditionProfiles = new Map([
   }],
 ]);
 
+const numericLiteralConditionProfiles = new Map([
+  ['typescript', {
+    qualification: 'PARTIAL',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SINGLE_FILE',
+    limitations: [
+      'Finite numeric literals and bigint literals only, including a leading sign',
+      'Logical not folds only when its operand is one of those literals',
+      'Boolean literals, identifiers, calls and strings stay undecided',
+      'Does not change the pinned boolean-condition walk',
+      'Does not change syntactic reachability, which stays NOT_DECIDED',
+      'Not fixture-qualified',
+      'Not semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'Backend implementation only; not a QEMU guest run',
+      'JSX and .tsx are unsupported',
+    ],
+    profiles: [],
+  }],
+]);
+
 const submittedTypeCheckProfiles = new Map([
   ['typescript', {
     qualification: 'FIXTURE_QUALIFIED',
@@ -811,6 +832,11 @@ export function catalogLanguageCapabilities() {
       assertClosed(literals, `${language.id} literal conditions`);
       for (const profile of literals.profiles) assertClosed(profile, profile.id);
     }
+    const numericLiterals = numericLiteralConditionProfiles.get(language.id);
+    if (numericLiterals) {
+      assertClosed(numericLiterals, `${language.id} numeric literal conditions`);
+      for (const profile of numericLiterals.profiles) assertClosed(profile, profile.id);
+    }
     const submittedTypeCheck = submittedTypeCheckProfiles.get(language.id);
     if (submittedTypeCheck) {
       assertClosed(submittedTypeCheck, `${language.id} submitted type check`);
@@ -860,6 +886,7 @@ export function catalogLanguageCapabilities() {
         ...(dataFlow ? {syntacticDataFlow: structuredClone(dataFlow)} : {}),
         ...(dependencies ? {submittedDependencies: structuredClone(dependencies)} : {}),
         ...(literals ? {literalConditions: structuredClone(literals)} : {}),
+        ...(numericLiterals ? {numericLiteralConditions: structuredClone(numericLiterals)} : {}),
         ...(submittedTypeCheck ? {submittedTypeCheck: structuredClone(submittedTypeCheck)} : {}),
         ...(literalIntegration ? {literalIntegration: structuredClone(literalIntegration)} : {}),
         ...(submittedSymbols ? {submittedSymbols: structuredClone(submittedSymbols)} : {}),
