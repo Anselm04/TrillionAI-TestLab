@@ -219,3 +219,85 @@ function span(sourceFile, start, end) {
     endLine: sourceFile.getLineAndCharacterOfPosition(end).line + 1,
   };
 }
+
+/**
+ * Single-file type check. noLib and noResolve stop the compiler from reading
+ * the host filesystem or executing submitted source. This is not semantic
+ * analysis of a program and it does not accept JSX.
+ */
+export function typeCheckTypeScriptFile(source, path) {
+  if (!relativePath(path) || typeof source !== 'string' || Buffer.byteLength(source) > 1024 * 1024) {
+    throw Error('Invalid TypeScript source scope');
+  }
+  const extension = path.slice(path.lastIndexOf('.'));
+  if (!extensions.has(extension)) {
+    return typeResult(path, source, 'UNSUPPORTED', [{severity: 'info', message: 'Only .ts, .mts and .cts are accepted; JSX and .tsx are unsupported'}]);
+  }
+  const reads = [];
+  const host = {
+    getSourceFile: (fileName, languageVersion) => fileName === path
+      ? ts.createSourceFile(fileName, source, languageVersion, false, ts.ScriptKind.TS)
+      : undefined,
+    getDefaultLibFileName: () => 'lib.d.ts',
+    writeFile: () => { throw Error('TypeScript emit is disabled'); },
+    getCurrentDirectory: () => '/',
+    getCanonicalFileName: fileName => fileName,
+    useCaseSensitiveFileNames: () => true,
+    getNewLine: () => '\n',
+    fileExists: fileName => fileName === path,
+    readFile: fileName => { reads.push(fileName); return fileName === path ? source : undefined; },
+    directoryExists: () => false,
+    getDirectories: () => [],
+  };
+  const program = ts.createProgram([path], {
+    noEmit: true,
+    noResolve: true,
+    noLib: true,
+    strict: true,
+    types: [],
+    typeRoots: [],
+    target: ts.ScriptTarget.Latest,
+    module: ts.ModuleKind.ESNext,
+  }, host);
+  if (reads.some(fileName => fileName !== path)) throw Error('TypeScript type check read outside the submitted file');
+  const allDiagnostics = ts.getPreEmitDiagnostics(program).map(diagnostic => ({
+    severity: 'error',
+    code: diagnostic.code,
+    message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n').slice(0, 180),
+    start: diagnostic.start ?? 0,
+    length: diagnostic.length ?? 0,
+  }));
+  const libOmissions = allDiagnostics.filter(diagnostic => diagnostic.code === 2318);
+  const diagnostics = allDiagnostics.filter(diagnostic => diagnostic.code !== 2318).slice(0, 20);
+  return typeResult(path, source, diagnostics.length ? 'FAILED' : 'CHECKED', diagnostics, libOmissions.length);
+}
+
+function typeResult(path, source, typeStatus, diagnostics, omittedLibTypes = 0) {
+  return {
+    schemaVersion: 1,
+    status: typeStatus,
+    typeStatus,
+    parseStatus: typeStatus === 'UNSUPPORTED' ? 'UNSUPPORTED' : 'PARSED',
+    sourcePath: path,
+    sourceSha256: hash(source),
+    sourceBytes: Buffer.byteLength(source),
+    language: 'typescript',
+    languageVersion: `typescript@${PINNED_TYPESCRIPT_VERSION}`,
+    executed: false,
+    semanticAnalysis: 'NOT_IMPLEMENTED',
+    diagnostics,
+    compiler: {
+      name: 'typescript',
+      version: PINNED_TYPESCRIPT_VERSION,
+      implementationSha256: PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256,
+    },
+    coverage: {
+      grammar: GRAMMAR,
+      jsx: 'UNSUPPORTED',
+      typeChecking: 'SINGLE_FILE_NO_LIB',
+      moduleResolution: 'DISABLED',
+      omittedLibTypes,
+      semanticAnalysis: 'NOT_IMPLEMENTED',
+    },
+  };
+}
