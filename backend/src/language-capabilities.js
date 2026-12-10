@@ -52,7 +52,39 @@ const javascriptSyntaxRevision = 'a32f80038a541f2d4bbf58f75539922f3be060c3';
 const javascriptGrammarRevision = '73e28959617c3fbb7fdc92f81a20356d8145c2a5';
 const typescriptSyntaxRevision = '38dd39f17933abf738cb8f414da27295c4a6ee29';
 const typescriptTypecheckRevision = '3c134b88f7b73c27935a7bdf60536e30736eebd9';
+const typescriptBindingRevision = 'da005f0e28d484b8e8f54080cd61195dc5785f90';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
+
+const bindingProfiles = new Map([
+  ['typescript', {
+    qualification: 'FIXTURE_QUALIFIED',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SINGLE_FILE',
+    limitations: [
+      'Value bindings inside one TypeScript file only',
+      'Import specifiers are not resolved',
+      'Not control-flow, data-flow, or whole-program semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'Not a QEMU guest run',
+      'JSX and .tsx are unsupported',
+    ],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-intra-file-bindings',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        evidence: {
+          revision: typescriptBindingRevision,
+          runId: '48548907331',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-bindings.test.js'],
+        },
+      },
+    ],
+  }],
+]);
 
 const unsupportedParsing = {
   qualification: 'UNSUPPORTED',
@@ -257,6 +289,11 @@ export function catalogLanguageCapabilities() {
     for (const profile of profiles) assertClosed(profile, profile.id);
     assertClosed(parsing, `${language.id} parsing`);
     for (const profile of parsing.profiles) assertClosed(profile, profile.id);
+    const bindings = bindingProfiles.get(language.id);
+    if (bindings) {
+      assertClosed(bindings, `${language.id} bindings`);
+      for (const profile of bindings.profiles) assertClosed(profile, profile.id);
+    }
     const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
     return {
       ...language,
@@ -265,6 +302,7 @@ export function catalogLanguageCapabilities() {
         runStatus: 'NOT_EXECUTED',
         executionProfiles: structuredClone(profiles),
         parsing: structuredClone(parsing),
+        ...(bindings ? {intraFileBindings: structuredClone(bindings)} : {}),
       },
     };
   });

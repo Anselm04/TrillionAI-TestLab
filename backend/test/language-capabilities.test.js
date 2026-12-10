@@ -60,6 +60,14 @@ test('language execution coverage is separate from source identification and run
         '48536226365', '48536905488', '48541765034',
       ]);
       assert.ok(coverage.parsing.limitations.some(limit => /not name resolution, type checking/i.test(limit)));
+      assert.equal(coverage.intraFileBindings.qualification, 'FIXTURE_QUALIFIED');
+      assert.equal(coverage.intraFileBindings.runStatus, 'NOT_EXECUTED');
+      assert.equal(coverage.intraFileBindings.scope, 'SINGLE_FILE');
+      assert.equal(coverage.intraFileBindings.profiles[0].id, 'typescript-6.0.3-intra-file-bindings');
+      assert.equal(coverage.intraFileBindings.profiles[0].evidence.runId, '48548907331');
+      assert.equal(coverage.intraFileBindings.profiles[0].evidence.revision, 'da005f0e28d484b8e8f54080cd61195dc5785f90');
+      assert.ok(coverage.intraFileBindings.limitations.some(limit => /not resolved/i.test(limit)));
+      assert.ok(coverage.intraFileBindings.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',
@@ -126,6 +134,15 @@ test('qualified profile declarations have traceable fixtures and isolated respon
   for (const profile of typescript) {
     assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
     assert.ok(['48536226365', '48536905488', '48541765034'].includes(profile.evidence.runId));
+    for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+      await access(new URL(`../../${path}`, import.meta.url));
+    }
+  }
+  const bindings = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'typescript').coverage.intraFileBindings.profiles;
+  for (const profile of bindings) {
+    assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+    assert.equal(profile.evidence.runId, '48548907331');
     for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
       await access(new URL(`../../${path}`, import.meta.url));
     }
