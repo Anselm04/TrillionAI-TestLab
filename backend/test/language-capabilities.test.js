@@ -99,14 +99,18 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.submittedDependencies.profiles[1].evidence.runId, '48663071043');
       assert.equal(coverage.submittedDependencies.profiles[1].evidence.revision, '75d41f5cbcafac24db7930d799513cbea644dd53');
       assert.ok(coverage.submittedDependencies.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
-      assert.equal(coverage.literalConditions.qualification, 'PARTIAL');
+      assert.equal(coverage.literalConditions.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.literalConditions.runStatus, 'NOT_EXECUTED');
-      assert.deepEqual(coverage.literalConditions.profiles, []);
+      assert.equal(coverage.literalConditions.profiles[0].id, 'typescript-6.0.3-literal-boolean-conditions');
+      assert.equal(coverage.literalConditions.profiles[0].evidence.runId, '48664957541');
+      assert.equal(coverage.literalConditions.profiles[0].evidence.revision, 'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23');
       assert.ok(coverage.literalConditions.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
       assert.ok(coverage.literalConditions.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
-      assert.equal(coverage.submittedTypeCheck.qualification, 'PARTIAL');
+      assert.equal(coverage.submittedTypeCheck.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.submittedTypeCheck.runStatus, 'NOT_EXECUTED');
-      assert.deepEqual(coverage.submittedTypeCheck.profiles, []);
+      assert.equal(coverage.submittedTypeCheck.profiles[0].id, 'typescript-6.0.3-submitted-set-no-lib');
+      assert.equal(coverage.submittedTypeCheck.profiles[0].evidence.runId, '48664957541');
+      assert.equal(coverage.submittedTypeCheck.profiles[0].evidence.revision, 'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23');
       assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
     } else {
       assert.deepEqual(coverage, {
@@ -221,6 +225,18 @@ test('qualified profile declarations have traceable fixtures and isolated respon
     assert.ok(['48658398687', '48663071043'].includes(profile.evidence.runId));
     for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
       await access(new URL(`../../${path}`, import.meta.url));
+    }
+  }
+  for (const group of ['literalConditions', 'submittedTypeCheck']) {
+    const profiles = catalogLanguageCapabilities().languages
+      .find(language => language.id === 'typescript').coverage[group].profiles;
+    for (const profile of profiles) {
+      assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+      assert.equal(profile.evidence.runId, '48664957541');
+      assert.equal(profile.evidence.revision, 'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23');
+      for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+        await access(new URL(`../../${path}`, import.meta.url));
+      }
     }
   }
   const freshPython = catalogLanguageCapabilities().languages
