@@ -68,21 +68,17 @@ for (const definition of definitions) {
 for (const [key,value] of extensionIndex) extensionIndex.set(key,Object.freeze([...new Set(value)]));
 
 const shebangs = [
-  [/\bpython(?:[0-9.]*)?\b/i,'python'],
-  [/\bnode\b/i,'javascript'],
-  [/\bdeno\b/i,'typescript'],
-  [/\bbun\b/i,'javascript'],
-  [/\bbash\b/i,'shell'],
-  [/\bzsh\b/i,'shell'],
-  [/\b(?:sh|dash)\b/i,'shell'],
-  [/\bpwsh\b/i,'powershell'],
-  [/\bruby\b/i,'ruby'],
-  [/\bphp\b/i,'php'],
-  [/\blua\b/i,'lua'],
-  [/\bjulia\b/i,'julia'],
-  [/\bRscript\b/i,'r'],
-  [/\bswift\b/i,'swift'],
-  [/\bdart\b/i,'dart'],
+  [/^python(?:[0-9]+(?:\.[0-9]+)*)?$/,'python'],
+  [/^node$/,'javascript'],
+  [/^(?:bash|zsh|sh|dash)$/,'shell'],
+  [/^pwsh$/,'powershell'],
+  [/^ruby$/,'ruby'],
+  [/^php$/,'php'],
+  [/^lua$/,'lua'],
+  [/^julia$/,'julia'],
+  [/^Rscript$/,'r'],
+  [/^swift$/,'swift'],
+  [/^dart$/,'dart'],
 ];
 
 const validPath = path => typeof path === 'string' && path.length > 0 && path.length <= 4096 &&
@@ -90,9 +86,11 @@ const validPath = path => typeof path === 'string' && path.length > 0 && path.le
   path.split('/').every(part => part && part !== '.' && part !== '..');
 
 function bytesOf(value) {
-  if (typeof value === 'string') return Buffer.from(value,'utf8');
-  if (Buffer.isBuffer(value) || value instanceof Uint8Array) return Buffer.from(value);
-  throw new TypeError('Source bytes are required');
+  const string = typeof value === 'string';
+  if (!string && !(value instanceof Uint8Array)) throw new TypeError('Source bytes are required');
+  const length = string ? Buffer.byteLength(value,'utf8') : value.byteLength;
+  if (length > 64 * 1024 * 1024) throw new RangeError('Language identification input exceeds 64 MiB');
+  return string ? Buffer.from(value,'utf8') : Buffer.from(value);
 }
 
 function candidatesForPath(path) {
@@ -111,10 +109,17 @@ function candidatesForPath(path) {
 function shebangLanguage(text) {
   const firstLine = text.split(/\r?\n/,1)[0];
   if (!firstLine.startsWith('#!')) return null;
-  const interpreter = firstLine.slice(2).trim();
-  if (!interpreter || interpreter.length > 512) return null;
-  const normalized = interpreter.replace(/^.*\//,'').replace(/^env\s+(?:-S\s+)?/,'').split(/\s+/,1)[0];
-  for (const [pattern,id] of shebangs) if (pattern.test(normalized)) return id;
+  const invocation = firstLine.slice(2).trim();
+  if (!invocation || invocation.length > 512) return null;
+  const words = invocation.split(/\s+/);
+  const basename = word => word.slice(word.lastIndexOf('/') + 1);
+  let interpreter = basename(words[0]);
+  if (interpreter === 'env') {
+    const command = words[words[1] === '-S' ? 2 : 1];
+    if (!command) return null;
+    interpreter = basename(command);
+  }
+  for (const [pattern,id] of shebangs) if (pattern.test(interpreter)) return id;
   return null;
 }
 
@@ -141,7 +146,6 @@ function result(status,candidates,evidence,extra={}) {
 export function identifySourceLanguage({path,bytes,declaredLanguage}={}) {
   if (!validPath(path)) throw new TypeError('A canonical relative source path is required');
   const source = bytesOf(bytes);
-  if (source.length > 64 * 1024 * 1024) throw new RangeError('Language identification input exceeds 64 MiB');
   const sourceSha256 = createHash('sha256').update(source).digest('hex');
   const identify = (status,candidates,evidence,extra={}) => result(status,candidates,evidence,{
     sourcePath:path,sourceBytes:source.length,sourceSha256,...extra
@@ -163,7 +167,8 @@ export function identifySourceLanguage({path,bytes,declaredLanguage}={}) {
     return identify('IDENTIFIED',['webassembly'],binaryEvidence,{sourceKind:'BINARY'});
   }
   let text;
-  try { text = new TextDecoder('utf-8',{fatal:true}).decode(source.subarray(0,Math.min(source.length,8192))); }
+  const prefix = source.subarray(0,8192);
+  try { text = new TextDecoder('utf-8',{fatal:true}).decode(prefix,{stream:prefix.length < source.length}); }
   catch { return identify('UNIDENTIFIED',[],[{kind:'DECODING',value:'INVALID_UTF8_OR_BINARY'}],{sourceKind:'NON_TEXT'}); }
   const shebang = shebangLanguage(text);
   if (shebang) evidence.push({kind:'SHEBANG',value:shebang});

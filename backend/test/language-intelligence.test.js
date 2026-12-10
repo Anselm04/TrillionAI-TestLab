@@ -45,6 +45,23 @@ test('reports extension and interpreter conflicts instead of guessing',()=>{
   assert.deepEqual(new Set(result.candidates),new Set(['javascript','python']));
 });
 
+test('classifies the shebang interpreter rather than a path in its arguments',()=>{
+  const source = bytes => identifySourceLanguage({path:'scripts/check',bytes});
+  assert.equal(source('#!/usr/bin/env -S /usr/local/bin/python3 /opt/check.js\n').language,'python');
+  assert.equal(source('#!/usr/local/bin/python3 /opt/check.js\n').language,'python');
+  assert.equal(source('#!/usr/bin/env custom-python3\n').status,'UNIDENTIFIED');
+  assert.equal(source('#!/usr/bin/env deno run\n').status,'UNIDENTIFIED');
+  const js = identifySourceLanguage({path:'scripts/check.js',bytes:'#!/usr/bin/env deno run\n'});
+  assert.equal(js.language,'javascript');
+  assert.deepEqual(js.evidence.map(entry=>entry.kind),['FILE_EXTENSION']);
+});
+
+test('accepts a valid UTF-8 source when its bounded prefix ends within a character',()=>{
+  const bytes = Buffer.concat([Buffer.alloc(8191,0x20),Buffer.from('界\n')]);
+  assert.equal(identifySourceLanguage({path:'src/main.ts',bytes}).language,'typescript');
+  assert.equal(identifySourceLanguage({path:'src/main.ts',bytes:bytes.subarray(0,8192)}).status,'UNIDENTIFIED');
+});
+
 test('recognises WebAssembly from its binary magic',()=>{
   const result=identifySourceLanguage({path:'module.bin',bytes:Buffer.from([0,0x61,0x73,0x6d,1,0,0,0])});
   assert.equal(result.status,'IDENTIFIED');
