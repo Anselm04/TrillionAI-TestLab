@@ -17,6 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo systemd-analyze verify --man=no ops/systemd/testlab-node@.service
+      - run: sudo python3 ops/systemd/qualify-node-service.py
   isolated-node-execution:
     runs-on: ubuntu-latest
     timeout-minutes: 20
