@@ -64,6 +64,7 @@ const typescriptSubmittedAnalysisRevision = '18a2d4c35747a3b36687ed8bcb086dd78d6
 const typescriptArgumentRevision = 'e96030e2732695ce8324de353c42e51aa5eb9102';
 const typescriptReturnRevision = '46378c940f24210bf3042a252524b67ac32c0014';
 const typescriptNumericLiteralRevision = '61eaa9a5d1e8208b49782ddda6bacf4e13a0fe81';
+const typescriptFieldRevision = '46eb966df7ca5fdc14ed8db45523db0b0475e481';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const bindingProfiles = new Map([
@@ -810,11 +811,30 @@ const openInterproceduralProfiles = new Map([
     'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
     'Backend implementation only; not a QEMU guest run',
     'JSX and .tsx are unsupported',
-  ])],
+  ], 'typescript-6.0.3-submitted-interprocedural', 'backend/test/typescript-submitted-interprocedural.test.js')],
 ]);
 
-function partialCoverage(scope, limitations) {
-  return {qualification: 'PARTIAL', runStatus: 'NOT_EXECUTED', scope, limitations, profiles: []};
+function partialCoverage(scope, limitations, id, fixture) {
+  return {
+    qualification: 'FIXTURE_QUALIFIED',
+    runStatus: 'NOT_EXECUTED',
+    scope,
+    limitations: limitations.filter(item => item !== 'Not fixture-qualified'),
+    profiles: [{
+      id,
+      qualification: 'FIXTURE_QUALIFIED',
+      platform: 'ubuntu-24.04',
+      toolchains: ['Node.js 22', 'typescript@6.0.3'],
+      limitations: ['Not a QEMU guest run and not catalog semantic analysis'],
+      evidence: {
+        revision: typescriptFieldRevision,
+        runId: '48682088951',
+        workflow: '.github/workflows/ci.yml',
+        job: 'backend-tests',
+        fixtures: [fixture],
+      },
+    }],
+  };
 }
 
 const submittedObjectFieldProfiles = new Map([
@@ -826,7 +846,7 @@ const submittedObjectFieldProfiles = new Map([
     'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
     'Backend implementation only; not a QEMU guest run',
     'JSX and .tsx are unsupported',
-  ])],
+  ], 'typescript-6.0.3-submitted-object-fields', 'backend/test/typescript-submitted-object-fields.test.js')],
 ]);
 
 const submittedNestedCallProfiles = new Map([
@@ -838,7 +858,7 @@ const submittedNestedCallProfiles = new Map([
     'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
     'Backend implementation only; not a QEMU guest run',
     'JSX and .tsx are unsupported',
-  ])],
+  ], 'typescript-6.0.3-submitted-nested-calls', 'backend/test/typescript-submitted-nested-calls.test.js')],
 ]);
 
 const submittedMethodCallProfiles = new Map([
@@ -850,7 +870,7 @@ const submittedMethodCallProfiles = new Map([
     'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
     'Backend implementation only; not a QEMU guest run',
     'JSX and .tsx are unsupported',
-  ])],
+  ], 'typescript-6.0.3-submitted-method-calls', 'backend/test/typescript-submitted-method-calls.test.js')],
 ]);
 
 const submittedLocalReturnProfiles = new Map([
@@ -862,7 +882,7 @@ const submittedLocalReturnProfiles = new Map([
     'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
     'Backend implementation only; not a QEMU guest run',
     'JSX and .tsx are unsupported',
-  ])],
+  ], 'typescript-6.0.3-submitted-local-returns', 'backend/test/typescript-submitted-local-returns.test.js')],
 ]);
 
 const submittedReturnCallProfiles = new Map([
@@ -874,7 +894,7 @@ const submittedReturnCallProfiles = new Map([
     'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
     'Backend implementation only; not a QEMU guest run',
     'JSX and .tsx are unsupported',
-  ])],
+  ], 'typescript-6.0.3-submitted-return-calls', 'backend/test/typescript-submitted-return-calls.test.js')],
 ]);
 
 const numericLiteralIntegrationProfiles = new Map([
@@ -886,7 +906,7 @@ const numericLiteralIntegrationProfiles = new Map([
     'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
     'Backend implementation only; not a QEMU guest run',
     'JSX and .tsx are unsupported',
-  ])],
+  ], 'typescript-6.0.3-numeric-literal-integration', 'backend/test/typescript-numeric-literal-integration.test.js')],
 ]);
 
 const allowedQualification = new Set(['UNSUPPORTED', 'PARTIAL', 'FIXTURE_QUALIFIED']);
