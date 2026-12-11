@@ -63,6 +63,7 @@ const typescriptLiteralRevision = 'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23';
 const typescriptSubmittedAnalysisRevision = '18a2d4c35747a3b36687ed8bcb086dd78d6bcbe1';
 const typescriptArgumentRevision = 'e96030e2732695ce8324de353c42e51aa5eb9102';
 const typescriptReturnRevision = '46378c940f24210bf3042a252524b67ac32c0014';
+const typescriptNumericLiteralRevision = '61eaa9a5d1e8208b49782ddda6bacf4e13a0fe81';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
 
 const bindingProfiles = new Map([
@@ -329,7 +330,7 @@ const literalConditionProfiles = new Map([
 
 const numericLiteralConditionProfiles = new Map([
   ['typescript', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SINGLE_FILE',
     limitations: [
@@ -338,13 +339,30 @@ const numericLiteralConditionProfiles = new Map([
       'Boolean literals, identifiers, calls and strings stay undecided',
       'Does not change the pinned boolean-condition walk',
       'Does not change syntactic reachability, which stays NOT_DECIDED',
-      'Not fixture-qualified',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
-      'Backend implementation only; not a QEMU guest run',
+      'Backend job only; not a QEMU guest run',
       'JSX and .tsx are unsupported',
     ],
-    profiles: [],
+    profiles: [
+      {
+        id: 'typescript-6.0.3-numeric-literal-conditions',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Node.js 22', 'typescript@6.0.3'],
+        limitations: [
+          'Not a QEMU guest run and not catalog semantic analysis',
+          'Syntactic reachability stays NOT_DECIDED',
+        ],
+        evidence: {
+          revision: typescriptNumericLiteralRevision,
+          runId: '48677058038',
+          workflow: '.github/workflows/ci.yml',
+          job: 'backend-tests',
+          fixtures: ['backend/test/typescript-numeric-literal-conditions.test.js'],
+        },
+      },
+    ],
   }],
 ]);
 
