@@ -47,11 +47,16 @@ test('language execution coverage is separate from source identification and run
         'cpython-3.12.8-ast', 'cpython-3.12.8-qemu',
       ]);
       assert.ok(coverage.parsing.limitations.some(limit => /not name resolution/i.test(limit)));
-      assert.equal(coverage.boundedFlow.qualification, 'PARTIAL');
+      assert.equal(coverage.boundedFlow.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.boundedFlow.runStatus, 'NOT_EXECUTED');
       assert.equal(coverage.boundedFlow.scope, 'SINGLE_FILE');
-      assert.deepEqual(coverage.boundedFlow.profiles, []);
-      assert.ok(coverage.boundedFlow.limitations.some(limit => /Not fixture-qualified/i.test(limit)));
+      assert.equal(coverage.boundedFlow.profiles[0].id, 'cpython-3.12.8-bounded-flow');
+      assert.equal(coverage.boundedFlow.profiles[0].evidence.runId, '48713122832');
+      assert.equal(coverage.boundedFlow.profiles[0].evidence.revision, 'f161acdbda2106837c5be87aab848819711fc6b6');
+      assert.equal(coverage.boundedFlow.profiles[0].evidence.job, 'python-bounded-flow');
+      assert.deepEqual(coverage.boundedFlow.profiles[0].evidence.fixtures, [
+        'backend/test/python_bounded_flow_test.py',
+      ]);
       assert.ok(coverage.boundedFlow.limitations.some(limit => /not semantic analysis/i.test(limit)));
       assert.ok(coverage.boundedFlow.limitations.some(limit => /not whole-system assurance/i.test(limit)));
       assert.ok(coverage.boundedFlow.limitations.some(limit => /48524886699/i.test(limit)));
@@ -349,4 +354,13 @@ test('qualified profile declarations have traceable fixtures and isolated respon
   const freshPython = catalogLanguageCapabilities().languages
     .find(language => language.id === 'python').coverage.parsing.profiles;
   assert.ok(freshPython[0].evidence.fixtures.length);
+  const boundedFlow = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'python').coverage.boundedFlow.profiles;
+  assert.equal(boundedFlow.length, 1);
+  assert.equal(boundedFlow[0].qualification, 'FIXTURE_QUALIFIED');
+  assert.equal(boundedFlow[0].evidence.runId, '48713122832');
+  assert.equal(boundedFlow[0].evidence.revision, 'f161acdbda2106837c5be87aab848819711fc6b6');
+  for (const path of [boundedFlow[0].evidence.workflow, ...boundedFlow[0].evidence.fixtures]) {
+    await access(new URL(`../../${path}`, import.meta.url));
+  }
 });
