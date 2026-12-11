@@ -126,9 +126,12 @@ try {
   assert.deepEqual(python.coverage.executionProfiles,[]);
   assert.equal(python.coverage.parsing.qualification,'FIXTURE_QUALIFIED');
   assert.equal(python.coverage.runStatus,'NOT_EXECUTED');
-  assert.equal(python.coverage.boundedFlow.qualification,'PARTIAL');
+  assert.equal(python.coverage.boundedFlow.qualification,'FIXTURE_QUALIFIED');
   assert.equal(python.coverage.boundedFlow.runStatus,'NOT_EXECUTED');
-  assert.deepEqual(python.coverage.boundedFlow.profiles,[]);
+  assert.equal(python.coverage.boundedFlow.profiles[0].id,'cpython-3.12.8-bounded-flow');
+  assert.equal(python.coverage.boundedFlow.profiles[0].evidence.runId,'48713122832');
+  assert.equal(python.coverage.boundedFlow.profiles[0].evidence.revision,'f161acdbda2106837c5be87aab848819711fc6b6');
+  assert.equal(python.coverage.boundedFlow.profiles[0].evidence.job,'python-bounded-flow');
   assert.ok(python.coverage.boundedFlow.limitations.some(limit=>/not semantic analysis/i.test(limit)));
   assert.ok(languageCatalog.languages.every(language=>language.coverage.runStatus==='NOT_EXECUTED'));
   const templateUrl='http://127.0.0.1:'+port+'/qualification/templates/appforge';

@@ -911,7 +911,7 @@ const numericLiteralIntegrationProfiles = new Map([
 
 const pythonBoundedFlowProfiles = new Map([
   ['python', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SINGLE_FILE',
     limitations: [
@@ -920,12 +920,29 @@ const pythonBoundedFlowProfiles = new Map([
       'Recursion is detected and is not unfolded',
       'Imports, exceptions and concurrency are not followed',
       'Not a proof and not whole-system assurance',
-      'Not fixture-qualified',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'Not a QEMU guest and not the pinned parser run 48524886699',
     ],
-    profiles: [],
+    profiles: [{
+      id: 'cpython-3.12.8-bounded-flow',
+      qualification: 'FIXTURE_QUALIFIED',
+      platform: 'ubuntu-24.04',
+      toolchains: ['CPython 3.12.8'],
+      limitations: [
+        'Not a QEMU guest run and not catalog semantic analysis',
+        'Not the pinned parser run 48524886699',
+      ],
+      evidence: {
+        revision: 'f161acdbda2106837c5be87aab848819711fc6b6',
+        runId: '48713122832',
+        workflow: '.github/workflows/ci.yml',
+        job: 'python-bounded-flow',
+        fixtures: [
+          'backend/test/python_bounded_flow_test.py',
+        ],
+      },
+    }],
   }],
 ]);
 
