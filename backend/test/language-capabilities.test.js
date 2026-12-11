@@ -60,10 +60,12 @@ test('language execution coverage is separate from source identification and run
       assert.ok(coverage.boundedFlow.limitations.some(limit => /not semantic analysis/i.test(limit)));
       assert.ok(coverage.boundedFlow.limitations.some(limit => /not whole-system assurance/i.test(limit)));
       assert.ok(coverage.boundedFlow.limitations.some(limit => /48524886699/i.test(limit)));
-      assert.equal(coverage.exceptionFlow.qualification, 'PARTIAL');
+      assert.equal(coverage.exceptionFlow.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.exceptionFlow.runStatus, 'NOT_EXECUTED');
-      assert.deepEqual(coverage.exceptionFlow.profiles, []);
-      assert.ok(coverage.exceptionFlow.limitations.some(limit => /Not fixture-qualified/i.test(limit)));
+      assert.equal(coverage.exceptionFlow.profiles[0].id, 'cpython-3.12.8-exception-syntax');
+      assert.equal(coverage.exceptionFlow.profiles[0].evidence.runId, '48714954909');
+      assert.equal(coverage.exceptionFlow.profiles[0].evidence.revision, 'f47819cbe9eca1bc7820cb8b920b4c6764c0ce12');
+      assert.equal(coverage.exceptionFlow.profiles[0].evidence.job, 'python-exception-flow');
       assert.ok(coverage.exceptionFlow.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
       assert.ok(coverage.exceptionFlow.limitations.some(limit => /48713122832/i.test(limit)));
     } else if (id === 'typescript') {
@@ -367,6 +369,14 @@ test('qualified profile declarations have traceable fixtures and isolated respon
   assert.equal(boundedFlow[0].evidence.runId, '48713122832');
   assert.equal(boundedFlow[0].evidence.revision, 'f161acdbda2106837c5be87aab848819711fc6b6');
   for (const path of [boundedFlow[0].evidence.workflow, ...boundedFlow[0].evidence.fixtures]) {
+    await access(new URL(`../../${path}`, import.meta.url));
+  }
+  const exceptionFlow = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'python').coverage.exceptionFlow.profiles;
+  assert.equal(exceptionFlow.length, 1);
+  assert.equal(exceptionFlow[0].evidence.runId, '48714954909');
+  assert.equal(exceptionFlow[0].evidence.revision, 'f47819cbe9eca1bc7820cb8b920b4c6764c0ce12');
+  for (const path of [exceptionFlow[0].evidence.workflow, ...exceptionFlow[0].evidence.fixtures]) {
     await access(new URL(`../../${path}`, import.meta.url));
   }
 });
