@@ -97,7 +97,12 @@ test('local bearer is bounded and local mode cannot listen publicly',async()=>{
 test('durable ownership and hard admission limits remain isolated after restart',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'api-resource-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  const path=join(dir,'resources.sqlite');let store=new ApiResources(path);
+ assert.equal(store.owns('run','absent'),false);
+ assert.equal(store.owns('run','absent','tenant-a'),false);
+ assert.equal(store.owns('run',undefined,'tenant-a'),false);
  store.bind('run','run-a','tenant-a');
+ assert.equal(store.owns('run','run-a',null),false);
+ assert.equal(store.owns('unsupported','run-a','tenant-a'),false);
  assert.equal(store.owns('run','run-a','tenant-b'),false);
  assert.throws(()=>store.bind('run','run-a','tenant-b'));
  store.admit('tenant-a',{now:1000,limit:1});
