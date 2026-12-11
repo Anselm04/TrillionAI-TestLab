@@ -5,6 +5,7 @@ import {isAbsolute,join,normalize} from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {makeObservation,sealReport} from './evidence.js';
 import {persistReport} from './core.js';
+import {createPythonToolchainTrust} from './python-toolchain-trust.js';
 import {runGuestProcess} from './guest-sandbox.js';
 
 const sha=/^[a-f0-9]{64}$/;
@@ -207,10 +208,16 @@ export async function executeVmPythonAst({
 }
 
 export function createPythonVmExecutor(options={}){
- const {toolchainManifest,workerPath=WORKER_GUEST_PATH}=options;
+ const {toolchainManifest,toolchainTrust,toolchainApproval,workerPath=WORKER_GUEST_PATH}=options;
  if(workerPath!==WORKER_GUEST_PATH)throw Error('Python worker path is pinned by the guest image');
  const pinnedToolchain=toolchainManifest?Object.freeze({...toolchainManifest}):null;
+ const authorize=toolchainTrust===undefined?null:createPythonToolchainTrust(toolchainTrust);
+ const approval=toolchainApproval===undefined?null:structuredClone(toolchainApproval);
+ if((authorize!==null||approval!==null)&&authorize?.(pinnedToolchain,approval)!==true)
+  throw Error('Python VM toolchain approval required');
  return async function execute(optionsFromAdapter={}){
+  if(authorize&&authorize(pinnedToolchain,approval)!==true)
+   return {exitCode:null,error:'PYTHON_TOOLCHAIN_APPROVAL_INVALID',stdout:'',stderr:'',cleanupVerified:false};
   if(optionsFromAdapter.command!==PYTHON_COMMAND||
      JSON.stringify(optionsFromAdapter.args)!==JSON.stringify(['-I','-S','-B',WORKER_GUEST_PATH])||
      !Buffer.isBuffer(optionsFromAdapter.input)||optionsFromAdapter.network!=='none'||

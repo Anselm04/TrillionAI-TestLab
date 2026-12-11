@@ -44,7 +44,7 @@ execution report records the process outcome and parser outcome separately.
 ## Qualification still required
 
 1. Complete the new QEMU Python guest build and end-to-end CI qualification on the pinned Ubuntu 24.04 runner.
-2. Sign and enroll the toolchain manifest; the build-produced digest manifest is not yet a production trust root.
+2. Enroll the production signing authority and approve the intended guest manifest.
 3. Wire a real independent parser-evidence reviewer; the end-to-end CI test uses a deterministic test reviewer.
 4. Add adversarial parser fixtures, resource-exhaustion tests and cross-version rejection tests.
 5. Qualify Unicode, decorators, async code, type parameters, comprehensions, imports, generated code and malformed/deeply nested input.
@@ -55,3 +55,7 @@ The Python unit tests and VM integration test are qualification evidence, not a 
 ## Submitted module paths
 
 `resolveSubmittedPythonImports` consumes the Python AST adapter results for one revision and a caller-selected source root. It matches absolute and relative module declarations against submitted Python files and regular packages, including each package initializer. Ambiguity, incomplete parser evidence, namespace packages and modules absent from the submitted set leave unresolved edges. Its observations cover module paths. Imported members, runtime import hooks and the installed environment remain unevaluated.
+
+## Signed toolchain enrollment
+
+Set `toolchainTrust` and `toolchainApproval` on the VM executor for enrolled use. An approval from `signPythonToolchainApproval` binds the approved guest image, kernel, initrd, parser, grammar and runtime hashes. The executor checks the enrolled operator public key and rejects changed, expired or revoked approvals. Deploy changes to the protected revoked-ID list before accepting further work. The pinned VM fixture exercises the signature check using a disposable test authority. Physical key custody and independent production enrollment remain distinct gates.
