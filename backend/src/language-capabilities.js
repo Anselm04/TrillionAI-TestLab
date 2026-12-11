@@ -946,6 +946,25 @@ const pythonBoundedFlowProfiles = new Map([
   }],
 ]);
 
+const pythonExceptionFlowProfiles = new Map([
+  ['python', {
+    qualification: 'PARTIAL',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SINGLE_FILE',
+    limitations: [
+      'CPython 3.12.8 syntactic try, except, else, finally and raise names',
+      'A shared name is not a decision that the handler runs',
+      'Reachability stays NOT_DECIDED',
+      'Not a proof and not whole-system assurance',
+      'Not fixture-qualified',
+      'Not semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'Not a QEMU guest and not the bounded-flow run 48713122832',
+    ],
+    profiles: [],
+  }],
+]);
+
 const allowedQualification = new Set(['UNSUPPORTED', 'PARTIAL', 'FIXTURE_QUALIFIED']);
 
 function assertClosed(value, label) {
@@ -1075,6 +1094,11 @@ export function catalogLanguageCapabilities() {
       assertClosed(boundedFlow, `${language.id} bounded flow`);
       for (const profile of boundedFlow.profiles) assertClosed(profile, profile.id);
     }
+    const exceptionFlow = pythonExceptionFlowProfiles.get(language.id);
+    if (exceptionFlow) {
+      assertClosed(exceptionFlow, `${language.id} exception flow`);
+      for (const profile of exceptionFlow.profiles) assertClosed(profile, profile.id);
+    }
     const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
     return {
       ...language,
@@ -1105,6 +1129,7 @@ export function catalogLanguageCapabilities() {
         ...(numericLiteralIntegration ? {numericLiteralIntegration: structuredClone(numericLiteralIntegration)} : {}),
         ...(submittedInterprocedural ? {submittedInterprocedural: structuredClone(submittedInterprocedural)} : {}),
         ...(boundedFlow ? {boundedFlow: structuredClone(boundedFlow)} : {}),
+        ...(exceptionFlow ? {exceptionFlow: structuredClone(exceptionFlow)} : {}),
       },
     };
   });

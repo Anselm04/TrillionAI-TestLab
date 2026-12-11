@@ -53,6 +53,15 @@ jobs:
         with:
           python-version: '3.12.8'
       - run: python backend/test/python_bounded_flow_test.py
+  python-exception-flow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.8'
+      - run: python backend/test/python_exception_flow_test.py
   docker-end-to-end:
     runs-on: ubuntu-latest
     timeout-minutes: 10
