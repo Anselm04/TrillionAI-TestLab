@@ -17,6 +17,7 @@ ExecStart=/usr/bin/env node /opt/testlab/backend/src/node-%i-main.js
 StateDirectory=testlab-node-%i
 StateDirectoryMode=0700
 ProtectSystem=strict
+ReadOnlyPaths=/run
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
