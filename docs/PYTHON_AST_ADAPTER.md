@@ -51,3 +51,7 @@ execution report records the process outcome and parser outcome separately.
 6. Extend semantic analysis only when separate tests justify the claim; unresolved evidence must remain visible.
 
 The Python unit tests and VM integration test are qualification evidence, not a production certificate. Until the signed toolchain, independent reviewer and all required language adapters are accepted, the adapter must remain unavailable to public production workloads.
+
+## Submitted module paths
+
+`resolveSubmittedPythonImports` consumes the Python AST adapter results for one revision and a caller-selected source root. It matches absolute and relative module declarations against submitted Python files and regular packages, including each package initializer. Ambiguity, incomplete parser evidence, namespace packages and modules absent from the submitted set leave unresolved edges. Its observations cover module paths. Imported members, runtime import hooks and the installed environment remain unevaluated.

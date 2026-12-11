@@ -1,0 +1,101 @@
+const identifier = /^[_\p{XID_Start}][\p{XID_Continue}]*$/u;
+const sha = /^[a-f0-9]{64}$/;
+const relativePath = path => typeof path === 'string' && path.length > 0 && path.length <= 4096 &&
+  !path.includes('\\') && !/[\x00-\x1f\x7f]/.test(path) &&
+  path.split('/').every(part => part && part !== '.' && part !== '..');
+const statuses = new Set(['PARSED', 'PARTIAL', 'FAILED', 'UNSUPPORTED']);
+
+function modulePath(parts) {
+  if (parts.at(-1) === '__init__.py') return {parts: parts.slice(0, -1), packageFile: true};
+  if (parts.at(-1).endsWith('.py')) {
+    return {parts: [...parts.slice(0, -1), parts.at(-1).slice(0, -3)], packageFile: false};
+  }
+  return {parts: [], packageFile: false};
+}
+
+// Resolves module declarations from the pinned AST adapter against one
+// explicitly rooted regular-package layout. This never imports customer code.
+export function resolveSubmittedPythonImports({files, revisionSha256, sourceRoot = ''} = {}) {
+  if (!Array.isArray(files) || files.length < 1 || files.length > 128 ||
+      typeof revisionSha256 !== 'string' || !sha.test(revisionSha256) ||
+      (sourceRoot !== '' && !relativePath(sourceRoot))) throw Error('Invalid submitted Python set');
+  const prefix = sourceRoot ? sourceRoot + '/' : '';
+  const paths = new Set();
+  const modules = new Map();
+  const layouts = new Map();
+  let dependencyCount = 0;
+  for (const file of files) {
+    const path = file?.sourceFile?.path;
+    if (!relativePath(path) || !path.startsWith(prefix) || path === sourceRoot || paths.has(path) ||
+        file.sourceFile.language !== 'python' || !statuses.has(file.parseStatus) || !Array.isArray(file.dependencies)) {
+      throw Error('Invalid submitted Python parser result');
+    }
+    const complete = file.parseStatus === 'PARSED';
+    if (complete && (file.coverage?.truncated !== false || file.parserEvidence?.revisionSha256 !== revisionSha256 ||
+        file.parserEvidence.sourcePath !== path || !sha.test(file.sourceFile.sourceSha256) ||
+        file.parserEvidence.sourceSha256 !== file.sourceFile.sourceSha256)) {
+      throw Error('Submitted Python parser evidence does not match the revision');
+    }
+    paths.add(path);
+    dependencyCount += file.dependencies.length;
+    if (dependencyCount > 4096) throw Error('Submitted Python import budget exceeded');
+    const layout = modulePath(path.slice(prefix.length).split('/'));
+    if (!layout.parts.length || layout.parts.length > 32 || !layout.parts.every(part => identifier.test(part))) continue;
+    layouts.set(path, layout);
+    const name = layout.parts.join('.');
+    const entries = modules.get(name) ?? [];
+    entries.push({path, packageFile: layout.packageFile, complete});
+    modules.set(name, entries);
+  }
+
+  function lookup(parts) {
+    for (let index = 1; index <= parts.length; index++) {
+      const entries = modules.get(parts.slice(0, index).join('.')) ?? [];
+      if (entries.length > 1) return {reason: 'AMBIGUOUS_SUBMITTED_MODULE'};
+      const entry = entries[0];
+      if (!entry) return {reason: 'NO_SUBMITTED_REGULAR_MODULE'};
+      if (!entry.complete) return {reason: 'INCOMPLETE_PARSER_EVIDENCE'};
+      if (index === parts.length) return {path: entry.path, module: parts.join('.')};
+      if (!entry.packageFile) return {reason: 'PARENT_IS_NOT_A_REGULAR_PACKAGE'};
+    }
+    return {reason: 'NO_SUBMITTED_REGULAR_MODULE'};
+  }
+
+  function resolve(path, requested) {
+    const relative = requested.match(/^\.+/)?.[0].length ?? 0;
+    const suffix = requested.slice(relative);
+    const parts = suffix ? suffix.split('.') : [];
+    if (parts.length > 32 || parts.some(part => !identifier.test(part))) return {reason: 'UNSUPPORTED_IMPORT_NAME'};
+    if (!relative) return lookup(parts);
+    const layout = layouts.get(path);
+    if (!layout) return {reason: 'IMPORTER_PACKAGE_UNKNOWN'};
+    const parent = layout.packageFile ? layout.parts : layout.parts.slice(0, -1);
+    if (relative > parent.length) return {reason: 'RELATIVE_IMPORT_OUTSIDE_PACKAGE'};
+    const context = lookup(parent);
+    if (!context.path) return {reason: context.reason};
+    const resolved = [...parent.slice(0, parent.length - relative + 1), ...parts];
+    return resolved.length <= 32 ? lookup(resolved) : {reason: 'UNSUPPORTED_IMPORT_NAME'};
+  }
+
+  return {
+    schemaVersion: 1, revisionSha256, sourceRoot, scope: 'SUBMITTED_REGULAR_PACKAGES',
+    executed: false, runtimeResolution: 'NOT_EVALUATED', importedMembers: 'NOT_EVALUATED',
+    files: files.map(file => {
+      const path = file.sourceFile.path;
+      return {
+        path, parseStatus: file.parseStatus,
+        imports: file.dependencies.map(dependency => {
+          const requested = dependency?.requested;
+          if (dependency?.kind !== 'PYTHON_IMPORT' || dependency.fromPath !== path ||
+              typeof requested !== 'string' || requested.length < 1 || requested.length > 4096 ||
+              typeof dependency.dependencyId !== 'string' || dependency.dependencyId.length > 128) {
+            throw Error('Invalid submitted Python import declaration');
+          }
+          const result = file.parseStatus === 'PARSED' ? resolve(path, requested) : {reason: 'INCOMPLETE_PARSER_EVIDENCE'};
+          return {dependencyId: dependency.dependencyId, requested, status: result.path ? 'MATCHED_SUBMITTED_PATH' : 'UNRESOLVED',
+            toPath: result.path ?? null, module: result.module ?? null, unresolvedReason: result.reason ?? null};
+        })
+      };
+    })
+  };
+}

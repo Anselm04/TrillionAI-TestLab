@@ -4,6 +4,7 @@ import {mkdtemp,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {readStoredReport} from '../src/core.js';
+import {resolveSubmittedPythonImports} from '../src/python-submitted-imports.js';
 import {createPythonAstAdapter} from '../src/python-ast-adapter.js';
 import {createPythonVmExecutor} from '../src/vm-python-ast-runner.js';
 import {HcieSourceStore} from '../src/hcie-source-store.js';
@@ -21,7 +22,7 @@ const workspaceRoot=join(root,'workspace');
 const reportRoot=join(root,'reports');
 const storeRoot=join(root,'source-store');
 await Promise.all([mkdir(workspaceRoot,{mode:0o700}),mkdir(reportRoot,{mode:0o700}),mkdir(storeRoot,{mode:0o700})]);
-const sourceBytes=Buffer.from('import math\nVALUE = 3\ndef add(a: int, b: int) -> int:\n    return a + b\n');
+const sourceBytes=Buffer.from('import math\nimport helpers\nVALUE = 3\ndef add(a: int, b: int) -> int:\n    return a + b\n');
 const logicalPath='src/π example.py';
 const revisionSha256=hash('immutable-python-project-revision');
 const execute=createPythonVmExecutor({
@@ -46,6 +47,12 @@ try{
  assert.ok(result.references.length>0);
  assert.ok(result.references.every(reference=>reference.resolution==='UNRESOLVED'));
  assert.ok(result.dependencies.some(edge=>edge.requested==='math'&&edge.status==='UNRESOLVED'));
+
+ const helper = await parse({path:'src/helpers.py',sourceBytes:Buffer.from('answer = 42\n'),revisionSha256});
+ assert.ok(helper.executionReportId?.length>0,'submitted helper was not parsed in the VM');
+ const submitted = resolveSubmittedPythonImports({files:[result,helper],revisionSha256,sourceRoot:'src'});
+ assert.equal(submitted.files[0].imports.find(edge=>edge.requested==='helpers')?.toPath,'src/helpers.py');
+ assert.equal(submitted.files[0].imports.find(edge=>edge.requested==='math')?.status,'UNRESOLVED');
 
  const inventoryEntry={path:logicalPath,sha256:result.sourceSha256,bytes:sourceBytes.length,status:'INDEXED',reason:null};
  const inventoryDigest=hash(Buffer.from(revisionSha256+'\n'+JSON.stringify(inventoryEntry)+'\n'));
