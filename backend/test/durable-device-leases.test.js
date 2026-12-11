@@ -29,6 +29,9 @@ test('two connections cannot acquire the same device and state persists',async t
  assert.ok(next.fence>lease.fence);
  assert.equal(a.release({...lease,cleanupVerified:true}),false);
  assert.equal(a.heartbeat(lease),false);
+ assert.equal(a.heartbeat({...next,fence:lease.fence}),false);
+ assert.equal(a.release({...next,token:lease.token,cleanupVerified:true}),false);
+ assert.equal(b.status('device-1'),'LEASED');
 });
 test('expired lease cannot be renewed or reassigned',async t=>{
  const f=await fixture(t),a=f.open(),b=f.open();

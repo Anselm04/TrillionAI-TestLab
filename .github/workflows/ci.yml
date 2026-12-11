@@ -36,7 +36,7 @@ jobs:
           PY
           )"
           printf 'Z3 %s %s\n' "$TESTLAB_Z3_VERSION" "$TESTLAB_Z3_SHA256"
-          node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js
+          node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js backend/test/formal-device-leases.test.js
   tlc-formal-verifier:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -59,7 +59,7 @@ jobs:
           export TESTLAB_TLC_JAVA="$(realpath "$(command -v java)")"
           export TESTLAB_TLC_LIBRARY="$RUNNER_TEMP/tla2tools.jar"
           "$TESTLAB_TLC_JAVA" -version
-          node --test backend/test/tlc-formal-verification.test.js
+          node --test backend/test/tlc-formal-verification.test.js backend/test/formal-device-leases.test.js
   python-ast-parser:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
