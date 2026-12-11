@@ -64,7 +64,7 @@ try{
  });
  assert.equal(bundle.sourceFiles[0].toolchain.runtimeSha256,toolchainManifest.runtimeSha256);
  assert.equal(bundle.coverage.unresolvedReferences,result.references.length);
- assert.equal(bundle.dependencies[0].requested,'math');
+ assert.deepEqual(new Set(bundle.dependencies.map(edge=>edge.requested)),new Set(['math','helpers']));
 
  const sourcePath=join(root,'example.py');
  await writeFile(sourcePath,sourceBytes,{mode:0o400});
