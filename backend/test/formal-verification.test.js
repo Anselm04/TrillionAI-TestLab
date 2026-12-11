@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {createFormalVerifier} from '../src/formal-verification.js';
 import {buildBoundedQuery, checkReachability, normalizeFormalModel} from '../src/formal-model.js';
@@ -50,6 +52,38 @@ test('operator model data cannot supply solver commands, namespaces or unbounded
   })), /expression budget/);
 });
 
+
+function deletionBindingModel({allowReplacement = false} = {}) {
+  const revision = createHash('sha256');
+  for (const file of ['api-resources.js', 'account-deletion-requests.js']) {
+    const source = readFileSync(new URL('../src/' + file, import.meta.url));
+    revision.update(JSON.stringify([file, source.length])).update(source);
+  }
+  return {
+    version: 1, id: 'account-deletion-binding-fence', revisionSha256: revision.digest('hex'),
+    requirements: ['FV-03', 'STALE-DELETION-REQUEST-REJECTED'], steps: 5,
+    variables: ['open', 'scanned', 'cancelled', 'replacement', 'staleBound'],
+    initial: ['and', 'open', ['and', ['not', 'scanned'],
+      ['and', ['not', 'cancelled'], ['and', ['not', 'replacement'], ['not', 'staleBound']]]]],
+    actions: [
+      {id: 'capture', when: 'open', set: {scanned: true}},
+      {id: 'cancel', when: 'open', set: {open: false, cancelled: true}},
+      {id: 'replace', when: 'cancelled', set: {replacement: true}},
+      {id: 'commit', when: ['and', 'scanned', allowReplacement ? ['or', 'open', 'replacement'] : 'open'],
+        set: {staleBound: ['or', 'staleBound', 'cancelled']}}
+    ],
+    invariant: ['not', 'staleBound']
+  };
+}
+
+test('the deletion binding model rejects a captured request after withdrawal and replacement', () => {
+  const valid = checkReachability(normalizeFormalModel(deletionBindingModel()));
+  assert.equal(valid.status, 'FIXED_POINT');
+  const faulty = checkReachability(normalizeFormalModel(deletionBindingModel({allowReplacement: true})));
+  assert.equal(faulty.status, 'COUNTEREXAMPLE');
+  assert.deepEqual(faulty.trace.map(step => step.action), [null, 'capture', 'cancel', 'replace', 'commit']);
+});
+
 const library = process.env.TESTLAB_Z3_LIBRARY;
 test('pinned Z3 and independent finite-state replay agree on proof, bounds and counterexample', {skip: !library}, async () => {
   const configuration = {
@@ -69,4 +103,15 @@ test('pinned Z3 and independent finite-state replay agree on proof, bounds and c
   const wrong = createFormalVerifier({...configuration, librarySha256: '0'.repeat(64)});
   assert.equal((await wrong.evaluate(accountingModel())).status, 'INCONCLUSIVE');
   assert.equal((await verifier.evaluate(accountingModel(), {signal: AbortSignal.abort()})).status, 'NOT_EVALUATED');
+});
+
+test('pinned Z3 reproduces the deletion request fence and its negative control', {skip: !library}, async () => {
+  const verifier = createFormalVerifier({
+    library, librarySha256: process.env.TESTLAB_Z3_SHA256, version: process.env.TESTLAB_Z3_VERSION
+  });
+  const fixed = await verifier.evaluate(deletionBindingModel());
+  assert.equal(fixed.status, 'PROVEN_WITHIN_STATED_ASSUMPTIONS', JSON.stringify(fixed));
+  const faulty = await verifier.evaluate(deletionBindingModel({allowReplacement: true}));
+  assert.equal(faulty.status, 'DISPROVEN_WITH_COUNTEREXAMPLE', JSON.stringify(faulty));
+  assert.equal(faulty.counterexample.at(-1).state.staleBound, true);
 });

@@ -5,6 +5,8 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 import {ApiResources} from '../src/api-resources.js';
 
+import {bindAccountDeletionInventory} from '../src/deletion-inventory-binding.js';
+
 const caller = {tenantId: 'fixture-tenant', userId: 'fixture-subject', permissions: ['account:erasure'], aal2: true};
 
 test('account deletion requests are specific to the verified subject and support idempotent withdrawal across restart', async t => {
@@ -33,6 +35,13 @@ test('account deletion requests are specific to the verified subject and support
     const fresh = resources.requestAccountDeletion(caller, 'explicit-new-request');
     assert.notEqual(fresh.id, request.id);
     assert.equal(resources.getAccountDeletion(caller).id, fresh.id);
+    await assert.rejects(
+      bindAccountDeletionInventory({resources, principal: caller, expectedRequestId: request.id}),
+      /specified deletion request is no longer pending/
+    );
+    assert.throws(() => resources.recordDeletionInventoryBinding(caller, {
+      requestId: request.id, inventorySha256: 'a'.repeat(64), summary: {}
+    }), /Open deletion request required/);
   } finally {
     resources.close();
   }
