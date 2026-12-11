@@ -111,3 +111,22 @@ jobs:
           channel: stable
       - run: cd frontend && flutter pub get && flutter analyze --no-fatal-infos && flutter test
 
+
+  go-syntax-parser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Qualify syntax, evidence binding and physical source positions
+        env:
+          GO111MODULE: 'off'
+          GOENV: 'off'
+          GOTOOLCHAIN: local
+        run: |
+          cd backend/tools/go-syntax
+          go test -v .
+          go build -o "$RUNNER_TEMP/testlab-go-syntax" .
