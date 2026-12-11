@@ -16,6 +16,14 @@ node scripts/testlab-formal.mjs verify /absolute/private/config.json /absolute/p
 
 The evaluate command returns 0 for a proof, 1 for a replayable counterexample, 2 when there is no verdict, and 3 when the configured bound passed. A separate operator can reproduce the exact report through the verify command. Proof and test reports retain their original outcome labels.
 
+## Run the registered TLC adapter
+
+The existing evaluate, verify and signed-evidence commands accept a solver object with `kind: "tlc"`, `version: "1.7.4"`, a canonical `library` path to the upstream `tla2tools.jar`, the pinned `librarySha256` and a canonical absolute `java` executable path. The signed evidence scope uses the same digest in `solverSha256`. Existing Z3 configurations retain their default selection, and `kind: "z3"` selects Z3 explicitly.
+
+Use the [TLA+ Tools v1.7.4 release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4). Its JAR has SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. The archive contains an MIT license for TLA+ Tools and an Eclipse Public License 2.0 dependency notice. TestLab consumes the upstream archive as an operator-provisioned tool and does not redistribute it.
+
+This adapter compiles the existing registered Boolean model into a bounded TLA+ safety query. A single TLC worker checks the generated module. TestLab separately enumerates the reachable model states, and issues a definitive result only when both methods agree. The counterexample comes from independent enumeration. TLC uses an ephemeral JVM RMI socket internally. Qualify the intended host's network isolation before workload use.
+
 ## Retain independently signed evidence
 
 Prepare a protected configuration for each role. Each configuration includes the exact `model` and a shared `scope` with `runId`, `tenantId` and `solverSha256`. Assign the run ID before dispatch and use the same ID after interruption. The worker and reviewer each require a private key, private SQLite database, workspace root and pinned solver configuration. The reviewer also requires the worker's public key. The verifying operator requires both public keys and the expected scope and model.
