@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,generateKeyPairSync} from 'node:crypto';
 import {mkdtemp,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {readStoredReport} from '../src/core.js';
 import {resolveSubmittedPythonImports} from '../src/python-submitted-imports.js';
 import {createPythonAstAdapter} from '../src/python-ast-adapter.js';
+import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
 import {createPythonVmExecutor} from '../src/vm-python-ast-runner.js';
 import {HcieSourceStore} from '../src/hcie-source-store.js';
 import {HcieChunkStore} from '../src/hcie-chunk-store.js';
@@ -25,7 +26,14 @@ await Promise.all([mkdir(workspaceRoot,{mode:0o700}),mkdir(reportRoot,{mode:0o70
 const sourceBytes=Buffer.from('import math\nimport helpers\nVALUE = 3\ndef add(a: int, b: int) -> int:\n    return a + b\n');
 const logicalPath='src/π example.py';
 const revisionSha256=hash('immutable-python-project-revision');
+const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+const now=Date.now();
+const toolchainApproval=signPythonToolchainApproval({
+ manifest:toolchainManifest,privateKey,approvalId:'python-vm-ci-fixture',
+ notBefore:now-1000,notAfter:now+600000
+});
 const execute=createPythonVmExecutor({
+ toolchainApproval,toolchainTrust:{publicKey},
  kernel,initrd,toolchainManifest,workspaceRoot,reportRoot,
  project:'testlab-python-ast-e2e',acceleration:'tcg',timeoutMs:120000
 });
