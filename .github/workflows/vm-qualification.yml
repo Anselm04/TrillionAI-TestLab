@@ -1,16 +1,22 @@
 name: testlab-vm-qualification
 on:
   pull_request:
-    paths: ['vm/**', 'scripts/build-node-guest.sh', 'scripts/build-python-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
+    paths: ['vm/**', 'ops/systemd/**', 'scripts/build-node-guest.sh', 'scripts/build-python-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
   push:
     branches: [main]
-    paths: ['vm/**', 'scripts/build-node-guest.sh', 'scripts/build-python-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
+    paths: ['vm/**', 'ops/systemd/**', 'scripts/build-node-guest.sh', 'scripts/build-python-guest.sh', 'scripts/guest-devices-cpio.mjs', 'backend/**', '.github/workflows/vm-qualification.yml']
 permissions:
   contents: read
 concurrency:
   group: testlab-vm-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  node-service-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo systemd-analyze verify --man=no ops/systemd/testlab-node@.service
   isolated-node-execution:
     runs-on: ubuntu-latest
     timeout-minutes: 20

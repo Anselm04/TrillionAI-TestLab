@@ -1,0 +1,42 @@
+[Unit]
+Description=TestLab isolated Node %i service
+After=network.target
+ConditionPathExists=/etc/testlab/node-%i.json
+
+[Service]
+Type=exec
+User=testlab-%i
+Group=testlab-%i
+UMask=0077
+WorkingDirectory=-/opt/testlab/backend
+Environment=TESTLAB_NODE_WORKER_CONFIG=/etc/testlab/node-%i.json
+Environment=TESTLAB_NODE_REVIEW_CONFIG=/etc/testlab/node-%i.json
+Environment=PATH=/usr/bin:/bin
+ExecStart=/usr/bin/env node /opt/testlab/backend/src/node-%i-main.js
+
+StateDirectory=testlab-node-%i
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+SystemCallArchitectures=native
+KillMode=control-group
+TasksMax=128
+MemoryMax=6G
+
+[Install]
+WantedBy=multi-user.target
