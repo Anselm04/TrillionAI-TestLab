@@ -1,6 +1,6 @@
 import {readProtectedConfig, requireProtectedDatabase} from '../backend/src/protected-config.js';
 import {loadServiceKey} from '../backend/src/service-keys.js';
-import {createFormalVerifier} from '../backend/src/formal-verification.js';
+import {createRegisteredFormalVerifier} from '../backend/src/registered-formal-verifier.js';
 import {createFormalEvidenceWorker, createFormalEvidenceReviewer, verifyFormalEvidence} from '../backend/src/formal-evidence.js';
 
 let service;
@@ -26,7 +26,7 @@ try {
     await requireProtectedDatabase(config.privateKey, workspaceRoot);
     process.umask(0o077);
     const options = {
-      database, verifier: createFormalVerifier(config.solver),
+      database, verifier: createRegisteredFormalVerifier(config.solver),
       privateKey: await loadServiceKey(config.privateKey, {privateKey: true, expectedKeyId: config.privateKeyId})
     };
     if (action === 'produce') {

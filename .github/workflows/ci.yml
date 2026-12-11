@@ -35,6 +35,29 @@ jobs:
           )"
           printf 'Z3 %s %s\n' "$TESTLAB_Z3_VERSION" "$TESTLAB_Z3_SHA256"
           node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js
+  tlc-formal-verifier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Fetch and verify pinned upstream TLC
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 60 \
+            --output "$RUNNER_TEMP/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          printf '%s  %s\n' '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88' "$RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
+      - name: Verify Boolean models and signed review with actual TLC
+        run: |
+          export TESTLAB_TLC_JAVA="$(realpath "$(command -v java)")"
+          export TESTLAB_TLC_LIBRARY="$RUNNER_TEMP/tla2tools.jar"
+          "$TESTLAB_TLC_JAVA" -version
+          node --test backend/test/tlc-formal-verification.test.js
   python-ast-parser:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

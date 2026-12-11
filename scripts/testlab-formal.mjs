@@ -1,5 +1,5 @@
 import {readProtectedConfig} from '../backend/src/protected-config.js';
-import {createFormalVerifier} from '../backend/src/formal-verification.js';
+import {createRegisteredFormalVerifier} from '../backend/src/registered-formal-verifier.js';
 
 try {
   const [action, configPath, evidencePath, ...extra] = process.argv.slice(2);
@@ -8,7 +8,7 @@ try {
     throw Error('Usage: node scripts/testlab-formal.mjs evaluate CONFIG or verify CONFIG EVIDENCE');
   }
   const {solver, model} = await readProtectedConfig(configPath);
-  const verifier = createFormalVerifier(solver);
+  const verifier = createRegisteredFormalVerifier(solver);
   if (action === 'evaluate') {
     const result = await verifier.evaluate(model);
     console.log(JSON.stringify(result, null, 2));
