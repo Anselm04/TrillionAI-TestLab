@@ -20,10 +20,23 @@ export class EvidenceLedger{
   this.#db=new DatabaseSync(path);
   this.#db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS evidence_ledger(seq INTEGER PRIMARY KEY,run_id TEXT UNIQUE NOT NULL,record TEXT NOT NULL,hash TEXT NOT NULL);');
  }
- append({runId,manifestSha256,reviewSha256}={}){
+ append(input){return this.#append(input,false);}
+ appendOnce(input){return this.#append(input,true);}
+ #append({runId,manifestSha256,reviewSha256}={},idempotent){
   if(typeof runId!=='string'||!id.test(runId)||typeof manifestSha256!=='string'||!sha.test(manifestSha256)||typeof reviewSha256!=='string'||!sha.test(reviewSha256))throw Error('Invalid evidence identity');
   this.#db.exec('BEGIN IMMEDIATE');
   try{
+   if(idempotent){
+    const existing=this.#db.prepare('SELECT seq,record,hash FROM evidence_ledger WHERE run_id=?').get(runId);
+    if(existing){
+     const event=JSON.parse(existing.record),body=event?.body;
+     if(!authentic(event,this.#public)||digest(event)!==existing.hash||body.seq!==existing.seq||
+        body.runId!==runId||body.keyId!==this.#id||body.manifestSha256!==manifestSha256||body.reviewSha256!==reviewSha256)
+      throw Error('Conflicting or invalid retained evidence');
+     this.#db.exec('COMMIT');
+     return event;
+    }
+   }
    const prev=this.#db.prepare('SELECT seq,hash,record FROM evidence_ledger ORDER BY seq DESC LIMIT 1').get();
    if(prev&&(!authentic(JSON.parse(prev.record),this.#public)||digest(JSON.parse(prev.record))!==prev.hash||JSON.parse(prev.record).body.seq!==prev.seq))throw Error('Invalid ledger tail');
    const seq=(prev?.seq??0)+1;if(seq>this.#limit)throw Error('Ledger capacity reached');
