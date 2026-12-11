@@ -106,10 +106,11 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.literalConditions.profiles[0].evidence.revision, 'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23');
       assert.ok(coverage.literalConditions.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
       assert.ok(coverage.literalConditions.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
-      assert.equal(coverage.numericLiteralConditions.qualification, 'PARTIAL');
+      assert.equal(coverage.numericLiteralConditions.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.numericLiteralConditions.runStatus, 'NOT_EXECUTED');
-      assert.deepEqual(coverage.numericLiteralConditions.profiles, []);
-      assert.ok(coverage.numericLiteralConditions.limitations.some(limit => /not fixture-qualified/i.test(limit)));
+      assert.equal(coverage.numericLiteralConditions.profiles[0].id, 'typescript-6.0.3-numeric-literal-conditions');
+      assert.equal(coverage.numericLiteralConditions.profiles[0].evidence.runId, '48677058038');
+      assert.equal(coverage.numericLiteralConditions.profiles[0].evidence.revision, '61eaa9a5d1e8208b49782ddda6bacf4e13a0fe81');
       assert.ok(coverage.numericLiteralConditions.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
       assert.ok(coverage.numericLiteralConditions.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
       assert.equal(coverage.submittedTypeCheck.qualification, 'FIXTURE_QUALIFIED');
@@ -303,6 +304,16 @@ test('qualified profile declarations have traceable fixtures and isolated respon
     assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
     assert.equal(profile.evidence.runId, '48674906952');
     assert.equal(profile.evidence.revision, '46378c940f24210bf3042a252524b67ac32c0014');
+    for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+      await access(new URL(`../../${path}`, import.meta.url));
+    }
+  }
+  const numericProfiles = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'typescript').coverage.numericLiteralConditions.profiles;
+  for (const profile of numericProfiles) {
+    assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+    assert.equal(profile.evidence.runId, '48677058038');
+    assert.equal(profile.evidence.revision, '61eaa9a5d1e8208b49782ddda6bacf4e13a0fe81');
     for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
       await access(new URL(`../../${path}`, import.meta.url));
     }
