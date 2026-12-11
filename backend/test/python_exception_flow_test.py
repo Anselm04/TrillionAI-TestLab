@@ -117,6 +117,42 @@ class PythonExceptionFlowTests(unittest.TestCase):
         nested = [item for item in result["tries"] if item["scope"] == "nested"][0]
         self.assertEqual(nested["bodyRaises"], [])
 
+    def test_successors_use_pinned_exception_worker_output(self):
+        source = (
+            "try:\n"
+            "    raise ValueError()\n"
+            "except ValueError:\n"
+            "    raise RuntimeError()\n"
+            "finally:\n"
+            "    cleanup()\n"
+        )
+        parsed, report = run_flow(source)
+        self.assertEqual(parsed.returncode, 0, parsed.stderr)
+        payload = {
+            "report": report,
+            "pins": {
+                "revisionSha256": REVISION,
+                "sourceSha256": digest(source.encode("utf-8")),
+                "analyzerSha256": digest(WORKER.read_bytes()),
+            },
+        }
+        node = subprocess.run(
+            ["node", "--input-type=module", "-e",
+             "import {readFileSync} from 'node:fs';"
+             "import {derivePythonExceptionSuccessors} from './src/python-exception-successors.js';"
+             "const {report, pins} = JSON.parse(readFileSync(0));"
+             "console.log(JSON.stringify(derivePythonExceptionSuccessors(report, pins)));"],
+            input=json.dumps(payload), encoding="utf-8", capture_output=True, cwd=BACKEND, timeout=15,
+            check=False,
+        )
+        self.assertEqual(node.returncode, 0, node.stderr)
+        result = json.loads(node.stdout)
+        item = result["tries"][0]
+        self.assertEqual(item["sites"]["bodyRaises"][0]["successors"], ["ORDERED_HANDLER_SEARCH"])
+        self.assertEqual(item["sites"]["handlerRaises"][0]["successors"], ["ENTER_FINALLY_WITH_PENDING_EXCEPTION"])
+        self.assertEqual(item["noMatch"], "ENTER_FINALLY_WITH_PENDING_EXCEPTION")
+        self.assertEqual(result["reachability"], "NOT_DECIDED")
+
     def test_syntax_error_fails_closed(self):
         process, result = run_flow("try\n")
         self.assertEqual(process.returncode, 0)
