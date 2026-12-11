@@ -38,12 +38,15 @@ function bindingSummary(inventory) {
 
 // Associates an existing authenticated deletion request with an inactive inventory.
 // It never deletes tenant assets, financial records, evidence or the Identity account.
-export async function bindAccountDeletionInventory({resources, principal, workspaceRoot, stores} = {}) {
+export async function bindAccountDeletionInventory({resources, principal, workspaceRoot, stores, expectedRequestId} = {}) {
   if (!resources || typeof resources.getAccountDeletion !== 'function' || typeof resources.recordDeletionInventoryBinding !== 'function') {
     throw Error('Deletion request store required');
   }
   const request = resources.getAccountDeletion(principal);
   if (!request || request.status !== 'REQUESTED') throw Error('Open deletion request required');
+  if (expectedRequestId !== undefined && expectedRequestId !== request.id) {
+    throw Error('The specified deletion request is no longer pending');
+  }
   const inventory = await inventoryAccountRetention({
     tenantId: principal.tenantId, subjectId: principal.userId, workspaceRoot, stores
   });

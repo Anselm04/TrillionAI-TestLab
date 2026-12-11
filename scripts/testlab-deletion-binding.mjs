@@ -4,8 +4,8 @@ import {readProtectedConfig, requireProtectedDatabase} from '../backend/src/prot
 import {bindAccountDeletionInventory} from '../backend/src/deletion-inventory-binding.js';
 
 try {
-  const [configPath, ...extra] = process.argv.slice(2);
-  if (!configPath || extra.length) throw Error('Usage: node scripts/testlab-deletion-binding.mjs CONFIG');
+  const [configPath, expectedRequestId, ...extra] = process.argv.slice(2);
+  if (!configPath || extra.length) throw Error('Usage: node scripts/testlab-deletion-binding.mjs CONFIG [REQUEST_ID]');
   const config = await readProtectedConfig(configPath);
   const keys = Object.keys(config).sort().join(',');
   if (keys !== 'requestDatabase,stores,subjectId,tenantId,workspaceRoot') throw Error('Deletion binding configuration required');
@@ -24,7 +24,8 @@ try {
       resources,
       principal: {tenantId: config.tenantId, userId: config.subjectId, permissions: ['account:erasure'], aal2: true},
       workspaceRoot: config.workspaceRoot,
-      stores: config.stores
+      stores: config.stores,
+      expectedRequestId
     });
     console.log(JSON.stringify(binding, null, 2));
   } finally {
