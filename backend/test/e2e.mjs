@@ -126,6 +126,10 @@ try {
   assert.deepEqual(python.coverage.executionProfiles,[]);
   assert.equal(python.coverage.parsing.qualification,'FIXTURE_QUALIFIED');
   assert.equal(python.coverage.runStatus,'NOT_EXECUTED');
+  assert.equal(python.coverage.boundedFlow.qualification,'PARTIAL');
+  assert.equal(python.coverage.boundedFlow.runStatus,'NOT_EXECUTED');
+  assert.deepEqual(python.coverage.boundedFlow.profiles,[]);
+  assert.ok(python.coverage.boundedFlow.limitations.some(limit=>/not semantic analysis/i.test(limit)));
   assert.ok(languageCatalog.languages.every(language=>language.coverage.runStatus==='NOT_EXECUTED'));
   const templateUrl='http://127.0.0.1:'+port+'/qualification/templates/appforge';
   assert.equal((await fetch(templateUrl)).status,401);

@@ -909,6 +909,26 @@ const numericLiteralIntegrationProfiles = new Map([
   ], 'typescript-6.0.3-numeric-literal-integration', 'backend/test/typescript-numeric-literal-integration.test.js')],
 ]);
 
+const pythonBoundedFlowProfiles = new Map([
+  ['python', {
+    qualification: 'PARTIAL',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SINGLE_FILE',
+    limitations: [
+      'CPython 3.12.8 ast.parse observations; source is not executed',
+      'Dynamic attributes, indirect calls and mutable stores stay unresolved unless one unconditional binding precedes the use',
+      'Recursion is detected and is not unfolded',
+      'Imports, exceptions and concurrency are not followed',
+      'Not a proof and not whole-system assurance',
+      'Not fixture-qualified',
+      'Not semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'Not a QEMU guest and not the pinned parser run 48524886699',
+    ],
+    profiles: [],
+  }],
+]);
+
 const allowedQualification = new Set(['UNSUPPORTED', 'PARTIAL', 'FIXTURE_QUALIFIED']);
 
 function assertClosed(value, label) {
@@ -1033,6 +1053,11 @@ export function catalogLanguageCapabilities() {
       assertClosed(submittedInterprocedural, `${language.id} submitted interprocedural`);
       for (const profile of submittedInterprocedural.profiles) assertClosed(profile, profile.id);
     }
+    const boundedFlow = pythonBoundedFlowProfiles.get(language.id);
+    if (boundedFlow) {
+      assertClosed(boundedFlow, `${language.id} bounded flow`);
+      for (const profile of boundedFlow.profiles) assertClosed(profile, profile.id);
+    }
     const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
     return {
       ...language,
@@ -1062,6 +1087,7 @@ export function catalogLanguageCapabilities() {
         ...(submittedReturnCalls ? {submittedReturnCalls: structuredClone(submittedReturnCalls)} : {}),
         ...(numericLiteralIntegration ? {numericLiteralIntegration: structuredClone(numericLiteralIntegration)} : {}),
         ...(submittedInterprocedural ? {submittedInterprocedural: structuredClone(submittedInterprocedural)} : {}),
+        ...(boundedFlow ? {boundedFlow: structuredClone(boundedFlow)} : {}),
       },
     };
   });

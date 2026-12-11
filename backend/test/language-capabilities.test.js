@@ -47,6 +47,14 @@ test('language execution coverage is separate from source identification and run
         'cpython-3.12.8-ast', 'cpython-3.12.8-qemu',
       ]);
       assert.ok(coverage.parsing.limitations.some(limit => /not name resolution/i.test(limit)));
+      assert.equal(coverage.boundedFlow.qualification, 'PARTIAL');
+      assert.equal(coverage.boundedFlow.runStatus, 'NOT_EXECUTED');
+      assert.equal(coverage.boundedFlow.scope, 'SINGLE_FILE');
+      assert.deepEqual(coverage.boundedFlow.profiles, []);
+      assert.ok(coverage.boundedFlow.limitations.some(limit => /Not fixture-qualified/i.test(limit)));
+      assert.ok(coverage.boundedFlow.limitations.some(limit => /not semantic analysis/i.test(limit)));
+      assert.ok(coverage.boundedFlow.limitations.some(limit => /not whole-system assurance/i.test(limit)));
+      assert.ok(coverage.boundedFlow.limitations.some(limit => /48524886699/i.test(limit)));
     } else if (id === 'typescript') {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.deepEqual(coverage.executionProfiles, []);
