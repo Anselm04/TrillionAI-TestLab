@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,link,rm,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {generateKeyPairSync} from 'node:crypto';
+import {createHash,generateKeyPairSync} from 'node:crypto';
 import {readProtectedConfig,requireProtectedDatabase} from '../src/protected-config.js';
 import {loadServiceKey} from '../src/service-keys.js';
 
@@ -25,4 +25,18 @@ test('protected state refuses hard links and noncanonical database paths', async
  assert.equal((await loadServiceKey(keyPath,{privateKey:true})).asymmetricKeyType,'ed25519');
  await link(keyPath,join(state,'key-alias.pem'));
  await assert.rejects(loadServiceKey(keyPath,{privateKey:true}),/Unsafe key file/);
+});
+
+test('the enrolled public fingerprint validates both roles of an Ed25519 key', async t => {
+ const root = await mkdtemp(join(tmpdir(), 'testlab-service-key-'));
+ t.after(() => rm(root, {recursive: true, force: true}));
+ const paths = {private: join(root, 'private.pem'), public: join(root, 'public.pem')};
+ const {privateKey, publicKey} = generateKeyPairSync('ed25519');
+ const expectedKeyId = createHash('sha256').update(publicKey.export({type: 'spki', format: 'der'})).digest('hex');
+ await writeFile(paths.private, privateKey.export({type: 'pkcs8', format: 'pem'}), {mode: 0o600});
+ await writeFile(paths.public, publicKey.export({type: 'spki', format: 'pem'}), {mode: 0o600});
+ assert.equal((await loadServiceKey(paths.private, {privateKey: true, expectedKeyId})).equals(privateKey), true);
+ assert.equal((await loadServiceKey(paths.public, {expectedKeyId})).equals(publicKey), true);
+ await assert.rejects(loadServiceKey(paths.private, {privateKey: true, expectedKeyId: '0'.repeat(64)}), /enrolled fingerprint/);
+ await assert.rejects(loadServiceKey(paths.public, {expectedKeyId: null}), /Invalid enrolled key fingerprint/);
 });

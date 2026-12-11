@@ -15,24 +15,25 @@ try {
   if (action === 'verify') {
     const bundle = await readProtectedConfig(input);
     const verified = verifyFormalEvidence({
-      model, scope, bundle, workerPublicKey: await loadServiceKey(config.workerPublicKey),
-      reviewerPublicKey: await loadServiceKey(config.reviewerPublicKey)
+      model, scope, bundle, workerPublicKey: await loadServiceKey(config.workerPublicKey, {expectedKeyId: config.workerKeyId}),
+      reviewerPublicKey: await loadServiceKey(config.reviewerPublicKey, {expectedKeyId: config.reviewerKeyId})
     });
     console.log(JSON.stringify({verified, status: verified ? bundle.observation.report.status : 'NO_INDEPENDENT_VERDICT'}));
     if (!verified) process.exitCode = 1;
   } else {
     if (config.solver?.librarySha256 !== scope?.solverSha256) throw Error('Formal solver scope mismatch');
     await requireProtectedDatabase(database, workspaceRoot);
+    await requireProtectedDatabase(config.privateKey, workspaceRoot);
     process.umask(0o077);
     const options = {
       database, verifier: createFormalVerifier(config.solver),
-      privateKey: await loadServiceKey(config.privateKey, {privateKey: true})
+      privateKey: await loadServiceKey(config.privateKey, {privateKey: true, expectedKeyId: config.privateKeyId})
     };
     if (action === 'produce') {
       service = createFormalEvidenceWorker(options);
       console.log(JSON.stringify(await service.produce({model, scope})));
     } else {
-      service = createFormalEvidenceReviewer({...options, workerPublicKey: await loadServiceKey(config.workerPublicKey)});
+      service = createFormalEvidenceReviewer({...options, workerPublicKey: await loadServiceKey(config.workerPublicKey, {expectedKeyId: config.workerKeyId})});
       console.log(JSON.stringify(await service.review({model, scope, observation: await readProtectedConfig(input)})));
     }
   }
