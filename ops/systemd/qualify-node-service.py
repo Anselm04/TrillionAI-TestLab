@@ -49,7 +49,7 @@ def qualify():
     name = "qualification-" + secrets.token_hex(8)
     instance = f"testlab-node@{name}.service"
     unit = Path("/run/systemd/system") / instance
-    dropin = unit.with_name(INSTANCE + ".d")
+    dropin = unit.with_name(instance + ".d")
     with tempfile.TemporaryDirectory(prefix="testlab-containment-", dir="/run") as tmpdir:
         root = Path(tmpdir)
         root.chmod(0o755)
