@@ -80,6 +80,9 @@ try {
   assert.equal(typescript.coverage.literalConditions.profiles[0].id,'typescript-6.0.3-literal-boolean-conditions');
   assert.equal(typescript.coverage.literalConditions.profiles[0].evidence.runId,'48664957541');
   assert.equal(typescript.coverage.literalConditions.profiles[0].evidence.revision,'c98fb693048d3c3c1507b5e4267e9b4a27ebdf23');
+  assert.equal(typescript.coverage.numericLiteralConditions.qualification,'PARTIAL');
+  assert.equal(typescript.coverage.numericLiteralConditions.runStatus,'NOT_EXECUTED');
+  assert.deepEqual(typescript.coverage.numericLiteralConditions.profiles,[]);
   assert.equal(typescript.coverage.submittedTypeCheck.qualification,'FIXTURE_QUALIFIED');
   assert.equal(typescript.coverage.submittedTypeCheck.runStatus,'NOT_EXECUTED');
   assert.equal(typescript.coverage.submittedTypeCheck.profiles[0].id,'typescript-6.0.3-submitted-set-no-lib');
