@@ -142,10 +142,10 @@ test('language execution coverage is separate from source identification and run
       assert.ok(coverage.submittedReturns.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
       assert.ok(coverage.submittedReturns.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
       for (const group of ['submittedObjectFields', 'submittedNestedCalls', 'submittedMethodCalls', 'submittedLocalReturns', 'submittedReturnCalls', 'numericLiteralIntegration', 'submittedInterprocedural']) {
-        assert.equal(coverage[group].qualification, 'PARTIAL', group);
+        assert.equal(coverage[group].qualification, 'FIXTURE_QUALIFIED', group);
         assert.equal(coverage[group].runStatus, 'NOT_EXECUTED', group);
-        assert.deepEqual(coverage[group].profiles, [], group);
-        assert.ok(coverage[group].limitations.some(limit => /not fixture-qualified/i.test(limit)), group);
+        assert.equal(coverage[group].profiles[0].evidence.runId, '48682088951', group);
+        assert.equal(coverage[group].profiles[0].evidence.revision, '46eb966df7ca5fdc14ed8db45523db0b0475e481', group);
         assert.ok(coverage[group].limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)), group);
       }
       for (const group of ['submittedSymbols', 'submittedCalls', 'submittedProgram']) {
@@ -323,6 +323,19 @@ test('qualified profile declarations have traceable fixtures and isolated respon
     assert.equal(profile.evidence.revision, '61eaa9a5d1e8208b49782ddda6bacf4e13a0fe81');
     for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
       await access(new URL(`../../${path}`, import.meta.url));
+    }
+  }
+  for (const group of ['submittedObjectFields', 'submittedNestedCalls', 'submittedMethodCalls', 'submittedLocalReturns', 'submittedReturnCalls', 'numericLiteralIntegration', 'submittedInterprocedural']) {
+    const profiles = catalogLanguageCapabilities().languages
+      .find(language => language.id === 'typescript').coverage[group].profiles;
+    assert.equal(profiles.length, 1, group);
+    for (const profile of profiles) {
+      assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+      assert.equal(profile.evidence.runId, '48682088951');
+      assert.equal(profile.evidence.revision, '46eb966df7ca5fdc14ed8db45523db0b0475e481');
+      for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+        await access(new URL(`../../${path}`, import.meta.url));
+      }
     }
   }
   const freshPython = catalogLanguageCapabilities().languages

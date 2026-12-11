@@ -110,9 +110,10 @@ try {
   assert.equal(typescript.coverage.submittedReturns.profiles[0].evidence.runId,'48674906952');
   assert.equal(typescript.coverage.submittedReturns.profiles[0].evidence.revision,'46378c940f24210bf3042a252524b67ac32c0014');
   for (const group of ['submittedObjectFields','submittedNestedCalls','submittedMethodCalls','submittedLocalReturns','submittedReturnCalls','numericLiteralIntegration','submittedInterprocedural']) {
-    assert.equal(typescript.coverage[group].qualification,'PARTIAL',group);
+    assert.equal(typescript.coverage[group].qualification,'FIXTURE_QUALIFIED',group);
     assert.equal(typescript.coverage[group].runStatus,'NOT_EXECUTED',group);
-    assert.deepEqual(typescript.coverage[group].profiles,[],group);
+    assert.equal(typescript.coverage[group].profiles[0].evidence.runId,'48682088951',group);
+    assert.equal(typescript.coverage[group].profiles[0].evidence.revision,'46eb966df7ca5fdc14ed8db45523db0b0475e481',group);
   }
   assert.equal(languageCatalog.semanticAnalysis,'NOT_IMPLEMENTED');
   assert.equal(languageCatalog.languages.find(language=>language.id==='javascript').coverage.qualification,'PARTIAL');
