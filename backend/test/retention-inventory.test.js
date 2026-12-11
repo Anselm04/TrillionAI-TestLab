@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile} from 'node:fs/promises';
+import {chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
@@ -114,4 +114,26 @@ test('legacy custody is visible while missing subject and credit records stay un
   assert.deepEqual(observed.stores.api.tenantAssets, [{kind: 'run', count: 1}]);
   assert.equal(observed.stores.api.subjectExecutions, null);
   assert.equal(observed.stores.api.creditEvents, null);
+});
+
+test('retention hashes the inspected snapshot without writing under the inactive archive', async t => {
+  const f = await layout(t);
+  const archive = join(f.root, 'archive');
+  await mkdir(archive, {mode: 0o700});
+  const apiPath = join(archive, 'api.sqlite');
+  const api = new ApiResources(apiPath);
+  api.bind('run', 'archived-report', f.tenantId);
+  api.close();
+  await chmod(apiPath, 0o400);
+  await chmod(archive, 0o500);
+  try {
+    const input = await readFile(apiPath);
+    const report = await inventoryAccountRetention({...f, stores: {api: apiPath}});
+    assert.deepEqual(report.stores.api.tenantAssets, [{kind: 'run', count: 1}]);
+    assert.equal(report.stores.api.storeSha256, createHash('sha256').update(input).digest('hex'));
+    assert.deepEqual(await readFile(apiPath), input);
+    assert.deepEqual(await readdir(archive), ['api.sqlite']);
+  } finally {
+    await chmod(archive, 0o700);
+  }
 });
