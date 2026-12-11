@@ -948,7 +948,7 @@ const pythonBoundedFlowProfiles = new Map([
 
 const pythonExceptionFlowProfiles = new Map([
   ['python', {
-    qualification: 'PARTIAL',
+    qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
     scope: 'SINGLE_FILE',
     limitations: [
@@ -956,12 +956,26 @@ const pythonExceptionFlowProfiles = new Map([
       'A shared name is not a decision that the handler runs',
       'Reachability stays NOT_DECIDED',
       'Not a proof and not whole-system assurance',
-      'Not fixture-qualified',
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'Not a QEMU guest and not the bounded-flow run 48713122832',
     ],
-    profiles: [],
+    profiles: [{
+      id: 'cpython-3.12.8-exception-syntax',
+      qualification: 'FIXTURE_QUALIFIED',
+      platform: 'ubuntu-24.04',
+      toolchains: ['CPython 3.12.8'],
+      limitations: ['Not a catch decision, not a QEMU guest, and not catalog semantic analysis'],
+      evidence: {
+        revision: 'f47819cbe9eca1bc7820cb8b920b4c6764c0ce12',
+        runId: '48714954909',
+        workflow: '.github/workflows/ci.yml',
+        job: 'python-exception-flow',
+        fixtures: [
+          'backend/test/python_exception_flow_test.py',
+        ],
+      },
+    }],
   }],
 ]);
 
