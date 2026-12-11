@@ -6,6 +6,8 @@ import {ExecutionCredits} from './execution-credits.js';
 import {AccountDeletionRequests} from './account-deletion-requests.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha=/^[a-f0-9]{64}$/;
+const resourceKinds=new Set(['run','mobile','execution']);
+const validResourceScope=(kind,resourceId,tenant)=>resourceKinds.has(kind)&&[resourceId,tenant].every(value=>typeof value==='string'&&id.test(value));
 // One API coordinator owns durable admission, ownership and usage accounting.
 export class ApiResources {
  #db; #credits; #creditMode=false;
@@ -106,11 +108,14 @@ export class ApiResources {
   if (current.generation!==generation || current.digest!==digest) throw Error('Grant revision rollback or conflict');
  }
  bind(kind,resourceId,tenant){
-  if(!['run','mobile','execution'].includes(kind)||![resourceId,tenant].every(x=>typeof x==='string'&&id.test(x)))throw Error('Invalid resource owner');
+  if(!validResourceScope(kind,resourceId,tenant))throw Error('Invalid resource owner');
   this.#db.prepare('INSERT OR IGNORE INTO api_ownership VALUES (?,?,?)').run(kind,resourceId,tenant);
   if(!this.owns(kind,resourceId,tenant))throw Error('Resource already owned');
  }
- owns(kind,resourceId,tenant){return this.#db.prepare('SELECT tenant FROM api_ownership WHERE kind=? AND id=?').get(kind,resourceId)?.tenant===tenant;}
+ owns(kind,resourceId,tenant){
+  if(!validResourceScope(kind,resourceId,tenant))return false;
+  return this.#db.prepare('SELECT tenant FROM api_ownership WHERE kind=? AND id=?').get(kind,resourceId)?.tenant===tenant;
+ }
  bindExecution({jobId,reservationId,tenant,expiresAt,authority,credit}){
   const now=Date.now();
   if(![jobId,tenant].every(x=>typeof x==='string'&&id.test(x))||!Number.isSafeInteger(expiresAt)||expiresAt<=now||expiresAt>now+300000||
