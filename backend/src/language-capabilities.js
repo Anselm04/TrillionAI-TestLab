@@ -801,6 +801,94 @@ const parsingProfiles = new Map([
   }],
 ]);
 
+const openInterproceduralProfiles = new Map([
+  ['typescript', partialCoverage('SUBMITTED_SET', [
+    'Bounded composition of the submitted-set call, field and numeric-edge analyses',
+    'Not a proof',
+    'Not fixture-qualified',
+    'Not semantic analysis',
+    'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+    'Backend implementation only; not a QEMU guest run',
+    'JSX and .tsx are unsupported',
+  ])],
+]);
+
+function partialCoverage(scope, limitations) {
+  return {qualification: 'PARTIAL', runStatus: 'NOT_EXECUTED', scope, limitations, profiles: []};
+}
+
+const submittedObjectFieldProfiles = new Map([
+  ['typescript', partialCoverage('SUBMITTED_SET', [
+    'Top-level const object literals, one property level',
+    'Function-local objects, computed properties and spreads are not modeled',
+    'Not fixture-qualified',
+    'Not semantic analysis',
+    'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+    'Backend implementation only; not a QEMU guest run',
+    'JSX and .tsx are unsupported',
+  ])],
+]);
+
+const submittedNestedCallProfiles = new Map([
+  ['typescript', partialCoverage('SUBMITTED_SET', [
+    'Direct calls to a function declared inside another function',
+    'Top-level calls stay with the pinned direct-call summary',
+    'Not fixture-qualified',
+    'Not semantic analysis',
+    'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+    'Backend implementation only; not a QEMU guest run',
+    'JSX and .tsx are unsupported',
+  ])],
+]);
+
+const submittedMethodCallProfiles = new Map([
+  ['typescript', partialCoverage('SUBMITTED_SET', [
+    'object.method() only when the object is a stable const and the field is a function',
+    'Parameter receivers are not followed',
+    'Not fixture-qualified',
+    'Not semantic analysis',
+    'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+    'Backend implementation only; not a QEMU guest run',
+    'JSX and .tsx are unsupported',
+  ])],
+]);
+
+const submittedLocalReturnProfiles = new Map([
+  ['typescript', partialCoverage('SUBMITTED_SET', [
+    'A resolved direct call may return a const copy of a parameter or a literal',
+    'let bindings are not modeled and reachability stays NOT_DECIDED',
+    'Not fixture-qualified',
+    'Not semantic analysis',
+    'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+    'Backend implementation only; not a QEMU guest run',
+    'JSX and .tsx are unsupported',
+  ])],
+]);
+
+const submittedReturnCallProfiles = new Map([
+  ['typescript', partialCoverage('SUBMITTED_SET', [
+    'A direct call that returns another direct call is followed at most eight hops',
+    'Locals and indirect calls are not followed',
+    'Not fixture-qualified',
+    'Not semantic analysis',
+    'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+    'Backend implementation only; not a QEMU guest run',
+    'JSX and .tsx are unsupported',
+  ])],
+]);
+
+const numericLiteralIntegrationProfiles = new Map([
+  ['typescript', partialCoverage('SINGLE_FILE', [
+    'Numeric literal decisions are applied to a copy of the syntactic edges',
+    'Boolean literals stay undecided and pinned reachability stays NOT_DECIDED',
+    'Not fixture-qualified',
+    'Not semantic analysis',
+    'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+    'Backend implementation only; not a QEMU guest run',
+    'JSX and .tsx are unsupported',
+  ])],
+]);
+
 const allowedQualification = new Set(['UNSUPPORTED', 'PARTIAL', 'FIXTURE_QUALIFIED']);
 
 function assertClosed(value, label) {
@@ -890,6 +978,41 @@ export function catalogLanguageCapabilities() {
       assertClosed(submittedReturns, `${language.id} submitted returns`);
       for (const profile of submittedReturns.profiles) assertClosed(profile, profile.id);
     }
+    const submittedObjectFields = submittedObjectFieldProfiles.get(language.id);
+    if (submittedObjectFields) {
+      assertClosed(submittedObjectFields, `${language.id} submitted object fields`);
+      for (const profile of submittedObjectFields.profiles) assertClosed(profile, profile.id);
+    }
+    const submittedNestedCalls = submittedNestedCallProfiles.get(language.id);
+    if (submittedNestedCalls) {
+      assertClosed(submittedNestedCalls, `${language.id} submitted nested calls`);
+      for (const profile of submittedNestedCalls.profiles) assertClosed(profile, profile.id);
+    }
+    const submittedMethodCalls = submittedMethodCallProfiles.get(language.id);
+    if (submittedMethodCalls) {
+      assertClosed(submittedMethodCalls, `${language.id} submitted method calls`);
+      for (const profile of submittedMethodCalls.profiles) assertClosed(profile, profile.id);
+    }
+    const submittedLocalReturns = submittedLocalReturnProfiles.get(language.id);
+    if (submittedLocalReturns) {
+      assertClosed(submittedLocalReturns, `${language.id} submitted local returns`);
+      for (const profile of submittedLocalReturns.profiles) assertClosed(profile, profile.id);
+    }
+    const submittedReturnCalls = submittedReturnCallProfiles.get(language.id);
+    if (submittedReturnCalls) {
+      assertClosed(submittedReturnCalls, `${language.id} submitted return calls`);
+      for (const profile of submittedReturnCalls.profiles) assertClosed(profile, profile.id);
+    }
+    const numericLiteralIntegration = numericLiteralIntegrationProfiles.get(language.id);
+    if (numericLiteralIntegration) {
+      assertClosed(numericLiteralIntegration, `${language.id} numeric literal integration`);
+      for (const profile of numericLiteralIntegration.profiles) assertClosed(profile, profile.id);
+    }
+    const submittedInterprocedural = openInterproceduralProfiles.get(language.id);
+    if (submittedInterprocedural) {
+      assertClosed(submittedInterprocedural, `${language.id} submitted interprocedural`);
+      for (const profile of submittedInterprocedural.profiles) assertClosed(profile, profile.id);
+    }
     const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
     return {
       ...language,
@@ -912,6 +1035,13 @@ export function catalogLanguageCapabilities() {
         ...(submittedProgram ? {submittedProgram: structuredClone(submittedProgram)} : {}),
         ...(submittedArguments ? {submittedArguments: structuredClone(submittedArguments)} : {}),
         ...(submittedReturns ? {submittedReturns: structuredClone(submittedReturns)} : {}),
+        ...(submittedObjectFields ? {submittedObjectFields: structuredClone(submittedObjectFields)} : {}),
+        ...(submittedNestedCalls ? {submittedNestedCalls: structuredClone(submittedNestedCalls)} : {}),
+        ...(submittedMethodCalls ? {submittedMethodCalls: structuredClone(submittedMethodCalls)} : {}),
+        ...(submittedLocalReturns ? {submittedLocalReturns: structuredClone(submittedLocalReturns)} : {}),
+        ...(submittedReturnCalls ? {submittedReturnCalls: structuredClone(submittedReturnCalls)} : {}),
+        ...(numericLiteralIntegration ? {numericLiteralIntegration: structuredClone(numericLiteralIntegration)} : {}),
+        ...(submittedInterprocedural ? {submittedInterprocedural: structuredClone(submittedInterprocedural)} : {}),
       },
     };
   });
