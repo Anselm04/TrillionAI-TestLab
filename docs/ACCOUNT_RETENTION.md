@@ -9,3 +9,5 @@ The protected operator CLI inventories retained TestLab data before a deletion d
 The result reports execution counts linked to the named subject, shared tenant report and execution counts, credit event totals, submission state and accounted HCIE storage. It binds each query to the SHA-256 digest of the input database. The CLI refuses live SQLite sidecars, unsafe data paths and incomplete database reads.
 
 The inventory does not issue a deletion authorization. Physical object manifests, external services, backup retention periods and provider-owned account data require further lifecycle engineering and independent custody evidence.
+
+The companion binding command, `node scripts/testlab-deletion-binding.mjs CONFIG`, associates the inventory digest with a pending request. Its private configuration uses the same fields and adds `requestDatabase`, the absolute path to the existing request database. This database must be owner-private and outside submitted sources. Use separate restored inventory stores because the binding command writes to the request database.

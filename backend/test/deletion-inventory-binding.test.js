@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {chmod, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {chmod, lstat, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -93,8 +93,10 @@ test('an open deletion request binds to an inactive inventory and does not erase
       stores: f.stores, requestDatabase: f.requestDatabase
     }), {mode: 0o600});
     resources.close();
+    await chmod(f.requestDatabase, 0o600);
     const cli = fileURLToPath(new URL('../../scripts/testlab-deletion-binding.mjs', import.meta.url));
     const outcome = spawnSync(process.execPath, [cli, configPath], {encoding: 'utf8', timeout: 10000});
+    assert.ifError(outcome.error);
     assert.equal(outcome.status, 0, outcome.stderr);
     const printed = JSON.parse(outcome.stdout);
     assert.equal(printed.requestId, fresh.id);
@@ -103,4 +105,32 @@ test('an open deletion request binds to an inactive inventory and does not erase
   } finally {
     try { resources.close(); } catch { /* already closed before the operator command */ }
   }
+});
+
+test('the binding CLI refuses to open an unsafe request database or an inventory copy for writing', async t => {
+  const f = await layout(t);
+  const resources = new ApiResources(f.stores.api);
+  resources.close();
+  await chmod(f.stores.api, 0o600);
+  const cli = fileURLToPath(new URL('../../scripts/testlab-deletion-binding.mjs', import.meta.url));
+  const configPath = join(f.root, 'binding-config.json');
+  const config = {
+    tenantId: principal.tenantId, subjectId: principal.userId, workspaceRoot: f.workspaceRoot,
+    stores: f.stores
+  };
+  const cases = [
+    [f.stores.api, /separate from the inactive retention stores/],
+    [join(f.workspaceRoot, 'requests.sqlite'), /outside submitted sources/],
+    [f.requestDatabase, /ENOENT/]
+  ];
+  for (const [requestDatabase, error] of cases) {
+    await writeFile(configPath, JSON.stringify({...config, requestDatabase}), {mode: 0o600});
+    const result = spawnSync(process.execPath, [cli, configPath], {encoding: 'utf8', timeout: 10000});
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, error);
+    assert.equal(result.stdout, '');
+  }
+  await assert.rejects(lstat(f.requestDatabase), {code: 'ENOENT'});
+  await assert.rejects(lstat(join(f.workspaceRoot, 'requests.sqlite')), {code: 'ENOENT'});
 });
