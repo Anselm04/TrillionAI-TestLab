@@ -1,6 +1,6 @@
 import {createHash, createPublicKey, randomUUID, sign, verify} from 'node:crypto';
 import {constants, lstatSync} from 'node:fs';
-import {lstat, open, realpath, rm} from 'node:fs/promises';
+import {lstat, mkdtemp, open, realpath, rm, statfs} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {dirname, isAbsolute, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -359,7 +359,7 @@ async function readExact(fd, size) {
   return bytes;
 }
 
-export async function readInactiveDatabase(path, workspaceRoot, read, {maxStoreBytes: limit = maxStoreBytes, afterByteRead} = {}) {
+export async function readInactiveDatabase(path, workspaceRoot, read, {maxStoreBytes: limit = maxStoreBytes, afterByteRead, temporarySnapshot = false} = {}) {
   canonicalRecoveryPath(path);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > maxStoreBytes) throw Error('Invalid interrupted recovery request');
   let current;
@@ -373,7 +373,7 @@ export async function readInactiveDatabase(path, workspaceRoot, read, {maxStoreB
   await requireProtectedDatabase(path, workspaceRoot);
   await rejectLiveSidecars(path);
   const fd = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  let snapshot;
+  let snapshot, scratch;
   try {
     const before = await fd.stat({bigint: true});
     if (!before.isFile() || before.nlink !== 1n || before.size < 1n || before.size > BigInt(limit)) {
@@ -391,7 +391,15 @@ export async function readInactiveDatabase(path, workspaceRoot, read, {maxStoreB
     if (identity(before) !== identity(again) || identity(before) !== identity(pathNow)) {
       throw Error('Interrupted recovery store changed during inspection');
     }
-    snapshot = join(dirname(path), `.interrupted-read-${randomUUID()}.sqlite`);
+    await rejectLiveSidecars(path);
+    if (temporarySnapshot) {
+      const tempRoot = '/dev/shm';
+      if (await realpath(tempRoot) !== tempRoot || (await statfs(tempRoot, {bigint: true})).type !== 0x01021994n) {
+        throw Error('Interrupted recovery snapshot requires canonical Linux tmpfs');
+      }
+      scratch = await mkdtemp(join(tempRoot, 'testlab-inactive-db-'));
+    }
+    snapshot = join(scratch ?? dirname(path), `.interrupted-read-${randomUUID()}.sqlite`);
     const output = await open(snapshot, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     try {
       let offset = 0;
@@ -415,7 +423,12 @@ export async function readInactiveDatabase(path, workspaceRoot, read, {maxStoreB
     }
     try {
       database.exec('PRAGMA query_only=ON');
-      return read(database, createHash('sha256').update(bytes).digest('hex'));
+      const result = read(database, createHash('sha256').update(bytes).digest('hex'));
+      await rejectLiveSidecars(path);
+      if (identity(before) !== identity(await lstat(path, {bigint: true}))) {
+        throw Error('Interrupted recovery store changed during inspection');
+      }
+      return result;
     } catch (error) {
       if (/^(Interrupted |Evidence |Use an inactive|Partial )/.test(error?.message ?? '')) throw error;
       throw Error('Interrupted recovery store could not be read');
@@ -424,7 +437,8 @@ export async function readInactiveDatabase(path, workspaceRoot, read, {maxStoreB
     }
   } finally {
     await fd.close();
-    if (snapshot) await rm(snapshot, {force: true});
+    if (scratch) await rm(scratch, {recursive: true, force: true});
+    else if (snapshot) await rm(snapshot, {force: true});
   }
 }
 
