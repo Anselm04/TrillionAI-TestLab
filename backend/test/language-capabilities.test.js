@@ -60,6 +60,12 @@ test('language execution coverage is separate from source identification and run
       assert.ok(coverage.boundedFlow.limitations.some(limit => /not semantic analysis/i.test(limit)));
       assert.ok(coverage.boundedFlow.limitations.some(limit => /not whole-system assurance/i.test(limit)));
       assert.ok(coverage.boundedFlow.limitations.some(limit => /48524886699/i.test(limit)));
+      assert.equal(coverage.exceptionFlow.qualification, 'PARTIAL');
+      assert.equal(coverage.exceptionFlow.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.exceptionFlow.profiles, []);
+      assert.ok(coverage.exceptionFlow.limitations.some(limit => /Not fixture-qualified/i.test(limit)));
+      assert.ok(coverage.exceptionFlow.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
+      assert.ok(coverage.exceptionFlow.limitations.some(limit => /48713122832/i.test(limit)));
     } else if (id === 'typescript') {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.deepEqual(coverage.executionProfiles, []);
