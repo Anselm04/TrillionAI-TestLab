@@ -44,6 +44,7 @@ jobs:
         with:
           python-version: '3.12.8'
       - run: python backend/test/python_ast_worker_test.py
+      - run: python backend/test/python_lexical_scopes_test.py
   python-bounded-flow:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
