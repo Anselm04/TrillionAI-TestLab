@@ -1,3 +1,7 @@
+from collections import defaultdict
+import dis
+import inspect
+import sys
 import unittest
 
 from python_straight_line_definitions_test import run_loads
@@ -7,7 +11,65 @@ def observe(body):
     return run_loads("def f(flag, initial):\n" + body, schemaVersion=2)
 
 
+def branch_and_loop(selector, flag):
+    if selector:
+        x = 10
+    else:
+        x = 20
+    while flag:
+        sampled = x
+        x = 30
+    return x
+
+
+class Repeat:
+    def __init__(self, iterations):
+        self.remaining = iterations
+
+    def __bool__(self):
+        self.remaining -= 1
+        return self.remaining >= 0
+
+
 class StructuredDefinitionsTests(unittest.TestCase):
+    def test_cpython_opcode_oracle_agrees_on_branch_and_loop_definitions(self):
+        # Execute only the test-owned function. The worker receives its text separately.
+        code = branch_and_loop.__code__
+        instructions = {instruction.offset: instruction for instruction in dis.get_instructions(code)}
+        observed = defaultdict(set)
+        last_store = None
+
+        def trace(_code, offset):
+            nonlocal last_store
+            instruction = instructions[offset]
+            line = instruction.positions.lineno - code.co_firstlineno + 1
+            if instruction.opname == "STORE_FAST" and instruction.argval == "x":
+                last_store = line
+            if instruction.opname in {"LOAD_FAST", "LOAD_FAST_CHECK"} and instruction.argval == "x":
+                observed[line].add(last_store)
+
+        monitor = sys.monitoring
+        tool_id = 3
+        monitor.use_tool_id(tool_id, "testlab-reaching-definitions-oracle")
+        try:
+            monitor.register_callback(tool_id, monitor.events.INSTRUCTION, trace)
+            monitor.set_local_events(tool_id, code, monitor.events.INSTRUCTION)
+            for selector in (False, True):
+                for iterations in (0, 1, 2):
+                    last_store = None
+                    branch_and_loop(selector, Repeat(iterations))
+        finally:
+            monitor.set_local_events(tool_id, code, 0)
+            monitor.register_callback(tool_id, monitor.events.INSTRUCTION, None)
+            monitor.free_tool_id(tool_id)
+        self.assertEqual(dict(observed), {7: {3, 5, 8}, 9: {3, 5, 8}})
+
+        report = run_loads(inspect.getsource(branch_and_loop), schemaVersion=2)
+        self.assertEqual(report["status"], "CLASSIFIED", report)
+        predicted = {use["line"]: {definition["line"] for definition in use["definitions"]}
+                     for use in report["uses"] if use["name"] == "x"}
+        self.assertEqual(predicted, dict(observed))
+
     def test_branch_join_preserves_both_assignments(self):
         report = observe("    if flag:\n        x = initial\n    else:\n        x = 1\n    return x\n")
         self.assertEqual(report["status"], "CLASSIFIED", report)
