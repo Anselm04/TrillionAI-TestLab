@@ -44,7 +44,7 @@ test('partial flow evidence cannot become whole-system assurance', () => {
   assert.ok(report.gaps.some(gap => gap.id === 'MATH-TOOLCHAIN' && gap.status === 'FAIL_CLOSED'));
   assert.ok(report.gaps.some(gap => gap.id === 'FV-TOOL-ISABELLE-HOL' && gap.status === 'NOT_QUALIFIED'));
   assert.ok(report.gaps.some(gap => gap.id === 'FV-TOOL-SEL4-L4V' && gap.status === 'NOT_QUALIFIED'));
-  assert.ok(report.gaps.some(gap => gap.id === 'EXTERNAL_RELEASE_AUTHORIZATION' && gap.status === 'TRILLIONAI_SECURE_REQUIRED'));
+  assert.ok(report.gaps.some(gap => gap.id === 'EXTERNAL_RELEASE_AUTHORIZATION' && gap.status === 'TRILLIONOS_SECURITY_REQUIRED'));
   assert.equal(report.gaps.some(gap => gap.status === 'QUALIFIED'), false);
 });
 
