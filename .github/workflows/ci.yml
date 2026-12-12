@@ -246,6 +246,7 @@ jobs:
           python-version: '3.12.8'
       - run: python backend/test/python_same_scope_loads_test.py
       - run: python backend/test/python_straight_line_definitions_test.py
+      - run: python backend/test/python_structured_definitions_test.py
   docker-end-to-end:
     runs-on: ubuntu-latest
     timeout-minutes: 10
