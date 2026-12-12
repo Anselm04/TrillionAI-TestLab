@@ -99,7 +99,7 @@ Pinned Kani 0.68.0 can accept one generated harness asserting `1 + 1 == 2` and m
 
 ## Lean compiled theorem
 
-Pinned Lean 4.36.0 can compile one generated theorem `2 + 2 = 4` by `rfl` and must reject `2 + 2 = 5`. The tarball digest is fixed. Caller-supplied Lean is rejected. Bundled solvers are not the TestLab Z3 or CBMC adapters. This is not a proof of TestLab and it is not implementation-linked. No GitHub run is recorded for this adapter yet.
+Pinned Lean 4.36.0 can compile one generated theorem `2 + 2 = 4` by `rfl` and must reject `2 + 2 = 5`. The tarball digest is fixed. Caller-supplied Lean is rejected. Bundled solvers are not the TestLab Z3 or CBMC adapters. This is not a proof of TestLab and it is not implementation-linked. Job `lean-compiled-theorem` observed both outcomes. Isabelle/HOL and seL4/l4v still have no executing adapter.
 
 
 
