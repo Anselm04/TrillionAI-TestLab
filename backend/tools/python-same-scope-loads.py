@@ -47,19 +47,25 @@ def emit(payload):
     sys.stdout.buffer.write(encoded + b"\n")
 
 
+def scope_key(scope):
+    return (scope.get_lineno(), scope.get_name(), scope.get_type())
+
+
 def child_scope(scope, name, lineno, entered):
     matches = [child for child in scope.get_children()
                if child.get_name() == name and child.get_lineno() == lineno and child.get_type() in ("function", "class")]
     if len(matches) != 1:
-        raise UnmodeledScope()
-    entered.add(id(matches[0]))
+        seen = [scope_key(child) for child in scope.get_children()]
+        raise UnmodeledScope(f"missing {name}@{lineno} among {seen}")
+    entered.add(scope_key(matches[0]))
     return matches[0]
 
 
 def account_for_children(scope, entered):
     for child in scope.get_children():
-        if id(child) not in entered:
-            raise UnmodeledScope()
+        key = scope_key(child)
+        if key not in entered:
+            raise UnmodeledScope(f"unentered {key}")
         account_for_children(child, entered)
 
 
@@ -170,8 +176,8 @@ def main():
     })
     try:
         uses = classify(text, path)
-    except UnmodeledScope:
-        emit(dict(result, status="UNMODELED_SCOPE", reason="LAMBDA_COMPREHENSION_OR_SCOPE_MISMATCH"))
+    except UnmodeledScope as error:
+        emit(dict(result, status="UNMODELED_SCOPE", reason="LAMBDA_COMPREHENSION_OR_SCOPE_MISMATCH", detail=str(error)[:300]))
         return
     except SyntaxError:
         emit(dict(result, status="FAILED", reason="INVALID_PYTHON_SCOPE_OR_SYNTAX"))

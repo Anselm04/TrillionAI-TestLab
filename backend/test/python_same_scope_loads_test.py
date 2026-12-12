@@ -33,7 +33,7 @@ def outer(parameter):
         return value + kept
     return value + parameter
 """)
-        self.assertEqual(result["status"], "CLASSIFIED")
+        self.assertEqual(result["status"], "CLASSIFIED", result.get("detail"))
         self.assertFalse(result["executed"])
         self.assertEqual(result["reachingDefinitions"], "NOT_DECIDED")
         self.assertEqual(result["semanticAnalysis"], "NOT_IMPLEMENTED")
@@ -46,7 +46,7 @@ def outer(parameter):
 
     def test_binds_only_a_parameter_that_is_not_assigned(self):
         result = run_loads("def shown(parameter):\n    return parameter\n")
-        self.assertEqual(result["status"], "CLASSIFIED")
+        self.assertEqual(result["status"], "CLASSIFIED", result.get("detail"))
         self.assertEqual(result["uses"], [{
             "name": "parameter", "line": 2, "scopeName": "shown", "scopeLine": 1,
             "classification": "BOUND_TO_PARAMETER",
@@ -54,8 +54,10 @@ def outer(parameter):
 
     def test_leaves_globals_and_unmodeled_scopes_unresolved(self):
         missing = run_loads("def inner():\n    return missing\n")
+        self.assertEqual(missing["status"], "CLASSIFIED", missing.get("detail"))
         self.assertEqual(missing["uses"][0]["classification"], "OUTSIDE_SCOPE_UNRESOLVED")
         declared = run_loads("def inner():\n    global module_value\n    return module_value\n")
+        self.assertEqual(declared["status"], "CLASSIFIED", declared.get("detail"))
         self.assertEqual(declared["uses"][0]["classification"], "OUTSIDE_SCOPE_UNRESOLVED")
         refused = run_loads("values = [item for item in items]\n")
         self.assertEqual(refused["status"], "UNMODELED_SCOPE")
