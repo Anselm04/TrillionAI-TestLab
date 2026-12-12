@@ -105,5 +105,13 @@ Pinned Lean 4.36.0 can compile one generated theorem `2 + 2 = 4` by `rfl` and mu
 
 Pinned Isabelle2025-2 checks one lemma generated from the canonical authorization model: accepted implies granted, including the initial state and both actions. The faulty accept guard must fail to prove the same lemma. The archive digest is fixed. Caller-supplied theories are rejected. This is not a proof of TestLab's JavaScript and it is not implementation-linked. Job `isabelle-authorization-invariant` observed both outcomes. seL4/l4v still has no executing adapter.
 
+## seL4/l4v blocker
+
+The published verification manifest's kernel sessions are not re-executed. `Lib` depends on sessions beyond a single HOL theory, and the manifest's Isabelle is the seL4 fork at tag `Isabelle2025-2`, not the official bundle hashed for the authorization lemma. Paid runners are not used. The adapter stays unimplemented. That is a blocker, not a pass.
+
+## TrillionAI Secure observations
+
+The observation interface names signed observation guards, capability isolation, containment, operational continuity and protected recovery. Supplying a statement does not qualify it and does not read or modify TrillionAI Secure. FV-07 stays reserved.
+
 
 
