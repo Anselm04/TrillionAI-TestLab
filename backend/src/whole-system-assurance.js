@@ -1,3 +1,5 @@
+import { technologyIntelligenceRequirements } from './technology-intelligence-evidence.js';
+
 const componentLimit = 100;
 
 /**
@@ -43,6 +45,7 @@ export function assessWholeSystem({components, catalogSemanticAnalysis} = {}) {
       {id: 'FV-07', status: 'PENDING'},
       {id: 'HOST_CONTAINMENT', status: 'OUTSTANDING'},
       {id: 'KEY_CUSTODY', status: 'OUTSTANDING'},
+      ...technologyIntelligenceRequirements.map(id => ({id, status: 'NOT_INDEPENDENTLY_QUALIFIED'})),
     ],
     coverage: {
       aggregation: 'REFUSED',
