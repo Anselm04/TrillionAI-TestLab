@@ -169,12 +169,14 @@ export function createKaniVerifier({archive, archiveSha256, version, rustupHome,
         if (!toolchainDirectory.startsWith(rustupHome + '/toolchains/')) return verdict('INCONCLUSIVE', 'RUST_TOOLCHAIN_UNPINNED');
         const lib = await driverLibrary(toolchainDirectory);
         const binary = await realpath(join(root, prefix, 'bin/kani-driver'));
+        const bin = await realpath(join(root, prefix, 'bin'));
         const rustc = await realpath(join(toolchainDirectory, 'bin', 'rustc'));
-        if (!lib || relative(root, binary).startsWith('..') || relative(toolchainDirectory, rustc).startsWith('..')) {
+        if (!lib || relative(root, binary).startsWith('..') || relative(root, bin).startsWith('..') ||
+            relative(toolchainDirectory, rustc).startsWith('..')) {
           return verdict('INCONCLUSIVE', 'RUST_TOOLCHAIN_UNPINNED');
         }
         const env = {
-          PATH: [join(cargoHome, 'bin'), join(toolchainDirectory, 'bin'), '/usr/bin', '/bin'].join(':'),
+          PATH: [bin, join(cargoHome, 'bin'), join(toolchainDirectory, 'bin'), '/usr/bin', '/bin'].join(':'),
           RUSTUP_HOME: rustupHome, CARGO_HOME: cargoHome, RUSTUP_TOOLCHAIN: toolchain,
           LD_LIBRARY_PATH: lib, LANG: 'C', HOME: root
         };
