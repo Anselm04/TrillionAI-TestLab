@@ -12,7 +12,7 @@ export const SECURE_OBSERVATIONS = observations;
 
 function closed(extra) {
   return {
-    schemaVersion: 1, product: 'TrillionAI Secure', repositoryModified: false, fv07: 'RESERVED',
+    schemaVersion: 1, product: 'TrillionOS-Security', repositoryModified: false, fv07: 'RESERVED',
     qualification: 'NOT_QUALIFIED', implementationLinked: false, productionReady: false,
     releaseAuthorized: false, ...extra
   };
@@ -27,7 +27,7 @@ export function describeSecureVerificationInterface() {
 }
 
 /**
- * Names the observation classes required before TrillionAI Secure can be
+ * Names the observation classes required before TrillionOS-Security can be
  * independently verified. It does not read or modify that repository, and a
  * supplied statement cannot become a proof.
  */
