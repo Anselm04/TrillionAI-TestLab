@@ -2,13 +2,54 @@ import { technologyIntelligenceRequirements } from './technology-intelligence-ev
 import { mathematicalAssuranceGaps } from './mathematical-toolchain-gate.js';
 
 const componentLimit = 100;
+const validDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const validId = value => typeof value === 'string' && value.length > 0 && value.length <= 200;
+
+function traceProperties(manifest, components) {
+  if (!validDigest(manifest?.revisionSha256) || !Array.isArray(manifest.properties) ||
+      manifest.properties.length < 1 || manifest.properties.length > componentLimit) {
+    throw Error('Invalid whole-system property manifest');
+  }
+  const {revisionSha256} = manifest;
+  const byId = new Map(components.map(component => [component.id, component]));
+  if (byId.size !== components.length) throw Error('Duplicate component identity');
+
+  const propertyIds = new Set();
+  const properties = manifest.properties.map(property => {
+    if (!validId(property?.id) || !Array.isArray(property.componentIds) ||
+        property.componentIds.length < 1 || property.componentIds.length > componentLimit ||
+        !Array.from(property.componentIds).every(validId) ||
+        new Set(property.componentIds).size !== property.componentIds.length ||
+        !Array.isArray(property.assumptions) || property.assumptions.length > componentLimit ||
+        !Array.from(property.assumptions).every(item => typeof item === 'string' && item.length > 0 && item.length <= 1000)) {
+      throw Error('Invalid whole-system property requirement');
+    }
+    if (propertyIds.has(property.id)) throw Error('Duplicate property identity');
+    propertyIds.add(property.id);
+    const links = property.componentIds.map(id => {
+      const component = byId.get(id);
+      if (!component) return {id, status: 'MISSING_COMPONENT', evidenceSha256: null};
+      if (!validDigest(component.evidenceSha256) || !validDigest(component.revisionSha256)) {
+        return {id, status: 'MISSING_EVIDENCE_REFERENCE', evidenceSha256: null};
+      }
+      if (component.revisionSha256 !== revisionSha256) {
+        return {id, status: 'REVISION_MISMATCH', evidenceSha256: null};
+      }
+      return {id, status: 'EVIDENCE_REFERENCE_RECORDED', evidenceSha256: component.evidenceSha256};
+    });
+    return {id: property.id, status: 'NOT_ASSURED', assumptions: [...property.assumptions], components: links};
+  });
+  if (propertyIds.size !== properties.length) throw Error('Invalid whole-system property requirement');
+  return {revisionSha256, independentVerification: 'NOT_PERFORMED', properties};
+}
+
 
 /**
  * Whole-system assurance refuses to turn partial component evidence into a
  * pass. Catalog semantic analysis stays unimplemented. This is not a proof
  * and it does not execute a customer run.
  */
-export function assessWholeSystem({components, catalogSemanticAnalysis} = {}) {
+export function assessWholeSystem({components, catalogSemanticAnalysis, propertyManifest} = {}) {
   if (catalogSemanticAnalysis !== 'NOT_IMPLEMENTED') {
     throw Error('Whole-system assessment cannot upgrade catalog semantic analysis');
   }
@@ -17,7 +58,7 @@ export function assessWholeSystem({components, catalogSemanticAnalysis} = {}) {
   }
   const accepted = [];
   for (const component of components) {
-    if (!component || typeof component.id !== 'string' || component.id.length === 0 || component.id.length > 200 ||
+    if (!component || !validId(component.id) ||
         component.executed === true || component.semanticAnalysis !== 'NOT_IMPLEMENTED' ||
         component.proof !== 'NOT_A_PROOF' || component.wholeSystem !== 'NOT_ASSURED' ||
         component.runStatus !== 'NOT_EXECUTED') {
@@ -38,6 +79,7 @@ export function assessWholeSystem({components, catalogSemanticAnalysis} = {}) {
     executed: false,
     runStatus: 'NOT_EXECUTED',
     components: accepted,
+    ...(propertyManifest === undefined ? {} : {propertyTrace: traceProperties(propertyManifest, components)}),
     gaps: [
       {id: 'LANG-05', status: 'NOT_IMPLEMENTED'},
       {id: 'LANG-25', status: 'NOT_ASSURED'},

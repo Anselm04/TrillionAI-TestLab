@@ -75,3 +75,46 @@ test('stronger component or catalog claims are rejected', () => {
     /stronger claim/,
   );
 });
+
+test('traces required properties to revision-bound evidence references and reports gaps', () => {
+  const revisionSha256 = 'a'.repeat(64);
+  const evidenceSha256 = 'b'.repeat(64);
+  const report = assessWholeSystem({
+    catalogSemanticAnalysis: 'NOT_IMPLEMENTED',
+    components: [
+      {...component, revisionSha256, evidenceSha256},
+      {...component, id: 'worker-isolation', revisionSha256: 'c'.repeat(64), evidenceSha256},
+      {...component, id: 'review'}
+    ],
+    propertyManifest: {
+      revisionSha256,
+      properties: [{id: 'worker-containment', componentIds: [
+        'python-bounded-flow', 'worker-isolation', 'review', 'host-isolation'
+      ], assumptions: ['Dedicated reviewer identity']}]
+    }
+  });
+  assert.equal(report.wholeSystem, 'NOT_ASSURED');
+  assert.deepEqual(report.propertyTrace, {
+    revisionSha256, independentVerification: 'NOT_PERFORMED',
+    properties: [{
+      id: 'worker-containment', status: 'NOT_ASSURED', assumptions: ['Dedicated reviewer identity'],
+      components: [
+        {id: 'python-bounded-flow', status: 'EVIDENCE_REFERENCE_RECORDED', evidenceSha256},
+        {id: 'worker-isolation', status: 'REVISION_MISMATCH', evidenceSha256: null},
+        {id: 'review', status: 'MISSING_EVIDENCE_REFERENCE', evidenceSha256: null},
+        {id: 'host-isolation', status: 'MISSING_COMPONENT', evidenceSha256: null}
+      ]
+    }]
+  });
+});
+
+test('refuses ambiguous property and component identities', () => {
+  const property = {id: 'recovery', componentIds: ['python-bounded-flow'], assumptions: []};
+  const input = {
+    catalogSemanticAnalysis: 'NOT_IMPLEMENTED', components: [component],
+    propertyManifest: {revisionSha256: 'a'.repeat(64), properties: [property]}
+  };
+  assert.throws(() => assessWholeSystem({...input, components: [component, component]}), /duplicate component/i);
+  assert.throws(() => assessWholeSystem({...input,
+    propertyManifest: {...input.propertyManifest, properties: [property, property]}}), /duplicate property/i);
+});
