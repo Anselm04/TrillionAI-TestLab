@@ -87,6 +87,6 @@ Pinned Dafny 4.11.0 can verify one generated method whose postcondition is `2 + 
 
 ## Rocq compiled equality
 
-Pinned `coqc` can compile one generated lemma `2 + 2 = 4` and must reject `2 + 2 = 5`. The binary path and digest are supplied by the operator. Caller-supplied vernacular is rejected. The compiler is Coq's `coqc`, later renamed Rocq. This is not a Rocq 9 session, not a proof of TestLab's JavaScript, and not implementation-linked. The loaded standard library is not separately digest-pinned. No GitHub run is recorded for this adapter yet.
+Pinned `coqc` can compile one generated lemma `2 + 2 = 4` and must reject `2 + 2 = 5`. The binary path and digest are supplied by the operator. Caller-supplied vernacular is rejected. The compiler is Coq's `coqc` 8.18.0, later renamed Rocq. This is not a Rocq 9 session, not a proof of TestLab's JavaScript, and not implementation-linked. The loaded standard library is not separately digest-pinned. Job `rocq-compiled-equality` observed both outcomes. Isabelle/HOL, seL4/l4v, Lean, Verus and Kani still have no executing adapter.
 
 
