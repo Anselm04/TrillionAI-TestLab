@@ -1,4 +1,5 @@
 import { technologyIntelligenceRequirements } from './technology-intelligence-evidence.js';
+import { mathematicalAssuranceGaps } from './mathematical-toolchain-gate.js';
 
 const componentLimit = 100;
 
@@ -50,6 +51,7 @@ export function assessWholeSystem({components, catalogSemanticAnalysis} = {}) {
       {id: 'HOST_CONTAINMENT', status: 'OUTSTANDING'},
       {id: 'KEY_CUSTODY', status: 'OUTSTANDING'},
       ...technologyIntelligenceRequirements.map(id => ({id, status: 'NOT_INDEPENDENTLY_QUALIFIED'})),
+      ...mathematicalAssuranceGaps(),
     ],
     coverage: {
       aggregation: 'REFUSED',

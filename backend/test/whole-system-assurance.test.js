@@ -41,6 +41,11 @@ test('partial flow evidence cannot become whole-system assurance', () => {
   assert.ok(report.gaps.some(gap => gap.id === 'TI-09' && gap.status === 'NOT_INDEPENDENTLY_QUALIFIED'));
   assert.ok(report.gaps.some(gap => gap.id === 'TI-12' && gap.status === 'NOT_INDEPENDENTLY_QUALIFIED'));
   assert.equal(report.gaps.filter(gap => gap.id.startsWith('TI-')).length, 12);
+  assert.ok(report.gaps.some(gap => gap.id === 'MATH-TOOLCHAIN' && gap.status === 'FAIL_CLOSED'));
+  assert.ok(report.gaps.some(gap => gap.id === 'FV-TOOL-ISABELLE-HOL' && gap.status === 'NOT_QUALIFIED'));
+  assert.ok(report.gaps.some(gap => gap.id === 'FV-TOOL-SEL4-L4V' && gap.status === 'NOT_QUALIFIED'));
+  assert.ok(report.gaps.some(gap => gap.id === 'EXTERNAL_RELEASE_AUTHORIZATION' && gap.status === 'TRILLIONAI_SECURE_REQUIRED'));
+  assert.equal(report.gaps.some(gap => gap.status === 'QUALIFIED'), false);
 });
 
 test('stronger component or catalog claims are rejected', () => {

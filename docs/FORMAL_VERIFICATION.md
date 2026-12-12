@@ -72,3 +72,12 @@ The report carries the model and immutable revision, requirement IDs, transition
 The account-deletion binding fence fixture models capture, withdrawal, replacement and commit. Its revision digest covers the request and API resource implementation files. The negative control allows a replacement request to satisfy the commit guard and produces the stale-binding trace. The API regression exercises the same withdrawal and replacement sequence against SQLite. The model result applies to the registered transition rules.
 
 The device lease fixture identifies its model revision with a digest of the SQLite implementation source. It models two lease generations, verified release and expiry quarantine. Z3, TLC and finite-state replay check the same bounded safety proposition. Faulty heartbeat and release guards produce separate stale-lease counterexamples. The SQLite regression separately rejects combinations of current and stale tokens and fences.
+
+## Mandatory toolchain gate
+
+`evaluateMathematicalToolchain` is fail-closed. The mandatory properties are security, isolation, authorization, evidence integrity, recovery and non-bypassability. Each one uses the canonical finite Boolean model in `testlab-safety-models.js`. Acceptance requires a distinct worker key, a distinct reviewer key, separate environment identifiers, the explicit model-only assumption, a current source digest, independent reachability at a fixed point, and a fresh Z3 execution inside the gate. The resulting status is `MODEL_CHECKED_UNDER_STATED_ASSUMPTIONS`. It is not implementation-linked proof.
+
+Isabelle/HOL, seL4/l4v, Lean, Rocq, Dafny, Verus and Kani are named and unimplemented. A signature cannot qualify them. TLA+/TLC remains the existing bounded adapter and is not re-executed by this gate. CBMC, when an unprivileged operator pins its binary, checks two generated C fixtures at unwind 2. That is bounded verification of those fixtures only.
+
+The gate never authorizes release. In-band Secure approval is rejected. External authorization stays `TRILLIONAI_SECURE_REQUIRED`. FV-07 stays reserved. Missing, invalid, inconclusive and bypassed evidence stays `FAIL_CLOSED`.
+
