@@ -93,3 +93,35 @@ export function resolveSubmittedGoImports({modulePath, revisionSha256, files} = 
     deploymentAuthorized: false,
   };
 }
+
+// Bridge the pinned syntax worker's wire format to the submitted-set resolver.
+// Expected file digests come from the caller's immutable submission inventory.
+export function resolveParsedGoImports({modulePath, revisionSha256, files, reports} = {}) {
+  if (!Array.isArray(files) || files.length < 1 || files.length > 128 ||
+      !Array.isArray(reports) || reports.length !== files.length) {
+    throw Error('Invalid Go parser report set');
+  }
+  const expected = new Map();
+  for (const file of files) {
+    if (!relativePath(file?.path) || typeof file.sourceSha256 !== 'string' ||
+        !sha.test(file.sourceSha256) || expected.has(file.path)) {
+      throw Error('Invalid Go source inventory');
+    }
+    expected.set(file.path, file.sourceSha256);
+  }
+  const normalized = reports.map(report => {
+    const path = report?.sourcePath;
+    if (!expected.has(path) || report.sourceSha256 !== expected.get(path) ||
+        report.schemaVersion !== 1 || report.language !== 'go' || report.toolchain !== 'go1.27.5' ||
+        report.revisionSha256 !== revisionSha256 || report.status !== 'PARSED' || report.executed !== false) {
+      throw Error('Go parser report does not match the expected source and toolchain');
+    }
+    expected.delete(path);
+    return {
+      path, sourceSha256: report.sourceSha256, revisionSha256,
+      packageName: report.packageName, packagePath: packagePathFor(modulePath, path),
+      status: report.status, imports: report.imports
+    };
+  });
+  return resolveSubmittedGoImports({modulePath, revisionSha256, files: normalized});
+}
