@@ -91,6 +91,16 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.submittedPythonImports.runtimeResolution, undefined);
       assert.ok(coverage.submittedPythonImports.limitations.some(limit => /NOT_EVALUATED/i.test(limit)));
       assert.ok(coverage.submittedPythonImports.limitations.some(limit => /not semantic analysis/i.test(limit)));
+      assert.equal(coverage.sameScopeLoads.qualification, 'FIXTURE_QUALIFIED');
+      assert.equal(coverage.sameScopeLoads.runStatus, 'NOT_EXECUTED');
+      assert.equal(coverage.sameScopeLoads.scope, 'SINGLE_FILE');
+      assert.equal(coverage.sameScopeLoads.profiles[0].id, 'cpython-3.12.8-same-scope-loads');
+      assert.equal(coverage.sameScopeLoads.profiles[0].evidence.runId, '48948986593');
+      assert.equal(coverage.sameScopeLoads.profiles[0].evidence.revision, 'c11c5be92644c6c028676dc7fa6e9e1a73ecddb3');
+      assert.equal(coverage.sameScopeLoads.profiles[0].evidence.job, 'python-same-scope-loads');
+      assert.ok(coverage.sameScopeLoads.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
+      assert.ok(coverage.sameScopeLoads.limitations.some(limit => /not semantic analysis/i.test(limit)));
+      assert.ok(coverage.sameScopeLoads.limitations.some(limit => /not a QEMU guest/i.test(limit)));
     } else if (id === 'typescript') {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.deepEqual(coverage.executionProfiles, []);
@@ -416,6 +426,14 @@ test('qualified profile declarations have traceable fixtures and isolated respon
   assert.equal(submittedPythonImports[0].evidence.job, 'backend-tests');
   assert.equal(submittedPythonImports[0].evidence.revision, 'b19c4ef7f878a17044b88f6bd10f3e1edb506c79');
   for (const path of [submittedPythonImports[0].evidence.workflow, ...submittedPythonImports[0].evidence.fixtures]) {
+    await access(new URL(`../../${path}`, import.meta.url));
+  }
+  const sameScopeLoads = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'python').coverage.sameScopeLoads.profiles;
+  assert.equal(sameScopeLoads.length, 1);
+  assert.equal(sameScopeLoads[0].evidence.runId, '48948986593');
+  assert.equal(sameScopeLoads[0].evidence.revision, 'c11c5be92644c6c028676dc7fa6e9e1a73ecddb3');
+  for (const path of [sameScopeLoads[0].evidence.workflow, ...sameScopeLoads[0].evidence.fixtures]) {
     await access(new URL(`../../${path}`, import.meta.url));
   }
 });

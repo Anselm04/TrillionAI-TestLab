@@ -1047,6 +1047,41 @@ const pythonSubmittedImportProfiles = new Map([
   }],
 ]);
 
+const pythonSameScopeLoadProfiles = new Map([
+  ['python', {
+    qualification: 'FIXTURE_QUALIFIED',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SINGLE_FILE',
+    limitations: [
+      'CPython 3.12.8 Name loads only',
+      'An unassigned parameter is bound to its function',
+      'A local assignment leaves the reaching definition NOT_DECIDED',
+      'Free, global and nonlocal names stay unresolved',
+      'Lambdas and comprehensions make the file UNMODELED_SCOPE',
+      'Source is not executed',
+      'Not semantic analysis and not LANG-06 closure',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'Not a QEMU guest and not the symbol-table run 48946041420',
+    ],
+    profiles: [{
+      id: 'cpython-3.12.8-same-scope-loads',
+      qualification: 'FIXTURE_QUALIFIED',
+      platform: 'ubuntu-24.04',
+      toolchains: ['CPython 3.12.8'],
+      limitations: ['Parameter binding only; reaching definitions stay NOT_DECIDED; not a QEMU guest'],
+      evidence: {
+        revision: 'c11c5be92644c6c028676dc7fa6e9e1a73ecddb3',
+        runId: '48948986593',
+        workflow: '.github/workflows/ci.yml',
+        job: 'python-same-scope-loads',
+        fixtures: [
+          'backend/test/python_same_scope_loads_test.py',
+        ],
+      },
+    }],
+  }],
+]);
+
 const allowedQualification = new Set(['UNSUPPORTED', 'PARTIAL', 'FIXTURE_QUALIFIED']);
 
 function assertClosed(value, label) {
@@ -1191,6 +1226,11 @@ export function catalogLanguageCapabilities() {
       assertClosed(submittedPythonImports, `${language.id} submitted imports`);
       for (const profile of submittedPythonImports.profiles) assertClosed(profile, profile.id);
     }
+    const sameScopeLoads = pythonSameScopeLoadProfiles.get(language.id);
+    if (sameScopeLoads) {
+      assertClosed(sameScopeLoads, `${language.id} same-scope loads`);
+      for (const profile of sameScopeLoads.profiles) assertClosed(profile, profile.id);
+    }
     const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
     return {
       ...language,
@@ -1224,6 +1264,7 @@ export function catalogLanguageCapabilities() {
         ...(exceptionFlow ? {exceptionFlow: structuredClone(exceptionFlow)} : {}),
         ...(lexicalScopes ? {lexicalScopes: structuredClone(lexicalScopes)} : {}),
         ...(submittedPythonImports ? {submittedPythonImports: structuredClone(submittedPythonImports)} : {}),
+        ...(sameScopeLoads ? {sameScopeLoads: structuredClone(sameScopeLoads)} : {}),
       },
     };
   });
