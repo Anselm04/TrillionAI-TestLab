@@ -30,9 +30,14 @@ export function openSourceLinkedModels(path) {
       revision_sha256 TEXT NOT NULL, status TEXT NOT NULL, linked INTEGER NOT NULL,
       CHECK(status IN ('CURRENT','INVALIDATED')));
     CREATE UNIQUE INDEX IF NOT EXISTS source_formal_link_current
-      ON source_formal_links(model_id, source_kind, tenant, record_id) WHERE status='CURRENT';`);
+      ON source_formal_links(model_id, source_kind, tenant, record_id) WHERE status='CURRENT';
+    CREATE INDEX IF NOT EXISTS source_formal_link_history
+      ON source_formal_links(model_id, source_kind, tenant, record_id, model_sha256) WHERE status='INVALIDATED';`);
   const current = database.prepare(`SELECT id, model_sha256 AS modelSha256, revision_sha256 AS revisionSha256
     FROM source_formal_links WHERE model_id=? AND source_kind=? AND tenant=? AND record_id=? AND status='CURRENT'`);
+  const superseded = database.prepare(`SELECT 1 FROM source_formal_links
+    WHERE model_id=? AND source_kind=? AND tenant=? AND record_id=? AND model_sha256=?
+      AND status='INVALIDATED' LIMIT 1`);
   const invalidate = database.prepare("UPDATE source_formal_links SET status='INVALIDATED' WHERE id=? AND status='CURRENT'");
   const insert = database.prepare('INSERT INTO source_formal_links VALUES (?,?,?,?,?,?,?,?,?)');
   function bound(model) {
@@ -66,9 +71,16 @@ export function openSourceLinkedModels(path) {
       const recorded = sourceOf(source);
       const existing = current.get(registered.id, recorded.kind, recorded.tenantId, recorded.recordId);
       if (!existing) return view('NOT_LINKED', 'NO_SOURCE_LINK', false);
-      const sameSource = existing.revisionSha256 === recorded.revisionSha256 && registered.revisionSha256 === recorded.revisionSha256;
+      const sameSource = existing.revisionSha256 === recorded.revisionSha256;
       const sameModel = existing.modelSha256 === modelSha256;
+      if (sameSource && registered.revisionSha256 !== recorded.revisionSha256) {
+        return view('INVALIDATED', 'MODEL_REVISION_MISMATCH', false);
+      }
       if (!sameSource || !sameModel) {
+        // A delayed read of a historical registration cannot supersede a newer link.
+        if (!sameModel && superseded.get(registered.id, recorded.kind, recorded.tenantId, recorded.recordId, modelSha256)) {
+          return view('INVALIDATED', 'SUPERSEDED_MODEL_LINK', false);
+        }
         invalidate.run(existing.id);
         return view('INVALIDATED', sameSource ? 'MODEL_DIGEST_CHANGED' : 'SOURCE_DIGEST_CHANGED', false);
       }

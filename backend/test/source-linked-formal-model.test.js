@@ -57,3 +57,32 @@ test('a formal model is bound to one recorded source revision and invalidated wh
     links.close();
   }
 });
+
+test('a delayed assessment of a superseded model preserves the current source link', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'testlab-source-link-replay-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const database = join(root, 'links.sqlite');
+  const operator = openSourceLinkedModels(database);
+  const reader = openSourceLinkedModels(database);
+  const first = 'a'.repeat(64);
+  const next = 'b'.repeat(64);
+  const oldModel = model(first);
+  const currentModel = model(next);
+  const sameSourceReplacement = model(next, {steps: 3});
+  try {
+    operator.link(oldModel, source(first));
+    operator.link(currentModel, source(next));
+    assert.equal(reader.assess(oldModel, source(first)).reason, 'SUPERSEDED_MODEL_LINK');
+    assert.equal(reader.assess(oldModel, source(next)).reason, 'MODEL_REVISION_MISMATCH');
+    assert.equal(operator.assess(currentModel, source(next)).status, 'CURRENT');
+
+    operator.link(sameSourceReplacement, source(next));
+    const delayed = reader.assess(currentModel, source(next));
+    assert.equal(delayed.reason, 'SUPERSEDED_MODEL_LINK');
+    assert.equal(delayed.evidenceCurrent, false);
+    assert.equal(operator.assess(sameSourceReplacement, source(next)).status, 'CURRENT');
+  } finally {
+    reader.close();
+    operator.close();
+  }
+});
