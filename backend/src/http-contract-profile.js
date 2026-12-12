@@ -8,6 +8,12 @@ const jsonTypes = new Set(['array', 'boolean', 'null', 'number', 'object', 'stri
 const valid = (value, pattern) => typeof value === 'string' && pattern.test(value);
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
+function validFieldName(name) {
+  if (typeof name !== 'string' || name.length > 519) return false;
+  const segments = name.split('.');
+  return segments.length <= 8 && segments.every(segment => field.test(segment));
+}
+
 function register(checks) {
   if (!Array.isArray(checks) || checks.length < 1 || checks.length > 30) throw Error('Invalid registered HTTP contracts');
   const unique = new Set();
@@ -21,7 +27,7 @@ function register(checks) {
     unique.add(check.id);
     const names = new Set();
     const fields = [...check.fields].map(expected => {
-      if (!valid(expected?.name, field) || !jsonTypes.has(expected.type) || names.has(expected.name)) {
+      if (!validFieldName(expected?.name) || !jsonTypes.has(expected.type) || names.has(expected.name)) {
         throw Error('Invalid registered JSON field');
       }
       names.add(expected.name);
@@ -35,6 +41,15 @@ function typeOf(value) {
   if (value === null) return 'null';
   if (Array.isArray(value)) return 'array';
   return typeof value;
+}
+
+function fieldType(document, name) {
+  let value = document;
+  for (const segment of name.split('.')) {
+    if (typeOf(value) !== 'object' || !Object.hasOwn(value, segment)) return 'missing';
+    value = value[segment];
+  }
+  return typeOf(value);
 }
 
 async function inspect(origin, check, signal) {
@@ -74,7 +89,7 @@ async function inspect(origin, check, signal) {
     if (document !== undefined) {
       if (typeOf(document) !== 'object') issues.push({rule: 'JSON_OBJECT_REQUIRED'});
       else for (const expected of check.fields) {
-        const observed = Object.hasOwn(document, expected.name) ? typeOf(document[expected.name]) : 'missing';
+        const observed = fieldType(document, expected.name);
         if (observed !== expected.type) {
           issues.push({rule: 'FIELD_TYPE_MISMATCH', field: expected.name, expected: expected.type, observed});
         }

@@ -40,6 +40,8 @@ families remain open under LANG-01–LANG-50.
 |---|---|---|---|
 | Registered read-only HTTP contracts | `http-contract-profile.js` checks status, media type and typed fields via a bounded, revision-bound fixture. Trusted collector and reviewer factories open independent local endpoints. | `http-contract-profile.test.js` exercises verified pass and failure, private redirect handling, oversized responses, mismatched revision and replay disagreement. | Pending [TL-HTTP-CONTRACT](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md). |
 
+Registered HTTP contracts also support dotted object-field names up to eight segments. Each segment must be an own JSON object property. A missing segment or a non-object intermediate produces a missing-field finding. The durable journal still requires separately collected reproduction of the finding and stores only digests and field types. The Node 22 loopback fixture suite covers verified matches, missing nested fields, wrong leaf types and reviewer disagreement. Intended separate hosts remain open under TL-HTTP-CONTRACT.
+
 ## Account retention engineering
 
 [The protected retention inventory](ACCOUNT_RETENTION.md) reports account-scoped execution counts and tenant custody from inactive API, submission and HCIE state. It includes exact input digests and explicit omissions. The local tests cover shared accounts, cross-tenant exclusion, pending holds, unsafe stores and the operator CLI. Deletion enforcement, physical object-level custody and independent provider lifecycle qualification remain open.

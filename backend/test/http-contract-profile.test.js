@@ -14,7 +14,7 @@ const contracts = [
   {id: 'redirect', route: '/legacy', status: 302, fields: []}
 ];
 
-async function listen(t, {ready = true, longBody = false, wrongRevision = false} = {}) {
+async function listen(t, {ready = true, longBody = false, wrongRevision = false, payload} = {}) {
   let followed = false;
   const server = createServer((request, response) => {
     if (request.url === '/legacy') {
@@ -22,7 +22,7 @@ async function listen(t, {ready = true, longBody = false, wrongRevision = false}
       return;
     }
     if (request.url === '/must-not-follow') followed = true;
-    const body = longBody ? 'x'.repeat(65537) : JSON.stringify({ready, token: 'fixture-only-value'});
+    const body = longBody ? 'x'.repeat(65537) : JSON.stringify(payload ?? {ready, token: 'fixture-only-value'});
     response.writeHead(200, {'content-type': 'application/json'}).end(body);
   });
   await new Promise((resolve, reject) => {
@@ -38,8 +38,8 @@ async function listen(t, {ready = true, longBody = false, wrongRevision = false}
     origin: 'http://127.0.0.1:' + server.address().port, close};
 }
 
-async function execute(t, collection, review = collection) {
-  const profile = createHttpContractProfile({...scope, checks: contracts,
+async function execute(t, collection, review = collection, checks = contracts) {
+  const profile = createHttpContractProfile({...scope, checks,
     openFixture: () => listen(t, collection),
     openReviewer: () => listen(t, review),
     checkCapacity: async () => true
@@ -90,4 +90,35 @@ test('operator registration rejects alternate origins and duplicate fields', () 
   assert.throws(() => createHttpContractProfile({...options,
     checks: [{...contracts[0], fields: [...contracts[0].fields, ...contracts[0].fields]}]
   }), /Invalid registered JSON field/);
+});
+
+test('independent fixtures verify bounded nested JSON fields without exposing values', async t => {
+  const checks = [{...contracts[0], fields: [
+    {name: 'service.ready', type: 'boolean'},
+    {name: 'service.details.version', type: 'string'}
+  ]}];
+  const passing = {payload: {service: {ready: true, details: {version: 'fixture-secret'}}}};
+  const result = await execute(t, passing, passing, checks);
+  assert.equal(result.state, 'VERIFIED');
+  assert.equal(result.result.observation.status, 'PASSED');
+  assert.doesNotMatch(JSON.stringify(result.result.observation), /fixture-secret/);
+
+  const failing = {payload: {service: {ready: 'yes', details: []}}};
+  const failed = await execute(t, failing, failing, checks);
+  assert.equal(failed.state, 'VERIFIED');
+  assert.equal(failed.result.observation.status, 'FAILED');
+  assert.deepEqual(failed.result.observation.report.observations[0].issues, [
+    {rule: 'FIELD_TYPE_MISMATCH', field: 'service.ready', expected: 'boolean', observed: 'string'},
+    {rule: 'FIELD_TYPE_MISMATCH', field: 'service.details.version', expected: 'string', observed: 'missing'}
+  ]);
+  assert.equal((await execute(t, passing, failing, checks)).state, 'BLOCKED');
+});
+
+test('rejects ambiguous and over-depth JSON paths in operator registrations', () => {
+  const options = {...scope, openFixture: () => {}, openReviewer: () => {}, checkCapacity: () => true};
+  for (const name of ['service..ready', 'service[0].ready', 'a.b.c.d.e.f.g.h.i']) {
+    assert.throws(() => createHttpContractProfile({...options, checks: [
+      {...contracts[0], fields: [{name, type: 'boolean'}]}
+    ]}), /Invalid registered JSON field/);
+  }
 });
