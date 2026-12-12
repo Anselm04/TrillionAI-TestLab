@@ -59,7 +59,8 @@ test('the mathematical toolchain description qualifies nothing', () => {
     'isabelle-hol', 'sel4-l4v', 'tla-tlc', 'lean', 'rocq', 'dafny', 'verus', 'kani', 'cbmc', 'z3'
   ]);
   assert.equal(tools.every(tool => tool.qualification === 'NOT_QUALIFIED' && tool.proof === 'NOT_A_PROOF'), true);
-  assert.equal(tools.find(tool => tool.id === 'isabelle-hol').reason, 'ADAPTER_NOT_IMPLEMENTED');
+  assert.equal(tools.find(tool => tool.id === 'isabelle-hol').reason, 'NOT_EXECUTED_IN_THIS_DESCRIPTION');
+  assert.equal(tools.find(tool => tool.id === 'isabelle-hol').adapter, 'ISABELLE_AUTHORIZATION_INVARIANT');
   assert.equal(tools.find(tool => tool.id === 'sel4-l4v').reason, 'ADAPTER_NOT_IMPLEMENTED');
   assert.equal(mathematicalAssuranceGaps().some(gap => gap.id === 'FV-07'), false);
   assert.equal(mathematicalAssuranceGaps().find(gap => gap.id === 'EXTERNAL_RELEASE_AUTHORIZATION').status, 'TRILLIONAI_SECURE_REQUIRED');

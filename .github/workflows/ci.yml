@@ -188,6 +188,23 @@ jobs:
           chmod a-w "$RUNNER_TEMP/lean.tar.zst"
           export TESTLAB_LEAN_ARCHIVE="$(realpath "$RUNNER_TEMP/lean.tar.zst")"
           node --test backend/test/lean-formal-verification.test.js
+  isabelle-authorization-invariant:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned Isabelle2025-2 and check the authorization invariant
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 600 \
+            --output "$RUNNER_TEMP/isabelle.tar.gz" https://isabelle.in.tum.de/website-Isabelle2025-2/dist/Isabelle2025-2_linux.tar.gz
+          printf '%s  %s\n' 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c' "$RUNNER_TEMP/isabelle.tar.gz" | sha256sum -c -
+          test "$(stat -c '%s' "$RUNNER_TEMP/isabelle.tar.gz")" = 1228480874
+          chmod a-w "$RUNNER_TEMP/isabelle.tar.gz"
+          export TESTLAB_ISABELLE_ARCHIVE="$(realpath "$RUNNER_TEMP/isabelle.tar.gz")"
+          node --test backend/test/isabelle-formal-verification.test.js
   python-ast-parser:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

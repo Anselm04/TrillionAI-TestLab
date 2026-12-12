@@ -11,7 +11,7 @@ export const MODEL_ASSUMPTION = 'Claims apply to the registered finite Boolean m
 // Adapters named here exist only when this repository can execute them.
 // NOT_IMPLEMENTED is not a waiver and cannot be signed into a pass.
 export const MATHEMATICAL_TOOLS = Object.freeze([
-  Object.freeze({id: 'isabelle-hol', name: 'Isabelle/HOL', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['THEOREM_PROVING', 'REFINEMENT'])}),
+  Object.freeze({id: 'isabelle-hol', name: 'Isabelle/HOL', adapter: 'ISABELLE_AUTHORIZATION_INVARIANT', classes: Object.freeze(['THEOREM_PROVING', 'REFINEMENT'])}),
   Object.freeze({id: 'sel4-l4v', name: 'seL4/l4v', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['REFINEMENT', 'SOURCE_TO_BINARY'])}),
   Object.freeze({id: 'tla-tlc', name: 'TLA+/TLC', adapter: 'TLC_FINITE_BOUNDED_SAFETY', classes: Object.freeze(['TEMPORAL', 'CONCURRENCY', 'BOUNDED_MODEL_CHECKING'])}),
   Object.freeze({id: 'lean', name: 'Lean', adapter: 'LEAN_COMPILED_THEOREM', classes: Object.freeze(['THEOREM_PROVING'])}),
