@@ -68,6 +68,29 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.exceptionFlow.profiles[0].evidence.job, 'python-exception-flow');
       assert.ok(coverage.exceptionFlow.limitations.some(limit => /NOT_DECIDED/i.test(limit)));
       assert.ok(coverage.exceptionFlow.limitations.some(limit => /48713122832/i.test(limit)));
+      assert.equal(coverage.lexicalScopes.qualification, 'FIXTURE_QUALIFIED');
+      assert.equal(coverage.lexicalScopes.runStatus, 'NOT_EXECUTED');
+      assert.equal(coverage.lexicalScopes.scope, 'SINGLE_FILE');
+      assert.equal(coverage.lexicalScopes.profiles[0].id, 'cpython-3.12.8-lexical-scopes');
+      assert.equal(coverage.lexicalScopes.profiles[0].evidence.runId, '48946041420');
+      assert.equal(coverage.lexicalScopes.profiles[0].evidence.revision, '16231095bbaeb63344ff1f58f07332a0bbb63b75');
+      assert.equal(coverage.lexicalScopes.profiles[0].evidence.job, 'python-ast-parser');
+      assert.deepEqual(coverage.lexicalScopes.profiles[0].evidence.fixtures, [
+        'backend/test/python_lexical_scopes_test.py',
+      ]);
+      assert.ok(coverage.lexicalScopes.limitations.some(limit => /not semantic analysis/i.test(limit)));
+      assert.ok(coverage.lexicalScopes.limitations.some(limit => /not read-to-definition/i.test(limit)));
+      assert.ok(coverage.lexicalScopes.limitations.some(limit => /not a QEMU guest/i.test(limit)));
+      assert.equal(coverage.submittedPythonImports.qualification, 'FIXTURE_QUALIFIED');
+      assert.equal(coverage.submittedPythonImports.runStatus, 'NOT_EXECUTED');
+      assert.equal(coverage.submittedPythonImports.scope, 'SUBMITTED_SET');
+      assert.equal(coverage.submittedPythonImports.profiles[0].id, 'cpython-3.12.8-submitted-module-paths');
+      assert.equal(coverage.submittedPythonImports.profiles[0].evidence.runId, '48946041420');
+      assert.equal(coverage.submittedPythonImports.profiles[0].evidence.revision, 'b19c4ef7f878a17044b88f6bd10f3e1edb506c79');
+      assert.equal(coverage.submittedPythonImports.profiles[0].evidence.job, 'backend-tests');
+      assert.equal(coverage.submittedPythonImports.runtimeResolution, undefined);
+      assert.ok(coverage.submittedPythonImports.limitations.some(limit => /NOT_EVALUATED/i.test(limit)));
+      assert.ok(coverage.submittedPythonImports.limitations.some(limit => /not semantic analysis/i.test(limit)));
     } else if (id === 'typescript') {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.deepEqual(coverage.executionProfiles, []);
@@ -377,6 +400,22 @@ test('qualified profile declarations have traceable fixtures and isolated respon
   assert.equal(exceptionFlow[0].evidence.runId, '48714954909');
   assert.equal(exceptionFlow[0].evidence.revision, 'f47819cbe9eca1bc7820cb8b920b4c6764c0ce12');
   for (const path of [exceptionFlow[0].evidence.workflow, ...exceptionFlow[0].evidence.fixtures]) {
+    await access(new URL(`../../${path}`, import.meta.url));
+  }
+  const lexicalScopes = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'python').coverage.lexicalScopes.profiles;
+  assert.equal(lexicalScopes.length, 1);
+  assert.equal(lexicalScopes[0].evidence.runId, '48946041420');
+  assert.equal(lexicalScopes[0].evidence.revision, '16231095bbaeb63344ff1f58f07332a0bbb63b75');
+  for (const path of [lexicalScopes[0].evidence.workflow, ...lexicalScopes[0].evidence.fixtures]) {
+    await access(new URL(`../../${path}`, import.meta.url));
+  }
+  const submittedPythonImports = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'python').coverage.submittedPythonImports.profiles;
+  assert.equal(submittedPythonImports.length, 1);
+  assert.equal(submittedPythonImports[0].evidence.job, 'backend-tests');
+  assert.equal(submittedPythonImports[0].evidence.revision, 'b19c4ef7f878a17044b88f6bd10f3e1edb506c79');
+  for (const path of [submittedPythonImports[0].evidence.workflow, ...submittedPythonImports[0].evidence.fixtures]) {
     await access(new URL(`../../${path}`, import.meta.url));
   }
 });

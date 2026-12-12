@@ -54,7 +54,7 @@ The Python unit tests and VM integration test are qualification evidence, not a 
 
 ## Submitted module paths
 
-`resolveSubmittedPythonImports` consumes the Python AST adapter results for one revision and a caller-selected source root. It matches absolute and relative module declarations against submitted Python files and regular packages, including each package initializer. Ambiguity, incomplete parser evidence, namespace packages and modules absent from the submitted set leave unresolved edges. Its observations cover module paths. Imported members, runtime import hooks and the installed environment remain unevaluated.
+`resolveSubmittedPythonImports` consumes the Python AST adapter results for one revision and a caller-selected source root. It matches absolute and relative module declarations against submitted Python files and regular packages, including each package initializer. Ambiguity, incomplete parser evidence, namespace packages and modules absent from the submitted set leave unresolved edges. Its observations cover module paths. Imported members, runtime import hooks and the installed environment remain unevaluated. The resolver behavior is `b19c4ef7f878a17044b88f6bd10f3e1edb506c79`. Backend job `backend-tests` in run [48946041420](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48946041420) passed both fixtures. That run checked out `c348419ccfd91930f580daa5f272af3bde2a9254`, which does not change the resolver. It is not a QEMU guest and not catalog semantic analysis. LANG-08 stays open.
 
 ## Signed toolchain enrollment
 

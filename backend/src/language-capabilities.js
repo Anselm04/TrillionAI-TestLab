@@ -979,6 +979,74 @@ const pythonExceptionFlowProfiles = new Map([
   }],
 ]);
 
+const pythonLexicalScopeProfiles = new Map([
+  ['python', {
+    qualification: 'FIXTURE_QUALIFIED',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SINGLE_FILE',
+    limitations: [
+      'CPython 3.12.8 symtable classification of one submitted file',
+      'Compiler flags can overlap and are not read-to-definition edges',
+      'Free, global and nonlocal names are not bound to another file',
+      'Source is not executed',
+      'Not semantic analysis and not LANG-06 closure',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'Not a QEMU guest and not the parser run 48524886699',
+      'Run 48946041420 checked out c348419ccfd91930f580daa5f272af3bde2a9254, which does not change this worker',
+    ],
+    profiles: [{
+      id: 'cpython-3.12.8-lexical-scopes',
+      qualification: 'FIXTURE_QUALIFIED',
+      platform: 'ubuntu-24.04',
+      toolchains: ['CPython 3.12.8'],
+      limitations: ['Symbol-table classification only; not a QEMU guest and not catalog semantic analysis'],
+      evidence: {
+        revision: '16231095bbaeb63344ff1f58f07332a0bbb63b75',
+        runId: '48946041420',
+        workflow: '.github/workflows/ci.yml',
+        job: 'python-ast-parser',
+        fixtures: [
+          'backend/test/python_lexical_scopes_test.py',
+        ],
+      },
+    }],
+  }],
+]);
+
+const pythonSubmittedImportProfiles = new Map([
+  ['python', {
+    qualification: 'FIXTURE_QUALIFIED',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SUBMITTED_SET',
+    limitations: [
+      'Regular packages under a caller-supplied root only',
+      'Ambiguous, namespace, incomplete and absent modules stay unresolved',
+      'Imported members and runtime import hooks stay NOT_EVALUATED',
+      'The host filesystem and installed environment are not read',
+      'Not semantic analysis and not LANG-08 closure',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'Not a QEMU guest and not the parser run 48524886699',
+      'Run 48946041420 checked out c348419ccfd91930f580daa5f272af3bde2a9254, which does not change this resolver',
+    ],
+    profiles: [{
+      id: 'cpython-3.12.8-submitted-module-paths',
+      qualification: 'FIXTURE_QUALIFIED',
+      platform: 'ubuntu-24.04',
+      toolchains: ['Node.js 22'],
+      limitations: ['Module paths only; not a QEMU guest and not catalog semantic analysis'],
+      evidence: {
+        revision: 'b19c4ef7f878a17044b88f6bd10f3e1edb506c79',
+        runId: '48946041420',
+        workflow: '.github/workflows/ci.yml',
+        job: 'backend-tests',
+        fixtures: [
+          'backend/test/python-submitted-imports.test.js',
+        ],
+      },
+    }],
+  }],
+]);
+
 const allowedQualification = new Set(['UNSUPPORTED', 'PARTIAL', 'FIXTURE_QUALIFIED']);
 
 function assertClosed(value, label) {
@@ -1113,6 +1181,16 @@ export function catalogLanguageCapabilities() {
       assertClosed(exceptionFlow, `${language.id} exception flow`);
       for (const profile of exceptionFlow.profiles) assertClosed(profile, profile.id);
     }
+    const lexicalScopes = pythonLexicalScopeProfiles.get(language.id);
+    if (lexicalScopes) {
+      assertClosed(lexicalScopes, `${language.id} lexical scopes`);
+      for (const profile of lexicalScopes.profiles) assertClosed(profile, profile.id);
+    }
+    const submittedPythonImports = pythonSubmittedImportProfiles.get(language.id);
+    if (submittedPythonImports) {
+      assertClosed(submittedPythonImports, `${language.id} submitted imports`);
+      for (const profile of submittedPythonImports.profiles) assertClosed(profile, profile.id);
+    }
     const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
     return {
       ...language,
@@ -1144,6 +1222,8 @@ export function catalogLanguageCapabilities() {
         ...(submittedInterprocedural ? {submittedInterprocedural: structuredClone(submittedInterprocedural)} : {}),
         ...(boundedFlow ? {boundedFlow: structuredClone(boundedFlow)} : {}),
         ...(exceptionFlow ? {exceptionFlow: structuredClone(exceptionFlow)} : {}),
+        ...(lexicalScopes ? {lexicalScopes: structuredClone(lexicalScopes)} : {}),
+        ...(submittedPythonImports ? {submittedPythonImports: structuredClone(submittedPythonImports)} : {}),
       },
     };
   });
