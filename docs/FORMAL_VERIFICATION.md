@@ -79,7 +79,7 @@ The device lease fixture identifies its model revision with a digest of the SQLi
 
 seL4/l4v is named and unimplemented. A signature cannot qualify it. Isabelle's authorization-invariant adapter, Dafny's method adapter, the `coqc` lemma adapter, the Lean theorem adapter, the Verus function adapter and the Kani bounded-assertion adapter are separate and are not executed by this gate. TLA+/TLC remains the existing bounded adapter and is not re-executed by this gate. CBMC, when an unprivileged operator pins its binary, checks two generated C fixtures at unwind 2. That is bounded verification of those fixtures only.
 
-The gate never authorizes release. In-band Secure approval is rejected. External authorization stays `TRILLIONAI_SECURE_REQUIRED`. FV-07 stays reserved. Missing, invalid, inconclusive and bypassed evidence stays `FAIL_CLOSED`.
+The gate never authorizes release. In-band TrillionOS-Security approval is rejected. External authorization stays `TRILLIONAI_SECURE_REQUIRED` in the existing versioned response contract. This legacy machine-readable status refers exclusively to TrillionOS-Security; it is not a separate project name. Preserve compatibility until a coordinated contract migration is verified. FV-07 stays reserved. Missing, invalid, inconclusive and bypassed evidence stays `FAIL_CLOSED`.
 
 ## Dafny method fixture
 
@@ -109,9 +109,9 @@ Pinned Isabelle2025-2 checks one lemma generated from the canonical authorizatio
 
 The published verification manifest's kernel sessions are not re-executed. `Lib` depends on sessions beyond a single HOL theory, and the manifest's Isabelle is the seL4 fork at tag `Isabelle2025-2`, not the official bundle hashed for the authorization lemma. Paid runners are not used. The adapter stays unimplemented. That is a blocker, not a pass.
 
-## TrillionAI Secure observations
+## TrillionOS-Security observations
 
-The observation interface names signed observation guards, capability isolation, containment, operational continuity and protected recovery. Supplying a statement does not qualify it and does not read or modify TrillionAI Secure. FV-07 stays reserved.
+The observation interface names signed observation guards, capability isolation, containment, operational continuity and protected recovery. Supplying a statement does not qualify it and does not read or modify TrillionOS-Security. FV-07 stays reserved.
 
 
 
