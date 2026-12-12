@@ -99,3 +99,53 @@ export function resolveSubmittedPythonImports({files, revisionSha256, sourceRoot
     })
   };
 }
+
+// Trace parser-declared imports only. A matching package contributes its
+// submitted parent initializers, even if the importing file names only a leaf.
+export function traceSubmittedPythonDependencies(input = {}) {
+  const resolution = resolveSubmittedPythonImports(input);
+  const {entryPath} = input;
+  const sources = new Map(input.files.map(file => [file.sourceFile.path, file.sourceFile]));
+  const byPath = new Map(resolution.files.map(file => [file.path, file]));
+  const entry = byPath.get(entryPath);
+  if (!entry) throw Error('Invalid submitted Python entry path');
+
+  const result = {
+    schemaVersion: 1, revisionSha256: resolution.revisionSha256, sourceRoot: resolution.sourceRoot,
+    entryPath, scope: 'TRANSITIVE_SUBMITTED_IMPORT_DECLARATIONS',
+    executed: false, runtimeResolution: 'NOT_EVALUATED', importedMembers: 'NOT_EVALUATED',
+    status: 'INCOMPLETE_ENTRY_PARSER_EVIDENCE', files: [], unresolvedImports: []
+  };
+  if (entry.parseStatus !== 'PARSED') return result;
+
+  const seen = new Set();
+  const paths = [];
+  function include(path) {
+    if (!seen.has(path)) {
+      seen.add(path);
+      paths.push(path);
+    }
+  }
+  include(entryPath);
+  const rootDepth = resolution.sourceRoot ? resolution.sourceRoot.split('/').length : 0;
+  for (const path of paths) {
+    for (const edge of byPath.get(path).imports) {
+      if (edge.toPath === null) continue;
+      include(edge.toPath);
+      const parts = edge.toPath.split('/');
+      // The direct resolver already verified each of these regular packages.
+      for (let depth = rootDepth + 1; depth < parts.length; depth++) {
+        include(parts.slice(0, depth).join('/') + '/__init__.py');
+      }
+    }
+  }
+  for (const path of paths.sort()) {
+    const {imports} = byPath.get(path);
+    result.files.push({path, sourceSha256: sources.get(path).sourceSha256, imports});
+    for (const edge of imports) {
+      if (edge.status === 'UNRESOLVED') result.unresolvedImports.push({fromPath: path, ...edge});
+    }
+  }
+  result.status = result.unresolvedImports.length ? 'UNRESOLVED_IMPORTS_REMAIN' : 'SUBMITTED_DECLARATIONS_TRACED';
+  return result;
+}
