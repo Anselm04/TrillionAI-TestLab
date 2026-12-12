@@ -91,6 +91,6 @@ Pinned `coqc` can compile one generated lemma `2 + 2 = 4` and must reject `2 + 2
 
 ## Verus function fixture
 
-Pinned Verus `0.2026.12.06.d8ac11a` can verify one generated function whose postcondition is `2 + 2 == 4` and must fail to prove `2 + 2 == 5`. The archive digest is fixed. Caller-supplied Rust is rejected. Rustc 1.100.1 is identified by its version string, not by a digest of every compiler file. Verus's bundled Z3 is not the registered Z3 adapter. The result is not a proof of TestLab's JavaScript and it is not implementation-linked. No GitHub run is recorded for this adapter yet.
+Pinned Verus `0.2026.12.06.d8ac11a` can verify one generated function whose postcondition is `2 + 2 == 4` and must fail to prove `2 + 2 == 5`. The archive digest is fixed. Caller-supplied Rust is rejected. Rustc 1.100.1 is identified by its version string, not by a digest of every compiler file. Verus's bundled Z3 is not the registered Z3 adapter. The result is not a proof of TestLab's JavaScript and it is not implementation-linked. Job `verus-function-postcondition` observed both outcomes. Isabelle/HOL, seL4/l4v, Lean and Kani still have no executing adapter.
 
 
