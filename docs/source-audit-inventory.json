@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "baseline": "87a8933d4134ee81bce30ada65c7956636ec3590",
+  "baseline": "c6e5d25e03159a1e53128c31165357ac8b433b6f",
   "scope": "RECONCILED_AGAINST_MAIN_NOT_COMPLETION_REGISTER",
   "productionReady": false,
   "exhaustiveAuditComplete": false,
@@ -221,7 +221,8 @@
           "backend/test/python_bounded_flow_test.py"
         ],
         "evidence": [
-          "CPython static scope, bounded local reaching definitions and explicit call binding. PR #249 CI 49040327449 and PR #250 CI 49040467840."
+          "CPython static scope, bounded local reaching definitions and explicit call binding. PR #249 CI 49040327449 and PR #250 CI 49040467840.",
+          "Required keyword-only and literal default call flow passed CI 49041768884."
         ],
         "remainingWork": "General scope, call and symbol resolution across files, dynamic behavior and independent semantic qualification remain open.",
         "liveAcceptance": "NOT_ACCEPTED"
@@ -250,7 +251,8 @@
           "backend/test/python_bounded_flow_test.py"
         ],
         "evidence": [
-          "CPython branch joins and while-loop fixed point passed CI 49040327449; bounded keyword binding and return fallthrough passed CI 49040467840. Differential CPython opcode oracle passed CI 49040882832."
+          "CPython branch joins and while-loop fixed point passed CI 49040327449; bounded keyword binding and return fallthrough passed CI 49040467840. Differential CPython opcode oracle passed CI 49040882832.",
+          "Synchronous loop target binding, exhaustion and zero-iteration alternatives passed CI 49041587345."
         ],
         "remainingWork": "General control flow, exception-aware data flow, interprocedural composition and independent qualification remain open.",
         "liveAcceptance": "NOT_ACCEPTED"
@@ -941,17 +943,21 @@
         "implementationPaths": [
           "backend/src/formal-verification.js",
           "backend/src/formal-evidence.js",
-          "backend/src/formal-results-catalog.js"
+          "backend/src/formal-results-catalog.js",
+          "backend/src/formal-model.js",
+          "backend/src/registered-formal-verifier.js"
         ],
         "testPaths": [
           "backend/test/formal-verification.test.js",
           "backend/test/formal-evidence.test.js",
-          "backend/test/formal-results-catalog.test.js"
+          "backend/test/formal-results-catalog.test.js",
+          "backend/test/tlc-formal-verification.test.js"
         ],
         "evidence": [
-          "Bounded Z3 execution and signed report inspection are on main."
+          "Bounded Z3 execution and signed report inspection are on main.",
+          "The formal fixture run on 87a8933 checked bounded input, model digest, deterministic counterexamples, and explicit inconclusive states."
         ],
-        "remainingWork": "This is not implementation-linked proof. Host containment and key custody remain open.",
+        "remainingWork": "Complete the approved property/threat inventory and generalized immutable proof-job contract.",
         "liveAcceptance": "NOT_ACCEPTED"
       }
     },
@@ -960,26 +966,59 @@
       "requirement": "Implement real local-first TLA+ (TLC finite-state model checking) and Z3 (SMT checking) adapters with pinned versions, reproducible offline fixtures and licence review. Use existing TestLab/Testkube worker interfaces rather than a separate scheduler; no paid services. Add other listed tools incrementally as justified by language/property support, including Dafny, Lean, Isabelle/HOL and relevant implementation-level tools. Do not advertise an adapter until executed positive and negative qualification exists.",
       "source": "docs/DEFERRED_FORMAL_VERIFICATION_ENGINE.md",
       "acceptance": null,
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/src/formal-verification.js",
+          "backend/src/tlc-formal-verification.js"
+        ],
+        "testPaths": [
+          "backend/test/formal-verification.test.js",
+          "backend/test/tlc-formal-verification.test.js"
+        ],
+        "evidence": [
+          "Real pinned Z3 4.13.3.0 and TLC 1.7.4 executed positive, bounded and counterexample conditions on 87a8933."
+        ],
+        "remainingWork": "Broader property and tool coverage, seL4/l4v execution, and intended worker containment remain open.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "FV-03",
       "requirement": "Verify TestLab's own critical state machines first: tenant access, lease fencing and stale worker rejection, duplicate admission, quota accounting, cancellation/recovery and independent reviewer acceptance. Define exact invariants, initial conditions, concurrency assumptions and bounds; demonstrate known-good and intentionally broken cases, including concrete counterexamples. Map each result to source revision and implementation tests; model-only results must never be called implementation proofs.",
       "source": "docs/DEFERRED_FORMAL_VERIFICATION_ENGINE.md",
       "acceptance": null,
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/src/testlab-safety-models.js",
+          "backend/src/mathematical-toolchain-gate.js"
+        ],
+        "testPaths": [
+          "backend/test/formal-device-leases.test.js",
+          "backend/test/formal-verification.test.js",
+          "backend/test/mathematical-toolchain-gate.test.js"
+        ],
+        "evidence": [
+          "Both real solvers agreed with finite replay on the device lease fencing cases. The Z3 gate fixture re-executed six canonical model properties and retained FAIL_CLOSED."
+        ],
+        "remainingWork": "Remaining state-machine coverage and implementation refinement remain open.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "FV-04",
@@ -998,16 +1037,21 @@
         "implementationPaths": [
           "backend/src/formal-audit-export.js",
           "backend/src/formal-evidence.js",
-          "backend/src/source-linked-formal-model.js"
+          "backend/src/source-linked-formal-model.js",
+          "backend/src/formal-testkube-profile.js"
         ],
         "testPaths": [
           "backend/test/formal-audit-export.test.js",
-          "backend/test/formal-results-catalog.test.js"
+          "backend/test/formal-results-catalog.test.js",
+          "backend/test/formal-evidence.test.js",
+          "backend/test/formal-testkube-profile.test.js",
+          "backend/test/source-linked-formal-model.test.js"
         ],
         "evidence": [
-          "The Node 22.24.0 focused suite on bdf0d32 passed the existing export and signed catalog fixtures."
+          "The Node 22.24.0 focused suite on bdf0d32 passed the existing export and signed catalog fixtures.",
+          "Signed evidence, reproducible Audit export and source revision invalidation fixtures passed on 87a8933."
         ],
-        "remainingWork": "Implementation-linked proof artifacts, complete dependency invalidation and qualified independent checker custody remain open.",
+        "remainingWork": "Complete dependency-sensitive incremental proof rechecking and qualify operational Audit and independent custody.",
         "liveAcceptance": "NOT_ACCEPTED"
       }
     },
@@ -1016,7 +1060,7 @@
       "requirement": "Implement read-only Node.js API and Flutter reporting for property-level status, scope, assumptions, counterexamples, tool versions and evidence links. Separate model checking, implementation proof, bounded analysis and runtime test coverage. Never aggregate a partial result into universal correctness or certification.",
       "source": "docs/DEFERRED_FORMAL_VERIFICATION_ENGINE.md",
       "acceptance": null,
-      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
@@ -1029,20 +1073,61 @@
           "finding": "Protected signed read-only reporting; simulated solver API fixture; catalog capped at 200; merge conflicts."
         }
       ],
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/src/formal-results-catalog.js",
+          "frontend/lib/formal_results.dart"
+        ],
+        "testPaths": [
+          "backend/test/formal-results-catalog.test.js",
+          "frontend/test/formal_results_test.dart"
+        ],
+        "evidence": [
+          "The scoped signed catalog suite passed on 87a8933 and the Flutter suite passed in main CI 49041397715."
+        ],
+        "remainingWork": "Qualify the deployed report path and coverage for all registered proof and runtime result types.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "FV-06",
       "requirement": "Qualify the real adapters and integration using positive, negative, vacuous-specification, timeout, missing-tool, malformed-output, tampering, stale-revision and resource-limit fixtures; demonstrate restart/recovery and incremental rechecking. Run actual CI and record exact revision, commands and outcomes. Keep live host and hostile-input acceptance separate from offline engineering; no live deployment or paid resources.",
       "source": "docs/DEFERRED_FORMAL_VERIFICATION_ENGINE.md",
       "acceptance": null,
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/src/formal-verification.js",
+          "backend/src/tlc-formal-verification.js",
+          "backend/src/formal-topology.js"
+        ],
+        "testPaths": [
+          "backend/test/formal-verification.test.js",
+          "backend/test/formal-evidence.test.js",
+          "backend/test/formal-testkube-profile.test.js",
+          "backend/test/formal-device-leases.test.js",
+          "backend/test/mathematical-toolchain-gate.test.js",
+          "backend/test/tlc-formal-verification.test.js",
+          "backend/test/formal-topology.test.js",
+          "backend/test/source-linked-formal-model.test.js",
+          "backend/test/formal-audit-export.test.js",
+          "backend/test/formal-results-catalog.test.js"
+        ],
+        "evidence": [
+          "The combined solver, replay, Audit and topology suite passed 27 tests on 87a8933 with no skips."
+        ],
+        "remainingWork": "Finish deterministic timeout, resource-limit, malformed-output, protected-host, custody and incremental recovery qualification across adapters.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "FV-07",
@@ -1151,7 +1236,8 @@
           "backend/test/http-contract-profile.test.js"
         ],
         "evidence": [
-          "Node 22.24.0 focused suite on bdf0d32 passed real loopback fixture checks."
+          "Node 22.24.0 focused suite on bdf0d32 passed real loopback fixture checks.",
+          "CI 49041904307 passed registered nested-field fixture cases and reproduction checks."
         ],
         "remainingWork": "Qualify separately operated service and reviewer hosts and protected fixtures on the intended topology.",
         "liveAcceptance": "NOT_ACCEPTED"
@@ -4235,7 +4321,7 @@
       "remaining": "Reconcile against current main and execute integrated regression before acceptance."
     }
   ],
-  "previousBaseline": "9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0",
+  "previousBaseline": "87a8933d4134ee81bce30ada65c7956636ec3590",
   "trackedFileCount": 2429,
   "reconciliation": {
     "date": "2026-12-10",
@@ -4289,6 +4375,34 @@
           "backend/test/go-submitted-imports.test.js"
         ]
       }
+    },
+    "dec12Formal": {
+      "revision": "87a8933d4134ee81bce30ada65c7956636ec3590",
+      "testPaths": [
+        "backend/test/formal-verification.test.js",
+        "backend/test/formal-evidence.test.js",
+        "backend/test/formal-testkube-profile.test.js",
+        "backend/test/formal-device-leases.test.js",
+        "backend/test/mathematical-toolchain-gate.test.js",
+        "backend/test/tlc-formal-verification.test.js",
+        "backend/test/formal-topology.test.js",
+        "backend/test/source-linked-formal-model.test.js",
+        "backend/test/formal-audit-export.test.js",
+        "backend/test/formal-results-catalog.test.js"
+      ],
+      "nodeVersion": "22.24.0",
+      "z3": {
+        "version": "4.13.3.0",
+        "librarySha256": "7accc397d4ac387468b09489bdaff9d82bfac4ca6a7e339b8fbb2167edf9c1c0"
+      },
+      "tlc": {
+        "version": "1.7.4",
+        "archiveSha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+      },
+      "passed": 27,
+      "failed": 0,
+      "skipped": 0,
+      "scope": "Registered finite models, two independently checked solvers, local evidence and replay fixtures."
     }
   }
 }
