@@ -63,7 +63,7 @@ test('the mathematical toolchain description qualifies nothing', () => {
   assert.equal(tools.find(tool => tool.id === 'isabelle-hol').adapter, 'ISABELLE_AUTHORIZATION_INVARIANT');
   assert.equal(tools.find(tool => tool.id === 'sel4-l4v').reason, 'ADAPTER_NOT_IMPLEMENTED');
   assert.equal(mathematicalAssuranceGaps().some(gap => gap.id === 'FV-07'), false);
-  assert.equal(mathematicalAssuranceGaps().find(gap => gap.id === 'EXTERNAL_RELEASE_AUTHORIZATION').status, 'TRILLIONAI_SECURE_REQUIRED');
+  assert.equal(mathematicalAssuranceGaps().find(gap => gap.id === 'EXTERNAL_RELEASE_AUTHORIZATION').status, 'TRILLIONOS_SECURITY_REQUIRED');
 });
 
 test('missing, inconclusive and bypassed mathematical evidence fails closed', async () => {
@@ -73,7 +73,8 @@ test('missing, inconclusive and bypassed mathematical evidence fails closed', as
   assert.equal(absent.reason, 'MANDATORY_PROPERTY_EVIDENCE_INCOMPLETE');
   assert.equal(absent.releaseAuthorized, false);
   assert.equal(absent.deploymentAuthorized, false);
-  assert.equal(absent.externalReleaseAuthorization, 'TRILLIONAI_SECURE_REQUIRED');
+  assert.equal(absent.schemaVersion, 2);
+  assert.equal(absent.externalReleaseAuthorization, 'TRILLIONOS_SECURITY_REQUIRED');
   assert.equal(absent.tools.every(tool => tool.qualification === 'NOT_QUALIFIED'), true);
   const signed = testlabSafetyProperties.map(property => bundle(keys, property));
   const noSolver = await evaluateMathematicalToolchain({bundles: signed, trust: trust(keys)});

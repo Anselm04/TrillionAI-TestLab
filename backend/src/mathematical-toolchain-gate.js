@@ -42,9 +42,9 @@ function requireKey(key, type) {
 
 function closed(reason, extra = {}) {
   return {
-    schemaVersion: 1, ...extra, status: 'FAIL_CLOSED', reason, releaseAuthorized: false,
+    schemaVersion: 2, ...extra, status: 'FAIL_CLOSED', reason, releaseAuthorized: false,
     deploymentAuthorized: false, productionReady: false, implementationLinked: false,
-    externalReleaseAuthorization: 'TRILLIONAI_SECURE_REQUIRED', secureRepositoryModified: false,
+    externalReleaseAuthorization: 'TRILLIONOS_SECURITY_REQUIRED', secureRepositoryModified: false,
     fv07: 'RESERVED'
   };
 }
@@ -93,7 +93,7 @@ export function mathematicalAssuranceGaps() {
     {id: 'MATH-TOOLCHAIN', status: 'FAIL_CLOSED'},
     ...MATHEMATICAL_TOOLS.map(tool => ({id: 'FV-TOOL-' + tool.id.toUpperCase(), status: 'NOT_QUALIFIED'})),
     ...testlabSafetyProperties.map(property => ({id: testlabSafetyRequirement(property), status: 'EVIDENCE_REQUIRED'})),
-    {id: 'EXTERNAL_RELEASE_AUTHORIZATION', status: 'TRILLIONAI_SECURE_REQUIRED'}
+    {id: 'EXTERNAL_RELEASE_AUTHORIZATION', status: 'TRILLIONOS_SECURITY_REQUIRED'}
   ];
 }
 

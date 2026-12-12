@@ -79,7 +79,7 @@ The device lease fixture identifies its model revision with a digest of the SQLi
 
 seL4/l4v is named and unimplemented. A signature cannot qualify it. Isabelle's authorization-invariant adapter, Dafny's method adapter, the `coqc` lemma adapter, the Lean theorem adapter, the Verus function adapter and the Kani bounded-assertion adapter are separate and are not executed by this gate. TLA+/TLC remains the existing bounded adapter and is not re-executed by this gate. CBMC, when an unprivileged operator pins its binary, checks two generated C fixtures at unwind 2. That is bounded verification of those fixtures only.
 
-The gate never authorizes release. In-band TrillionOS-Security approval is rejected. External authorization stays `TRILLIONAI_SECURE_REQUIRED` in the existing versioned response contract. This legacy machine-readable status refers exclusively to TrillionOS-Security; it is not a separate project name. Preserve compatibility until a coordinated contract migration is verified. FV-07 stays reserved. Missing, invalid, inconclusive and bypassed evidence stays `FAIL_CLOSED`.
+The gate never authorizes release. In-band TrillionOS-Security approval is rejected. External authorization stays `TRILLIONOS_SECURITY_REQUIRED` in the corrected response contract (version 2). Consumers of the former version must update their status comparisons. Historical evidence remains bound to its original revision; the naming correction does not qualify this gate. FV-07 stays reserved. Missing, invalid, inconclusive and bypassed evidence stays `FAIL_CLOSED`.
 
 ## Dafny method fixture
 
