@@ -31,6 +31,9 @@ test('partial flow evidence cannot become whole-system assurance', () => {
     status: 'UNRESOLVED_REMAINS',
   }]);
   assert.ok(report.gaps.some(gap => gap.id === 'LANG-50' && gap.status === 'NOT_ASSURED'));
+  assert.ok(report.gaps.some(gap => gap.id === 'LANG-29' && gap.status === 'PARTIAL_NOT_QUALIFIED'));
+  assert.ok(report.gaps.some(gap => gap.id === 'LANG-36' && gap.status === 'PARTIAL_NOT_QUALIFIED'));
+  assert.ok(report.gaps.some(gap => gap.id === 'LANG-46' && gap.status === 'PARTIAL_NOT_QUALIFIED'));
   assert.ok(report.gaps.some(gap => gap.id === 'LANG-05' && gap.status === 'NOT_IMPLEMENTED'));
   assert.ok(report.gaps.some(gap => gap.id === 'FV-07' && gap.status === 'PENDING'));
   assert.ok(report.gaps.some(gap => gap.id === 'HOST_CONTAINMENT' && gap.status === 'OUTSTANDING'));
