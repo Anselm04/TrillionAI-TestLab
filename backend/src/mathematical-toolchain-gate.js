@@ -17,7 +17,7 @@ export const MATHEMATICAL_TOOLS = Object.freeze([
   Object.freeze({id: 'lean', name: 'Lean', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['THEOREM_PROVING'])}),
   Object.freeze({id: 'rocq', name: 'Rocq', adapter: 'COQ_COMPILED_EQUALITY', classes: Object.freeze(['THEOREM_PROVING', 'PROOF_COMPOSITION'])}),
   Object.freeze({id: 'dafny', name: 'Dafny', adapter: 'DAFNY_METHOD_POSTCONDITION', classes: Object.freeze(['FUNCTIONAL_CORRECTNESS', 'IMPLEMENTATION_LINKED'])}),
-  Object.freeze({id: 'verus', name: 'Verus', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['MEMORY_SAFETY', 'FUNCTIONAL_CORRECTNESS'])}),
+  Object.freeze({id: 'verus', name: 'Verus', adapter: 'VERUS_FUNCTION_POSTCONDITION', classes: Object.freeze(['MEMORY_SAFETY', 'FUNCTIONAL_CORRECTNESS'])}),
   Object.freeze({id: 'kani', name: 'Kani', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['MEMORY_SAFETY', 'BOUNDED_VERIFICATION'])}),
   Object.freeze({id: 'cbmc', name: 'CBMC', adapter: 'CBMC_BOUNDED_C_ASSERTION', classes: Object.freeze(['MEMORY_SAFETY', 'BOUNDED_VERIFICATION'])}),
   Object.freeze({id: 'z3', name: 'Z3', adapter: 'Z3_QF_UF_BOUNDED_SAFETY', classes: Object.freeze(['BOUNDED_SMT'])})
