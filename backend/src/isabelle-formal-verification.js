@@ -46,7 +46,7 @@ export function isabelleAuthorizationTheory(faulty) {
     '  "initial_state = (False, False)"',
     '',
     'definition invar :: "bool * bool => bool" where',
-    '  "invar s <-> (snd s --> fst s)"',
+    '  "invar s = (snd s --> fst s)"',
     '',
     'definition step_grant :: "bool * bool => bool * bool" where',
     '  "step_grant s = (True, snd s)"',
