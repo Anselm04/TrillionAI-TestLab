@@ -103,7 +103,7 @@ Pinned Lean 4.36.0 can compile one generated theorem `2 + 2 = 4` by `rfl` and mu
 
 ## Isabelle authorization invariant
 
-Pinned Isabelle2025-2 checks one lemma generated from the canonical authorization model: accepted implies granted, including the initial state and both actions. The faulty accept guard must fail to prove the same lemma. The archive digest is fixed. Caller-supplied theories are rejected. This is not a proof of TestLab's JavaScript and it is not implementation-linked. No GitHub run is recorded for this adapter yet. seL4/l4v still has no executing adapter.
+Pinned Isabelle2025-2 checks one lemma generated from the canonical authorization model: accepted implies granted, including the initial state and both actions. The faulty accept guard must fail to prove the same lemma. The archive digest is fixed. Caller-supplied theories are rejected. This is not a proof of TestLab's JavaScript and it is not implementation-linked. Job `isabelle-authorization-invariant` observed both outcomes. seL4/l4v still has no executing adapter.
 
 
 
