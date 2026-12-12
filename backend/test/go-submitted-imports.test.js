@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resolveSubmittedGoImports as resolve} from '../src/go-submitted-imports.js';
+import {resolveParsedGoImports, resolveSubmittedGoImports as resolve} from '../src/go-submitted-imports.js';
 
 const revision = 'd'.repeat(64);
 const file = (path, packageName, imports, packagePath) => ({
@@ -104,4 +104,23 @@ test('rejects a package path that does not match the file directory', () => {
     revisionSha256: 'e',
     files: [file('internal/ledger/ledger.go', 'ledger', [])],
   }));
+});
+
+test('binds Go worker reports to the expected files before resolving imports', () => {
+  const files = [
+    {path: 'main.go', sourceSha256: 'a'.repeat(64)},
+    {path: 'lib/lib.go', sourceSha256: 'b'.repeat(64)}
+  ];
+  const reports = files.map(({path, sourceSha256}, index) => ({
+    sourcePath: path, sourceSha256, revisionSha256: revision, schemaVersion: 1,
+    language: 'go', toolchain: 'go1.27.5', status: 'PARSED', executed: false,
+    packageName: index === 0 ? 'main' : 'lib', imports: index === 0 ? ['example.com/app/lib'] : []
+  }));
+  const input = {modulePath: 'example.com/app', revisionSha256: revision, files, reports};
+  assert.deepEqual(resolveParsedGoImports(input).files[0].dependencies[0].files, ['lib/lib.go']);
+  for (const change of [{sourceSha256: 'c'.repeat(64)}, {toolchain: 'go1.27.4'}, {executed: true}, {status: 'TRUNCATED'}]) {
+    assert.throws(() => resolveParsedGoImports({...input, reports: [{...reports[0], ...change}, reports[1]]}),
+      /does not match/);
+  }
+  assert.throws(() => resolveParsedGoImports({...input, reports: [reports[0], reports[0]]}), /does not match/);
 });

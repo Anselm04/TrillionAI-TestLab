@@ -290,6 +290,8 @@ jobs:
           cd backend/tools/go-syntax
           go test -v .
           go build -o "$RUNNER_TEMP/testlab-go-syntax" .
+      - name: Resolve submitted imports from the pinned Go parser reports
+        run: node backend/test/go-parser-imports-e2e.mjs "$RUNNER_TEMP/testlab-go-syntax"
       - name: Compare two clean Go builds and verify signed artifact bindings
         run: |
           export TESTLAB_REPRO_GO="$(realpath "$(command -v go)")"
