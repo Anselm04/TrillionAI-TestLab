@@ -22,6 +22,8 @@ The catalog reports Python parsing as `PARTIAL` / `FIXTURE_QUALIFIED` and semant
 ## Mandatory requirements
 All items initially require reconciliation against current code; do not mark complete without executable evidence.
 
+Structural checks that do not close their requirements: specification contradictions, ambiguity and missing authority are recorded without a completeness or vacuity claim; an oracle copied from the implementation is rejected without treating an independent digest as established truth; supplied overflow, rounding, unit and tolerance observations are compared without a universal numerical proof; supplied sensitive flows fail when unauthorized and stay incomplete when the decision is unknown. Cross-language information flow is not assessed. These checks are not parsers, semantic analysis, or whole-system assurance.
+
 | ID | Requirement | Priority |
 | --- | --- | --- |
 | LANG-01 | Automatic language, dialect, version and framework identification | Critical |
