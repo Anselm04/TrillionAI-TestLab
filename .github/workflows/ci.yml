@@ -169,6 +169,25 @@ jobs:
           export TESTLAB_RUSTUP_HOME="$(realpath "$RUSTUP_HOME")"
           export TESTLAB_CARGO_HOME="$(realpath "$CARGO_HOME")"
           node --test backend/test/kani-formal-verification.test.js
+  lean-compiled-theorem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned Lean 4.36.0 and compile one theorem
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zstd
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 300 \
+            --output "$RUNNER_TEMP/lean.tar.zst" https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          printf '%s  %s\n' '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb' "$RUNNER_TEMP/lean.tar.zst" | sha256sum -c -
+          test "$(stat -c '%s' "$RUNNER_TEMP/lean.tar.zst")" = 607649028
+          chmod a-w "$RUNNER_TEMP/lean.tar.zst"
+          export TESTLAB_LEAN_ARCHIVE="$(realpath "$RUNNER_TEMP/lean.tar.zst")"
+          node --test backend/test/lean-formal-verification.test.js
   python-ast-parser:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
