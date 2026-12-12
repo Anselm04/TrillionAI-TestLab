@@ -79,7 +79,7 @@ function verdict(status, reason, extra = {}) {
 }
 
 function runReapedProcess(binary, args, {timeoutMs, cwd, env}) {
-  if (typeof binary !== 'string' || !isAbsolute(binary) || !Array.isArray(args) || args.length > 8 ||
+  if (typeof binary !== 'string' || !isAbsolute(binary) || !Array.isArray(args) || args.length > 12 ||
       args.some(arg => typeof arg !== 'string' || arg.includes('\0') || arg.length > 4096) ||
       !Number.isSafeInteger(timeoutMs) || timeoutMs < 10 || timeoutMs > 600000 ||
       typeof cwd !== 'string' || !isAbsolute(cwd)) {
