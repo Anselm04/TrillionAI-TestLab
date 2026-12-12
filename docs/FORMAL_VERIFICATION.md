@@ -95,6 +95,6 @@ Pinned Verus `0.2026.12.06.d8ac11a` can verify one generated function whose post
 
 ## Kani bounded assertion
 
-Pinned Kani 0.68.0 can accept one generated harness asserting `1 + 1 == 2` and must reject `1 + 1 == 0`, both at unwind 2. The tarball digest is fixed. Caller-supplied Rust is rejected. The bundled CBMC is not the TestLab CBMC adapter. The matching Rust nightly is identified by version string, not by a digest of every compiler file. This is bounded verification of that harness only. It is not memory safety of TestLab and it is not implementation-linked. No GitHub run is recorded for this adapter yet.
+Pinned Kani 0.68.0 can accept one generated harness asserting `1 + 1 == 2` and must reject `1 + 1 == 0`, both at unwind 2. The tarball digest is fixed. Caller-supplied Rust is rejected. The bundled CBMC is not the TestLab CBMC adapter. The matching Rust nightly is identified by version string, not by a digest of every compiler file. This is bounded verification of that harness only. It is not memory safety of TestLab and it is not implementation-linked. Job `kani-bounded-assertion` observed both outcomes. Isabelle/HOL, seL4/l4v and Lean still have no executing adapter.
 
 
