@@ -193,6 +193,8 @@ def new_function(parent, qname, node, class_qname=None):
     scope["has_yield"] = False
     scope["has_await"] = False
     scope["returns"] = []
+    scope["body"] = node.body
+    scope["posonly_count"] = len(args.posonlyargs)
     scope["calls"] = []
     scope["class_qname"] = class_qname
     scope["method_name"] = node.name if class_qname else None
@@ -720,20 +722,35 @@ def can_reach(edges, start, goal):
     return False
 
 
-def arity_ok(call, functions):
-    if call.get("opaque_call"):
-        return False
-    target = functions.get(call.get("target"))
-    if target is None or target["opaque"] or target["async"] or target["conditional_def"]:
-        return False
-    node = call["node"]
-    if node.keywords:
-        return False
-    expected = len(target["parameters"])
-    if call["resolution"] in METHOD_RESOLUTIONS:
-        expected -= 1
-    return expected >= 0 and len(node.args) == expected
+def bind_arguments(call, functions):
+    target = functions.get(call["target"])
+    if (call.get("opaque_call") or target is None or target["opaque"] or
+            target["async"] or target["conditional_def"]):
+        return None
 
+    node = call["node"]
+    offset = int(call["resolution"] in METHOD_RESOLUTIONS)
+    parameters = target["parameters"][offset:]
+    if (offset > len(target["parameters"]) or len(node.args) > len(parameters) or
+            any(isinstance(arg, ast.Starred) for arg in node.args)):
+        return None
+
+    bound = dict(zip(parameters, node.args))
+    keyword_parameters = set(target["parameters"][max(offset, target["posonly_count"]):])
+    for keyword in node.keywords:
+        if keyword.arg not in keyword_parameters or keyword.arg in bound:
+            return None
+        bound[keyword.arg] = keyword.value
+    return bound if len(bound) == len(parameters) else None
+
+
+def always_returns(body):
+    for statement in body:
+        if isinstance(statement, ast.Return):
+            return True
+        if isinstance(statement, ast.If) and always_returns(statement.body) and always_returns(statement.orelse):
+            return True
+    return False
 
 def same_summary(parts):
     if not parts:
@@ -744,17 +761,8 @@ def same_summary(parts):
     return {"status": "AMBIGUOUS"}
 
 
-def bind_parameter(call, parameter, functions):
-    target = functions[call["target"]]
-    try:
-        index = target["parameters"].index(parameter)
-    except ValueError:
-        return {"status": "NOT_FOLLOWED"}
-    if call["resolution"] in METHOD_RESOLUTIONS:
-        index -= 1
-    if index < 0:
-        return {"status": "NOT_FOLLOWED"}
-    argument = call["node"].args[index]
+def bind_parameter(call, parameter, arguments):
+    argument = arguments.get(parameter)
     if isinstance(argument, ast.Constant):
         literal = literal_of(argument.value)
         return {"status": "LITERAL", "literal": literal} if literal else {"status": "NOT_FOLLOWED"}
@@ -807,10 +815,15 @@ def analyze_tree(tree):
             summaries[qname] = {"status": "IMPLICIT_NONE"}
             return summaries[qname]
         stack.append(qname)
-        parts = [summarize_value(function, ret.value, stack) for ret in function["returns"]]
+        summaries[qname] = summarize_returns(function, stack)
         stack.pop()
-        summaries[qname] = same_summary(parts)
         return summaries[qname]
+
+    def summarize_returns(function, stack):
+        parts = [summarize_value(function, ret.value, stack) for ret in function["returns"]]
+        if not always_returns(function["body"]):
+            parts.append({"status": "IMPLICIT_NONE"})
+        return same_summary(parts)
 
     def summarize_value(function, value, stack):
         if value is None:
@@ -845,13 +858,14 @@ def analyze_tree(tree):
             return {"status": "NOT_FOLLOWED"}
         if call["recursive"]:
             return {"status": "RECURSION_NOT_UNFOLDED"}
-        if not arity_ok(call, functions):
+        arguments = bind_arguments(call, functions)
+        if arguments is None:
             return {"status": "NOT_MODELED"}
         summary = summarize(call["target"], stack)
         if summary["status"] in {"LITERAL", "IMPLICIT_NONE", "RECURSION_NOT_UNFOLDED"}:
             return dict(summary)
         if summary["status"] == "PARAMETER":
-            return bind_parameter(call, summary["parameter"], functions)
+            return bind_parameter(call, summary["parameter"], arguments)
         if summary["status"] == "AMBIGUOUS":
             return {"status": "AMBIGUOUS"}
         return {"status": "NOT_FOLLOWED"}
@@ -864,9 +878,7 @@ def analyze_tree(tree):
         elif not function["returns"]:
             function["summary"] = {"status": "IMPLICIT_NONE"}
         else:
-            function["summary"] = same_summary([
-                summarize_value(function, ret.value, [function["qname"]]) for ret in function["returns"]
-            ])
+            function["summary"] = summarize_returns(function, [function["qname"]])
     recursion = recursion_groups(functions, edges)
     rendered_properties = render_properties(properties, module)
     return {
