@@ -65,6 +65,18 @@ The [source audit inventory](source-audit-inventory.json) records the tracked pa
 
 The Go CI job executed its pinned syntax worker and checked the resolver with those reports. The Python transitive trace ran on the host against parser reports generated inside the CPython guest. The VM workflows for branch and loop definitions, call binding and Go exercised the existing VM scope. Broader semantic qualification, independent evidence, all applicable LANG closure and FV-01–FV-06 remain open.
 
+### Follow-on engineering and formal verification
+
+| Pull request | Behavior revision | Merged revision | Verified pull-request runs |
+|---|---|---|---|
+| [#256](https://github.com/Anselm04/TrillionAI-TestLab/pull/256) Python iterator-target bindings | `30dabc8cde8c309fc3419b7972544b9f3d23e76e` | `2e87c01292121e2594ca8f272c8fe9e00105f4bc` | [CI 49041587345](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49041587345), [VM 49041587405](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49041587405) |
+| [#257](https://github.com/Anselm04/TrillionAI-TestLab/pull/257) Python keyword-only arguments and literal defaults | `ef38c386ca64dffd9de1a143d691caa96652f50e` | `5f76acad046f422a15432aa876ebaed99ba89948` | [CI 49041768884](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49041768884), [VM 49041768822](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49041768822) |
+| [#258](https://github.com/Anselm04/TrillionAI-TestLab/pull/258) Nested fields in reviewed HTTP contracts | `2c1bbfbfb38466935dbbdb20febfe668be91d081` | `c6e5d25e03159a1e53128c31165357ac8b433b6f` | [CI 49041904307](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49041904307), [VM 49041904161](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49041904161) |
+
+Node 22.24.0 ran the complete backend suite on integrated revision `87a8933d4134ee81bce30ada65c7956636ec3590` with 687 passes, zero failures and 20 skips. The same revision passed [main CI 49041397715](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49041397715) and [main VM qualification 49041397742](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49041397742).
+
+A separate Node 22.24.0 formal run on that revision passed 27 tests with zero failures or skips. It used Z3 4.13.3.0 with local library digest `7accc397d4ac387468b09489bdaff9d82bfac4ca6a7e339b8fbb2167edf9c1c0` and the digest-verified upstream TLC 1.7.4 JAR. See `reconciliation.dec12Formal` in the [source audit inventory](source-audit-inventory.json) for the exact test paths and tool digests. The targeted traceability update records FV-01 through FV-06 individually. Scope remains registered finite models, local evidence and bounded replay. Implementation refinement, protected independent hosts, operational custody, full adapter qualification and FV-07 remain open.
+
 ### Outstanding software and resume points
 
 | Approved requirement | Existing implementation | Next engineering action |
