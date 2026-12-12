@@ -16,7 +16,7 @@ export const MATHEMATICAL_TOOLS = Object.freeze([
   Object.freeze({id: 'tla-tlc', name: 'TLA+/TLC', adapter: 'TLC_FINITE_BOUNDED_SAFETY', classes: Object.freeze(['TEMPORAL', 'CONCURRENCY', 'BOUNDED_MODEL_CHECKING'])}),
   Object.freeze({id: 'lean', name: 'Lean', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['THEOREM_PROVING'])}),
   Object.freeze({id: 'rocq', name: 'Rocq', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['THEOREM_PROVING', 'PROOF_COMPOSITION'])}),
-  Object.freeze({id: 'dafny', name: 'Dafny', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['FUNCTIONAL_CORRECTNESS', 'IMPLEMENTATION_LINKED'])}),
+  Object.freeze({id: 'dafny', name: 'Dafny', adapter: 'DAFNY_METHOD_POSTCONDITION', classes: Object.freeze(['FUNCTIONAL_CORRECTNESS', 'IMPLEMENTATION_LINKED'])}),
   Object.freeze({id: 'verus', name: 'Verus', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['MEMORY_SAFETY', 'FUNCTIONAL_CORRECTNESS'])}),
   Object.freeze({id: 'kani', name: 'Kani', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['MEMORY_SAFETY', 'BOUNDED_VERIFICATION'])}),
   Object.freeze({id: 'cbmc', name: 'CBMC', adapter: 'CBMC_BOUNDED_C_ASSERTION', classes: Object.freeze(['MEMORY_SAFETY', 'BOUNDED_VERIFICATION'])}),

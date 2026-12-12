@@ -78,6 +78,25 @@ jobs:
           test -n "$TESTLAB_CBMC_VERSION"
           printf 'CBMC %s %s\n' "$TESTLAB_CBMC_VERSION" "$TESTLAB_CBMC_SHA256"
           node --test backend/test/cbmc-formal-verification.test.js
+  dafny-method-verification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch pinned Dafny 4.11.0 and verify one method
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends unzip
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 180 \
+            --output "$RUNNER_TEMP/dafny.zip" https://github.com/dafny-lang/dafny/releases/download/v4.11.0/dafny-4.11.0-x64-ubuntu-22.04.zip
+          printf '%s  %s\n' 'a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179' "$RUNNER_TEMP/dafny.zip" | sha256sum -c -
+          test "$(stat -c '%s' "$RUNNER_TEMP/dafny.zip")" = 65307946
+          chmod a-w "$RUNNER_TEMP/dafny.zip"
+          export TESTLAB_DAFNY_ARCHIVE="$(realpath "$RUNNER_TEMP/dafny.zip")"
+          node --test backend/test/dafny-formal-verification.test.js
   python-ast-parser:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
