@@ -55,7 +55,7 @@ def structured_uses(fn, scope, params):
     initial = 0
 
     def origin(target, kind):
-        name = target.id if kind == "ASSIGNMENT" else target.arg
+        name = target.arg if isinstance(target, ast.arg) else target.id
         bit = 1 << len(origins)
         origins.append((bit, {"kind": kind, "line": target.lineno, "column": target.col_offset}))
         masks[name] = masks.get(name, 0) | bit
@@ -66,14 +66,18 @@ def structured_uses(fn, scope, params):
     for param in params:
         initial |= origin(param, "PARAMETER")
 
+    def reserve_node():
+        if len(nodes) >= MAX_USES:
+            raise UnmodeledScope("control flow node budget exceeded")
+        index = len(nodes)
+        nodes.append(None)
+        return index
+
     def block(statements, successor, loop=None, depth=0):
         if depth > 64:
             raise UnmodeledScope("control nesting budget exceeded")
         for statement in reversed(statements):
-            if len(nodes) >= MAX_USES:
-                raise UnmodeledScope("statement budget exceeded")
-            index = len(nodes)
-            nodes.append(None)
+            index = reserve_node()
             expression = target = None
             edges = (successor,)
             if isinstance(statement, ast.Assign) and len(statement.targets) == 1 and isinstance(statement.targets[0], ast.Name):
@@ -88,6 +92,17 @@ def structured_uses(fn, scope, params):
                 expression = statement.test
                 edges = (block(statement.body, index, (successor, index), depth + 1),
                          block(statement.orelse, successor, loop, depth + 1))
+            elif isinstance(statement, ast.For) and isinstance(statement.target, ast.Name):
+                expression = statement.iter
+                # Evaluate the iterable once. On each step, bind the target only
+                # along the path that obtained an item. Continue reuses the iterator.
+                advance = reserve_node()
+                bind = reserve_node()
+                edges = (advance,)
+                body = block(statement.body, advance, (successor, advance), depth + 1)
+                exhausted = block(statement.orelse, successor, loop, depth + 1)
+                nodes[advance] = (None, None, (bind, exhausted))
+                nodes[bind] = (None, (statement.target.id, origin(statement.target, "LOOP_TARGET")), (body,))
             elif isinstance(statement, ast.Return):
                 expression = statement.value
                 edges = ()

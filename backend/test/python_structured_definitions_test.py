@@ -99,6 +99,28 @@ class StructuredDefinitionsTests(unittest.TestCase):
             self.assertEqual([d["line"] for d in use["definitions"]], [2, 5])
             self.assertFalse(use["mayBeUnbound"])
 
+    def test_for_target_is_bound_only_on_iteration(self):
+        report = observe(
+            "    for x in initial:\n        y = x\n    return x\n"
+        )
+        self.assertEqual(report["status"], "CLASSIFIED", report)
+        iterator, body, after = report["uses"]
+        self.assertEqual(iterator["classification"], "UNIQUE_REACHING_DEFINITION")
+        self.assertEqual(body["classification"], "UNIQUE_REACHING_DEFINITION")
+        self.assertEqual(body["definitions"], [{"kind": "LOOP_TARGET", "line": 2, "column": 8}])
+        self.assertEqual(after["classification"], "POSSIBLY_UNBOUND_LOCAL")
+        self.assertEqual(after["definitions"], body["definitions"])
+
+    def test_for_back_edge_does_not_reevaluate_iterable_expression(self):
+        report = observe(
+            "    for flag in flag:\n        if initial:\n            continue\n"
+            "        x = flag\n        break\n    else:\n        x = initial\n    return x\n"
+        )
+        self.assertEqual(report["status"], "CLASSIFIED", report)
+        reads = [use for use in report["uses"] if use["name"] == "flag"]
+        self.assertEqual([use["definitions"][0]["kind"] for use in reads], ["PARAMETER", "LOOP_TARGET"])
+        self.assertEqual([definition["line"] for definition in report["uses"][-1]["definitions"]], [5, 8])
+
     def test_break_bypasses_else_and_continue_returns_to_header(self):
         report = observe(
             "    while flag:\n        if initial:\n            x = 1\n            continue\n"
