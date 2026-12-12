@@ -81,3 +81,8 @@ Isabelle/HOL, seL4/l4v, Lean, Rocq, Dafny, Verus and Kani are named and unimplem
 
 The gate never authorizes release. In-band Secure approval is rejected. External authorization stays `TRILLIONAI_SECURE_REQUIRED`. FV-07 stays reserved. Missing, invalid, inconclusive and bypassed evidence stays `FAIL_CLOSED`.
 
+## Dafny method fixture
+
+Pinned Dafny 4.11.0 can verify one generated method whose postcondition is `2 + 2 == 4` and must fail to prove `2 + 2 == 5`. The archive digest is fixed. Caller-supplied Dafny source is rejected. The result is not a proof of TestLab's JavaScript and it does not use the registered Z3 adapter. Isabelle/HOL, seL4/l4v, Lean, Rocq, Verus and Kani still have no executing adapter.
+
+
