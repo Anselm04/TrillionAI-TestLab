@@ -14,7 +14,7 @@ export const MATHEMATICAL_TOOLS = Object.freeze([
   Object.freeze({id: 'isabelle-hol', name: 'Isabelle/HOL', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['THEOREM_PROVING', 'REFINEMENT'])}),
   Object.freeze({id: 'sel4-l4v', name: 'seL4/l4v', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['REFINEMENT', 'SOURCE_TO_BINARY'])}),
   Object.freeze({id: 'tla-tlc', name: 'TLA+/TLC', adapter: 'TLC_FINITE_BOUNDED_SAFETY', classes: Object.freeze(['TEMPORAL', 'CONCURRENCY', 'BOUNDED_MODEL_CHECKING'])}),
-  Object.freeze({id: 'lean', name: 'Lean', adapter: 'NOT_IMPLEMENTED', classes: Object.freeze(['THEOREM_PROVING'])}),
+  Object.freeze({id: 'lean', name: 'Lean', adapter: 'LEAN_COMPILED_THEOREM', classes: Object.freeze(['THEOREM_PROVING'])}),
   Object.freeze({id: 'rocq', name: 'Rocq', adapter: 'COQ_COMPILED_EQUALITY', classes: Object.freeze(['THEOREM_PROVING', 'PROOF_COMPOSITION'])}),
   Object.freeze({id: 'dafny', name: 'Dafny', adapter: 'DAFNY_METHOD_POSTCONDITION', classes: Object.freeze(['FUNCTIONAL_CORRECTNESS', 'IMPLEMENTATION_LINKED'])}),
   Object.freeze({id: 'verus', name: 'Verus', adapter: 'VERUS_FUNCTION_POSTCONDITION', classes: Object.freeze(['MEMORY_SAFETY', 'FUNCTIONAL_CORRECTNESS'])}),
