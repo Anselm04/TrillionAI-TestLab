@@ -97,6 +97,24 @@ jobs:
           chmod a-w "$RUNNER_TEMP/dafny.zip"
           export TESTLAB_DAFNY_ARCHIVE="$(realpath "$RUNNER_TEMP/dafny.zip")"
           node --test backend/test/dafny-formal-verification.test.js
+  rocq-compiled-equality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install distro coqc and compile one generated lemma
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends coq
+          export TESTLAB_COQC_BINARY="$(realpath "$(command -v coqc)")"
+          export TESTLAB_COQC_SHA256="$(sha256sum "$TESTLAB_COQC_BINARY" | cut -d ' ' -f 1)"
+          export TESTLAB_COQC_VERSION="$(coqc --version | head -n 1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
+          test -n "$TESTLAB_COQC_VERSION"
+          printf 'coqc %s %s\n' "$TESTLAB_COQC_VERSION" "$TESTLAB_COQC_SHA256"
+          node --test backend/test/rocq-formal-verification.test.js
   python-ast-parser:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

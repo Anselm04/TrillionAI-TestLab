@@ -77,12 +77,16 @@ The device lease fixture identifies its model revision with a digest of the SQLi
 
 `evaluateMathematicalToolchain` is fail-closed. The mandatory properties are security, isolation, authorization, evidence integrity, recovery and non-bypassability. Each one uses the canonical finite Boolean model in `testlab-safety-models.js`. Acceptance requires a distinct worker key, a distinct reviewer key, separate environment identifiers, the explicit model-only assumption, a current source digest, independent reachability at a fixed point, and a fresh Z3 execution inside the gate. The resulting status is `MODEL_CHECKED_UNDER_STATED_ASSUMPTIONS`. It is not implementation-linked proof.
 
-Isabelle/HOL, seL4/l4v, Lean, Rocq, Verus and Kani are named and unimplemented. A signature cannot qualify them. Dafny's method adapter is separate and is not executed by this gate. TLA+/TLC remains the existing bounded adapter and is not re-executed by this gate. CBMC, when an unprivileged operator pins its binary, checks two generated C fixtures at unwind 2. That is bounded verification of those fixtures only.
+Isabelle/HOL, seL4/l4v, Lean, Verus and Kani are named and unimplemented. A signature cannot qualify them. Dafny's method adapter and the `coqc` lemma adapter are separate and are not executed by this gate. TLA+/TLC remains the existing bounded adapter and is not re-executed by this gate. CBMC, when an unprivileged operator pins its binary, checks two generated C fixtures at unwind 2. That is bounded verification of those fixtures only.
 
 The gate never authorizes release. In-band Secure approval is rejected. External authorization stays `TRILLIONAI_SECURE_REQUIRED`. FV-07 stays reserved. Missing, invalid, inconclusive and bypassed evidence stays `FAIL_CLOSED`.
 
 ## Dafny method fixture
 
-Pinned Dafny 4.11.0 can verify one generated method whose postcondition is `2 + 2 == 4` and must fail to prove `2 + 2 == 5`. The archive digest is fixed. Caller-supplied Dafny source is rejected. The result is not a proof of TestLab's JavaScript and it does not use the registered Z3 adapter. Job `dafny-method-verification` observed both outcomes. Isabelle/HOL, seL4/l4v, Lean, Rocq, Verus and Kani still have no executing adapter.
+Pinned Dafny 4.11.0 can verify one generated method whose postcondition is `2 + 2 == 4` and must fail to prove `2 + 2 == 5`. The archive digest is fixed. Caller-supplied Dafny source is rejected. The result is not a proof of TestLab's JavaScript and it does not use the registered Z3 adapter. Job `dafny-method-verification` observed both outcomes. Isabelle/HOL, seL4/l4v, Lean, Verus and Kani still have no executing adapter.
+
+## Rocq compiled equality
+
+Pinned `coqc` can compile one generated lemma `2 + 2 = 4` and must reject `2 + 2 = 5`. The binary path and digest are supplied by the operator. Caller-supplied vernacular is rejected. The compiler is Coq's `coqc` 8.18.0, later renamed Rocq. This is not a Rocq 9 session, not a proof of TestLab's JavaScript, and not implementation-linked. The loaded standard library is not separately digest-pinned. Job `rocq-compiled-equality` observed both outcomes. Isabelle/HOL, seL4/l4v, Lean, Verus and Kani still have no executing adapter.
 
 
