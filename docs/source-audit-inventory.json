@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "baseline": "9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0",
+  "baseline": "87a8933d4134ee81bce30ada65c7956636ec3590",
   "scope": "RECONCILED_AGAINST_MAIN_NOT_COMPLETION_REGISTER",
   "productionReady": false,
   "exhaustiveAuditComplete": false,
@@ -208,16 +208,22 @@
         "implementationPaths": [
           "backend/src/typescript-syntax.js",
           "backend/src/javascript-syntax.js",
-          "backend/tools/python-ast-worker.py"
+          "backend/tools/python-ast-worker.py",
+          "backend/tools/python-lexical-scopes.py",
+          "backend/tools/python-same-scope-loads.py",
+          "backend/tools/python-straight-line-definitions.py",
+          "backend/tools/python-bounded-flow.py"
         ],
         "testPaths": [
           "backend/test/typescript-syntax.test.js",
-          "backend/test/javascript-syntax.test.js"
+          "backend/test/javascript-syntax.test.js",
+          "backend/test/python_structured_definitions_test.py",
+          "backend/test/python_bounded_flow_test.py"
         ],
         "evidence": [
-          "Syntactic declaration and import names only."
+          "CPython static scope, bounded local reaching definitions and explicit call binding. PR #249 CI 49040327449 and PR #250 CI 49040467840."
         ],
-        "remainingWork": "Scope resolution and binding of unresolved names are not implemented.",
+        "remainingWork": "General scope, call and symbol resolution across files, dynamic behavior and independent semantic qualification remain open.",
         "liveAcceptance": "NOT_ACCEPTED"
       }
     },
@@ -226,20 +232,36 @@
       "requirement": "Control-flow and data-flow analysis",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "Critical",
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/tools/python-straight-line-definitions.py",
+          "backend/tools/python-bounded-flow.py"
+        ],
+        "testPaths": [
+          "backend/test/python_structured_definitions_test.py",
+          "backend/test/python_bounded_flow_test.py"
+        ],
+        "evidence": [
+          "CPython branch joins and while-loop fixed point passed CI 49040327449; bounded keyword binding and return fallthrough passed CI 49040467840. Differential CPython opcode oracle passed CI 49040882832."
+        ],
+        "remainingWork": "General control flow, exception-aware data flow, interprocedural composition and independent qualification remain open.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "LANG-08",
       "requirement": "Automatic dependency graph generation",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "Critical",
-      "status": "PARTIAL_BRANCH_EVIDENCE_NOT_ACCEPTED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
@@ -257,7 +279,25 @@
           "finding": "Pinned CPython AST worker, ranges and import evidence; broader semantics and language coverage outstanding."
         }
       ],
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/src/python-submitted-imports.js",
+          "backend/src/go-submitted-imports.js"
+        ],
+        "testPaths": [
+          "backend/test/python-submitted-imports.test.js",
+          "backend/test/python-ast-vm-e2e.mjs",
+          "backend/test/go-submitted-imports.test.js",
+          "backend/test/go-parser-imports-e2e.mjs"
+        ],
+        "evidence": [
+          "Python host transitive trace used guest parser reports in VM run 49040576343. Pinned Go worker output drove resolver in CI 49040710538."
+        ],
+        "remainingWork": "Imported members, runtime and build resolution, comprehensive dependency coverage and independent qualification remain open.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "LANG-09",
@@ -516,13 +556,27 @@
       "requirement": "Multi-language whole-system behaviour analysis",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "Critical",
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/src/whole-system-assurance.js"
+        ],
+        "testPaths": [
+          "backend/test/whole-system-assurance.test.js"
+        ],
+        "evidence": [
+          "Manifest-driven property gap reporting passed CI 49040985561. The report stays NOT_ASSURED."
+        ],
+        "remainingWork": "Cross-language execution, interference, emergent behavior and independently verified system properties remain open.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "LANG-26",
@@ -848,13 +902,27 @@
       "requirement": "Whole-system assurance assessment",
       "source": "docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md",
       "acceptance": "Trace each required property to components, dependencies, tests, proof evidence, assumptions, omissions and unresolved gaps; never aggregate partial evidence into a universal pass.",
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/src/whole-system-assurance.js"
+        ],
+        "testPaths": [
+          "backend/test/whole-system-assurance.test.js"
+        ],
+        "evidence": [
+          "CI 49040985561 passed checks for revision-bound references and missing components without a qualification verdict."
+        ],
+        "remainingWork": "Authenticate evidence, establish property coverage and qualify independent proofs or observations before assurance.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "FV-01",
@@ -918,13 +986,30 @@
       "requirement": "Integrate immutable proof artifacts, HCIE dependency invalidation, durable orchestration, independent checking and Audit export. Independent checker must use distinct authority, validate input hashes and checker version, reject replay/tampering and refuse unknown or incomplete evidence. For SMT results record solver trust assumptions; independently replay or check certificates where supported. Record satisfiability/unsatisfiability with the actual encoded proposition and bounds; solver timeout or unknown is inconclusive.",
       "source": "docs/DEFERRED_FORMAL_VERIFICATION_ENGINE.md",
       "acceptance": null,
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/src/formal-audit-export.js",
+          "backend/src/formal-evidence.js",
+          "backend/src/source-linked-formal-model.js"
+        ],
+        "testPaths": [
+          "backend/test/formal-audit-export.test.js",
+          "backend/test/formal-results-catalog.test.js"
+        ],
+        "evidence": [
+          "The Node 22.24.0 focused suite on bdf0d32 passed the existing export and signed catalog fixtures."
+        ],
+        "remainingWork": "Implementation-linked proof artifacts, complete dependency invalidation and qualified independent checker custody remain open.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "FV-05",
@@ -1000,13 +1085,30 @@
       "requirement": "commercial ledger and operational recovery",
       "source": "docs/DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md",
       "acceptance": null,
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/src/execution-credits.js",
+          "backend/src/interrupted-recovery.js"
+        ],
+        "testPaths": [
+          "backend/test/interrupted-recovery.test.js",
+          "backend/test/interrupted-recovery-security.test.js",
+          "backend/test/execution-cancellation.test.js"
+        ],
+        "evidence": [
+          "Node 22.24.0 focused suite on bdf0d32 passed. Recovery exercises protected inactive snapshots and a simulated custody authority."
+        ],
+        "remainingWork": "Operational custody, provider reconciliation and host restoration still require qualified evidence.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "TL-S3-NET",
@@ -1033,13 +1135,27 @@
       "requirement": "independent service fixture acceptance",
       "source": "docs/DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md",
       "acceptance": null,
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/src/http-contract-profile.js"
+        ],
+        "testPaths": [
+          "backend/test/http-contract-profile.test.js"
+        ],
+        "evidence": [
+          "Node 22.24.0 focused suite on bdf0d32 passed real loopback fixture checks."
+        ],
+        "remainingWork": "Qualify separately operated service and reviewer hosts and protected fixtures on the intended topology.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "TL-S3-VOL",
@@ -1104,26 +1220,56 @@
       "requirement": "supervised Testkube workload acceptance",
       "source": "docs/DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md",
       "acceptance": null,
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/src/testkube-supervisor.js"
+        ],
+        "testPaths": [
+          "backend/test/testkube-supervisor.test.js"
+        ],
+        "evidence": [
+          "Node 22.24.0 focused suite on bdf0d32 passed restart and simulated termination-witness cases."
+        ],
+        "remainingWork": "Qualify the supervisor against intended Testkube and Kubernetes topology and independent witness identity.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "TL-ID-GRANTS",
       "requirement": "managed product access",
       "source": "docs/DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md",
       "acceptance": null,
-      "status": "UNREVIEWED",
+      "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
       "implementationPaths": [],
       "testPaths": [],
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "currentMain": {
+        "status": "PARTIAL_ON_MAIN_NOT_COMPLETE",
+        "implementationPaths": [
+          "backend/src/account-deletion-requests.js",
+          "backend/src/retention-inventory.js"
+        ],
+        "testPaths": [
+          "backend/test/account-deletion-requests.test.js",
+          "backend/test/retention-inventory.test.js"
+        ],
+        "evidence": [
+          "Node 22.24.0 focused suite on bdf0d32 passed request lifecycle and inactive inventory cases."
+        ],
+        "remainingWork": "Intended Identity topology, provider account lifecycle and authorized retention review remain open.",
+        "liveAcceptance": "NOT_ACCEPTED"
+      }
     },
     {
       "id": "TL-FV-RUNTIME",
@@ -1342,11 +1488,15 @@
     "backend/src/browser-accessibility-profile.js",
     "backend/src/budgeted-run.js",
     "backend/src/capability-registry.js",
+    "backend/src/cbmc-formal-verification.js",
     "backend/src/chaos-recovery.js",
     "backend/src/compatibility-matrix.js",
+    "backend/src/compliance-evidence-accounting.js",
+    "backend/src/component-contract-accounting.js",
     "backend/src/core.js",
     "backend/src/customer-journey-coordinator.js",
     "backend/src/customer-journey-planner.js",
+    "backend/src/dafny-formal-verification.js",
     "backend/src/deletion-inventory-binding.js",
     "backend/src/device-diagnostics.js",
     "backend/src/device-farm-status.js",
@@ -1355,18 +1505,22 @@
     "backend/src/durable-agent-accounting.js",
     "backend/src/durable-device-leases.js",
     "backend/src/durable-execution.js",
+    "backend/src/ecosystem-property-assessment.js",
+    "backend/src/elf-artifact.js",
     "backend/src/endurance-testing.js",
     "backend/src/evidence-ledger.js",
     "backend/src/evidence.js",
     "backend/src/execution-api.js",
     "backend/src/execution-credits.js",
     "backend/src/failure-intelligence.js",
+    "backend/src/formal-audit-export.js",
     "backend/src/formal-evidence.js",
     "backend/src/formal-model.js",
     "backend/src/formal-results-catalog.js",
     "backend/src/formal-testkube-profile.js",
     "backend/src/formal-topology.js",
     "backend/src/formal-verification.js",
+    "backend/src/go-submitted-imports.js",
     "backend/src/guest-sandbox.js",
     "backend/src/hcie-chunk-reader.js",
     "backend/src/hcie-chunk-store.js",
@@ -1395,24 +1549,30 @@
     "backend/src/http-contract-profile.js",
     "backend/src/immutable-node-runner.js",
     "backend/src/independent-verification.js",
+    "backend/src/information-flow-accounting.js",
     "backend/src/interrupted-recovery.js",
     "backend/src/ios-artifact.js",
     "backend/src/ios-coredevice-adapter.js",
     "backend/src/ios-inventory.js",
     "backend/src/ios-media-evidence.js",
     "backend/src/ios-review-orchestrator.js",
+    "backend/src/isabelle-formal-verification.js",
+    "backend/src/javascript-grammar.js",
     "backend/src/javascript-syntax-adapter.js",
     "backend/src/javascript-syntax.js",
     "backend/src/journal-coordinator.js",
     "backend/src/journal-failure-intelligence.js",
+    "backend/src/kani-formal-verification.js",
     "backend/src/knowledge-provenance-accounting.js",
     "backend/src/language-capabilities.js",
     "backend/src/language-intelligence.js",
+    "backend/src/lean-formal-verification.js",
     "backend/src/leased-android-supervisor.js",
     "backend/src/leased-ios-supervisor.js",
     "backend/src/local-journey-provider.js",
     "backend/src/maestro-execution.js",
     "backend/src/managed-api-grants.js",
+    "backend/src/mathematical-toolchain-gate.js",
     "backend/src/mobile-evidence.js",
     "backend/src/mobile-jobs.js",
     "backend/src/mobile-journey.js",
@@ -1425,10 +1585,13 @@
     "backend/src/node-review-journal.js",
     "backend/src/node-review-transport.js",
     "backend/src/node-reviewer-main.js",
+    "backend/src/node-service-paths.js",
     "backend/src/node-worker-execution.js",
     "backend/src/node-worker-journal.js",
     "backend/src/node-worker-main.js",
     "backend/src/node-worker-transport.js",
+    "backend/src/numerical-observation.js",
+    "backend/src/oracle-independence.js",
     "backend/src/portable-agent-qualification.js",
     "backend/src/product-boundary.js",
     "backend/src/property-execution-profile.js",
@@ -1436,19 +1599,30 @@
     "backend/src/protected-backup.js",
     "backend/src/protected-config.js",
     "backend/src/python-ast-adapter.js",
+    "backend/src/python-bounded-flow-adapter.js",
+    "backend/src/python-exception-successors.js",
+    "backend/src/python-submitted-imports.js",
+    "backend/src/python-toolchain-trust.js",
     "backend/src/rack-coordinator.js",
     "backend/src/rack-transport.js",
     "backend/src/recovery-supply-profiles.js",
+    "backend/src/registered-formal-verifier.js",
     "backend/src/release-evidence-gate.js",
+    "backend/src/remote-workspace-accounting.js",
     "backend/src/report-comparison.js",
+    "backend/src/reproducible-build-evidence.js",
     "backend/src/requirement-traceability.js",
     "backend/src/retention-inventory.js",
     "backend/src/retest-dispatcher.js",
     "backend/src/review-challenges.js",
     "backend/src/reviewer-main.js",
     "backend/src/reviewer-service.js",
+    "backend/src/rocq-formal-verification.js",
+    "backend/src/route-comparison-accounting.js",
     "backend/src/sandbox-policy.js",
     "backend/src/scenarios.js",
+    "backend/src/secure-verification-interface.js",
+    "backend/src/security-assurance-accounting.js",
     "backend/src/self-calibration.js",
     "backend/src/semantic-evidence.js",
     "backend/src/senior-test-coordinator.js",
@@ -1458,6 +1632,7 @@
     "backend/src/signed-mobile-review.js",
     "backend/src/source-linked-formal-model.js",
     "backend/src/specification-differential.js",
+    "backend/src/specification-structure.js",
     "backend/src/sqlite-snapshot-child.mjs",
     "backend/src/submission-admission.js",
     "backend/src/submission-execution-gate.js",
@@ -1467,16 +1642,47 @@
     "backend/src/submission-staging.js",
     "backend/src/submission-worker-provision.js",
     "backend/src/supply-chain-verification.js",
+    "backend/src/technology-intelligence-evidence.js",
     "backend/src/testkube-client.js",
     "backend/src/testkube-execution-profile.js",
     "backend/src/testkube-supervisor.js",
     "backend/src/testkube-workload-evidence.js",
+    "backend/src/testlab-safety-models.js",
+    "backend/src/tlc-formal-verification.js",
     "backend/src/transaction-integrity.js",
+    "backend/src/typescript-bindings-adapter.js",
+    "backend/src/typescript-bindings.js",
+    "backend/src/typescript-control-flow.js",
+    "backend/src/typescript-control-successors-adapter.js",
+    "backend/src/typescript-control-successors.js",
+    "backend/src/typescript-literal-conditions.js",
+    "backend/src/typescript-literal-integration.js",
+    "backend/src/typescript-numeric-literal-conditions.js",
+    "backend/src/typescript-numeric-literal-integration.js",
+    "backend/src/typescript-submitted-arguments.js",
+    "backend/src/typescript-submitted-calls.js",
+    "backend/src/typescript-submitted-dependencies.js",
+    "backend/src/typescript-submitted-interprocedural.js",
+    "backend/src/typescript-submitted-local-returns.js",
+    "backend/src/typescript-submitted-method-calls.js",
+    "backend/src/typescript-submitted-nested-calls.js",
+    "backend/src/typescript-submitted-object-fields.js",
+    "backend/src/typescript-submitted-program.js",
+    "backend/src/typescript-submitted-return-calls.js",
+    "backend/src/typescript-submitted-returns.js",
+    "backend/src/typescript-submitted-symbols.js",
+    "backend/src/typescript-submitted-typecheck.js",
+    "backend/src/typescript-syntactic-dataflow-adapter.js",
+    "backend/src/typescript-syntactic-dataflow.js",
+    "backend/src/typescript-syntactic-reachability-adapter.js",
+    "backend/src/typescript-syntactic-reachability.js",
     "backend/src/typescript-syntax-adapter.js",
     "backend/src/typescript-syntax.js",
     "backend/src/verifier-calibration-accounting.js",
+    "backend/src/verus-formal-verification.js",
     "backend/src/vm-node-runner.js",
     "backend/src/vm-python-ast-runner.js",
+    "backend/src/whole-system-assurance.js",
     "backend/src/worker-main.js",
     "backend/src/workload-credential-accounting.js",
     "backend/src/xcuitest-execution.js",
@@ -1500,12 +1706,16 @@
     "backend/test/browser-accessibility-profile.test.js",
     "backend/test/budgeted-run.test.js",
     "backend/test/capability-registry.test.js",
+    "backend/test/cbmc-formal-verification.test.js",
     "backend/test/chaos-recovery.test.js",
     "backend/test/compatibility-matrix.test.js",
+    "backend/test/compliance-evidence-accounting.test.js",
+    "backend/test/component-contract-accounting.test.js",
     "backend/test/core.test.js",
     "backend/test/coverage-accounting.test.js",
     "backend/test/customer-journey-coordinator.test.js",
     "backend/test/customer-journey-planner.test.js",
+    "backend/test/dafny-formal-verification.test.js",
     "backend/test/deletion-inventory-binding.test.js",
     "backend/test/device-diagnostics.test.js",
     "backend/test/device-farm-operations.test.js",
@@ -1515,6 +1725,8 @@
     "backend/test/durable-device-leases.test.js",
     "backend/test/durable-execution.test.js",
     "backend/test/e2e.mjs",
+    "backend/test/ecosystem-property-assessment.test.js",
+    "backend/test/elf-artifact.test.js",
     "backend/test/endurance-evidence-boundaries.test.js",
     "backend/test/endurance-testing.test.js",
     "backend/test/evidence-ledger.test.js",
@@ -1523,11 +1735,15 @@
     "backend/test/execution-cancellation.test.js",
     "backend/test/failure-intelligence.test.js",
     "backend/test/farm-integration.test.js",
+    "backend/test/formal-audit-export.test.js",
+    "backend/test/formal-device-leases.test.js",
     "backend/test/formal-evidence.test.js",
     "backend/test/formal-results-catalog.test.js",
     "backend/test/formal-testkube-profile.test.js",
     "backend/test/formal-topology.test.js",
     "backend/test/formal-verification.test.js",
+    "backend/test/go-parser-imports-e2e.mjs",
+    "backend/test/go-submitted-imports.test.js",
     "backend/test/guest-sandbox.test.js",
     "backend/test/hcie-chunk-reader.test.js",
     "backend/test/hcie-chunk-store.test.js",
@@ -1552,6 +1768,7 @@
     "backend/test/http-contract-profile.test.js",
     "backend/test/immutable-node-runner.test.js",
     "backend/test/independent-verification.test.js",
+    "backend/test/information-flow-accounting.test.js",
     "backend/test/interrupted-recovery-security.test.js",
     "backend/test/interrupted-recovery.test.js",
     "backend/test/ios-artifact.test.js",
@@ -1559,17 +1776,22 @@
     "backend/test/ios-inventory.test.js",
     "backend/test/ios-media-evidence.test.js",
     "backend/test/ios-review-orchestrator.test.js",
+    "backend/test/isabelle-formal-verification.test.js",
     "backend/test/isolated-node-runtime.test.js",
+    "backend/test/javascript-grammar.test.js",
     "backend/test/javascript-syntax-adapter.test.js",
     "backend/test/javascript-syntax.test.js",
     "backend/test/journal-coordinator.test.js",
     "backend/test/journal-failure-intelligence.test.js",
+    "backend/test/kani-formal-verification.test.js",
     "backend/test/knowledge-provenance-accounting.test.js",
     "backend/test/language-capabilities.test.js",
     "backend/test/language-intelligence.test.js",
+    "backend/test/lean-formal-verification.test.js",
     "backend/test/leased-android-supervisor.test.js",
     "backend/test/leased-ios-supervisor.test.js",
     "backend/test/local-journey-provider.test.js",
+    "backend/test/mathematical-toolchain-gate.test.js",
     "backend/test/mobile-evidence.test.js",
     "backend/test/mobile-job-api.test.js",
     "backend/test/mobile-jobs.test.js",
@@ -1577,9 +1799,12 @@
     "backend/test/mobile-review-orchestrator.test.js",
     "backend/test/mutation-outcome-accounting.test.js",
     "backend/test/node-execution-review.test.js",
+    "backend/test/node-service-paths.test.js",
     "backend/test/node-worker-execution.test.js",
     "backend/test/node-worker-journal.test.js",
     "backend/test/node-worker-transport.test.js",
+    "backend/test/numerical-observation.test.js",
+    "backend/test/oracle-independence.test.js",
     "backend/test/portable-agent-qualification.test.js",
     "backend/test/product-boundary.test.js",
     "backend/test/property-execution-profile.test.js",
@@ -1588,19 +1813,35 @@
     "backend/test/protected-state-aliases.test.js",
     "backend/test/python-ast-adapter.test.js",
     "backend/test/python-ast-vm-e2e.mjs",
+    "backend/test/python-bounded-flow-adapter.test.js",
+    "backend/test/python-exception-successors.test.js",
+    "backend/test/python-submitted-imports.test.js",
+    "backend/test/python-toolchain-trust.test.js",
     "backend/test/python_ast_worker_test.py",
+    "backend/test/python_bounded_flow_test.py",
+    "backend/test/python_exception_flow_test.py",
+    "backend/test/python_lexical_scopes_test.py",
+    "backend/test/python_same_scope_loads_test.py",
+    "backend/test/python_straight_line_definitions_test.py",
+    "backend/test/python_structured_definitions_test.py",
     "backend/test/rack-coordinator.test.js",
     "backend/test/rack-transport.test.js",
     "backend/test/recovery-supply-profiles.test.js",
     "backend/test/release-evidence-gate.test.js",
+    "backend/test/remote-workspace-accounting.test.js",
     "backend/test/report-comparison.test.js",
     "backend/test/report-storage-qualification.test.js",
+    "backend/test/reproducible-build-evidence.test.js",
     "backend/test/requirement-traceability.test.js",
     "backend/test/retention-inventory.test.js",
     "backend/test/retest-dispatcher.test.js",
     "backend/test/review-challenges.test.js",
     "backend/test/reviewer-service.test.js",
+    "backend/test/rocq-formal-verification.test.js",
+    "backend/test/route-comparison-accounting.test.js",
     "backend/test/scaffold.test.js",
+    "backend/test/secure-verification-interface.test.js",
+    "backend/test/security-assurance-accounting.test.js",
     "backend/test/self-calibration.test.js",
     "backend/test/semantic-evidence.test.js",
     "backend/test/senior-test-coordinator.test.js",
@@ -1608,6 +1849,7 @@
     "backend/test/signed-mobile-review.test.js",
     "backend/test/source-linked-formal-model.test.js",
     "backend/test/specification-differential.test.js",
+    "backend/test/specification-structure.test.js",
     "backend/test/submission-admission.test.js",
     "backend/test/submission-execution-gate.test.js",
     "backend/test/submission-intake.test.js",
@@ -1617,6 +1859,7 @@
     "backend/test/submission-vm-e2e.mjs",
     "backend/test/submission-worker-provision.test.js",
     "backend/test/supply-chain-verification.test.js",
+    "backend/test/technology-intelligence-evidence.test.js",
     "backend/test/testkube-alpine-manifest.test.js",
     "backend/test/testkube-client.test.js",
     "backend/test/testkube-execution-profile.test.js",
@@ -1624,18 +1867,57 @@
     "backend/test/testkube-release-staging.test.js",
     "backend/test/testkube-submission-api.test.js",
     "backend/test/testkube-supervisor.test.js",
+    "backend/test/testlab-safety-models.test.js",
+    "backend/test/tlc-formal-verification.test.js",
     "backend/test/transaction-integrity.test.js",
+    "backend/test/typescript-bindings.test.js",
+    "backend/test/typescript-control-flow.test.js",
+    "backend/test/typescript-control-successors.test.js",
+    "backend/test/typescript-literal-conditions.test.js",
+    "backend/test/typescript-literal-integration.test.js",
+    "backend/test/typescript-numeric-literal-conditions.test.js",
+    "backend/test/typescript-numeric-literal-integration.test.js",
+    "backend/test/typescript-submitted-arguments.test.js",
+    "backend/test/typescript-submitted-calls.test.js",
+    "backend/test/typescript-submitted-dependencies.test.js",
+    "backend/test/typescript-submitted-interprocedural.test.js",
+    "backend/test/typescript-submitted-local-returns.test.js",
+    "backend/test/typescript-submitted-method-calls.test.js",
+    "backend/test/typescript-submitted-nested-calls.test.js",
+    "backend/test/typescript-submitted-object-fields.test.js",
+    "backend/test/typescript-submitted-program.test.js",
+    "backend/test/typescript-submitted-return-calls.test.js",
+    "backend/test/typescript-submitted-returns.test.js",
+    "backend/test/typescript-submitted-symbols.test.js",
+    "backend/test/typescript-submitted-typecheck.test.js",
+    "backend/test/typescript-syntactic-dataflow.test.js",
+    "backend/test/typescript-syntactic-reachability.test.js",
     "backend/test/typescript-syntax-adapter.test.js",
     "backend/test/typescript-syntax.test.js",
+    "backend/test/typescript-typecheck.test.js",
     "backend/test/verifier-calibration-accounting.test.js",
     "backend/test/verify-local-report.test.js",
+    "backend/test/verus-formal-verification.test.js",
     "backend/test/vm-node-e2e.mjs",
     "backend/test/vm-node-runner.test.js",
     "backend/test/vm-python-ast-runner.test.js",
+    "backend/test/whole-system-assurance.test.js",
     "backend/test/workload-credential-accounting.test.js",
     "backend/test/xcuitest-execution.test.js",
+    "backend/tools/go-syntax/main.go",
+    "backend/tools/go-syntax/main_test.go",
+    "backend/tools/javascript-grammar-worker.mjs",
     "backend/tools/javascript-syntax-worker.mjs",
     "backend/tools/python-ast-worker.py",
+    "backend/tools/python-bounded-flow.py",
+    "backend/tools/python-exception-flow.py",
+    "backend/tools/python-lexical-scopes.py",
+    "backend/tools/python-same-scope-loads.py",
+    "backend/tools/python-straight-line-definitions.py",
+    "backend/tools/typescript-bindings-worker.mjs",
+    "backend/tools/typescript-control-successors-worker.mjs",
+    "backend/tools/typescript-syntactic-dataflow-worker.mjs",
+    "backend/tools/typescript-syntactic-reachability-worker.mjs",
     "backend/tools/typescript-syntax-worker.mjs",
     "docs/ACCOUNT_RETENTION.md",
     "docs/ANDROID_VIDEO.md",
@@ -1650,7 +1932,10 @@
     "docs/ENGINEERING_EXECUTION_CHECKPOINT.md",
     "docs/EXECUTION_CREDITS.md",
     "docs/FACTUAL_REPORTING_POLICY.md",
+    "docs/FORMAL_AUDIT_EXPORT.md",
+    "docs/FORMAL_KEY_CUSTODY.md",
     "docs/FORMAL_VERIFICATION.md",
+    "docs/GO_SYNTAX_WORKER.md",
     "docs/HCIE_DISTRIBUTED_RUN.md",
     "docs/HCIE_DURABLE_MAP_QUEUE.md",
     "docs/HCIE_GRAMMAR_AWARE_CHUNKING.md",
@@ -1675,6 +1960,8 @@
     "docs/PRODUCTION_READINESS.md",
     "docs/PROTECTED_BACKUPS.md",
     "docs/PYTHON_AST_ADAPTER.md",
+    "docs/PYTHON_LEXICAL_SCOPES.md",
+    "docs/REPRODUCIBLE_BUILD_EVIDENCE.md",
     "docs/REVIEW_CHALLENGES.md",
     "docs/SANDBOX_ARCHITECTURE.md",
     "docs/SEMANTIC_EVIDENCE_CONTRACT.md",
@@ -1695,6 +1982,7 @@
     "docs/VM_NODE_EXECUTION.md",
     "docs/roadmap/complxai-kaseya-datto-benchmark.md",
     "docs/runtime-dependency-independence.md",
+    "docs/source-audit-inventory.json",
     "examples/node-sample/math.js",
     "examples/node-sample/package.json",
     "examples/node-sample/test/math.test.js",
@@ -1713,6 +2001,9 @@
     "frontend/test/formal_results_test.dart",
     "frontend/test/identity_gate_test.dart",
     "frontend/test/reviewed_jobs_test.dart",
+    "ops/systemd/README.md",
+    "ops/systemd/qualify-node-service.py",
+    "ops/systemd/testlab-node@.service",
     "scripts/acceptance/hcie-volume-loopback.sh",
     "scripts/build-node-guest.sh",
     "scripts/build-python-guest.sh",
@@ -1724,6 +2015,7 @@
     "scripts/testlab-backup.mjs",
     "scripts/testlab-deletion-binding.mjs",
     "scripts/testlab-execution-credits.mjs",
+    "scripts/testlab-formal-audit.mjs",
     "scripts/testlab-formal-evidence.mjs",
     "scripts/testlab-formal.mjs",
     "scripts/testlab-retention.mjs",
@@ -3943,8 +4235,8 @@
       "remaining": "Reconcile against current main and execute integrated regression before acceptance."
     }
   ],
-  "previousBaseline": "013726cf13b36dcc89881400d1cd52ed1893582c",
-  "trackedFileCount": 2283,
+  "previousBaseline": "9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0",
+  "trackedFileCount": 2429,
   "reconciliation": {
     "date": "2026-12-10",
     "main": "9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0",
@@ -3974,6 +4266,29 @@
     "note": "Every requirement id from draft PR 153 is retained. TI-01 through TI-12 were missing from that draft and are appended as open. Tracked files are the path tree of 9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0, which is identical to current main a435d38304bd56255add494f482f130aef435894. Pull request 177 changed contents of existing files and did not add or remove tracked paths. This inventory file is not part of that tree. Nothing here is production-complete.",
     "evidencePinPullRequest": 177,
     "currentMain": "a435d38304bd56255add494f482f130aef435894",
-    "pathTree": "IDENTICAL_TO_9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0"
+    "pathTree": "IDENTICAL_TO_9940cd962e9e7f2e4d6e2cea19179f79fe9d9ef0",
+    "dec12": {
+      "revision": "87a8933d4134ee81bce30ada65c7956636ec3590",
+      "scope": "Targeted source and fixture reconciliation. Exhaustive requirement audit remains open.",
+      "focusedNodeVerification": {
+        "revision": "bdf0d32c919fb926f63c054bfd430184344ef6df",
+        "version": "22.24.0",
+        "passed": 34,
+        "failed": 0,
+        "skipped": 0,
+        "tests": [
+          "backend/test/account-deletion-requests.test.js",
+          "backend/test/retention-inventory.test.js",
+          "backend/test/interrupted-recovery.test.js",
+          "backend/test/interrupted-recovery-security.test.js",
+          "backend/test/http-contract-profile.test.js",
+          "backend/test/testkube-supervisor.test.js",
+          "backend/test/execution-cancellation.test.js",
+          "backend/test/formal-audit-export.test.js",
+          "backend/test/formal-results-catalog.test.js",
+          "backend/test/go-submitted-imports.test.js"
+        ]
+      }
+    }
   }
 }
