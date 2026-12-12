@@ -115,6 +115,34 @@ jobs:
           test -n "$TESTLAB_COQC_VERSION"
           printf 'coqc %s %s\n' "$TESTLAB_COQC_VERSION" "$TESTLAB_COQC_SHA256"
           node --test backend/test/rocq-formal-verification.test.js
+  verus-function-postcondition:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned Verus 0.2026.12.06 and verify one function
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends unzip
+          export RUSTUP_HOME="$RUNNER_TEMP/rustup"
+          export CARGO_HOME="$RUNNER_TEMP/cargo"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --retry 3 --max-time 180 \
+            -o "$RUNNER_TEMP/rustup-init" https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init
+          chmod +x "$RUNNER_TEMP/rustup-init"
+          "$RUNNER_TEMP/rustup-init" -y --default-toolchain 1.100.1 --profile minimal --no-modify-path
+          chmod go-w "$RUSTUP_HOME" "$CARGO_HOME"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 180 \
+            --output "$RUNNER_TEMP/verus.zip" https://github.com/verus-lang/verus/releases/download/release/0.2026.12.06.d8ac11a/verus-0.2026.12.06.d8ac11a-x86-linux.zip
+          printf '%s  %s\n' '48b15010f46aa5a8f9bf3452dd8729643db2b99bd536dc74367310e15a156d0e' "$RUNNER_TEMP/verus.zip" | sha256sum -c -
+          test "$(stat -c '%s' "$RUNNER_TEMP/verus.zip")" = 40271168
+          chmod a-w "$RUNNER_TEMP/verus.zip"
+          export TESTLAB_VERUS_ARCHIVE="$(realpath "$RUNNER_TEMP/verus.zip")"
+          export TESTLAB_RUSTUP_HOME="$(realpath "$RUSTUP_HOME")"
+          export TESTLAB_CARGO_HOME="$(realpath "$CARGO_HOME")"
+          node --test backend/test/verus-formal-verification.test.js
   python-ast-parser:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
