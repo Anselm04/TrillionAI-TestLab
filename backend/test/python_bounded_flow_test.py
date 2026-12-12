@@ -60,6 +60,30 @@ def function_named(result, name):
 
 
 class PythonBoundedFlowTests(unittest.TestCase):
+    def test_conditional_return_does_not_hide_implicit_none(self):
+        _, report = run_flow(
+            "def maybe(flag):\n    if flag:\n        return 4\n"
+            "def complete(flag):\n    if flag:\n        return 4\n    else:\n        return 4\n"
+            "def caller(flag):\n    a = maybe(flag)\n    return complete(flag)\n"
+        )
+        self.assertEqual(function_named(report, "maybe")["returnStatus"], "AMBIGUOUS")
+        self.assertEqual(call_named(report, "maybe")["flow"]["status"], "AMBIGUOUS")
+        self.assertEqual(call_named(report, "complete")["flow"]["status"], "LITERAL")
+
+    def test_required_keyword_arguments_and_unpacking(self):
+        _, report = run_flow(
+            "def choose(first, /, second):\n    return second\n"
+            "def keyword():\n    return choose(1, second=4)\n"
+            "def positional_only():\n    return choose(first=1, second=4)\n"
+            "def duplicate():\n    return choose(1, 2, second=4)\n"
+            "def unpack_positional(values):\n    return choose(*values, 4)\n"
+            "def unpack_keywords(values):\n    return choose(1, **values)\n"
+        )
+        self.assertEqual(call_named(report, "choose", "keyword")["flow"],
+                         {"status": "LITERAL", "literal": {"type": "int", "value": "4"}})
+        for scope in ("positional_only", "duplicate", "unpack_positional", "unpack_keywords"):
+            self.assertEqual(call_named(report, "choose", scope)["flow"]["status"], "NOT_MODELED")
+
     def test_toolchain_is_pinned_and_does_not_execute_source(self):
         self.assertEqual(sys.version_info[:3], (3, 12, 8))
         source = 'print("EXECUTED_SENTINEL")\nraise SystemExit(7)\n'
