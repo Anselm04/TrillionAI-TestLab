@@ -187,7 +187,7 @@ The current seL4 verification manifest pins Isabelle tag `Isabelle2025-2`, l4v `
 
 ## TrillionAI Secure observation interface
 
-`backend/src/secure-verification-interface.js` names signed observation guards, capability isolation, containment, operational continuity and protected recovery. A supplied statement is returned only as an unqualified record. `implementationLinked` stays false. The interface does not read or modify TrillionAI Secure. It cannot authorize release. FV-07 stays reserved. No independent reproduction of a Secure source revision is claimed.
+`backend/src/secure-verification-interface.js` names signed observation guards, capability isolation, containment, operational continuity and protected recovery. A supplied statement is returned only as an unqualified record. `implementationLinked` stays false. The interface does not read or modify TrillionAI Secure. It cannot authorize release. FV-07 stays reserved. No independent reproduction of a Secure source revision is claimed. The interface behavior is `43fe111b1595e205bce998ccd5324cd55811470a`. Backend job `backend-tests` in run [48945127703](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48945127703) passed these tests. That run does not qualify TrillionAI Secure. VM qualification run [48945127689](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48945127689) is the existing Node and Python guest workflow, not a Secure observation.
 
 
 
