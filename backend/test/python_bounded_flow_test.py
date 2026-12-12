@@ -84,6 +84,34 @@ class PythonBoundedFlowTests(unittest.TestCase):
         for scope in ("positional_only", "duplicate", "unpack_positional", "unpack_keywords"):
             self.assertEqual(call_named(report, "choose", scope)["flow"]["status"], "NOT_MODELED")
 
+    def test_keyword_only_arguments_and_immutable_defaults(self):
+        _, report = run_flow(
+            "def choose(prefix=1, /, *, result=7):\n    return result\n"
+            "def required(*, result):\n    return result\n"
+            "def dynamic(value=other()):\n    return value\n"
+            "def defaulted():\n    return choose()\n"
+            "def override():\n    return choose(result=8)\n"
+            "def named():\n    return required(result=9)\n"
+            "def positional():\n    return required(9)\n"
+            "def missing():\n    return required()\n"
+            "def undecided():\n    return dynamic()\n"
+        )
+        for callee, scope, value in (("choose", "defaulted", "7"), ("choose", "override", "8"),
+                                     ("required", "named", "9")):
+            self.assertEqual(call_named(report, callee, scope)["flow"],
+                             {"status": "LITERAL", "literal": {"type": "int", "value": value}})
+        for callee, scope in (("required", "positional"), ("required", "missing"),
+                              ("dynamic", "undecided")):
+            self.assertEqual(call_named(report, callee, scope)["flow"]["status"], "NOT_MODELED")
+
+    def test_unrepresentable_default_stays_unresolved(self):
+        process, report = run_flow(
+            r"def take(value='\ud800'):" + "\n    return value\n"
+            "def caller():\n    return take()\n"
+        )
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(call_named(report, "take", "caller")["flow"]["status"], "NOT_MODELED")
+
     def test_toolchain_is_pinned_and_does_not_execute_source(self):
         self.assertEqual(sys.version_info[:3], (3, 12, 8))
         source = 'print("EXECUTED_SENTINEL")\nraise SystemExit(7)\n'

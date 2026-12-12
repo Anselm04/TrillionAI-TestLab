@@ -91,6 +91,8 @@ def literal_of(value):
     if isinstance(value, bool):
         return {"type": "bool", "value": "true" if value else "false"}
     if isinstance(value, int):
+        if value.bit_length() > 4 * MAX_LITERAL_CHARS:
+            return None
         text = str(value)
         if len(text) > MAX_LITERAL_CHARS:
             return None
@@ -98,7 +100,7 @@ def literal_of(value):
     if value is None:
         return {"type": "none", "value": "None"}
     if isinstance(value, str):
-        if len(value) > MAX_LITERAL_CHARS:
+        if len(value) > MAX_LITERAL_CHARS or any(0xD800 <= ord(char) <= 0xDFFF for char in value):
             return None
         return {"type": "str", "value": value}
     if isinstance(value, bytes):
@@ -186,9 +188,18 @@ def new_scope(parent, kind, qname):
 def new_function(parent, qname, node, class_qname=None):
     scope = new_scope(parent, "function", qname)
     args = node.args
-    scope["parameters"] = [item.arg for item in [*args.posonlyargs, *args.args]]
-    scope["opaque"] = bool(args.kwonlyargs or args.vararg or args.kwarg or args.defaults or
-                            any(item is not None for item in args.kw_defaults))
+    positional = [item.arg for item in [*args.posonlyargs, *args.args]]
+    keyword_only = [item.arg for item in args.kwonlyargs]
+    parameters = positional + keyword_only
+    defaults = dict(zip(positional[len(positional) - len(args.defaults):], args.defaults))
+    defaults.update({name: value for name, value in zip(keyword_only, args.kw_defaults) if value is not None})
+    scope["parameters"] = parameters
+    scope["positional_count"] = len(positional)
+    scope["defaults"] = defaults
+    scope["opaque"] = bool(
+        args.vararg or args.kwarg or len(set(parameters)) != len(parameters) or
+        any(not isinstance(value, ast.Constant) or literal_of(value.value) is None for value in defaults.values())
+    )
     scope["async"] = isinstance(node, ast.AsyncFunctionDef)
     scope["has_yield"] = False
     scope["has_await"] = False
@@ -730,18 +741,25 @@ def bind_arguments(call, functions):
 
     node = call["node"]
     offset = int(call["resolution"] in METHOD_RESOLUTIONS)
-    parameters = target["parameters"][offset:]
-    if (offset > len(target["parameters"]) or len(node.args) > len(parameters) or
+    positional_count = target["positional_count"]
+    positional = target["parameters"][offset:positional_count]
+    if (offset > positional_count or len(node.args) > len(positional) or
             any(isinstance(arg, ast.Starred) for arg in node.args)):
         return None
 
-    bound = dict(zip(parameters, node.args))
+    bound = dict(zip(positional, node.args))
     keyword_parameters = set(target["parameters"][max(offset, target["posonly_count"]):])
     for keyword in node.keywords:
         if keyword.arg not in keyword_parameters or keyword.arg in bound:
             return None
         bound[keyword.arg] = keyword.value
-    return bound if len(bound) == len(parameters) else None
+    for name in target["parameters"][offset:]:
+        if name not in bound:
+            default = target["defaults"].get(name)
+            if default is None:
+                return None
+            bound[name] = default
+    return bound
 
 
 def always_returns(body):
