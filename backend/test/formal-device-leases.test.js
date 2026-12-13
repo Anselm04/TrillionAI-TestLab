@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {test} from 'node:test';
+import {DurableDeviceLeases} from '../src/durable-device-leases.js';
 import {checkReachability, normalizeFormalModel} from '../src/formal-model.js';
 import {createRegisteredFormalVerifier} from '../src/registered-formal-verifier.js';
 import {TLC_SHA256} from '../src/tlc-formal-verification.js';
@@ -40,6 +44,77 @@ test('finite lease fencing model reaches closure and exposes both stale-operatio
     const faulty = observe(leaseModel({[mutation]: true}));
     assert.equal(faulty.status, 'COUNTEREXAMPLE');
     assert.deepEqual(faulty.trace.map(step => step.action), [null, 'issueFirst', 'releaseCurrent', 'issueSecond', action]);
+  }
+});
+
+// Reconstruct each reachable abstract state using one concrete witness trace,
+// then compare the real SQLite operation and resulting projected state.
+function observeLeaseTransition(path, witness, action) {
+  let now = 10000;
+  const leases = new DurableDeviceLeases(path, {clock: () => now});
+  const deviceId = 'device-a';
+  let first, second, badHeartbeat = false, badRelease = false;
+  function apply(actionId) {
+    const current = second ?? first;
+    if (actionId === 'issueFirst' || actionId === 'issueSecond') {
+      if ((actionId === 'issueFirst' && first) || (actionId === 'issueSecond' && (!first || second))) return false;
+      const result = leases.acquire({deviceId, runId: actionId, durationMs: 1000});
+      if (!result) return false;
+      if (actionId === 'issueFirst') first = result;
+      else second = result;
+      return true;
+    }
+    if (actionId === 'releaseCurrent') {
+      return Boolean(current && leases.release({...current, cleanupVerified: true}));
+    }
+    if (actionId === 'expire') {
+      const wasLeased = leases.status(deviceId) === 'LEASED';
+      now += 1000;
+      leases.status(deviceId);
+      return wasLeased;
+    }
+    if (actionId === 'heartbeatFirst') {
+      const accepted = Boolean(first && leases.heartbeat({...first, durationMs: 1000}));
+      badHeartbeat ||= accepted && Boolean(second);
+      return accepted;
+    }
+    assert.equal(actionId, 'releaseFirst');
+    const accepted = Boolean(first && leases.release({...first, cleanupVerified: true}));
+    badRelease ||= accepted && Boolean(second);
+    return accepted;
+  }
+  try {
+    leases.register(deviceId);
+    for (const step of witness.slice(1)) assert.equal(apply(step.action), true, step.action);
+    const enabled = apply(action);
+    const status = leases.status(deviceId);
+    return {enabled, state: {leased: status === 'LEASED', quarantined: status === 'QUARANTINED',
+      issuedFirst: Boolean(first), issuedSecond: Boolean(second), badHeartbeat, badRelease}};
+  } finally {
+    leases.close();
+  }
+}
+
+test('SQLite transition witnesses agree with the finite device lease model', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'testlab-model-refinement-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const observations = [];
+  const model = normalizeFormalModel(leaseModel());
+  const result = checkReachability(model, {observeTransition: edge => observations.push(edge)});
+  assert.equal(result.status, 'FIXED_POINT');
+  assert.equal(observations.length, result.states * model.actions.length);
+  for (const [index, {trace, action, enabled, state}] of observations.entries()) {
+    const observed = observeLeaseTransition(join(root, `witness-${index}.sqlite`), trace, action);
+    assert.deepEqual(observed, {enabled, state}, `${trace.map(step => step.action).join('/')} -> ${action}`);
+  }
+
+  // An invented stale token acceptance disagrees with the real operation.
+  for (const [mutation, action] of [['mutateHeartbeat', 'heartbeatFirst'], ['mutateRelease', 'releaseFirst']]) {
+    const faulty = checkReachability(normalizeFormalModel(leaseModel({[mutation]: true})));
+    assert.equal(faulty.trace.at(-1).action, action);
+    const actual = observeLeaseTransition(join(root, mutation + '.sqlite'), faulty.trace.slice(0, -1), action);
+    assert.equal(actual.enabled, false);
+    assert.notDeepEqual(actual.state, faulty.trace.at(-1).state);
   }
 });
 
