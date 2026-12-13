@@ -132,3 +132,25 @@ test('does not follow an indirect call or a path outside the submitted set', () 
   assert.equal(tsx.coverage.jsx, 'UNSUPPORTED');
   assert.throws(() => summarizeSubmittedReturns([{path: '../escape.ts', source: 'export const value = 1;\n'}]));
 });
+
+test('a cross-file conditional return can fall through to undefined in the runtime fixture', () => {
+  function maybe(flag) {
+    if (flag) return 7;
+  }
+  function total(flag) {
+    if (flag) return 7;
+    else return 7;
+  }
+  assert.deepEqual([maybe(true), maybe(false), total(true), total(false)], [7, undefined, 7, 7]);
+  const files = [
+    {path: 'src/main.ts', source: 'import { maybe, total } from "./library";\nexport function call(flag: boolean) { return [maybe(flag), total(flag)]; }'},
+    {path: 'src/library.ts', source: `export ${maybe.toString()}\nexport ${total.toString()}`},
+  ];
+  const result = summarizeSubmittedReturns(files);
+  assert.deepEqual(result.flows.map(flow => [flow.toFunction, flow.status, flow.literal]), [
+    ['maybe', 'AMBIGUOUS', null],
+    ['total', 'LITERAL_RETURN', '7'],
+  ]);
+  assert.equal(result.coverage.reachability, 'NOT_DECIDED');
+  assert.equal(result.executed, false);
+});

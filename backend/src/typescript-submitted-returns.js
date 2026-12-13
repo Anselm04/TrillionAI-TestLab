@@ -8,7 +8,8 @@ const maxFlows = 256;
 /**
  * Classify the returned expression of a resolved direct call.
  * Identical parameter or literal returns are recorded. Locals, nested calls
- * and differing returns stay unresolved. Reachability is not decided.
+ * and differing returns stay unresolved. Possible implicit undefined is retained.
+ * General reachability is not decided.
  * Nothing is executed. The pinned call and argument results are not mutated.
  * This is not catalog semantic analysis.
  */
@@ -156,8 +157,22 @@ function summarizeBody(node, sourceFile) {
   const parameters = new Set((node.parameters ?? []).flatMap(parameter => ts.isIdentifier(parameter.name) ? [parameter.name.text] : []));
   const found = [];
   if (ts.isArrowFunction(node) && node.body && !ts.isBlock(node.body)) found.push(classify(node.body, sourceFile, parameters));
-  else if (node.body) collectReturnExpressions(node.body, sourceFile, parameters, found);
+  else if (node.body) {
+    collectReturnExpressions(node.body, sourceFile, parameters, found);
+    if (found.length && !endsNormalFlow(node.body)) {
+      found.push({kind: 'void', parameter: null, literal: null});
+    }
+  }
   return reduceReturns(found);
+}
+
+// A direct return, throw, or both sides of an if can rule out normal
+// fallthrough. Loops, switches and exception handling stay conservative.
+function endsNormalFlow(statement) {
+  if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) return true;
+  if (ts.isBlock(statement)) return statement.statements.some(endsNormalFlow);
+  return ts.isIfStatement(statement) && statement.elseStatement !== undefined &&
+    endsNormalFlow(statement.thenStatement) && endsNormalFlow(statement.elseStatement);
 }
 
 function collectReturnExpressions(body, sourceFile, parameters, found) {
@@ -226,5 +241,6 @@ function names(node) {
 
 function functionLike(node) {
   return ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) ||
-    ts.isMethodDeclaration(node) || ts.isConstructorDeclaration(node);
+    ts.isMethodDeclaration(node) || ts.isConstructorDeclaration(node) ||
+    ts.isGetAccessorDeclaration(node) || ts.isSetAccessorDeclaration(node);
 }
