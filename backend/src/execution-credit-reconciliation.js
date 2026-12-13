@@ -1,0 +1,105 @@
+import {maximumGuestMilliseconds} from './execution-credits.js';
+import {readInactiveDatabase} from './interrupted-recovery.js';
+
+const tenantPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const jobStates = new Map([
+  ['HELD', 'PENDING'], ['RECONCILIATION', 'NEEDS_RECONCILIATION'],
+  ['RELEASED', 'BLOCKED'], ['SETTLED', 'COMPLETE']
+]);
+const maximumLedgerRows = 20000;
+const quantity = value => Number.isSafeInteger(value) && value > 0 && value <= 1_000_000_000_000;
+const strings = counters => Object.fromEntries(Object.entries(counters).map(([key, value]) => [key, String(value)]));
+
+function integers(database, sql) {
+  const query = database.prepare(sql);
+  query.setReadBigInts(true);
+  return query;
+}
+
+function inspect(database, tenantId, snapshotSha256) {
+  const report = {schemaVersion: 1, tenantId, snapshotSha256,
+    scope: 'INACTIVE_EXECUTION_CREDIT_COUNTERS', unit: 'VM_MILLISECOND', settlementAuthorized: false};
+  const account = integers(database, `
+    SELECT balance,held,spent,generation,expires,spend_limit,simultaneous FROM api_credit_accounts WHERE tenant=?
+  `).get(tenantId);
+  if (!account) return {...report, status: 'ACCOUNT_UNAVAILABLE'};
+  const events = database.prepare(`
+    SELECT contents FROM api_credit_events WHERE tenant=? ORDER BY rowid LIMIT ?
+  `).all(tenantId, maximumLedgerRows + 1);
+  const jobs = integers(database, `
+    SELECT c.job_id AS id,c.reserved,c.consumed,c.refunded,c.state,j.state AS executionState,o.tenant AS owner
+    FROM api_credit_jobs c
+    LEFT JOIN api_execution_jobs j ON j.job_id=c.job_id
+    LEFT JOIN api_ownership o ON o.kind='execution' AND o.id=c.job_id
+    WHERE c.tenant=? ORDER BY c.rowid LIMIT ?
+  `).all(tenantId, maximumLedgerRows + 1);
+  if (events.length > maximumLedgerRows || jobs.length > maximumLedgerRows) {
+    return {...report, status: 'BUDGET_EXCEEDED'};
+  }
+
+  const issues = new Set();
+  const expected = {balance: 0n, held: 0n, spent: 0n};
+  const byJob = new Map(jobs.map(job => [job.id, job]));
+  const refunds = new Map();
+  let entitlement;
+  for (const {contents} of events) {
+    let event;
+    try { event = JSON.parse(contents); } catch { /* record malformed event below */ }
+    if (event?.kind === 'CREDIT' && quantity(event.units)) {
+      expected.balance += BigInt(event.units);
+    } else if (event?.kind === 'REFUND' && quantity(event.units) && byJob.has(event.jobId)) {
+      const sum = (refunds.get(event.jobId) ?? 0n) + BigInt(event.units);
+      refunds.set(event.jobId, sum);
+      expected.balance += BigInt(event.units);
+    } else if (event?.kind === 'ENTITLEMENT' && quantity(event.generation) &&
+               (entitlement === undefined || event.generation > entitlement.generation) &&
+               Number.isSafeInteger(event.expires) && event.expires >= 0 &&
+               quantity(event.spendLimit) && quantity(event.simultaneous) && event.simultaneous <= 100) {
+      entitlement = event;
+    } else {
+      issues.add('INVALID_LEDGER_EVENT');
+    }
+  }
+
+  if (!entitlement || account.generation !== BigInt(entitlement.generation) ||
+      account.expires !== BigInt(entitlement.expires) || account.spend_limit !== BigInt(entitlement.spendLimit) ||
+      account.simultaneous !== BigInt(entitlement.simultaneous)) {
+    issues.add('ENTITLEMENT_MISMATCH');
+  }
+
+  let unresolvedHolds = 0;
+  for (const job of jobs) {
+    const refunded = refunds.get(job.id) ?? 0n;
+    if (job.owner !== tenantId || !jobStates.has(job.state) || jobStates.get(job.state) !== job.executionState) {
+      issues.add('JOB_STATE_OR_OWNERSHIP_MISMATCH');
+    }
+    if (job.reserved !== BigInt(maximumGuestMilliseconds) || typeof job.consumed !== 'bigint' ||
+        (job.state === 'SETTLED' ? job.consumed < 1n || job.consumed > job.reserved : job.consumed !== 0n)) {
+      issues.add('INVALID_RESERVATION_OR_USAGE');
+    }
+    if (job.refunded !== refunded || refunded > job.consumed || (refunded > 0n && job.state !== 'SETTLED')) {
+      issues.add('JOB_REFUND_MISMATCH');
+    }
+    if (job.state === 'HELD' || job.state === 'RECONCILIATION') {
+      if (typeof job.reserved === 'bigint') expected.held += job.reserved;
+      if (job.state === 'RECONCILIATION') unresolvedHolds++;
+    }
+    if (job.state === 'SETTLED' && typeof job.consumed === 'bigint') {
+      expected.spent += job.consumed;
+      expected.balance -= job.consumed;
+    }
+  }
+  if (expected.balance < expected.held || expected.held < 0n || expected.spent < 0n ||
+      Object.keys(expected).some(key => account[key] !== expected[key])) {
+    issues.add('ACCOUNT_COUNTER_MISMATCH');
+  }
+  return {...report, status: issues.size ? 'MISMATCH' : 'MATCHED', unresolvedHolds,
+    expected: strings(expected), observed: strings({balance: account.balance, held: account.held, spent: account.spent}),
+    issues: [...issues].sort()};
+}
+
+export async function reconcileInactiveExecutionCredits({database, workspaceRoot, tenantId} = {}) {
+  if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId)) throw Error('Valid tenant required');
+  return readInactiveDatabase(database, workspaceRoot,
+    (snapshot, sha256) => inspect(snapshot, tenantId, sha256), {temporarySnapshot: true});
+}
