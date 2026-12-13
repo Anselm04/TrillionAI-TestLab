@@ -23,3 +23,7 @@ If a worker committed its signed report but the reply was lost, the coordinator 
 The coordinator rotates through outstanding reconciliations, attempting at most one per pump. An unavailable receipt keeps its hold while a later job with independently verified evidence can settle. Admission remains paused while any reconciliation is unresolved.
 
 This milestone uses simulated operator events. Provider transaction reconciliation, incomplete-worker teardown evidence and operational retention and recovery qualification remain open. Commercial provisioning and live payments are disabled.
+
+## Review restored ledger counters
+
+Run `node scripts/testlab-credit-reconciliation.mjs CONFIG` with a private operator JSON file containing `database`, `workspaceRoot` and `tenantId`. Point the database to an inactive protected copy outside submitted source. The command reconstructs account counters from one tenant's recorded credit events and metered job states, and compares entitlements, refunds, holds and execution ownership. Its report binds to the snapshot digest, retains the unresolved hold count and returns decimal strings for exact totals. A mismatch, unavailable account or exceeded budget returns a nonzero exit. Use independently retained receipts to establish provider or worker authenticity. The counter comparison cannot grant credits, settle an execution or release a hold.
