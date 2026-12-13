@@ -168,6 +168,10 @@ func emit(result report) []byte {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--submitted-types" {
+		_ = json.NewEncoder(os.Stdout).Encode(runSubmittedTypes(os.Stdin))
+		return
+	}
 	result := run(os.Stdin)
 	_, _ = os.Stdout.Write(append(emit(result), '\n'))
 }

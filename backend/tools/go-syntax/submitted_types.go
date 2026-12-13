@@ -1,0 +1,224 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	"path"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+const maxTypeFiles = 32
+const maxTypeFileBytes = 64 * 1024
+const maxTypeSetBytes = 512 * 1024
+const maxTypeNodes = 20000
+
+var packagePathPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]*(/[A-Za-z0-9][A-Za-z0-9._~-]*){0,16}$`)
+
+type submittedTypeFile struct {
+	Path   string `json:"path"`
+	Digest string `json:"sourceSha256"`
+	Source []byte `json:"sourceBase64"`
+}
+
+type submittedTypeRequest struct {
+	SchemaVersion int                 `json:"schemaVersion"`
+	Module        string              `json:"modulePath"`
+	Revision      string              `json:"revisionSha256"`
+	Files         []submittedTypeFile `json:"files"`
+}
+
+type typedFileEvidence struct {
+	Path   string `json:"path"`
+	Digest string `json:"sourceSha256"`
+}
+
+type packageTypeEvidence struct {
+	Path   string `json:"packagePath"`
+	Status string `json:"status"`
+}
+
+type submittedTypeReport struct {
+	SchemaVersion  int                   `json:"schemaVersion"`
+	Status         string                `json:"status"`
+	Reason         string                `json:"reason,omitempty"`
+	Scope          string                `json:"scope"`
+	Toolchain      string                `json:"toolchain"`
+	Target         string                `json:"target"`
+	BuildSelection string                `json:"buildSelection"`
+	Module         string                `json:"modulePath,omitempty"`
+	Revision       string                `json:"revisionSha256,omitempty"`
+	Files          []typedFileEvidence   `json:"files"`
+	Packages       []packageTypeEvidence `json:"packages"`
+	Executed       bool                  `json:"executed"`
+}
+
+func blankSubmittedTypes(reason string) submittedTypeReport {
+	return submittedTypeReport{SchemaVersion: 1, Status: "BLOCKED", Reason: reason,
+		Scope: "EXPLICIT_SUBMITTED_GO_FILES", Toolchain: runtime.Version(), Target: "gc/amd64",
+		BuildSelection: "NOT_EVALUATED", Files: []typedFileEvidence{}, Packages: []packageTypeEvidence{}}
+}
+
+type submittedPackage struct {
+	files    []*ast.File
+	checked  *types.Package
+	status   string
+	checking bool
+}
+
+// The importer only returns packages already checked from the submitted set.
+// It never reads a module cache, imports host packages, or invokes go build.
+type submittedPackageImporter map[string]*submittedPackage
+
+func (packages submittedPackageImporter) Import(path string) (*types.Package, error) {
+	if pkg := packages[path]; pkg != nil && pkg.status == "CHECKED" {
+		return pkg.checked, nil
+	}
+	return nil, fmt.Errorf("import is outside checked submitted packages")
+}
+
+func internalImportAllowed(from, to string) bool {
+	if i := strings.LastIndex(to+"/", "/internal/"); i >= 0 {
+		base := to[:i]
+		return from == base || strings.HasPrefix(from, base+"/")
+	}
+	return true
+}
+
+func checkSubmittedTypes(input submittedTypeRequest) submittedTypeReport {
+	result := blankSubmittedTypes("INVALID_SOURCE_REQUEST")
+	if input.SchemaVersion != 1 || len(input.Module) > 256 || !packagePathPattern.MatchString(input.Module) ||
+		!digestPattern.MatchString(input.Revision) || len(input.Files) == 0 || len(input.Files) > maxTypeFiles {
+		return result
+	}
+	seen := map[string]bool{}
+	total := 0
+	for _, file := range input.Files {
+		total += len(file.Source)
+		sum := sha256.Sum256(file.Source)
+		if !validPath(file.Path) || strings.HasSuffix(file.Path, "_test.go") || seen[file.Path] ||
+			len(file.Source) > maxTypeFileBytes || total > maxTypeSetBytes || file.Source == nil ||
+			!utf8.Valid(file.Source) || hex.EncodeToString(sum[:]) != file.Digest {
+			return result
+		}
+		seen[file.Path] = true
+	}
+
+	result.Module, result.Revision = input.Module, input.Revision
+	for _, file := range input.Files {
+		result.Files = append(result.Files, typedFileEvidence{Path: file.Path, Digest: file.Digest})
+	}
+	slices.SortFunc(result.Files, func(a, b typedFileEvidence) int { return strings.Compare(a.Path, b.Path) })
+	positions := token.NewFileSet()
+	packages := submittedPackageImporter{}
+	nodes := 0
+	for _, file := range input.Files {
+		packagePath := input.Module
+		if dir := path.Dir(file.Path); dir != "." {
+			packagePath += "/" + dir
+		}
+		if !packagePathPattern.MatchString(packagePath) {
+			result.Status, result.Reason = "UNSUPPORTED_LAYOUT", "INVALID_PACKAGE_DIRECTORY"
+			return result
+		}
+		parsed, err := parser.ParseFile(positions, file.Path, file.Source, parser.SkipObjectResolution)
+		if err != nil {
+			result.Status, result.Reason = "SYNTAX_ERROR", "SUBMITTED_SOURCE_NOT_PARSED"
+			return result
+		}
+		ast.Inspect(parsed, func(node ast.Node) bool {
+			if node != nil && nodes <= maxTypeNodes {
+				nodes++
+			}
+			return nodes <= maxTypeNodes
+		})
+		if nodes > maxTypeNodes {
+			result.Status, result.Reason = "TRUNCATED", "AST_NODE_BUDGET_EXCEEDED"
+			return result
+		}
+		if packages[packagePath] == nil {
+			packages[packagePath] = &submittedPackage{}
+		}
+		pkg := packages[packagePath]
+		if len(pkg.files) > 0 && pkg.files[0].Name.Name != parsed.Name.Name {
+			result.Status, result.Reason = "UNSUPPORTED_LAYOUT", "PACKAGE_NAME_CONFLICT"
+			return result
+		}
+		pkg.files = append(pkg.files, parsed)
+	}
+
+	var check func(string) string
+	check = func(packagePath string) string {
+		pkg := packages[packagePath]
+		if pkg == nil || pkg.checking {
+			return "UNRESOLVED_IMPORTS"
+		}
+		if pkg.status != "" {
+			return pkg.status
+		}
+		pkg.checking = true
+		defer func() { pkg.checking = false }()
+		for _, file := range pkg.files {
+			for _, dependency := range file.Imports {
+				target, err := strconv.Unquote(dependency.Path.Value)
+				targetPackage := packages[target]
+				if err != nil || !internalImportAllowed(packagePath, target) || targetPackage == nil ||
+					targetPackage.files[0].Name.Name == "main" || check(target) != "CHECKED" {
+					pkg.status = "UNRESOLVED_IMPORTS"
+					return pkg.status
+				}
+			}
+		}
+		config := types.Config{Importer: packages, Sizes: types.SizesFor("gc", "amd64")}
+		checked, err := config.Check(packagePath, positions, pkg.files, nil)
+		if err != nil {
+			pkg.status = "TYPE_ERRORS"
+		} else {
+			pkg.status, pkg.checked = "CHECKED", checked
+		}
+		return pkg.status
+	}
+	names := make([]string, 0, len(packages))
+	for name := range packages {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	result.Status, result.Reason = "CHECKED", ""
+	for _, name := range names {
+		status := check(name)
+		result.Packages = append(result.Packages, packageTypeEvidence{Path: name, Status: status})
+		if status == "UNRESOLVED_IMPORTS" || (status == "TYPE_ERRORS" && result.Status == "CHECKED") {
+			result.Status = status
+		}
+	}
+	return result
+}
+
+func runSubmittedTypes(reader io.Reader) submittedTypeReport {
+	if runtime.Version() != toolchain {
+		return blankSubmittedTypes("TOOLCHAIN_VERSION_MISMATCH")
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, maxInput+1))
+	if err != nil || len(data) > maxInput {
+		return blankSubmittedTypes("REQUEST_BUDGET_EXCEEDED")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	var input submittedTypeRequest
+	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
+		return blankSubmittedTypes("INVALID_SOURCE_REQUEST")
+	}
+	return checkSubmittedTypes(input)
+}
