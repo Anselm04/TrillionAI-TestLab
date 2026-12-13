@@ -42,6 +42,10 @@ families remain open under LANG-01–LANG-50.
 
 Registered HTTP contracts also support dotted object-field names up to eight segments. Each segment must be an own JSON object property. A missing segment or a non-object intermediate produces a missing-field finding. The durable journal still requires separately collected reproduction of the finding and stores only digests and field types. The Node 22 loopback fixture suite covers verified matches, missing nested fields, wrong leaf types and reviewer disagreement. Intended separate hosts remain open under TL-HTTP-CONTRACT.
 
+## Interrupted execution reconciliation order
+
+The execution coordinator rotates through held jobs so a missing or unverified receipt cannot starve subsequent recovery. The SQLite regression verifies that another tenant's reviewed charge can settle while the unresolved hold and global admission pause persist. This advances TL-VM-CREDITS; provider settlement and physical recovery acceptance remain open.
+
 ## Account retention engineering
 
 [The protected retention inventory](ACCOUNT_RETENTION.md) reports account-scoped execution counts and tenant custody from inactive API, submission and HCIE state. It includes exact input digests and explicit omissions. The local tests cover shared accounts, cross-tenant exclusion, pending holds, unsafe stores and the operator CLI. Deletion enforcement, physical object-level custody and independent provider lifecycle qualification remain open.

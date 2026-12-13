@@ -209,3 +209,33 @@ test('a revoked session blocks its queued job while another login for the same a
  assert.equal(journal.get(unaffected.runId).state,'VERIFIED');
  assert.equal(resources.executionAuthority(queued.runId).sessionSha256,original.sessionSha256);
 });
+
+test('a held job without verifiable evidence does not starve another reconciliation', async t=>{
+ const {api,journal,resources,runtime}=await fixture(t,{creditMode:true,mayDispatch:async()=>true});
+ const a=creditedPrincipal(),b=creditedPrincipal('tenant-b');
+ activateCredits(resources,a.tenantId);
+ activateCredits(resources,b.tenantId);
+ const first=await api.submit(a,'fixture','first');
+ const second=await api.submit(b,'fixture','second');
+ for(const job of [first,second]){
+  await journal.runNext({expectedRunId:job.runId,checkCapacity:()=>true});
+  resources.blockExecution(job.runId,{unconfirmed:true});
+ }
+ assert.equal(resources.executionJob(first.runId).state,'NEEDS_RECONCILIATION');
+ assert.equal(resources.executionJob(second.runId).state,'NEEDS_RECONCILIATION');
+ const attempted=[];
+ const read=runtime.readBundle;
+ runtime.recover=async()=>{throw Error('Verified work must use its retained bundle');};
+ runtime.readBundle=async id=>{attempted.push(id);return read(id);};
+ runtime.verifyStored=async (_observation,job)=>job.runId===second.runId;
+ await api.pump();
+ await api.pump();
+ assert.deepEqual(new Set(attempted),new Set([first.runId,second.runId]));
+ assert.equal(resources.executionJob(first.runId).state,'NEEDS_RECONCILIATION');
+ assert.equal(resources.executionJob(second.runId).state,'COMPLETE');
+ assert.equal(resources.executionCreditUsage(a.tenantId).held,maximumGuestMilliseconds);
+ assert.equal(resources.executionCreditUsage(a.tenantId).spent,0);
+ assert.equal(resources.executionCreditUsage(b.tenantId).held,0);
+ assert.equal(resources.executionCreditUsage(b.tenantId).spent,125);
+ assert.equal(api.paused,true);
+});

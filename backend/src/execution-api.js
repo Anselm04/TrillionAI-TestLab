@@ -14,7 +14,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   requirePermission(principal,permission,profile.project);
  }
  if(projects.size!==profiles.length)throw Error('One registered profile per project required');
- let active=false,stopping=false,pending=null,recoveryController=null;
+ let active=false,stopping=false,pending=null,recoveryController=null,recoveryCursor=null;
  journal.recoverInterrupted();
  for(const admission of resources.pendingExecutions()){
   const recovered=journal.get(admission.jobId);
@@ -28,10 +28,14 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    ...(creditMode?{consumed:bundle.report.execution?.guestMilliseconds}:{})});
  }
  async function reconcile(){
-  const admission=resources.nextReconciliation();
+  const admission=resources.nextReconciliation(recoveryCursor);
   if(!admission||typeof runtime.recover!=='function')return;
+  if(await checkCapacity()!==true||stopping)return;
+  // Spend at most one recovery budget per pump. An unverified job retains
+  // its hold while later jobs can be considered on subsequent pumps.
+  recoveryCursor=admission;
   let job=journal.get(admission.jobId);
-  if(!job?.integrity||await checkCapacity()!==true||stopping)return;
+  if(!job?.integrity)return;
   const controller=new AbortController();
   recoveryController=controller;
   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(240000)]);
