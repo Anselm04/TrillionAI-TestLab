@@ -120,7 +120,7 @@ export class ApiResources {
   const now=Date.now();
   if(![jobId,tenant].every(x=>typeof x==='string'&&id.test(x))||!Number.isSafeInteger(expiresAt)||expiresAt<=now||expiresAt>now+300000||
      (this.#creditMode?(reservationId!==undefined||!credit||!authority):(credit!==undefined||typeof reservationId!=='string'||!id.test(reservationId))))throw Error('Invalid execution admission');
-  if (authority !== undefined && (typeof authority?.userId!=='string' || !id.test(authority.userId) ||
+  if (authority !== undefined && (authority?.tenantId!==tenant || typeof authority.userId!=='string' || !id.test(authority.userId) ||
       typeof authority.aal2!=='boolean' ||
       (authority.sessionSha256!==undefined&&(typeof authority.sessionSha256!=='string'||!sha.test(authority.sessionSha256))))) throw Error('Invalid execution authorization');
   return this.#transaction(()=>{

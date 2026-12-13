@@ -239,3 +239,21 @@ test('a held job without verifiable evidence does not starve another reconciliat
  assert.equal(resources.executionCreditUsage(b.tenantId).spent,125);
  assert.equal(api.paused,true);
 });
+
+
+test('durable admission refuses mismatched authority tenants before binding or reserving credits',async t=>{
+ const {resources}=await fixture(t,{creditMode:true,mayDispatch:async()=>true});
+ const a=creditedPrincipal('tenant-a'),b=creditedPrincipal('tenant-b');
+ activateCredits(resources,a.tenantId);activateCredits(resources,b.tenantId);
+ const beforeA=resources.executionCreditUsage(a.tenantId),beforeB=resources.executionCreditUsage(b.tenantId);
+ const jobId='cross-tenant-authority';
+ const admission={jobId,tenant:a.tenantId,expiresAt:Date.now()+60000,credit:{requestId:'tenant-bound-request',project:profile.project,revision:profile.revisionSha256}};
+ assert.throws(()=>resources.bindExecution({...admission,authority:b}),/Invalid execution authorization/);
+ assert.throws(()=>resources.bindExecution({...admission,authority:{userId:a.userId,aal2:true}}),/Invalid execution authorization/);
+ assert.equal(resources.executionJob(jobId),null);
+ assert.equal(resources.owns('execution',jobId,a.tenantId),false);
+ assert.deepEqual(resources.executionCreditUsage(a.tenantId),beforeA);
+ assert.deepEqual(resources.executionCreditUsage(b.tenantId),beforeB);
+ assert.equal(resources.bindExecution({...admission,authority:a}),jobId);
+ assert.deepEqual(resources.executionAuthority(jobId),{userId:a.userId,tenantId:a.tenantId,aal2:true});
+});
