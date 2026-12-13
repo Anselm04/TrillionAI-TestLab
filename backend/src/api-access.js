@@ -23,6 +23,15 @@ export function indexProductGrants(grants, {allowEmpty = false} = {}) {
  }
  return users;
 }
+const lifecycleTimestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+function providerTimestamp(value){
+ if(value===undefined||value===null)return null;
+ if(typeof value!=='string'||!lifecycleTimestamp.test(value))throw new AccessError(503,'IDENTITY_UNAVAILABLE');
+ const time=Date.parse(value);
+ if(!Number.isFinite(time))throw new AccessError(503,'IDENTITY_UNAVAILABLE');
+ return time;
+}
+
 // Product permissions come from operator configuration, never user metadata.
 // Identity remains the embedded authentication component; the product uses
 // its existing shared Supabase account authority, with no new auth service.
@@ -66,6 +75,9 @@ export function createApiAccess({mode='local',localToken,host='127.0.0.1',identi
   }catch(e){if(e instanceof AccessError)throw e;throw new AccessError(503,'IDENTITY_UNAVAILABLE');}
   if(user?.id!==claims.sub||!user.email_confirmed_at||!user.email)throw new AccessError(401,'UNAUTHORIZED');
   if(user.is_anonymous!==undefined&&user.is_anonymous!==false)throw new AccessError(401,'UNAUTHORIZED');
+  const deletedAt=providerTimestamp(user.deleted_at);
+  const bannedUntil=providerTimestamp(user.banned_until);
+  if(deletedAt!==null||(bannedUntil!==null&&bannedUntil>now()))throw new AccessError(401,'UNAUTHORIZED');
   // Match Identity's account-session assurance profile after the provider has
   // authenticated the exact token and confirmed its subject.
   const {aal,amr}=claims;

@@ -38,6 +38,10 @@ families remain open under LANG-01–LANG-50.
 | TL-S3-LIMIT — tenant, fleet and storage accounting | `hcie-run-admission.js`, `hcie-evidence-volume.js` | Ledger reopen, distinct global and tenant limits, dedicated mount validation, kernel `ENOSPC`, paused scheduling and recovery after free space returns. |
 | TL-S3-REUSE — dependency-bound incremental analysis | `hcie-incremental-reuse.js` v2 signed manifests, pinned signer fingerprint, analysis-context digest, explicit COMPLETE/UNKNOWN coverage, unresolved-external no-reuse rule, fresh review and reduction provenance. | Merged PR #149 backend/Flutter/Docker/QEMU checks passed. Two-revision regression covers direct/transitive and configuration changes, removed files, unresolved external imports, signer/context/revision/tamper rejection, coordinator restart and independent full-reanalysis equivalence for every reused observation. The earlier pinned TypeScript pilot recorded 11 reused and 14 fresh chunks. |
 
+## Provider account lifecycle admission
+
+Identity authentication checks the pinned provider's top-level account lifecycle fields after validation of the exact token. A deleted or actively banned account is refused, an elapsed ban allows ordinary grant and MFA checks, and malformed lifecycle timestamps fail closed as unavailable provider state. The HTTPS fixture tests refusal for one subject while a different tenant remains accessible. Provider-issued queue revocations and live lifecycle acceptance remain open under TL-ID-GRANTS.
+
 ## API contract engineering
 
 | Requirement | Engineering | Local qualification | Live production acceptance |

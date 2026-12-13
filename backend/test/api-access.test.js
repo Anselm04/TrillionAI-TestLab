@@ -122,3 +122,16 @@ test('HTTP body limits count bytes and reject arrays, malformed and non-JSON req
  await assert.rejects(readJsonBody(req('{}','text/plain')),e=>e.status===415);
  await assert.rejects(readJsonBody(req('{"x":"éé"}'),{maxBytes:10}),e=>e.status===413);
 });
+
+test('provider lifecycle state blocks suspended or deleted accounts without using metadata',async()=>{
+ const suspended='2002-01-01T00:00:00Z';
+ const elapsed='2000-01-01T00:00:00Z';
+ const authenticate=fields=>createApiAccess({...options,request:async()=>response(fields)}).authenticate(token(claims));
+ await assert.rejects(authenticate({banned_until:suspended}),error=>error.status===401);
+ await assert.rejects(authenticate({deleted_at:elapsed}),error=>error.status===401);
+ for(const malformed of [{banned_until:'unknown'},{banned_until:2000000000000},{deleted_at:{}}]){
+  await assert.rejects(authenticate(malformed),error=>error.status===503);
+ }
+ assert.equal((await authenticate({banned_until:elapsed,deleted_at:null})).tenantId,'tenant-a');
+ assert.equal((await authenticate({user_metadata:{banned_until:suspended,deleted_at:elapsed}})).tenantId,'tenant-a');
+});
