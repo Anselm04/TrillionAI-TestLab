@@ -1,6 +1,6 @@
 import {createHash, createPublicKey, randomUUID, sign, verify} from 'node:crypto';
 import {constants, lstatSync} from 'node:fs';
-import {lstat, mkdtemp, open, realpath, rm, statfs} from 'node:fs/promises';
+import {link, lstat, mkdtemp, open, realpath, rm, statfs, unlink} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {dirname, isAbsolute, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -17,6 +17,7 @@ const policyFields = ['algorithm', 'authorityKeyId', 'deletionAuthorized', 'evid
 const trustBrand = Symbol('testlab.retentionTrust');
 const custodyBrand = Symbol('testlab.simulatedCustody');
 const replayJournals = new WeakMap();
+const retainedCustodies = new WeakSet();
 const inflight = new Set();
 const receiptPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const recoveryReplayApplicationId = 0x544c524a;
@@ -310,10 +311,76 @@ export function createSimulatedCheckpointCustody({privateKey} = {}) {
 }
 
 function requireCustody(custody) {
+  if (retainedCustodies.has(custody)) return custody;
   if (!custody || custody[custodyBrand] !== true || custody.kind !== 'SIMULATED_LOCAL_CUSTODY' || custody.hostedExternally !== false) {
     throw Error('Configured simulated custody provider required');
   }
   return custody;
+}
+
+// Publish an immutable local export. The returned digest must be retained
+// separately by the operator to select the exact receipt after restart.
+export async function retainLocalCheckpoint({path, workspaceRoot, checkpoint, receipt, custody} = {}) {
+  canonicalRecoveryPath(path);
+  const trusted = requireCustody(custody).verify(receipt);
+  if (custody.kind !== 'SIMULATED_LOCAL_CUSTODY' || !checkpoint?.body ||
+      trusted.checkpointDigest !== digest(checkpoint)) throw Error('Checkpoint does not match custody receipt');
+  const envelope = {schemaVersion: 1, checkpoint, receipt};
+  const serialized = JSON.stringify(envelope);
+  const sha256 = digest(serialized);
+  if (Buffer.byteLength(serialized) > 65536) throw Error('Retained custody record exceeds its budget');
+  await requireProtectedDatabase(path, workspaceRoot);
+  const directory = dirname(path);
+  const temporary = join(directory, '.retained-checkpoint-' + randomUUID());
+  const output = await open(temporary,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  try {
+    await output.writeFile(serialized);
+    await output.chmod(0o400);
+    await output.sync();
+    try {
+      await link(temporary, path);
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const prior = await readProtectedConfig(path);
+      if (digest(prior) !== sha256) throw Error('Retained checkpoint conflicts with existing export');
+    }
+  } finally {
+    try { await output.close(); } finally { await unlink(temporary); }
+  }
+  const dir = await open(directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try { await dir.sync(); } finally { await dir.close(); }
+  return {schemaVersion: 1, sha256, scope: 'LOCAL_CUSTODY_EXPORT'};
+}
+
+export async function loadRetainedLocalCheckpoint({path, workspaceRoot, expectedSha256, custodyPublicKey} = {}) {
+  canonicalRecoveryPath(path);
+  if (typeof expectedSha256 !== 'string' || !shaPattern.test(expectedSha256) || custodyPublicKey?.type !== 'public') {
+    throw Error('Protected checkpoint anchor and public custody key required');
+  }
+  const keyId = retentionKeyId(custodyPublicKey);
+  await requireProtectedDatabase(path, workspaceRoot);
+  const envelope = await readProtectedConfig(path);
+  if (digest(envelope) !== expectedSha256 || envelope.schemaVersion !== 1) {
+    throw Error('Retained checkpoint does not match its operator anchor');
+  }
+  const {receipt, checkpoint} = envelope;
+  const body = receipt?.body;
+  if (!authentic(receipt, custodyPublicKey) || body?.provider !== 'SIMULATED_LOCAL_CUSTODY' ||
+      body.externalHosting !== false || body.keyId !== keyId || !checkpoint?.body ||
+      body.checkpointDigest !== digest(checkpoint)) {
+    throw Error('Retained checkpoint receipt is not authentic');
+  }
+  const retained = JSON.stringify(receipt);
+  const custody = Object.freeze({
+    kind: 'RETAINED_LOCAL_OPERATOR_PIN', keyId, hostedExternally: false,
+    verify(candidate) {
+      if (JSON.stringify(candidate) !== retained) throw Error('Retained custody receipt does not match');
+      return structuredClone(body);
+    }
+  });
+  retainedCustodies.add(custody);
+  return {custody, checkpoint: structuredClone(checkpoint), receipt: structuredClone(receipt)};
 }
 
 export function beginRecoveryInspection(lockKey) {
@@ -515,6 +582,10 @@ export async function qualifyInterruptedRecovery({
   const release = beginRecoveryInspection(apiDatabase);
   try {
     authorizePolicy({policy: retentionPolicy, registry, ledgerKeyId, tenantId, now});
+    if (retainedCustodies.has(provider) &&
+        (provider.keyId === ledgerKeyId || provider.keyId === retentionPolicy.body.authorityKeyId)) {
+      throw Error('Distinct retained custody signer required');
+    }
     const trusted = provider.verify(custodyReceipt);
     const checkpointDigest = digest(checkpoint);
     if (trusted.tenantId !== tenantId || trusted.runId !== runId) throw Error('Cross-tenant checkpoint is refused');
@@ -553,7 +624,7 @@ export async function qualifyInterruptedRecovery({
       mode: 'INACTIVE_INTERRUPTED_RECOVERY',
       activationAuthorized: false,
       deletionAuthorized: false,
-      custody: 'SIMULATED_LOCAL_NOT_EXTERNAL',
+      custody: retainedCustodies.has(provider) ? 'RETAINED_LOCAL_OPERATOR_PIN' : 'SIMULATED_LOCAL_NOT_EXTERNAL',
       replay: 'DURABLE_LOCAL_JOURNAL',
       snapshotSha256,
       tenantId,

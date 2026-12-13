@@ -50,6 +50,10 @@ Registered HTTP contracts also support dotted object-field names up to eight seg
 
 The execution coordinator rotates through held jobs so a missing or unverified receipt cannot starve subsequent recovery. The SQLite regression verifies that another tenant's reviewed charge can settle while the unresolved hold and global admission pause persist. This advances TL-VM-CREDITS; provider settlement and physical recovery acceptance remain open.
 
+## Retained local recovery checkpoint
+
+The local checkpoint export retains the signed custody receipt and its exact ledger checkpoint in protected, no-replacement storage outside submitted sources. A subsequent process opens it using the separately retained export digest and public key. Recovery still verifies the ledger and held execution, binds the immutable restore in the replay journal and keeps activation disabled. The operator pin establishes which local export was selected. External custody, automatic rollback detection and intended-host qualification remain outstanding.
+
 ## Account retention engineering
 
 [The protected retention inventory](ACCOUNT_RETENTION.md) reports account-scoped execution counts and tenant custody from inactive API, submission and HCIE state. It includes exact input digests and explicit omissions. The local tests cover shared accounts, cross-tenant exclusion, pending holds, unsafe stores and the operator CLI. Deletion enforcement, physical object-level custody and independent provider lifecycle qualification remain open.
