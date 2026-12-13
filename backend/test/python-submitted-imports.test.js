@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {traceSubmittedPythonDependencies, resolveSubmittedPythonImports} from '../src/python-submitted-imports.js';
+import {matchSubmittedPythonMemberDeclarations, traceSubmittedPythonDependencies, resolveSubmittedPythonImports} from '../src/python-submitted-imports.js';
 
 const revisionSha256 = 'a'.repeat(64);
 const sourceSha256 = 'b'.repeat(64);
@@ -80,4 +80,34 @@ test('traces module and package initializer dependencies through a cycle', () =>
   assert.equal(traceSubmittedPythonDependencies({...input, entryPath: 'src/app/more.py'}).status,
     'INCOMPLETE_ENTRY_PARSER_EVIDENCE');
   assert.throws(() => traceSubmittedPythonDependencies({...input, entryPath: 'other.py'}), /entry path/);
+});
+
+test('matches explicit from-import members to direct submitted declarations while retaining uncertainty', () => {
+  const requester = parsed('pkg/current.py', ['.helper', '.missing', '.helper']);
+  requester.dependencies[0].importedMembers = [
+    {name: 'use', alias: 'alias'}, {name: 'ambiguous', alias: null}, {name: 'missing', alias: null}
+  ];
+  requester.dependencies[1].importedMembers = [{name: 'use', alias: null}];
+  requester.dependencies[2].importedMembers = [{name: '*', alias: null}];
+  const target = parsed('pkg/helper.py');
+  target.symbols = [
+    {symbolId: 'target-use', name: 'use', kind: 'function', startByte: 0, endByte: 12},
+    {symbolId: 'target-first', name: 'ambiguous', kind: 'function', startByte: 13, endByte: 25},
+    {symbolId: 'target-second', name: 'ambiguous', kind: 'class', startByte: 26, endByte: 38},
+    {symbolId: 'nested', name: 'missing', kind: 'function', startByte: 39, endByte: 47},
+  ].map(symbol => ({...symbol, path: target.sourceFile.path, sourceSha256, scopeId: null}));
+  target.parserEvidence.topLevelNodes = target.symbols.slice(0, 3).map(({kind, startByte, endByte}) =>
+    ({kind: kind === 'class' ? 'ClassDef' : 'FunctionDef', startByte, endByte}));
+  const report = matchSubmittedPythonMemberDeclarations({files: [parsed('pkg/__init__.py'), requester, target], revisionSha256});
+  assert.deepEqual(report.members.map(member => [member.name, member.localName, member.status, member.symbolId]), [
+    ['use', 'alias', 'DECLARATION_CANDIDATE', 'target-use'],
+    ['ambiguous', 'ambiguous', 'AMBIGUOUS_DECLARATION', null],
+    ['missing', 'missing', 'NO_DIRECT_DECLARATION', null],
+    ['use', 'use', 'MODULE_UNRESOLVED', null],
+    ['*', null, 'STAR_IMPORT_UNRESOLVED', null]
+  ]);
+  assert.equal(report.runtimeResolution, 'NOT_EVALUATED');
+  assert.equal(report.executed, false);
+  requester.dependencies[0].importedMembers = [{name: 'use', alias: 'not a name'}];
+  assert.throws(() => matchSubmittedPythonMemberDeclarations({files: [requester, target], revisionSha256}), /member/);
 });
