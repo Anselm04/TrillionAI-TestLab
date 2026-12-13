@@ -23,7 +23,7 @@ const workspaceRoot=join(root,'workspace');
 const reportRoot=join(root,'reports');
 const storeRoot=join(root,'source-store');
 await Promise.all([mkdir(workspaceRoot,{mode:0o700}),mkdir(reportRoot,{mode:0o700}),mkdir(storeRoot,{mode:0o700})]);
-const sourceBytes=Buffer.from('import math\nimport helpers\nfrom helpers import choose as hint\nVALUE = 3\ndef add(a: int, b: int) -> int:\n    return a + b\n');
+const sourceBytes=Buffer.from('import math\nfrom helpers import choose as hint\nVALUE = 3\ndef add(a: int, b: int) -> int:\n    return a + b\n');
 const logicalPath='src/π example.py';
 const revisionSha256=hash('immutable-python-project-revision');
 const {privateKey,publicKey}=generateKeyPairSync('ed25519');
