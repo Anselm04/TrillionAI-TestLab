@@ -11,7 +11,7 @@ import {ApiResources} from '../src/api-resources.js';
 import {EvidenceLedger} from '../src/evidence-ledger.js';
 import {
   beginRecoveryInspection, createRetentionTrust, createSimulatedCheckpointCustody, loadRetentionTrust,
-  openRecoveryReplayJournal, qualifyInterruptedRecovery, readInactiveDatabase, retentionKeyId, signRetentionPolicy
+  loadRetainedLocalCheckpoint, openRecoveryReplayJournal, qualifyInterruptedRecovery, retainLocalCheckpoint, readInactiveDatabase, retentionKeyId, signRetentionPolicy
 } from '../src/interrupted-recovery.js';
 
 const manifestSha256 = 'a'.repeat(64);
@@ -357,4 +357,44 @@ test('a protected retention trust file rejects revoked or private keys', async t
     authorities: [{publicKeyPem: policyKeys.privateKey.export({type: 'pkcs8', format: 'pem'}), status: 'ACTIVE', notBefore: 0, notAfter: Date.now() + 1000}]
   }), {mode: 0o600});
   await assert.rejects(loadRetentionTrust(trustPath), /Invalid retention trust configuration/);
+});
+
+test('protected checkpoint export survives custody restart without its signing key', async t => {
+  const {root, request, custodyKeys} = await fixture(t);
+  const path = join(root, 'retained-checkpoint.json');
+  const exportScope = {path, workspaceRoot: request.workspaceRoot, checkpoint: request.checkpoint,
+    receipt: request.custodyReceipt, custody: request.custody};
+  const anchor = await retainLocalCheckpoint(exportScope);
+  assert.deepEqual(await retainLocalCheckpoint(exportScope), anchor);
+  const load = {path, workspaceRoot: request.workspaceRoot, expectedSha256: anchor.sha256,
+    custodyPublicKey: custodyKeys.publicKey};
+  const moduleUrl = new URL('../src/interrupted-recovery.js', import.meta.url).href;
+  const reader = `
+    import {createPublicKey} from 'node:crypto';
+    import {loadRetainedLocalCheckpoint} from ${JSON.stringify(moduleUrl)};
+    const [path, workspaceRoot, expectedSha256, pem] = process.argv.slice(1);
+    const record = await loadRetainedLocalCheckpoint({path, workspaceRoot, expectedSha256,
+      custodyPublicKey: createPublicKey(pem)});
+    process.stdout.write(JSON.stringify(record.receipt));
+  `;
+  const read = await runNode(process.execPath, ['--input-type=module', '-e', reader,
+    path, request.workspaceRoot, anchor.sha256, custodyKeys.publicKey.export({type: 'spki', format: 'pem'})], {timeout: 5000});
+  assert.deepEqual(JSON.parse(read.stdout), request.custodyReceipt);
+  const restored = await loadRetainedLocalCheckpoint(load);
+  const result = await qualifyInterruptedRecovery({...request, custody: restored.custody,
+    checkpoint: restored.checkpoint, custodyReceipt: restored.receipt});
+  assert.equal(result.custody, 'RETAINED_LOCAL_OPERATOR_PIN');
+  assert.equal(result.activationAuthorized, false);
+  assert.equal(result.creditState, 'RECONCILIATION');
+  await assert.rejects(loadRetainedLocalCheckpoint({...load, expectedSha256: '0'.repeat(64)}), /anchor/);
+  await assert.rejects(loadRetainedLocalCheckpoint({...load,
+    custodyPublicKey: generateKeyPairSync('ed25519').publicKey}), /authentic/);
+
+  const replacement = request.custody.attest({
+    tenantId: request.tenantId, runId: request.runId, sourceRevision,
+    manifestSha256, reviewSha256, checkpoint: request.checkpoint, retentionPolicy: request.retentionPolicy,
+    ledgerKeyId: retentionKeyId(request.ledgerPublicKey)
+  });
+  await assert.rejects(retainLocalCheckpoint({...exportScope, receipt: replacement}), /conflict/);
+  assert.deepEqual((await loadRetainedLocalCheckpoint(load)).receipt, request.custodyReceipt);
 });
