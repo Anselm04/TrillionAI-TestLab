@@ -20,4 +20,6 @@ Each admitted job reserves up to 180,000 units before launch. A reviewed complet
 
 If a worker committed its signed report but the reply was lost, the coordinator retrieves the original receipt from the protected worker service without requesting a second execution. The controller validates the worker signature, obtains independent review, and settles the original reservation atomically. An absent receipt, uncertain termination or explicit running cancellation keeps the hold. The local recovery test restores the interrupted hold and signed worker receipt from an encrypted backup.
 
+The coordinator rotates through outstanding reconciliations, attempting at most one per pump. An unavailable receipt keeps its hold while a later job with independently verified evidence can settle. Admission remains paused while any reconciliation is unresolved.
+
 This milestone uses simulated operator events. Provider transaction reconciliation, incomplete-worker teardown evidence and operational retention and recovery qualification remain open. Commercial provisioning and live payments are disabled.

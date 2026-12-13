@@ -151,9 +151,15 @@ export class ApiResources {
   return {...principal,aal2:row.aal2===1,...(sessionSha256?{sessionSha256}:{})};
  }
  hasUnconfirmedExecution(){return !!this.#db.prepare("SELECT 1 FROM api_execution_jobs WHERE state='NEEDS_RECONCILIATION' LIMIT 1").get();}
- nextReconciliation(){
-  return this.#db.prepare(`SELECT job_id AS jobId,reservation_id AS reservationId FROM api_execution_jobs
-   WHERE state='NEEDS_RECONCILIATION' ORDER BY created,job_id LIMIT 1`).get()??null;
+ nextReconciliation(after){
+  const candidates=`SELECT job_id AS jobId,reservation_id AS reservationId,created FROM api_execution_jobs
+   WHERE state='NEEDS_RECONCILIATION'`;
+  const order=' ORDER BY created,job_id LIMIT 1';
+  if(after){
+   const next=this.#db.prepare(candidates+' AND (created,job_id)>(?,?)'+order).get(after.created,after.jobId);
+   if(next)return next;
+  }
+  return this.#db.prepare(candidates+order).get()??null;
  }
  blockExecution(jobId,{unconfirmed=false}={}){
   return this.#transaction(()=>{
