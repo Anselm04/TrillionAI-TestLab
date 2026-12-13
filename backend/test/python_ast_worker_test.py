@@ -61,6 +61,14 @@ class PythonAstWorkerTests(unittest.TestCase):
         self.assertTrue(all(ref["resolution"] == "UNRESOLVED" for ref in result["references"]))
         self.assertTrue(all(ref["targetSymbolIds"] == [] for ref in result["references"]))
 
+    def test_from_import_declares_members_with_aliases(self):
+        _, result = run_worker(b"from .helper import chosen as local, other\nfrom .module import *\n")
+        self.assertEqual(result["parseStatus"], "PARSED")
+        self.assertEqual([(edge["requested"], edge["importedMembers"]) for edge in result["dependencies"]], [
+            (".helper", [{"name": "chosen", "alias": "local"}, {"name": "other", "alias": None}]),
+            (".module", [{"name": "*", "alias": None}]),
+        ])
+
     def test_ast_ranges_are_exact_utf8_byte_ranges(self):
         source = "π = 1\nprint(π)\n".encode("utf-8")
         process, result = run_worker(source)

@@ -280,6 +280,13 @@ def parser_output(request, source, runtime, analyzer_sha, grammar_sha):
                     "unresolvedReason": "PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED",
                     **location
                 })
+                if isinstance(node, ast.ImportFrom):
+                    if len(node.names) > 4096:
+                        truncated = True
+                        break
+                    dependencies[-1]["importedMembers"] = [
+                        {"name": alias.name, "alias": alias.asname} for alias in node.names
+                    ]
                 if len(dependencies) >= MAX_IMPORTS:
                     truncated = True
                     break

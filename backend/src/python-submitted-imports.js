@@ -149,3 +149,64 @@ export function traceSubmittedPythonDependencies(input = {}) {
   result.status = result.unresolvedImports.length ? 'UNRESOLVED_IMPORTS_REMAIN' : 'SUBMITTED_DECLARATIONS_TRACED';
   return result;
 }
+
+// These are syntactic declaration candidates. A package initializer, rebind,
+// module hook, cycle, or a submodule fallback can change the runtime result.
+export function matchSubmittedPythonMemberDeclarations(input = {}) {
+  const resolution = resolveSubmittedPythonImports(input);
+  const declared = new Map();
+  for (const file of input.files) {
+    const {path, sourceSha256} = file.sourceFile;
+    if (file.parseStatus !== 'PARSED' || !Array.isArray(file.parserEvidence.topLevelNodes) ||
+        !Array.isArray(file.symbols)) continue;
+    if (file.symbols.length > 50000 || file.parserEvidence.topLevelNodes.length > 50000) {
+      throw Error('Submitted Python declaration budget exceeded');
+    }
+    const ranges = new Set(file.parserEvidence.topLevelNodes
+      .filter(node => ['FunctionDef', 'AsyncFunctionDef', 'ClassDef'].includes(node.kind))
+      .map(node => `${node.startByte}:${node.endByte}:${node.kind === 'ClassDef' ? 'class' : 'function'}`));
+    const names = new Map();
+    for (const symbol of file.symbols) {
+      if (symbol?.scopeId !== null || symbol.path !== path || symbol.sourceSha256 !== sourceSha256 ||
+          typeof symbol.symbolId !== 'string' || !/^[A-Za-z0-9._:+-]{1,128}$/.test(symbol.symbolId) ||
+          typeof symbol.name !== 'string' || !identifier.test(symbol.name) ||
+          !ranges.has(`${symbol.startByte}:${symbol.endByte}:${symbol.kind}`)) continue;
+      const prior = names.get(symbol.name);
+      names.set(symbol.name, prior === undefined ? symbol.symbolId : null);
+    }
+    declared.set(path, names);
+  }
+
+  const members = [];
+  for (const [index, file] of input.files.entries()) {
+    const {path, imports} = resolution.files[index];
+    for (const [edgeIndex, edge] of imports.entries()) {
+      const imported = file.dependencies[edgeIndex].importedMembers;
+      if (imported === undefined) continue;
+      if (!Array.isArray(imported) || !imported.length || members.length + imported.length > 4096) {
+        throw Error('Invalid Python imported member list');
+      }
+      for (const member of imported) {
+        const {name, alias} = member ?? {};
+        if (typeof name !== 'string' || name.length > 4096 || (name !== '*' && !identifier.test(name)) ||
+            (alias !== null && (typeof alias !== 'string' || alias.length > 4096 || !identifier.test(alias))) ||
+            (name === '*' && (alias !== null || imported.length !== 1))) {
+          throw Error('Invalid Python imported member');
+        }
+        const candidates = edge.toPath === null ? undefined : declared.get(edge.toPath);
+        const symbolId = candidates?.get(name);
+        let status;
+        if (name === '*') status = 'STAR_IMPORT_UNRESOLVED';
+        else if (edge.toPath === null) status = 'MODULE_UNRESOLVED';
+        else if (!candidates) status = 'DECLARATION_EVIDENCE_UNAVAILABLE';
+        else if (symbolId === undefined) status = 'NO_DIRECT_DECLARATION';
+        else if (symbolId === null) status = 'AMBIGUOUS_DECLARATION';
+        else status = 'DECLARATION_CANDIDATE';
+        members.push({fromPath: path, toPath: edge.toPath, dependencyId: edge.dependencyId,
+          name, localName: name === '*' ? null : alias ?? name, status, symbolId: symbolId ?? null});
+      }
+    }
+  }
+  return {schemaVersion: 1, revisionSha256: resolution.revisionSha256, sourceRoot: resolution.sourceRoot,
+    scope: 'SUBMITTED_IMPORT_DECLARATION_CANDIDATES', executed: false, runtimeResolution: 'NOT_EVALUATED', members};
+}
