@@ -75,13 +75,13 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  const cert=join(root,'authority.pem'),key=join(root,'authority.key');
  const generated=spawnSync('/usr/bin/openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost'],{stdio:'ignore',timeout:10000});
  assert.equal(generated.status,0,'HTTPS fixture certificate generation failed');
- const accepted=new Map();let providerRequests=0;
+ const accepted=new Map(),lifecycle=new Map();let providerRequests=0;
  const provider=createServer({key:await readFile(key),cert:await readFile(cert)},(req,res)=>{
   providerRequests++;
   const user=accepted.get(req.headers.authorization);
   if(req.url!=='/auth/v1/user'||req.headers.apikey!=='public-fixture-key'||!user){res.writeHead(401);res.end('{}');return;}
   const factors=user===b?[{id:'verified-totp',factor_type:'totp',status:'verified'}]:[];
-  res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({id:user,email:'fixture@example.com',email_confirmed_at:'2026-01-01',factors,user_metadata:{tenantId:'tenant-b',permissions:['farm:read']}}));
+  res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({id:user,email:'fixture@example.com',email_confirmed_at:'2026-01-01',factors,user_metadata:{tenantId:'tenant-b',permissions:['farm:read']},...lifecycle.get(user)}));
  });
  await new Promise((yes,no)=>{provider.once('error',no);provider.listen(0,'127.0.0.1',yes);});
  t.after(()=>new Promise(r=>provider.close(r)));
@@ -201,6 +201,13 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  assert.equal((await request('/runs/'+reportA)).status,200);
  assert.equal((await request('/runs/'+reportA,tokenB)).status,404);
  assert.equal((await request('/runs/'+reportB,tokenB)).status,200);
+ lifecycle.set(a,{banned_until:new Date(Date.now()+60000).toISOString()});
+ assert.equal((await request('/runs/'+reportA)).status,401);
+ assert.equal((await request('/runs/'+reportB,tokenB)).status,200);
+ lifecycle.set(a,{deleted_at:new Date().toISOString()});
+ assert.equal((await request('/runs/'+reportA)).status,401);
+ lifecycle.delete(a);
+ assert.equal((await request('/runs/'+reportA)).status,200);
  assert.equal((await request('/runs/compare/'+reportA+'/'+reportB)).status,404);
  assert.equal((await request('/device-farm')).status,403);
  assert.equal((await request('/capabilities',weak)).status,403);

@@ -38,6 +38,10 @@ families remain open under LANG-01–LANG-50.
 | TL-S3-LIMIT — tenant, fleet and storage accounting | `hcie-run-admission.js`, `hcie-evidence-volume.js` | Ledger reopen, distinct global and tenant limits, dedicated mount validation, kernel `ENOSPC`, paused scheduling and recovery after free space returns. |
 | TL-S3-REUSE — dependency-bound incremental analysis | `hcie-incremental-reuse.js` v2 signed manifests, pinned signer fingerprint, analysis-context digest, explicit COMPLETE/UNKNOWN coverage, unresolved-external no-reuse rule, fresh review and reduction provenance. | Merged PR #149 backend/Flutter/Docker/QEMU checks passed. Two-revision regression covers direct/transitive and configuration changes, removed files, unresolved external imports, signer/context/revision/tamper rejection, coordinator restart and independent full-reanalysis equivalence for every reused observation. The earlier pinned TypeScript pilot recorded 11 reused and 14 fresh chunks. |
 
+## Provider account lifecycle admission
+
+Identity authentication checks the pinned provider's top-level account lifecycle fields after validation of the exact token. A deleted or actively banned account is refused, an elapsed ban allows ordinary grant and MFA checks, and malformed lifecycle timestamps fail closed as unavailable provider state. The HTTPS fixture tests refusal for one subject while a different tenant remains accessible. Provider-issued queue revocations and live lifecycle acceptance remain open under TL-ID-GRANTS.
+
 ## API contract engineering
 
 | Requirement | Engineering | Local qualification | Live production acceptance |
@@ -203,6 +207,7 @@ The consolidated reconciliation itself is an open engineering deliverable, not e
 ## Go submitted-set type checking
 
 The Go 1.27.5 syntax binary exposes a separate `--submitted-types` mode for an explicitly supplied, digest-bound file set. The native type checker reports per-package status, follows only submitted packages, refuses missing packages and import cycles, and uses the fixed gc/amd64 size model. Build selection and runtime execution remain outside this mode. The pinned worker fixture compares a valid cross-package signature with a rejected call. General Go build and module resolution and independent qualification remain open.
+
 
 ## Go parser-to-import integration
 
