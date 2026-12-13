@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "baseline": "c6e5d25e03159a1e53128c31165357ac8b433b6f",
+  "baseline": "23872928f77acae4bab5289f8ba056034c5c13fd",
   "scope": "RECONCILED_AGAINST_MAIN_NOT_COMPLETION_REGISTER",
   "productionReady": false,
   "exhaustiveAuditComplete": false,
@@ -39,6 +39,20 @@
         ],
         "remainingWork": "Version and framework identification remain unimplemented. Customer runs stay NOT_EXECUTED.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/language-intelligence.js",
+          "backend/src/language-capabilities.js"
+        ],
+        "fixturePaths": [
+          "backend/test/language-intelligence.test.js",
+          "backend/test/language-capabilities.test.js"
+        ],
+        "observedScope": "Extension, header and shebang classification with ambiguity retained.",
+        "remainingWork": "Version, dialect and framework identification across adapters.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -88,6 +102,24 @@
         ],
         "remainingWork": "Most catalog languages have no parser. JavaScript scan is not an ECMAScript grammar. JSX is unsupported.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/python-ast-adapter.js",
+          "backend/src/typescript-syntax.js",
+          "backend/src/javascript-grammar.js",
+          "backend/tools/go-syntax/main.go"
+        ],
+        "fixturePaths": [
+          "backend/test/python-ast-vm-e2e.mjs",
+          "backend/test/typescript-syntax.test.js",
+          "backend/test/javascript-grammar.test.js",
+          "backend/test/go-parser-imports-e2e.mjs"
+        ],
+        "observedScope": "Pinned parser subsets emit structured results.",
+        "remainingWork": "Broader grammars, dialects and independent parity.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -134,6 +166,22 @@
         ],
         "remainingWork": "Ranges are not produced for the bounded JavaScript scan or for unsupported languages.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/python-ast-adapter.js",
+          "backend/src/typescript-syntax.js",
+          "backend/tools/go-syntax/main.go"
+        ],
+        "fixturePaths": [
+          "backend/test/python_ast_worker_test.py",
+          "backend/test/typescript-syntax.test.js",
+          "backend/tools/go-syntax/main_test.go"
+        ],
+        "observedScope": "Workers emit source locations for selected AST observations.",
+        "remainingWork": "Complete range and encoding parity across languages.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -159,7 +207,25 @@
           "finding": "QEMU isolated CPython runner and guest qualification; broader host acceptance outstanding."
         }
       ],
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/vm-node-runner.js",
+          "backend/src/vm-python-ast-runner.js",
+          "backend/src/typescript-submitted-typecheck.js",
+          "backend/tools/go-syntax/main.go"
+        ],
+        "fixturePaths": [
+          "backend/test/vm-node-e2e.mjs",
+          "backend/test/python-ast-vm-e2e.mjs",
+          "backend/test/typescript-submitted-typecheck.test.js",
+          "backend/test/go-parser-imports-e2e.mjs"
+        ],
+        "observedScope": "Node execution, Python parser, TypeScript compiler checking and Go syntax run on scoped fixtures.",
+        "remainingWork": "Native compilation and runtime across catalog languages.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-05",
@@ -182,6 +248,20 @@
         ],
         "remainingWork": "No type-system analysis is qualified.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/typescript-submitted-typecheck.js",
+          "backend/src/python-bounded-flow-adapter.js"
+        ],
+        "fixturePaths": [
+          "backend/test/typescript-submitted-typecheck.test.js",
+          "backend/test/python_bounded_flow_test.py"
+        ],
+        "observedScope": "Submitted-set TypeScript type diagnostics and bounded Python flow.",
+        "remainingWork": "Whole-program types, effects and independent semantic qualification.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -226,6 +306,22 @@
         ],
         "remainingWork": "General scope, call and symbol resolution across files, dynamic behavior and independent semantic qualification remain open.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/typescript-submitted-symbols.js",
+          "backend/src/python-submitted-imports.js",
+          "backend/tools/python-bounded-flow.py"
+        ],
+        "fixturePaths": [
+          "backend/test/typescript-submitted-symbols.test.js",
+          "backend/test/python_bounded_flow_test.py",
+          "backend/test/python_structured_definitions_test.py"
+        ],
+        "observedScope": "Syntactic qualified-name and direct call subsets with bounded local flow.",
+        "remainingWork": "Dynamic resolution, imported members and independent qualification.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -256,6 +352,24 @@
         ],
         "remainingWork": "General control flow, exception-aware data flow, interprocedural composition and independent qualification remain open.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/typescript-syntactic-dataflow.js",
+          "backend/src/typescript-control-flow.js",
+          "backend/src/python-exception-successors.js",
+          "backend/tools/python-straight-line-definitions.py"
+        ],
+        "fixturePaths": [
+          "backend/test/typescript-syntactic-dataflow.test.js",
+          "backend/test/typescript-control-flow.test.js",
+          "backend/test/python_structured_definitions_test.py",
+          "backend/test/python-exception-successors.test.js"
+        ],
+        "observedScope": "Language-specific syntactic edges and bounded definition sets.",
+        "remainingWork": "Composed effects, feasible paths and exception-aware data flow.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -299,6 +413,22 @@
         ],
         "remainingWork": "Imported members, runtime and build resolution, comprehensive dependency coverage and independent qualification remain open.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/python-submitted-imports.js",
+          "backend/src/typescript-submitted-dependencies.js",
+          "backend/src/go-submitted-imports.js"
+        ],
+        "fixturePaths": [
+          "backend/test/python-ast-vm-e2e.mjs",
+          "backend/test/typescript-submitted-dependencies.test.js",
+          "backend/test/go-parser-imports-e2e.mjs"
+        ],
+        "observedScope": "Submitted dependency edges preserve unresolved links.",
+        "remainingWork": "Runtime, build, package conditions and dynamic edges.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -312,7 +442,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/http-contract-profile.js",
+          "backend/src/component-contract-accounting.js"
+        ],
+        "fixturePaths": [
+          "backend/test/http-contract-profile.test.js",
+          "backend/test/component-contract-accounting.test.js"
+        ],
+        "observedScope": "Fixture HTTP contracts and component behavior observations provide interface seams.",
+        "remainingWork": "Cross-language callers, ABI and combined dependency traces.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-10",
@@ -325,7 +469,25 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/elf-artifact.js",
+          "backend/src/cbmc-formal-verification.js",
+          "backend/src/kani-formal-verification.js",
+          "backend/src/durable-device-leases.js"
+        ],
+        "fixturePaths": [
+          "backend/test/elf-artifact.test.js",
+          "backend/test/cbmc-formal-verification.test.js",
+          "backend/test/kani-formal-verification.test.js",
+          "backend/test/durable-device-leases.test.js"
+        ],
+        "observedScope": "Artifact metadata, generated memory-related fixtures and runtime lease records.",
+        "remainingWork": "General ownership, memory and lifetime inference.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-11",
@@ -338,7 +500,22 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/durable-device-leases.js",
+          "backend/src/typescript-control-successors.js"
+        ],
+        "fixturePaths": [
+          "backend/test/durable-device-leases.test.js",
+          "backend/test/typescript-control-successors.test.js",
+          "backend/test/formal-device-leases.test.js"
+        ],
+        "observedScope": "SQLite lease fences and syntactic flow fixtures cover selected behavior.",
+        "remainingWork": "Language async and concurrency graph analysis.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-12",
@@ -351,7 +528,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/language-intelligence.js",
+          "backend/src/typescript-submitted-dependencies.js"
+        ],
+        "fixturePaths": [
+          "backend/test/language-intelligence.test.js",
+          "backend/test/typescript-submitted-dependencies.test.js"
+        ],
+        "observedScope": "Language identification and submitted import declarations are inputs.",
+        "remainingWork": "Authoritative framework-version models and semantic rules.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-13",
@@ -364,7 +555,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/security-assurance-accounting.js",
+          "backend/src/supply-chain-verification.js"
+        ],
+        "fixturePaths": [
+          "backend/test/security-assurance-accounting.test.js",
+          "backend/test/supply-chain-verification.test.js"
+        ],
+        "observedScope": "Evidence accounting and supply-chain scope checks are present.",
+        "remainingWork": "Qualified language-specific defensive analysis and false-positive calibration.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-14",
@@ -377,7 +582,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/agent-engine-profiles.js",
+          "backend/src/portable-agent-qualification.js"
+        ],
+        "fixturePaths": [
+          "backend/test/agent-engine-profiles.test.js",
+          "backend/test/portable-agent-qualification.test.js"
+        ],
+        "observedScope": "Registered agent profiles and offline evidence gates.",
+        "remainingWork": "Language-specific agents grounded in approved compiler and specification evidence.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-15",
@@ -390,7 +609,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/knowledge-provenance-accounting.js",
+          "backend/src/python-toolchain-trust.js"
+        ],
+        "fixturePaths": [
+          "backend/test/knowledge-provenance-accounting.test.js",
+          "backend/test/python-toolchain-trust.test.js"
+        ],
+        "observedScope": "Knowledge provenance checks and pinned grammar toolchain inputs.",
+        "remainingWork": "Versioned authoritative corpora and applied semantic rules.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-16",
@@ -419,6 +652,23 @@
         ],
         "remainingWork": "No general language test adapter is qualified. TypeScript has no execution profile.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/adapters.js",
+          "backend/src/capability-registry.js",
+          "backend/src/vm-node-runner.js",
+          "backend/src/vm-python-ast-runner.js"
+        ],
+        "fixturePaths": [
+          "backend/test/capability-registry.test.js",
+          "backend/test/vm-node-e2e.mjs",
+          "backend/test/python-ast-vm-e2e.mjs"
+        ],
+        "observedScope": "Registered adapters and distinct guest execution and parsing fixtures.",
+        "remainingWork": "Broader native runtime adapters and negative qualification.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -432,7 +682,23 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/source-linked-formal-model.js",
+          "backend/src/formal-model.js",
+          "backend/src/testlab-safety-models.js"
+        ],
+        "fixturePaths": [
+          "backend/test/source-linked-formal-model.test.js",
+          "backend/test/formal-device-leases.test.js",
+          "backend/test/formal-verification.test.js"
+        ],
+        "observedScope": "Revision-bound registered models and independent finite-state comparisons.",
+        "remainingWork": "Prove or exhaustively validate implementation refinement within explicit bounds.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-18",
@@ -445,7 +711,23 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/language-capabilities.js",
+          "backend/src/python-toolchain-trust.js",
+          "backend/src/registered-formal-verifier.js"
+        ],
+        "fixturePaths": [
+          "backend/test/language-capabilities.test.js",
+          "backend/test/python-toolchain-trust.test.js",
+          "backend/test/tlc-formal-verification.test.js"
+        ],
+        "observedScope": "Catalog profile selection and operator-pinned tool validation.",
+        "remainingWork": "Automatic compatible toolchain selection from build context.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-19",
@@ -458,7 +740,24 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/adapters.js",
+          "backend/src/capability-registry.js",
+          "backend/src/python-ast-adapter.js",
+          "backend/src/typescript-syntax-adapter.js"
+        ],
+        "fixturePaths": [
+          "backend/test/capability-registry.test.js",
+          "backend/test/python-ast-adapter.test.js",
+          "backend/test/typescript-syntax-adapter.test.js"
+        ],
+        "observedScope": "Versioned adapter seams and outputs for selected profiles.",
+        "remainingWork": "Unified semantic plugin contract and independent admission.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-20",
@@ -471,7 +770,22 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/hcie-map-review.js",
+          "backend/src/independent-verification.js"
+        ],
+        "fixturePaths": [
+          "backend/test/hcie-map-worker.test.js",
+          "backend/test/independent-verification.test.js",
+          "backend/test/python_structured_definitions_test.py"
+        ],
+        "observedScope": "Independent evidence interfaces and a differential CPython opcode fixture.",
+        "remainingWork": "Separately operated reviewers and representative semantic discrepancy corpus.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-21",
@@ -505,6 +819,20 @@
         ],
         "remainingWork": "The contract is not proof that a language was semantically analysed.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/semantic-evidence.js",
+          "backend/src/hcie-review-evidence.js"
+        ],
+        "fixturePaths": [
+          "backend/test/semantic-evidence.test.js",
+          "backend/test/python-ast-vm-e2e.mjs"
+        ],
+        "observedScope": "Revision-bound evidence envelopes and verified parser output ranges.",
+        "remainingWork": "Semantic coverage, unsupported-feature and proof provenance across adapters.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -525,7 +853,21 @@
           "finding": "Reviewed AST boundary chunking, byte fallback and provenance; integration qualification needed."
         }
       ],
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/hcie-incremental-reuse.js",
+          "backend/src/source-linked-formal-model.js"
+        ],
+        "fixturePaths": [
+          "backend/test/hcie-incremental-reuse.test.js",
+          "backend/test/source-linked-formal-model.test.js"
+        ],
+        "observedScope": "Signed dependency reuse and model/source invalidation.",
+        "remainingWork": "Proof and toolchain context dependency closure.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-23",
@@ -538,7 +880,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/python-bounded-flow-adapter.js",
+          "backend/src/typescript-syntax.js"
+        ],
+        "fixturePaths": [
+          "backend/test/python_bounded_flow_test.py",
+          "backend/test/typescript-syntax.test.js"
+        ],
+        "observedScope": "Dynamic constructs remain bounded or unresolved in current workers.",
+        "remainingWork": "Generated source, macro expansion and provenance under containment.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-24",
@@ -551,7 +907,23 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/vm-node-runner.js",
+          "backend/src/python-toolchain-trust.js",
+          "backend/src/elf-artifact.js"
+        ],
+        "fixturePaths": [
+          "backend/test/vm-node-e2e.mjs",
+          "backend/test/python-toolchain-trust.test.js",
+          "backend/test/elf-artifact.test.js"
+        ],
+        "observedScope": "Pinned runtime execution and ELF architecture metadata.",
+        "remainingWork": "Cross-target compiler/runtime behavior comparisons.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-25",
@@ -578,6 +950,20 @@
         ],
         "remainingWork": "Cross-language execution, interference, emergent behavior and independently verified system properties remain open.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/whole-system-assurance.js",
+          "backend/src/component-contract-accounting.js"
+        ],
+        "fixturePaths": [
+          "backend/test/whole-system-assurance.test.js",
+          "backend/test/component-contract-accounting.test.js"
+        ],
+        "observedScope": "Revision-bound property references and component observation checks.",
+        "remainingWork": "Cross-runtime effects and independent system evidence.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -591,7 +977,23 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/elf-artifact.js",
+          "backend/src/apk-verification.js",
+          "backend/src/ios-artifact.js"
+        ],
+        "fixturePaths": [
+          "backend/test/elf-artifact.test.js",
+          "backend/test/apk-verification.test.js",
+          "backend/test/ios-artifact.test.js"
+        ],
+        "observedScope": "Bounded ELF and mobile artifact inspection.",
+        "remainingWork": "IR, bytecode and stripped-source correspondence.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-27",
@@ -604,7 +1006,19 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/reproducible-build-evidence.js"
+        ],
+        "fixturePaths": [
+          "backend/test/reproducible-build-evidence.test.js"
+        ],
+        "observedScope": "Digest-bound source and signed artifact provenance for a pinned Go fixture.",
+        "remainingWork": "General source-to-binary correspondence and independent build custody.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-28",
@@ -617,7 +1031,19 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/reproducible-build-evidence.js"
+        ],
+        "fixturePaths": [
+          "backend/test/reproducible-build-evidence.test.js"
+        ],
+        "observedScope": "Two clean Go fixture builds and signed artifact comparison.",
+        "remainingWork": "Broader reproducibility, environment independence and nondeterminism classification.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-29",
@@ -630,7 +1056,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/specification-structure.js",
+          "backend/src/formal-model.js"
+        ],
+        "fixturePaths": [
+          "backend/test/specification-structure.test.js",
+          "backend/test/formal-verification.test.js"
+        ],
+        "observedScope": "Structural contradiction checks and vacuous initial-state refusal.",
+        "remainingWork": "Independent completeness review against intended behavior.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-30",
@@ -643,7 +1083,20 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/oracle-independence.js"
+        ],
+        "fixturePaths": [
+          "backend/test/oracle-independence.test.js",
+          "backend/test/python_structured_definitions_test.py"
+        ],
+        "observedScope": "Reference-origin checks and independent Python opcode observations on a trusted fixture.",
+        "remainingWork": "Oracle correctness and broader validated reference implementations.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-31",
@@ -656,7 +1109,20 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/specification-differential.js"
+        ],
+        "fixturePaths": [
+          "backend/test/specification-differential.test.js",
+          "backend/test/python_structured_definitions_test.py"
+        ],
+        "observedScope": "Expected outcomes externally specified and compared against two observations.",
+        "remainingWork": "Version, architecture and optimization differential matrices.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-32",
@@ -669,7 +1135,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/property-testing.js",
+          "backend/src/property-execution-profile.js"
+        ],
+        "fixturePaths": [
+          "backend/test/property-testing.test.js",
+          "backend/test/property-execution-profile.test.js"
+        ],
+        "observedScope": "Seeded bounded generation and replay fixtures.",
+        "remainingWork": "Coverage-guided input selection, minimization and isolated corpus management.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-33",
@@ -682,7 +1162,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/typescript-syntactic-dataflow.js",
+          "backend/tools/python-straight-line-definitions.py"
+        ],
+        "fixturePaths": [
+          "backend/test/typescript-syntactic-dataflow.test.js",
+          "backend/test/python_structured_definitions_test.py"
+        ],
+        "observedScope": "Bounded finite reaching-definition sets in language subsets.",
+        "remainingWork": "General abstract domains, soundness and convergence beyond those subsets.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-34",
@@ -695,7 +1189,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/whole-system-assurance.js",
+          "backend/src/formal-evidence.js"
+        ],
+        "fixturePaths": [
+          "backend/test/whole-system-assurance.test.js",
+          "backend/test/formal-evidence.test.js"
+        ],
+        "observedScope": "Components can reference scoped evidence and an independent signed review.",
+        "remainingWork": "Discharge interface obligations and independently verify proof composition.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-35",
@@ -708,7 +1216,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/formal-model.js",
+          "backend/src/tlc-formal-verification.js"
+        ],
+        "fixturePaths": [
+          "backend/test/formal-verification.test.js",
+          "backend/test/tlc-formal-verification.test.js"
+        ],
+        "observedScope": "Finite safety exploration with fixed-point and bounded labels.",
+        "remainingWork": "Explicit fairness, progress and liveness verification.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-36",
@@ -721,7 +1243,19 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/numerical-observation.js"
+        ],
+        "fixturePaths": [
+          "backend/test/numerical-observation.test.js"
+        ],
+        "observedScope": "Typed comparisons of supplied units, rounding and tolerance observations.",
+        "remainingWork": "Native numerical traces and independent error bounds.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-37",
@@ -734,7 +1268,23 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/device-diagnostics.js",
+          "backend/src/endurance-testing.js",
+          "backend/src/elf-artifact.js"
+        ],
+        "fixturePaths": [
+          "backend/test/device-diagnostics.test.js",
+          "backend/test/endurance-testing.test.js",
+          "backend/test/elf-artifact.test.js"
+        ],
+        "observedScope": "Device telemetry and artifact observations provide input seams.",
+        "remainingWork": "Embedded interrupt, firmware and physical timing qualification.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-38",
@@ -747,7 +1297,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/python-toolchain-trust.js",
+          "backend/src/mathematical-toolchain-gate.js"
+        ],
+        "fixturePaths": [
+          "backend/test/python-toolchain-trust.test.js",
+          "backend/test/mathematical-toolchain-gate.test.js"
+        ],
+        "observedScope": "Pinned worker and solver trust configurations plus fail-closed checks.",
+        "remainingWork": "Transitive TCB provenance and compiler correctness.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-39",
@@ -760,7 +1324,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/property-execution-profile.js",
+          "backend/src/node-execution-review.js"
+        ],
+        "fixturePaths": [
+          "backend/test/property-execution-profile.test.js",
+          "backend/test/node-execution-review.test.js"
+        ],
+        "observedScope": "Scoped runtime evidence and independently reviewed process results.",
+        "remainingWork": "General in-guest temporal assertions and cross-language monitoring.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-40",
@@ -773,7 +1351,23 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/local-journey-provider.js",
+          "backend/src/chaos-recovery.js",
+          "backend/src/http-contract-profile.js"
+        ],
+        "fixturePaths": [
+          "backend/test/local-journey-provider.test.js",
+          "backend/test/chaos-recovery.test.js",
+          "backend/test/http-contract-profile.test.js"
+        ],
+        "observedScope": "Local dependency fixtures, fault injection and reviewed loopback checks.",
+        "remainingWork": "External protocol fidelity and intended live topology.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-41",
@@ -786,7 +1380,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/capability-registry.js",
+          "backend/src/language-intelligence.js"
+        ],
+        "fixturePaths": [
+          "backend/test/capability-registry.test.js",
+          "backend/test/language-intelligence.test.js"
+        ],
+        "observedScope": "Versioned capability naming and unknown language fallback.",
+        "remainingWork": "Licensed, isolated custom grammar admission and qualification.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-42",
@@ -799,7 +1407,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/verifier-calibration-accounting.js",
+          "backend/src/self-calibration.js"
+        ],
+        "fixturePaths": [
+          "backend/test/verifier-calibration-accounting.test.js",
+          "backend/test/self-calibration.test.js"
+        ],
+        "observedScope": "Calibration records and declared known-fault mobile-gate controls.",
+        "remainingWork": "Representative language corpora and independent missed-feature metrics.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-43",
@@ -819,7 +1441,23 @@
           "finding": "QEMU isolated CPython runner and guest qualification; broader host acceptance outstanding."
         }
       ],
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/python-toolchain-trust.js",
+          "backend/src/capability-registry.js",
+          "backend/src/submission-execution-gate.js"
+        ],
+        "fixturePaths": [
+          "backend/test/python-toolchain-trust.test.js",
+          "backend/test/capability-registry.test.js",
+          "backend/test/submission-execution-gate.test.js"
+        ],
+        "observedScope": "Approved Python manifests and admission identities for specific execution paths.",
+        "remainingWork": "Uniform adapter signing, revocation, privilege budgets and rollback.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-44",
@@ -832,7 +1470,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/customer-journey-planner.js",
+          "backend/src/registered-formal-verifier.js"
+        ],
+        "fixturePaths": [
+          "backend/test/customer-journey-planner.test.js",
+          "backend/test/tlc-formal-verification.test.js"
+        ],
+        "observedScope": "Planning and registered solver selection are scoped mechanisms.",
+        "remainingWork": "Property-driven selection with feasibility and explicit rationale.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-45",
@@ -845,7 +1497,21 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/specification-differential.js",
+          "backend/src/reproducible-build-evidence.js"
+        ],
+        "fixturePaths": [
+          "backend/test/specification-differential.test.js",
+          "backend/test/reproducible-build-evidence.test.js"
+        ],
+        "observedScope": "Observation comparison and build reproducibility evidence are prerequisites.",
+        "remainingWork": "Compiler transformation equivalence and qualified translation validation.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-46",
@@ -858,7 +1524,19 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/information-flow-accounting.js"
+        ],
+        "fixturePaths": [
+          "backend/test/information-flow-accounting.test.js"
+        ],
+        "observedScope": "Supplied privacy flow decisions are accounted and unknown flows stay incomplete.",
+        "remainingWork": "Cross-language taint traces and verified runtime observations.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-47",
@@ -871,7 +1549,23 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/property-testing.js",
+          "backend/src/oracle-independence.js",
+          "backend/src/mutation-outcome-accounting.js"
+        ],
+        "fixturePaths": [
+          "backend/test/property-testing.test.js",
+          "backend/test/oracle-independence.test.js",
+          "backend/test/mutation-outcome-accounting.test.js"
+        ],
+        "observedScope": "Seeded property cases, oracle provenance and mutation reports.",
+        "remainingWork": "Independent generated-test quality across real toolchains.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-48",
@@ -884,7 +1578,23 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/evidence-ledger.js",
+          "backend/src/hcie-incremental-reuse.js",
+          "backend/src/source-linked-formal-model.js"
+        ],
+        "fixturePaths": [
+          "backend/test/evidence-ledger.test.js",
+          "backend/test/hcie-incremental-reuse.test.js",
+          "backend/test/source-linked-formal-model.test.js"
+        ],
+        "observedScope": "Immutable histories and scope-specific invalidation.",
+        "remainingWork": "Proof assumption, runtime and hardware dependency closure.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-49",
@@ -897,7 +1607,23 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/http-contract-profile.js",
+          "backend/src/component-contract-accounting.js",
+          "backend/src/elf-artifact.js"
+        ],
+        "fixturePaths": [
+          "backend/test/http-contract-profile.test.js",
+          "backend/test/component-contract-accounting.test.js",
+          "backend/test/elf-artifact.test.js"
+        ],
+        "observedScope": "HTTP field and binary metadata checks are interface prerequisites.",
+        "remainingWork": "Cross-language ABI, serialization and ownership compatibility.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "LANG-50",
@@ -924,6 +1650,18 @@
         ],
         "remainingWork": "Authenticate evidence, establish property coverage and qualify independent proofs or observations before assurance.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/whole-system-assurance.js"
+        ],
+        "fixturePaths": [
+          "backend/test/whole-system-assurance.test.js"
+        ],
+        "observedScope": "A property manifest exposes missing and wrong-revision references.",
+        "remainingWork": "Authenticated complete property coverage and independently discharged obligations.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -959,6 +1697,20 @@
         ],
         "remainingWork": "Complete the approved property/threat inventory and generalized immutable proof-job contract.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/formal-model.js",
+          "backend/src/registered-formal-verifier.js"
+        ],
+        "fixturePaths": [
+          "backend/test/formal-verification.test.js",
+          "backend/test/tlc-formal-verification.test.js"
+        ],
+        "observedScope": "Versioned finite-model input, adapter selection and result taxonomy.",
+        "remainingWork": "General immutable proof-job contract and threat/property approval.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -988,6 +1740,20 @@
         ],
         "remainingWork": "Broader property and tool coverage, seL4/l4v execution, and intended worker containment remain open.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/formal-verification.js",
+          "backend/src/tlc-formal-verification.js"
+        ],
+        "fixturePaths": [
+          "backend/test/formal-verification.test.js",
+          "backend/test/tlc-formal-verification.test.js"
+        ],
+        "observedScope": "Real Z3/TLC checked registered Boolean fixtures with independent enumeration.",
+        "remainingWork": "Broader property adapters, seL4/l4v and protected hosts.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -1018,6 +1784,22 @@
         ],
         "remainingWork": "Remaining state-machine coverage and implementation refinement remain open.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/formal-model.js",
+          "backend/src/testlab-safety-models.js",
+          "backend/src/durable-device-leases.js"
+        ],
+        "fixturePaths": [
+          "backend/test/testlab-safety-models.test.js",
+          "backend/test/formal-device-leases.test.js",
+          "backend/test/formal-verification.test.js"
+        ],
+        "observedScope": "Guard mutations yield counterexamples and linked SQLite regressions exercise selected states.",
+        "remainingWork": "Implementation refinement and unmodeled critical transitions.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -1053,6 +1835,24 @@
         ],
         "remainingWork": "Complete dependency-sensitive incremental proof rechecking and qualify operational Audit and independent custody.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/source-linked-formal-model.js",
+          "backend/src/formal-audit-export.js",
+          "backend/src/formal-evidence.js",
+          "backend/src/hcie-incremental-reuse.js"
+        ],
+        "fixturePaths": [
+          "backend/test/source-linked-formal-model.test.js",
+          "backend/test/formal-audit-export.test.js",
+          "backend/test/formal-evidence.test.js",
+          "backend/test/hcie-incremental-reuse.test.js"
+        ],
+        "observedScope": "Scoped model/evidence binds, signed replay, historical invalidation and Audit export.",
+        "remainingWork": "Dependency-sensitive proof jobs and independent operational custody.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -1089,6 +1889,20 @@
         ],
         "remainingWork": "Qualify the deployed report path and coverage for all registered proof and runtime result types.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/formal-results-catalog.js",
+          "frontend/lib/formal_results.dart"
+        ],
+        "fixturePaths": [
+          "backend/test/formal-results-catalog.test.js",
+          "frontend/test/formal_results_test.dart"
+        ],
+        "observedScope": "Scoped signed API reports and a Flutter formal panel.",
+        "remainingWork": "Operational access and complete adapter/report mapping.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -1127,6 +1941,22 @@
         ],
         "remainingWork": "Finish deterministic timeout, resource-limit, malformed-output, protected-host, custody and incremental recovery qualification across adapters.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/formal-topology.js",
+          "backend/src/mathematical-toolchain-gate.js",
+          "backend/src/formal-testkube-profile.js"
+        ],
+        "fixturePaths": [
+          "backend/test/formal-topology.test.js",
+          "backend/test/mathematical-toolchain-gate.test.js",
+          "backend/test/formal-testkube-profile.test.js"
+        ],
+        "observedScope": "Negative fixtures, fail-closed gate and signed reviewer checks exercise selected boundaries.",
+        "remainingWork": "Complete timeout, malformed output, restart, containment and resource qualification.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -1150,6 +1980,20 @@
         ],
         "remainingWork": "Do not treat engine work as FV-07.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/ecosystem-property-assessment.js",
+          "backend/src/appforge-qualification.js"
+        ],
+        "fixturePaths": [
+          "backend/test/ecosystem-property-assessment.test.js",
+          "backend/test/appforge-qualification.test.js"
+        ],
+        "observedScope": "Existing intake records model evidence; ecosystem qualification is reserved.",
+        "remainingWork": "Await independently qualified engine and owner-authorized ecosystem phase.",
+        "decision": "RESERVED",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -1163,7 +2007,19 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/browser-accessibility-profile.js"
+        ],
+        "fixturePaths": [
+          "backend/test/browser-accessibility-profile.test.js"
+        ],
+        "observedScope": "Pinned browser fixture checks with independent replay seams.",
+        "remainingWork": "Separated browser and reviewer hosts and wider accessibility coverage.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TL-VM-CREDITS",
@@ -1193,6 +2049,23 @@
         ],
         "remainingWork": "Operational custody, provider reconciliation and host restoration still require qualified evidence.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/execution-credits.js",
+          "backend/src/execution-api.js",
+          "backend/src/interrupted-recovery.js",
+          "backend/src/protected-backup.js"
+        ],
+        "fixturePaths": [
+          "backend/test/execution-api.test.js",
+          "backend/test/node-execution-review.test.js",
+          "backend/test/interrupted-recovery-security.test.js"
+        ],
+        "observedScope": "Atomic holds, verified settlement and interrupted receipt/restore fixtures.",
+        "remainingWork": "Provider reconciliation and independent protected custody on intended hosts.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -1213,7 +2086,23 @@
           "finding": "Documentation reconciliation only."
         }
       ],
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/hcie-coordinator.js",
+          "backend/src/hcie-worker-transport.js",
+          "backend/src/hcie-map-queue.js"
+        ],
+        "fixturePaths": [
+          "backend/test/hcie-distributed-run.test.js",
+          "backend/test/hcie-worker-transport.test.js",
+          "backend/test/hcie-map-queue.test.js"
+        ],
+        "observedScope": "Fenced worker transport and restart tests.",
+        "remainingWork": "Private distributed topology and approved production identities.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TL-HTTP-CONTRACT",
@@ -1241,6 +2130,18 @@
         ],
         "remainingWork": "Qualify separately operated service and reviewer hosts and protected fixtures on the intended topology.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/http-contract-profile.js"
+        ],
+        "fixturePaths": [
+          "backend/test/http-contract-profile.test.js"
+        ],
+        "observedScope": "Reviewed live loopback responses for bounded contracts.",
+        "remainingWork": "Separated service and reviewer hosts.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -1266,7 +2167,21 @@
           "finding": "Documentation reconciliation only."
         }
       ],
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/hcie-evidence-volume.js",
+          "backend/src/hcie-run-admission.js"
+        ],
+        "fixturePaths": [
+          "backend/test/hcie-evidence-volume.test.js",
+          "backend/test/hcie-distributed-run.test.js"
+        ],
+        "observedScope": "Dedicated volume and reservation enforcement with loopback fixture evidence.",
+        "remainingWork": "Physical volume and fleet acceptance.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TL-S3-DEP",
@@ -1286,7 +2201,19 @@
           "finding": "Documentation reconciliation only."
         }
       ],
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/hcie-incremental-reuse.js"
+        ],
+        "fixturePaths": [
+          "backend/test/hcie-incremental-reuse.test.js"
+        ],
+        "observedScope": "Signed dependency manifests, context invalidation and reference reanalysis fixture.",
+        "remainingWork": "Independent producer validation and operational signer custody.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TL-PA-RUNTIME",
@@ -1299,7 +2226,19 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/portable-agent-qualification.js"
+        ],
+        "fixturePaths": [
+          "backend/test/portable-agent-qualification.test.js"
+        ],
+        "observedScope": "Offline independently signed evidence intake for scoped properties.",
+        "remainingWork": "Integrated ecosystem workload paths on approved runtime.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TL-TK-RUNTIME",
@@ -1326,6 +2265,20 @@
         ],
         "remainingWork": "Qualify the supervisor against intended Testkube and Kubernetes topology and independent witness identity.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/testkube-supervisor.js",
+          "backend/src/testkube-workload-evidence.js"
+        ],
+        "fixturePaths": [
+          "backend/test/testkube-supervisor.test.js",
+          "backend/test/testkube-kind-reliability.mjs"
+        ],
+        "observedScope": "Durable dispatch reservation and separately checked workload evidence.",
+        "remainingWork": "Intended Kubernetes and independent witness qualification.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -1355,6 +2308,22 @@
         ],
         "remainingWork": "Intended Identity topology, provider account lifecycle and authorized retention review remain open.",
         "liveAcceptance": "NOT_ACCEPTED"
+      },
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/managed-api-grants.js",
+          "backend/src/account-deletion-requests.js",
+          "backend/src/retention-inventory.js"
+        ],
+        "fixturePaths": [
+          "backend/test/api-identity-integration.test.js",
+          "backend/test/account-deletion-requests.test.js",
+          "backend/test/retention-inventory.test.js"
+        ],
+        "observedScope": "Managed authorization, request lifecycle and inactive inventory fixtures.",
+        "remainingWork": "Intended provider lifecycle, reviewed asset retention and grant topology.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
       }
     },
     {
@@ -1368,7 +2337,23 @@
       "evidence": [],
       "remainingWork": "Reconcile source, callers, tests and independent evidence against the full requirement.",
       "liveAcceptance": "UNREVIEWED",
-      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main."
+      "reconciliation": "Historical branch evidence retained. Not re-accepted as complete against current main.",
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/formal-topology.js",
+          "backend/src/formal-evidence.js",
+          "backend/src/formal-results-catalog.js"
+        ],
+        "fixturePaths": [
+          "backend/test/formal-topology.test.js",
+          "backend/test/formal-evidence.test.js",
+          "backend/test/formal-results-catalog.test.js"
+        ],
+        "observedScope": "Host role registration and independent signed report requirements.",
+        "remainingWork": "Protected keys and provably separate solver/reviewer hosts.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TI-01",
@@ -1383,7 +2368,21 @@
       "evidence": [],
       "remainingWork": "Bounded comparison helper. Not product-migration qualification.",
       "liveAcceptance": "NOT_ACCEPTED",
-      "addedByReconciliation": true
+      "addedByReconciliation": true,
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/specification-differential.js",
+          "backend/src/technology-intelligence-evidence.js"
+        ],
+        "fixturePaths": [
+          "backend/test/specification-differential.test.js",
+          "backend/test/technology-intelligence-evidence.test.js"
+        ],
+        "observedScope": "Bounded independently specified differential observations.",
+        "remainingWork": "Independent reproducible comparison against selected implementations.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TI-02",
@@ -1398,7 +2397,21 @@
       "evidence": [],
       "remainingWork": "Outcome classifier only. It does not mutate submitted source.",
       "liveAcceptance": "NOT_ACCEPTED",
-      "addedByReconciliation": true
+      "addedByReconciliation": true,
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/mutation-outcome-accounting.js",
+          "backend/src/self-calibration.js"
+        ],
+        "fixturePaths": [
+          "backend/test/mutation-outcome-accounting.test.js",
+          "backend/test/self-calibration.test.js"
+        ],
+        "observedScope": "Known-fault accounting with incomplete outcomes retained.",
+        "remainingWork": "Representative independent mutation and test quality benchmark.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TI-03",
@@ -1413,7 +2426,21 @@
       "evidence": [],
       "remainingWork": "Bounded accounting helper. Not an independent oracle qualification.",
       "liveAcceptance": "NOT_ACCEPTED",
-      "addedByReconciliation": true
+      "addedByReconciliation": true,
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/verifier-calibration-accounting.js",
+          "backend/src/independent-verification.js"
+        ],
+        "fixturePaths": [
+          "backend/test/verifier-calibration-accounting.test.js",
+          "backend/test/independent-verification.test.js"
+        ],
+        "observedScope": "Verifier challenge and calibration evidence contracts.",
+        "remainingWork": "Independent benchmark on production verifier implementations.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TI-04",
@@ -1428,7 +2455,21 @@
       "evidence": [],
       "remainingWork": "Existing Z3 engine only. Lean, P and TLA+ adapters are not qualified.",
       "liveAcceptance": "NOT_ACCEPTED",
-      "addedByReconciliation": true
+      "addedByReconciliation": true,
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/mathematical-toolchain-gate.js",
+          "backend/src/formal-evidence.js"
+        ],
+        "fixturePaths": [
+          "backend/test/mathematical-toolchain-gate.test.js",
+          "backend/test/formal-evidence.test.js"
+        ],
+        "observedScope": "Registered finite models and independently signed formal evidence.",
+        "remainingWork": "Implementation-linked assurance and separated custody.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TI-05",
@@ -1443,7 +2484,21 @@
       "evidence": [],
       "remainingWork": "Classifier only. It does not issue or verify a live credential.",
       "liveAcceptance": "NOT_ACCEPTED",
-      "addedByReconciliation": true
+      "addedByReconciliation": true,
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/workload-credential-accounting.js",
+          "backend/src/service-identity.js"
+        ],
+        "fixturePaths": [
+          "backend/test/workload-credential-accounting.test.js",
+          "backend/test/service-identity.test.js"
+        ],
+        "observedScope": "Scoped workload credentials and observations.",
+        "remainingWork": "Qualified operational issuance, rotation and identity separation.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TI-06",
@@ -1458,7 +2513,21 @@
       "evidence": [],
       "remainingWork": "Classifier only. It does not run an agent.",
       "liveAcceptance": "NOT_ACCEPTED",
-      "addedByReconciliation": true
+      "addedByReconciliation": true,
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/durable-agent-accounting.js",
+          "backend/src/durable-execution.js"
+        ],
+        "fixturePaths": [
+          "backend/test/durable-agent-accounting.test.js",
+          "backend/test/durable-execution.test.js"
+        ],
+        "observedScope": "Durable job journal and observation contract for recovery.",
+        "remainingWork": "Independent qualification of real integrated agent execution.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TI-07",
@@ -1473,7 +2542,19 @@
       "evidence": [],
       "remainingWork": "Classifier only. It does not store or delete knowledge.",
       "liveAcceptance": "NOT_ACCEPTED",
-      "addedByReconciliation": true
+      "addedByReconciliation": true,
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/knowledge-provenance-accounting.js"
+        ],
+        "fixturePaths": [
+          "backend/test/knowledge-provenance-accounting.test.js"
+        ],
+        "observedScope": "Provenance of supplied knowledge observations is checked.",
+        "remainingWork": "Operational persistent knowledge, skill provenance and independent evaluation.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TI-08",
@@ -1486,7 +2567,21 @@
       "evidence": [],
       "remainingWork": "No routing qualifier is on main.",
       "liveAcceptance": "NOT_ACCEPTED",
-      "addedByReconciliation": true
+      "addedByReconciliation": true,
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/route-comparison-accounting.js",
+          "backend/src/agent-engine-profiles.js"
+        ],
+        "fixturePaths": [
+          "backend/test/route-comparison-accounting.test.js",
+          "backend/test/agent-engine-profiles.test.js"
+        ],
+        "observedScope": "Route comparison observations and registered profiles.",
+        "remainingWork": "Independent tool routing and model comparison measurements.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TI-09",
@@ -1499,7 +2594,21 @@
       "evidence": [],
       "remainingWork": "No new blanket security claim. Existing isolation controls are separate.",
       "liveAcceptance": "NOT_ACCEPTED",
-      "addedByReconciliation": true
+      "addedByReconciliation": true,
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/security-assurance-accounting.js",
+          "backend/src/secure-verification-interface.js"
+        ],
+        "fixturePaths": [
+          "backend/test/security-assurance-accounting.test.js",
+          "backend/test/secure-verification-interface.test.js"
+        ],
+        "observedScope": "Security observations and external authority boundary remain scoped.",
+        "remainingWork": "Independent integrated control and threat-model qualification.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TI-10",
@@ -1512,7 +2621,21 @@
       "evidence": [],
       "remainingWork": "No remote workspace qualifier is on main.",
       "liveAcceptance": "NOT_ACCEPTED",
-      "addedByReconciliation": true
+      "addedByReconciliation": true,
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/remote-workspace-accounting.js",
+          "backend/src/submission-execution-gate.js"
+        ],
+        "fixturePaths": [
+          "backend/test/remote-workspace-accounting.test.js",
+          "backend/test/submission-execution-gate.test.js"
+        ],
+        "observedScope": "Workspace observations and immutable execution admission seams.",
+        "remainingWork": "Independent containment and teardown in an intended remote topology.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TI-11",
@@ -1525,7 +2648,19 @@
       "evidence": [],
       "remainingWork": "No component-qualification adapter is on main.",
       "liveAcceptance": "NOT_ACCEPTED",
-      "addedByReconciliation": true
+      "addedByReconciliation": true,
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/component-contract-accounting.js"
+        ],
+        "fixturePaths": [
+          "backend/test/component-contract-accounting.test.js"
+        ],
+        "observedScope": "Supplied component behavior, identity and rollback observations.",
+        "remainingWork": "Independent cross-product qualification and dependency custody.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     },
     {
       "id": "TI-12",
@@ -1538,7 +2673,21 @@
       "evidence": [],
       "remainingWork": "No compliance-evidence exporter is qualified.",
       "liveAcceptance": "NOT_ACCEPTED",
-      "addedByReconciliation": true
+      "addedByReconciliation": true,
+      "sourceReview": {
+        "implementationPaths": [
+          "backend/src/compliance-evidence-accounting.js",
+          "backend/src/formal-audit-export.js"
+        ],
+        "fixturePaths": [
+          "backend/test/compliance-evidence-accounting.test.js",
+          "backend/test/formal-audit-export.test.js"
+        ],
+        "observedScope": "Scoped compliance observation and signed Audit export interfaces.",
+        "remainingWork": "Independent operational control acceptance and protected export custody.",
+        "decision": "OPEN",
+        "independentAcceptance": "OUTSTANDING"
+      }
     }
   ],
   "trackedFiles": [
@@ -4321,7 +5470,7 @@
       "remaining": "Reconcile against current main and execute integrated regression before acceptance."
     }
   ],
-  "previousBaseline": "87a8933d4134ee81bce30ada65c7956636ec3590",
+  "previousBaseline": "c6e5d25e03159a1e53128c31165357ac8b433b6f",
   "trackedFileCount": 2429,
   "reconciliation": {
     "date": "2026-12-10",
@@ -4403,6 +5552,16 @@
       "failed": 0,
       "skipped": 0,
       "scope": "Registered finite models, two independently checked solvers, local evidence and replay fixtures."
+    },
+    "dec13SourceReview": {
+      "revision": "23872928f77acae4bab5289f8ba056034c5c13fd",
+      "reviewedRequirementCount": 79,
+      "fixtureSuite": {
+        "ciRun": "49042724439",
+        "revision": "23872928f77acae4bab5289f8ba056034c5c13fd",
+        "status": "SUCCESS"
+      },
+      "scope": "Source and fixture mapping. A fixture path can document a prerequisite or an explicit boundary. Individual runtime conditions and independent acceptance require their own evidence. Prior evidence remains attached to its recorded revision."
     }
   }
 }

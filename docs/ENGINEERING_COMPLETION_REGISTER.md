@@ -81,6 +81,10 @@ Node 22.24.0 ran the complete backend suite on integrated revision `87a8933d4134
 
 A separate Node 22.24.0 formal run on that revision passed 27 tests with zero failures or skips. It used Z3 4.13.3.0 with local library digest `7accc397d4ac387468b09489bdaff9d82bfac4ca6a7e339b8fbb2167edf9c1c0` and the digest-verified upstream TLC 1.7.4 JAR. See `reconciliation.dec12Formal` in the [source audit inventory](source-audit-inventory.json) for the exact test paths and tool digests. The targeted traceability update records FV-01 through FV-06 individually. Scope remains registered finite models, local evidence and bounded replay. Implementation refinement, protected independent hosts, operational custody, full adapter qualification and FV-07 remain open.
 
+### 2026-12-13 requirement source review
+
+The [source audit inventory](source-audit-inventory.json) maps all 79 tracked IDs to source paths, fixture paths, observed scope and remaining work on `23872928f77acae4bab5289f8ba056034c5c13fd`. Existing qualification records retain their original revision and scope. A linked fixture can establish a prerequisite or an explicit limit. Each requirement remains open for independent acceptance, and FV-07 remains reserved. The full set of original obligations beyond the 79 tracked IDs still needs enumeration.
+
 ### Outstanding software and resume points
 
 | Approved requirement | Existing implementation | Next engineering action |
