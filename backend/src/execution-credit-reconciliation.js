@@ -1,5 +1,6 @@
-import {maximumGuestMilliseconds} from './execution-credits.js';
+import {maximumGuestMilliseconds, validCreditQuantity as quantity} from './execution-credits.js';
 import {readInactiveDatabase} from './interrupted-recovery.js';
+import {compareReviewedProviderCredits} from './provider-credit-statement.js';
 
 const tenantPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const jobStates = new Map([
@@ -7,7 +8,6 @@ const jobStates = new Map([
   ['RELEASED', 'BLOCKED'], ['SETTLED', 'COMPLETE']
 ]);
 const maximumLedgerRows = 20000;
-const quantity = value => Number.isSafeInteger(value) && value > 0 && value <= 1_000_000_000_000;
 const strings = counters => Object.fromEntries(Object.entries(counters).map(([key, value]) => [key, String(value)]));
 
 function integers(database, sql) {
@@ -24,7 +24,7 @@ function inspect(database, tenantId, snapshotSha256) {
   `).get(tenantId);
   if (!account) return {...report, status: 'ACCOUNT_UNAVAILABLE'};
   const events = database.prepare(`
-    SELECT contents FROM api_credit_events WHERE tenant=? ORDER BY rowid LIMIT ?
+    SELECT id,contents FROM api_credit_events WHERE tenant=? ORDER BY rowid LIMIT ?
   `).all(tenantId, maximumLedgerRows + 1);
   const jobs = integers(database, `
     SELECT c.job_id AS id,c.reserved,c.consumed,c.refunded,c.state,j.state AS executionState,o.tenant AS owner
@@ -41,12 +41,14 @@ function inspect(database, tenantId, snapshotSha256) {
   const expected = {balance: 0n, held: 0n, spent: 0n};
   const byJob = new Map(jobs.map(job => [job.id, job]));
   const refunds = new Map();
+  const credits = new Map();
   let entitlement;
-  for (const {contents} of events) {
+  for (const {id, contents} of events) {
     let event;
     try { event = JSON.parse(contents); } catch { /* record malformed event below */ }
     if (event?.kind === 'CREDIT' && quantity(event.units)) {
       expected.balance += BigInt(event.units);
+      credits.set(id, event.units);
     } else if (event?.kind === 'REFUND' && quantity(event.units) && byJob.has(event.jobId)) {
       const sum = (refunds.get(event.jobId) ?? 0n) + BigInt(event.units);
       refunds.set(event.jobId, sum);
@@ -93,13 +95,22 @@ function inspect(database, tenantId, snapshotSha256) {
       Object.keys(expected).some(key => account[key] !== expected[key])) {
     issues.add('ACCOUNT_COUNTER_MISMATCH');
   }
-  return {...report, status: issues.size ? 'MISMATCH' : 'MATCHED', unresolvedHolds,
+  return {...report, status: issues.size ? 'MISMATCH' : 'MATCHED', unresolvedHolds, credits,
     expected: strings(expected), observed: strings({balance: account.balance, held: account.held, spent: account.spent}),
     issues: [...issues].sort()};
 }
 
-export async function reconcileInactiveExecutionCredits({database, workspaceRoot, tenantId} = {}) {
+export async function reconcileInactiveExecutionCredits({database, workspaceRoot, tenantId, providerEvidence} = {}) {
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId)) throw Error('Valid tenant required');
-  return readInactiveDatabase(database, workspaceRoot,
+  const {credits, ...report} = await readInactiveDatabase(database, workspaceRoot,
     (snapshot, sha256) => inspect(snapshot, tenantId, sha256), {temporarySnapshot: true});
+  if (providerEvidence === undefined || !credits) return report;
+  const provider = compareReviewedProviderCredits(providerEvidence, {
+    tenantId, snapshotSha256: report.snapshotSha256, credits
+  });
+  if (provider.status !== 'MATCHED_REVIEWED_NORMALIZED_STATEMENT') {
+    report.issues.push('PROVIDER_STATEMENT_MISMATCH');
+    report.status = 'MISMATCH';
+  }
+  return {...report, provider};
 }
