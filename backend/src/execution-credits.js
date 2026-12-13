@@ -7,6 +7,7 @@ export const maximumGuestMilliseconds = 180_000;
 
 const validId = value => typeof value === 'string' && identifier.test(value);
 const units = (value, max = maxCredits) => Number.isSafeInteger(value) && value > 0 && value <= max;
+export const validCreditQuantity = value => units(value);
 
 // This ledger shares the API admission transaction. Reservations cannot
 // get ahead of ownership, queue admission, or the existing quota records.
@@ -55,10 +56,10 @@ export class ExecutionCredits {
           !units(spendLimit) || !units(simultaneous, 100)) throw Error('Invalid execution entitlement');
       contents = {kind, generation, expires, spendLimit, simultaneous};
     } else if (kind === 'CREDIT') {
-      if (!units(event.units)) throw Error('Invalid credit quantity');
+      if (!validCreditQuantity(event.units)) throw Error('Invalid credit quantity');
       contents = {kind, units: event.units};
     } else if (kind === 'REFUND') {
-      if (!validId(event.jobId) || !units(event.units)) throw Error('Invalid refund');
+      if (!validId(event.jobId) || !validCreditQuantity(event.units)) throw Error('Invalid refund');
       contents = {kind, jobId: event.jobId, units: event.units};
     } else {
       throw Error('Unknown credit event');
