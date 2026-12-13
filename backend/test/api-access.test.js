@@ -135,3 +135,15 @@ test('provider lifecycle state blocks suspended or deleted accounts without usin
  assert.equal((await authenticate({banned_until:elapsed,deleted_at:null})).tenantId,'tenant-a');
  assert.equal((await authenticate({user_metadata:{banned_until:suspended,deleted_at:elapsed}})).tenantId,'tenant-a');
 });
+
+
+test('provider lifecycle timestamps reject normalized invalid dates and preserve fractional ban boundaries',async()=>{
+ const authenticate=(fields,now=options.now)=>createApiAccess({...options,now,request:async()=>response(fields)}).authenticate(token(claims));
+ for(const value of ['2001-02-29T00:00:00Z','2000-02-30T00:00:00Z','2000-04-31T00:00:00Z','2000-01-01T24:00:00Z','2000-01-01T00:60:00Z','2000-01-01T00:00:00+24:00','0000-01-01T00:00:00Z']){
+  for(const key of ['banned_until','deleted_at'])await assert.rejects(authenticate({[key]:value}),e=>e.status===503);
+ }
+ assert.equal((await authenticate({banned_until:'2000-02-29T00:00:00+13:00'})).userId,userId);
+ const boundary=Date.parse('2001-01-01T00:00:00Z');
+ await assert.rejects(authenticate({banned_until:'2001-01-01T00:00:00.000001Z'},()=>boundary),e=>e.status===401);
+ assert.equal((await authenticate({banned_until:'2001-01-01T00:00:00.000001Z'},()=>boundary+1)).userId,userId);
+});
