@@ -93,7 +93,7 @@ export function buildBoundedQuery(model) {
 
 // Independent replay enumerates reachable Boolean assignments directly.
 // Reaching a fixed point proves the invariant for this finite model.
-export function checkReachability(model) {
+export function checkReachability(model, {observeTransition} = {}) {
   const index = new Map(model.variables.map((variable, i) => [variable, i]));
   const read = (state, i) => Boolean((state >>> i) & 1);
   const evaluate = (expression, state) => {
@@ -118,12 +118,13 @@ export function checkReachability(model) {
     }
   }
   if (!frontier.length) return {status: 'VACUOUS_INITIAL_STATE'};
+  const project = state => Object.fromEntries(model.variables.map((variable, i) => [variable, read(state, i)]));
   function trace(state) {
     const path = [];
     for (let entry = reached.get(state); ; entry = reached.get(state)) {
       path.push({
         action: entry?.action ?? null,
-        state: Object.fromEntries(model.variables.map((variable, i) => [variable, read(state, i)]))
+        state: project(state)
       });
       if (!entry) return path.reverse();
       state = entry.previous;
@@ -134,9 +135,13 @@ export function checkReachability(model) {
     for (const state of frontier) {
       if (!evaluate(model.invariant, state)) return {status: 'COUNTEREXAMPLE', trace: trace(state)};
       for (const action of model.actions) {
-        if (!evaluate(action.when, state)) continue;
-        const successor = action.updates.reduce((mask, update, i) =>
-          mask | (Number(evaluate(update, state)) << i), 0);
+        const enabled = evaluate(action.when, state);
+        const successor = enabled ? action.updates.reduce((mask, update, i) =>
+          mask | (Number(evaluate(update, state)) << i), 0) : state;
+        if (observeTransition) {
+          observeTransition({trace: trace(state), action: action.id, enabled, state: project(successor)});
+        }
+        if (!enabled) continue;
         if (reached.has(successor)) continue;
         reached.set(successor, {action: action.id, previous: state});
         next.push(successor);
