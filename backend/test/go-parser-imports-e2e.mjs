@@ -30,3 +30,30 @@ assert.deepEqual(graph.files[0].dependencies, [
 ]);
 assert.deepEqual(graph.files[1].dependencies, [{path: 'fmt', category: 'external', files: []}]);
 console.log('Pinned Go syntax worker reports resolved against the submitted fixture');
+
+function checkTypes(call) {
+  const typed = Object.entries({
+    'main.go': `package main\nimport "example.com/app/lib"\nvar result int = ${call}`,
+    'lib/lib.go': 'package lib\nfunc Read() int { return 7 }',
+  }).map(([path, text]) => ({
+    path, sourceSha256: createHash('sha256').update(text).digest('hex'),
+    sourceBase64: Buffer.from(text).toString('base64'),
+  }));
+  const output = spawnSync(worker, ['--submitted-types'], {
+    input: JSON.stringify({schemaVersion: 1, modulePath: 'example.com/app', revisionSha256, files: typed}),
+    encoding: 'utf8', timeout: 5000, maxBuffer: 512 * 1024
+  });
+  assert.ifError(output.error);
+  assert.equal(output.status, 0);
+  const result = JSON.parse(output.stdout);
+  assert.equal(result.revisionSha256, revisionSha256);
+  assert.equal(result.executed, false);
+  assert.equal(result.buildSelection, 'NOT_EVALUATED');
+  assert.deepEqual(result.files, typed.map(({path, sourceSha256}) => ({path, sourceSha256}))
+    .sort((a, b) => a.path.localeCompare(b.path)));
+  return result.status;
+}
+
+assert.equal(checkTypes('lib.Read()'), 'CHECKED');
+assert.equal(checkTypes('lib.Read("incorrect")'), 'TYPE_ERRORS');
+console.log('Pinned Go type checker compared positive and negative cross-package fixtures');
