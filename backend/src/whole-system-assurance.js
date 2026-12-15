@@ -101,3 +101,49 @@ export function assessWholeSystem({components, catalogSemanticAnalysis, property
     },
   };
 }
+
+// The operator supplies the protected catalog and authenticated principal.
+// Component input can reference a receipt but cannot supply its verdict.
+export async function assessWholeSystemFormalEvidence(input, {catalog, principal} = {}) {
+  if (typeof catalog?.get !== 'function') throw Error('Registered formal results catalog required');
+  const report = assessWholeSystem(input);
+  if (!report.propertyTrace) throw Error('Whole-system property manifest required');
+  const trace = report.propertyTrace;
+  const authorized = structuredClone(principal);
+  const registrations = new Map(input.components.map(component => [component.id, component.formalRunId]));
+  const results = new Map();
+  for (const property of trace.properties) {
+    for (const link of property.components) {
+      if (link.status !== 'EVIDENCE_REFERENCE_RECORDED') continue;
+      const runId = registrations.get(link.id);
+      if (!validId(runId)) {
+        link.status = 'MISSING_FORMAL_REGISTRATION';
+        continue;
+      }
+      if (!results.has(runId)) {
+        try {
+          results.set(runId, await catalog.get(authorized, runId));
+        } catch (error) {
+          if (error?.code !== 'FORMAL_EVIDENCE_UNAVAILABLE') throw error;
+          results.set(runId, null);
+        }
+      }
+      const receipt = results.get(runId);
+      if (!receipt) {
+        link.status = 'FORMAL_RESULT_UNAVAILABLE';
+      } else if (receipt.runId !== runId || receipt.evidenceSha256 !== link.evidenceSha256 ||
+          receipt.revisionSha256 !== trace.revisionSha256 || !receipt.requirementIds.includes(property.id)) {
+        link.status = 'FORMAL_BINDING_MISMATCH';
+      } else {
+        link.formalStatus = receipt.status;
+        link.modelSha256 = receipt.modelSha256;
+        link.bound = receipt.bound;
+        if (receipt.review !== 'INDEPENDENTLY_REPRODUCED') link.status = 'FORMAL_INCONCLUSIVE';
+        else if (receipt.status === 'DISPROVEN_WITH_COUNTEREXAMPLE') link.status = 'MODEL_COUNTEREXAMPLE';
+        else link.status = 'MODEL_EVIDENCE_REVIEWED';
+      }
+    }
+  }
+  if (results.size) trace.independentVerification = 'FORMAL_CATALOG_CHECKED';
+  return report;
+}
