@@ -281,6 +281,8 @@ The current seL4 verification manifest pins Isabelle tag `Isabelle2025-2`, l4v `
 
 ## TypeScript return fallthrough
 
+Submitted TypeScript dependency and type analysis share resolution for relative `.js`, `.mjs` and `.cjs` imports into matching submitted source or declaration files. The checker computes file verdicts from the full diagnostic set, caps the displayed diagnostics at 20 and records the omitted count. Fixtures cover cross-file type errors, unsupported extension pairs, bounded combined analysis and errors beyond the display budget.
+
 The pinned submitted-set return analyzer retains possible implicit `undefined` when an explicit conditional return does not end every normal path. A trusted runtime fixture independently exercises both boolean inputs for an imported conditional function and a function with identical returns on both branches. General reachability, effect analysis and runtime execution of submitted TypeScript remain open.
 
 ## Python lexical scopes

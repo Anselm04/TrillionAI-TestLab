@@ -6,7 +6,7 @@ import {summarizeSyntacticReachability} from '../src/typescript-syntactic-reacha
 
 test('composes submitted-set analyses without catalog semantic analysis', () => {
   const app = [
-    'import { read } from "./lib";',
+    'import { read } from "./lib.js";',
     'export function use(value: number): number {',
     '  if (false) return read(0);',
     '  return read(value);',
