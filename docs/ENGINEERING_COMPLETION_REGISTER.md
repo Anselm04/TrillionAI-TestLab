@@ -66,6 +66,8 @@ The HTTP profile accepts an optional `equals` constraint for string, finite numb
 
 Registered read-only routes can also name a `credentialId`. The collector and reviewer resolve that identity using their respective fixture's `bearerFor` function. The tests cover anonymous refusal, a forbidden role, authorized access, an independently observed authorization regression, and an unavailable reviewer credential. This is limited to operator-controlled loopback fixtures and synthetic identities. Authenticated state-changing transactions, multi-service testing and intended-host qualification remain open.
 
+Exact HTTP equality also covers ordered arrays of up to 256 scalar values. The fixture uses a read-only projection to check event order and multiplicity. Missing, reordered and repeated events fail the contract when independently reproduced. Reports contain the field and rule without event values. This covers the observed projection. Live event brokers and state-changing workflows remain open.
+
 ## Interrupted execution reconciliation order
 
 The execution coordinator rotates through held jobs so a missing or unverified receipt cannot starve subsequent recovery. The SQLite regression verifies that another tenant's reviewed charge can settle while the unresolved hold and global admission pause persist. This advances TL-VM-CREDITS; provider settlement and physical recovery acceptance remain open.
