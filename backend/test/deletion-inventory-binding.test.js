@@ -36,7 +36,7 @@ test('an open deletion request binds to an inactive inventory and does not erase
     inactive.applyExecutionCreditEvent({id: 'credit', tenant: 'tenant-a', kind: 'CREDIT', units: 500000});
     inactive.bind('run', 'tenant-report', 'tenant-a');
     inactive.bindExecution({jobId: 'target-job', tenant: 'tenant-a', expiresAt: Date.now() + 60000,
-      authority: {userId: subjectId, aal2: true}, credit: {requestId: 'target-job', project: 'fixture', revision: sha}});
+      authority: {userId: subjectId, tenantId: 'tenant-a', aal2: true}, credit: {requestId: 'target-job', project: 'fixture', revision: sha}});
     inactive.blockExecution('target-job', {unconfirmed: true});
   } finally {
     inactive.close();

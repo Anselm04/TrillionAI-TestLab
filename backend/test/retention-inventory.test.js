@@ -40,7 +40,7 @@ test('inactive snapshots report account-specific execution and retain shared, fi
       ['target-job', 'tenant-a', subjectId], ['other-job', 'tenant-a', otherSubject],
       ['foreign-job', 'tenant-b', subjectId]
     ]) {
-      api.bindExecution({jobId, tenant, expiresAt: Date.now() + 60000, authority: {userId, aal2: true},
+      api.bindExecution({jobId, tenant, expiresAt: Date.now() + 60000, authority: {userId, tenantId: tenant, aal2: true},
         credit: {requestId: jobId, project: 'fixture', revision: sha}});
     }
     api.blockExecution('target-job', {unconfirmed: true});

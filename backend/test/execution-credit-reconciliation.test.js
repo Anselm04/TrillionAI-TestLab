@@ -27,7 +27,7 @@ async function snapshot(t) {
     }
     for (const jobId of ['settled', 'uncertain', 'released', 'pending']) {
       api.bindExecution({jobId, tenant: 'tenant-a', expiresAt: Date.now() + 60000,
-        authority: {userId: 'fixture', aal2: true},
+        authority: {userId: 'fixture', tenantId: 'tenant-a', aal2: true},
         credit: {requestId: jobId, project: 'fixture', revision: 'a'.repeat(64)}});
     }
     api.completeRun(api.executionJob('settled').reservationId,

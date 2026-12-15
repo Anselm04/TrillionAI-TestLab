@@ -37,7 +37,7 @@ function entitle(api, tenantId) {
 function admit(api, jobId, tenantId, {unconfirmed = true} = {}) {
   api.bindExecution({
     jobId, tenant: tenantId, expiresAt: Date.now() + 60000,
-    authority: {userId: subjectId, aal2: true},
+    authority: {userId: subjectId, tenantId, aal2: true},
     credit: {requestId: jobId, project: 'fixture', revision: sourceRevision}
   });
   api.blockExecution(jobId, {unconfirmed});
