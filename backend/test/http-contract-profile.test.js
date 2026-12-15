@@ -122,3 +122,38 @@ test('rejects ambiguous and over-depth JSON paths in operator registrations', ()
     ]}), /Invalid registered JSON field/);
   }
 });
+
+test('independently checks exact scalar values and keeps them out of evidence', async t => {
+  const checks = [{...contracts[0], fields: [
+    {name: 'service.state', type: 'string', equals: 'expected-fixture-state'},
+    {name: 'service.pending', type: 'number', equals: 0},
+    {name: 'service.ready', type: 'boolean', equals: false},
+    {name: 'service.error', type: 'null', equals: null}
+  ]}];
+  const matching = {payload: {service: {state: 'expected-fixture-state', pending: 0, ready: false, error: null}}};
+  const different = {payload: {service: {state: 'different-fixture-state', pending: 0, ready: false, error: null}}};
+  const passed = await execute(t, matching, matching, checks);
+  assert.equal(passed.state, 'VERIFIED');
+  assert.equal(passed.result.observation.status, 'PASSED');
+
+  const failed = await execute(t, different, different, checks);
+  assert.equal(failed.state, 'VERIFIED');
+  assert.equal(failed.result.observation.status, 'FAILED');
+  assert.deepEqual(failed.result.observation.report.observations[0].issues, [
+    {rule: 'FIELD_VALUE_MISMATCH', field: 'service.state'}
+  ]);
+  assert.doesNotMatch(JSON.stringify(failed.result.observation), /(?:expected|different)-fixture-state/);
+  assert.equal((await execute(t, matching, different, checks)).state, 'BLOCKED');
+});
+
+test('pins scalar expectations to the definition and rejects invalid equality operands', () => {
+  const options = {...scope, openFixture: () => {}, openReviewer: () => {}, checkCapacity: () => true};
+  const register = (type, equals) => createHttpContractProfile({...options, checks: [
+    {...contracts[0], fields: [{name: 'ready', type, equals}]}
+  ]});
+  assert.notEqual(register('boolean', true).definitionSha256, register('boolean', false).definitionSha256);
+  for (const [type, equals] of [
+    ['boolean', 'true'], ['number', Infinity], ['string', 'x'.repeat(1025)],
+    ['object', {}], ['array', []], ['null', undefined]
+  ]) assert.throws(() => register(type, equals), /Invalid registered JSON field equality/);
+});
