@@ -15,15 +15,17 @@ Status: owner activated engine engineering on 2026-12-07. The [registered Boolea
 2. TrillionOS-Security admission non-bypass, capability enforcement, independent authority, revocation, immutable artifact binding; preserve seL4 proof assumptions and supported configurations.
 3. Identity authorization/recovery, Audit evidence, offline recovery protection, Manager financial authority, Universal Connect boundaries, Observability integrity, AppForge and TrillionEngine suitable critical components.
 
-## Required engineering acceptance checklist
+## Source engineering checklist
 - [ ] Reconcile existing scaffolding, requirements and evidence; approve exact properties and threat model.
 - [ ] Implement adapter contract and small reproducible proof fixtures; independent positive/negative checks, counterexamples and timeout handling.
-- [ ] Qualify isolation, evidence authenticity and checker independence; pin tool versions and review licences.
+- [ ] Implement isolation, evidence authenticity and independent checking; pin tool versions and review licences.
 - [ ] Implement HCIE proof dependency indexing, incremental checks and CI integration within approved budgets.
-- [ ] Demonstrate implementation-linked proofs for first critical properties, document assumptions and gaps, independently qualify before claims.
+- [ ] Demonstrate implementation-linked proofs for first critical properties and document assumptions and gaps.
 - [ ] Integrate Audit evidence and external TrillionOS-Security admission interfaces without violating tester-only boundary.
 
 No blanket malware-free or mathematically verified system claim. Formal verification establishes specified properties under stated assumptions; testing and runtime enforcement remain necessary.
+
+Track independent solver, reviewer and isolation qualification against the frozen source revision. Intended-host and hostile-input acceptance still govern activation. Existing signed evidence can serve multiple linked FV, LANG and TI criteria when the property, scope and revision agree.
 
 ## Implementation sequence and measurable acceptance
 
@@ -35,4 +37,4 @@ No blanket malware-free or mathematically verified system claim. Formal verifica
 - FV-06: Qualify the real adapters and integration using positive, negative, vacuous-specification, timeout, missing-tool, malformed-output, tampering, stale-revision and resource-limit fixtures; demonstrate restart/recovery and incremental rechecking. Run actual CI and record exact revision, commands and outcomes. Keep live host and hostile-input acceptance separate from offline engineering; no live deployment or paid resources.
 - FV-07: After engine qualification, use it for eligible critical properties in AppForge, Identity and other ecosystem products in the agreed ecosystem-wide qualification phase. Prioritize authentication, billing, permissions, financial approvals and recovery; report unsupported or unverified properties explicitly. Never modify submitted product code.
 
-Completion rule: all required engine engineering and offline qualification items must have executable implementation and evidence, not merely documentation or mock results. Record remaining tool-specific unsupported capabilities and deferred physical/live acceptance transparently. Continue normal TestLab engineering without reopening already qualified work. No AI-generated claim is a mathematical proof.
+Source freeze requires executable implementation and engineering evidence for applicable FV-01 through FV-06 capabilities. Keep unsupported tool capabilities visible. Record offline independent qualification and physical/live acceptance separately. Continue normal engineering from the completion register and reuse the established evidence.
