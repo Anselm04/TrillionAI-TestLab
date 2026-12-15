@@ -66,3 +66,36 @@ test('resolves a caller-bound specifier and leaves JSX unsupported', () => {
   assert.equal(mixed.files.find(file => file.path === 'src/ok.ts').status, 'CHECKED');
   assert.equal(typeCheckSubmittedTypeScript([{path: 'src/view.tsx', source: 'export const view = 1;\n'}]).typeStatus, 'UNSUPPORTED');
 });
+
+test('the diagnostic display budget cannot hide failed files or change the overall result', () => {
+  const errors = Array.from({length: 25}, (_, i) => `export const value${i}: number = "incorrect";`).join('\n');
+  const result = typeCheckSubmittedTypeScript([
+    {path: 'src/a.ts', source: errors},
+    {path: 'src/b.ts', source: 'export const value: boolean = 42;'},
+    {path: 'src/c.ts', source: 'export const value: boolean = true;'}
+  ]);
+  assert.equal(result.typeStatus, 'FAILED');
+  assert.equal(result.diagnostics.length, 20);
+  assert.ok(result.diagnostics.every(diagnostic => diagnostic.path === 'src/a.ts'));
+  assert.equal(result.coverage.omittedDiagnostics, 6);
+  assert.deepEqual(result.files.map(({status}) => status), ['FAILED', 'FAILED', 'CHECKED']);
+});
+
+test('runtime extensions resolve only to matching submitted TypeScript sources or declarations', () => {
+  for (const [runtime, input] of [['js', 'ts'], ['mjs', 'mts'], ['cjs', 'cts']]) {
+    for (const source of [`read.${input}`, `read.d.${input}`]) {
+      const result = typeCheckSubmittedTypeScript([
+        {path: 'src/main.ts', source: `import { read } from "./read.${runtime}"; export const item = read('wrong');`},
+        {path: 'src/' + source, source: source.includes('.d.') ? 'export function read(x: number): number;' : library},
+      ]);
+      assert.equal(result.typeStatus, 'FAILED');
+      assert.deepEqual(result.diagnostics.map(({code}) => code), [2345]);
+      assert.equal(result.coverage.hostFilesystem, 'NOT_READ');
+    }
+  }
+  const mismatched = typeCheckSubmittedTypeScript([
+    {path: 'src/main.ts', source: 'import { read } from "./read.mjs"; export const item = read(1);'},
+    {path: 'src/read.ts', source: library},
+  ]);
+  assert.ok(mismatched.diagnostics.some(({code}) => code === 2307));
+});

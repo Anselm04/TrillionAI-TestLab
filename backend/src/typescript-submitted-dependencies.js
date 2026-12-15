@@ -1,6 +1,11 @@
 import ts from 'typescript';
 
 const extensions = new Set(['.ts', '.mts', '.cts']);
+const sourceExtensions = new Map([
+  ['.js', ['.ts', '.d.ts']],
+  ['.mjs', ['.mts', '.d.mts']],
+  ['.cjs', ['.cts', '.d.cts']],
+]);
 const maxReExportHops = 8;
 const maxLookupSteps = 256;
 const relativePath = path => typeof path === 'string' && path.length > 0 && path.length <= 4096 &&
@@ -240,7 +245,7 @@ function importNames(statement) {
 }
 
 function dependency(file, specifier, names, present, reexport, bindings) {
-  const resolved = resolveSpecifier(file.path, specifier, present, bindings);
+  const resolved = resolveSubmittedSpecifier(file.path, specifier, present, bindings);
   const reportedNames = names.map(name => {
     if (name.namespace) return namespaceReport(file.sourceFile, name, resolved, present);
     if (!resolved) {
@@ -392,7 +397,7 @@ function edgeResolved(item) {
   });
 }
 
-function resolveSpecifier(from, specifier, present, bindings) {
+export function resolveSubmittedSpecifier(from, specifier, present, bindings) {
   const relative = resolveRelative(from, specifier, present);
   if (relative) return relative;
   const bound = bindings.get(specifier);
@@ -416,7 +421,11 @@ function resolveRelative(from, specifier, present) {
   const normalized = parts.join('/');
   const candidates = [normalized];
   const extension = normalized.slice(normalized.lastIndexOf('.'));
-  if (!extensions.has(extension)) {
+  const substitutions = sourceExtensions.get(extension);
+  if (substitutions) {
+    const basename = normalized.slice(0, -extension.length);
+    candidates.push(...substitutions.map(suffix => basename + suffix));
+  } else if (!extensions.has(extension)) {
     candidates.push(`${normalized}.ts`, `${normalized}.mts`, `${normalized}.cts`, `${normalized}/index.ts`);
   }
   return candidates.find(candidate => present.has(candidate)) ?? null;
