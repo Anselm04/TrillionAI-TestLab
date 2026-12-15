@@ -9,6 +9,10 @@ const signature=s=>typeof s==='string'&&/^[A-Za-z0-9+/]{86}==$/.test(s)&&Buffer.
 // evidence. A reviewer signature alone cannot substitute for a worker signature.
 export async function evaluateIndependentEvidence({requirements,evidence,workerPublicKeys,reviewerPublicKey,store}={}){
  if(!Array.isArray(requirements)||!requirements.length||requirements.length>500||!Array.isArray(evidence)||evidence.length>500||!Array.isArray(workerPublicKeys)||!workerPublicKeys.length||workerPublicKeys.length>100||!validKey(reviewerPublicKey)||!workerPublicKeys.every(validKey)||typeof store?.verify!=='function')throw Error('Invalid independent trust policy');
+ // Capture the same submitted record for both the worker trust check and
+ // the subsequent reviewer and artifact checks.
+ requirements=structuredClone(requirements);
+ evidence=structuredClone(evidence);
  const reviewerId=keyId(reviewerPublicKey),workers=new Map();
  for(const key of workerPublicKeys){const k=keyId(key);if(k===reviewerId||workers.has(k))throw Error('Distinct trust roots required');workers.set(k,key);}
  const expected=new Map(),challenges=new Set();

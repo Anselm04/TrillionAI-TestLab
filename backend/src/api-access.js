@@ -23,13 +23,20 @@ export function indexProductGrants(grants, {allowEmpty = false} = {}) {
  }
  return users;
 }
-const lifecycleTimestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+const lifecycleTimestamp=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
 function providerTimestamp(value){
  if(value===undefined||value===null)return null;
- if(typeof value!=='string'||!lifecycleTimestamp.test(value))throw new AccessError(503,'IDENTITY_UNAVAILABLE');
+ const match=typeof value==='string'&&lifecycleTimestamp.exec(value);
+ if(!match)throw new AccessError(503,'IDENTITY_UNAVAILABLE');
+ const [year,month,day,hour,minute,second]=match.slice(1,7).map(Number);
+ const leap=year%4===0&&(year%100!==0||year%400===0);
+ const days=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31];
+ if(year===0||month<1||month>12||day<1||day>days[month-1]||hour>23||minute>59||second>59||
+    (match[8]!=='Z'&&(Number(match[10])>23||Number(match[11])>59)))throw new AccessError(503,'IDENTITY_UNAVAILABLE');
  const time=Date.parse(value);
  if(!Number.isFinite(time))throw new AccessError(503,'IDENTITY_UNAVAILABLE');
- return time;
+ // Round positive fractional milliseconds upward to avoid early ban expiry.
+ return time+(match[7]?.slice(3).split('').some(d=>d!=='0')?1:0);
 }
 
 // Product permissions come from operator configuration, never user metadata.

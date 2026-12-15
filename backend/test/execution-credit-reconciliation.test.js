@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createHash, generateKeyPairSync, sign} from 'node:crypto';
 import {chmod, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {ApiResources} from '../src/api-resources.js';
+import {providerCreditStatementPayload} from '../src/provider-credit-statement.js';
 import {reconcileInactiveExecutionCredits} from '../src/execution-credit-reconciliation.js';
 
 async function snapshot(t) {
@@ -26,7 +27,7 @@ async function snapshot(t) {
     }
     for (const jobId of ['settled', 'uncertain', 'released', 'pending']) {
       api.bindExecution({jobId, tenant: 'tenant-a', expiresAt: Date.now() + 60000,
-        authority: {userId: 'fixture', aal2: true},
+        authority: {userId: 'fixture', tenantId: 'tenant-a', aal2: true},
         credit: {requestId: jobId, project: 'fixture', revision: 'a'.repeat(64)}});
     }
     api.completeRun(api.executionJob('settled').reservationId,
@@ -92,4 +93,43 @@ test('the protected operator CLI emits a scoped report', async t => {
   const refused = spawnSync(process.execPath, [cli, config], {encoding: 'utf8', timeout: 5000});
   assert.equal(refused.status, 1);
   assert.equal(refused.stdout, '');
+});
+
+test('scoped distinct reviewers reconcile normalized provider rows without crediting the ledger', async t => {
+  const options = await snapshot(t);
+  const collector = generateKeyPairSync('ed25519'), reviewer = generateKeyPairSync('ed25519');
+  const original = await reconcileInactiveExecutionCredits(options);
+  const expectedProvider = 'billing-fixture';
+  const body = {schemaVersion: 1, provider: expectedProvider, tenantId: options.tenantId,
+    snapshotSha256: original.snapshotSha256, statementSha256: 'b'.repeat(64),
+    entries: [{eventId: 'tenant-a-topup', transactionId: 'provider-receipt-1', units: 900000}]};
+  function review(body) {
+    const data = providerCreditStatementPayload(body);
+    return {body, expectedProvider, collectorKey: collector.publicKey, reviewerKey: reviewer.publicKey,
+      collectorSignature: sign(null, data, collector.privateKey).toString('base64'),
+      reviewerSignature: sign(null, data, reviewer.privateKey).toString('base64')};
+  }
+  const evidence = review(body);
+  const match = await reconcileInactiveExecutionCredits({...options, providerEvidence: evidence});
+  assert.equal(match.status, 'MATCHED');
+  assert.equal(match.provider.status, 'MATCHED_REVIEWED_NORMALIZED_STATEMENT');
+  assert.equal(match.provider.matchedCredits, 1);
+  assert.equal(match.settlementAuthorized, false);
+  assert.doesNotMatch(JSON.stringify(match), /provider-receipt-1|tenant-a-topup/);
+
+  const mismatch = await reconcileInactiveExecutionCredits({...options,
+    providerEvidence: review({...body, entries: [{...body.entries[0], units: 899999}]})});
+  assert.equal(mismatch.status, 'MISMATCH');
+  assert.equal(mismatch.provider.amountMismatches, 1);
+  assert.equal(mismatch.provider.status, 'REVIEWED_NORMALIZED_STATEMENT_MISMATCH');
+  const omitted = await reconcileInactiveExecutionCredits({...options, providerEvidence: review({...body, entries: []})});
+  assert.equal(omitted.provider.unlistedLedgerCredits, 1);
+  await assert.rejects(reconcileInactiveExecutionCredits({...options,
+    providerEvidence: review({...body, snapshotSha256: 'c'.repeat(64)})}), /scope/);
+  await assert.rejects(reconcileInactiveExecutionCredits({...options,
+    providerEvidence: {...evidence, body: {...body, statementSha256: 'c'.repeat(64)}}}), /signature/);
+  await assert.rejects(reconcileInactiveExecutionCredits({...options,
+    providerEvidence: {...evidence, reviewerKey: collector.publicKey}}), /distinct/);
+  assert.throws(() => review({...body, entries: [...body.entries,
+    {...body.entries[0], eventId: 'tenant-a-topup-2'}]}), /duplicate/);
 });

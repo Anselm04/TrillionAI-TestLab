@@ -40,7 +40,7 @@ async function fixture(t, {unconfirmed = true, runId = 'interrupted-run'} = {}) 
     api.applyExecutionCreditEvent({id: tenantId + '-credit', tenant: tenantId, kind: 'CREDIT', units: 500000});
     api.bindExecution({
       jobId: runId, tenant: tenantId, expiresAt: Date.now() + 60000,
-      authority: {userId: subjectId, aal2: true},
+      authority: {userId: subjectId, tenantId, aal2: true},
       credit: {requestId: runId, project: 'fixture', revision: sourceRevision}
     });
     api.blockExecution(runId, {unconfirmed});
