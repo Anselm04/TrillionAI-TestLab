@@ -1,5 +1,15 @@
 # Engineering execution checkpoint
 
+## 2026-12-15 resume checkpoint
+
+- Baseline main `7fb5fddb4a55db0badc86e9bb552db5c50c9a596` passed [push CI 49268178194](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49268178194).
+- The December 8 instructions below are historical. Main already contains the interrupted-recovery link, deletion intake, formal result inspection, and the regression for uncertain cancellation during partial cleanup. The newer completion register records the local retained custody export and provider account lifecycle admission.
+- [PR #274](https://github.com/Anselm04/TrillionAI-TestLab/pull/274) carries the pending engineering from #270–#273 onto the baseline, including corrections for five direct fixture callers of tenant-bound admission. All 704 executed backend tests passed on Node 22.24.0 at `de24df8f326ec1153f3da5b5133eb50ca1b2c3b5`. A further 20 tests were skipped locally. See [PR CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49506335326) and [VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49506336071) for GitHub results.
+- The next committed batch adds exact scalar checks and wires reviewed HTTP observations through the existing requirements coordinator. Loopback fixtures cover verified pass, verified failure and reviewer disagreement. Continue the original adapter and orchestration work against the remaining approved environments, then the open LANG, FV, TI and applicable SSA/AF-SA requirements. The original-scope inventory still needs completion.
+- Keep independent qualification and live host, custody, provider and production validation in the deferred acceptance register. Retain the tester-only boundary for defect reporting and retest. The security authority repository is TrillionOS-Security. Generation 1.0 remains open.
+
+## Historical checkpoint
+
 Status date: 2026-12-08. This file records what was actually run and where it lives. It is not acceptance of external custody or production recovery.
 
 ## Repository

@@ -52,6 +52,8 @@ Identity authentication checks the pinned provider's top-level account lifecycle
 
 Registered HTTP contracts also support dotted object-field names up to eight segments. Each segment must be an own JSON object property. A missing segment or a non-object intermediate produces a missing-field finding. The durable journal still requires separately collected reproduction of the finding and stores only digests and field types. The Node 22 loopback fixture suite covers verified matches, missing nested fields, wrong leaf types and reviewer disagreement. Intended separate hosts remain open under TL-HTTP-CONTRACT.
 
+The HTTP profile accepts an optional `equals` constraint for string, finite number, Boolean and null fields. The profile definition binds the expected value. Findings contain the field name and rule without retaining either value. The profile uses its registered ID as the test ID for requirement traceability. The integrated loopback regression exercises the durable requirements coordinator with a passing response, a wrong value of the correct type, and disagreement between collection and replay. This applies to registered local fixtures. Authenticated and multi-service testing and intended-host qualification remain open.
+
 ## Interrupted execution reconciliation order
 
 The execution coordinator rotates through held jobs so a missing or unverified receipt cannot starve subsequent recovery. The SQLite regression verifies that another tenant's reviewed charge can settle while the unresolved hold and global admission pause persist. This advances TL-VM-CREDITS; provider settlement and physical recovery acceptance remain open.
