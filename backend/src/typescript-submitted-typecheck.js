@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import {resolveSubmittedSpecifier} from './typescript-submitted-dependencies.js';
 import {PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 const extensions = new Set(['.ts', '.mts', '.cts']);
 const extensionKind = new Map([['.ts', ts.Extension.Ts], ['.mts', ts.Extension.Mts], ['.cts', ts.Extension.Cts]]);
@@ -62,7 +63,7 @@ export function typeCheckSubmittedTypeScript(files, bindings) {
     getEnvironmentVariable: () => undefined,
     resolveTypeReferenceDirectives: names => names.map(() => undefined),
     resolveModuleNames: (moduleNames, containingFile) => moduleNames.map(specifier => {
-      const resolved = resolveSpecifier(containingFile, specifier, accepted, bound);
+      const resolved = resolveSubmittedSpecifier(containingFile, specifier, accepted, bound);
       if (!resolved) return undefined;
       const extension = resolved.slice(resolved.lastIndexOf('.'));
       return {resolvedFileName: resolved, extension: extensionKind.get(extension), isExternalLibraryImport: false};
@@ -82,28 +83,30 @@ export function typeCheckSubmittedTypeScript(files, bindings) {
   if (reads.some(fileName => !accepted.has(fileName))) throw Error('TypeScript type check read outside the submitted set');
   const seen = new Set(program.getSourceFiles().map(file => file.fileName));
   if ([...seen].some(fileName => !accepted.has(fileName))) throw Error('TypeScript type check loaded a file outside the submitted set');
-  const allDiagnostics = ts.getPreEmitDiagnostics(program).map(diagnostic => ({
-    severity: 'error',
-    code: diagnostic.code,
-    path: diagnostic.file?.fileName ?? null,
-    message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n').slice(0, 180),
-    start: diagnostic.start ?? 0,
-    length: diagnostic.length ?? 0,
-  }));
-  const omittedLibTypes = allDiagnostics.filter(diagnostic => diagnostic.code === 2318).length;
-  const diagnostics = allDiagnostics.filter(diagnostic => diagnostic.code !== 2318)
-    .sort((left, right) => String(left.path).localeCompare(String(right.path)) || left.start - right.start)
-    .slice(0, 20);
-  const failed = new Set(diagnostics.map(diagnostic => diagnostic.path).filter(Boolean));
+  const allDiagnostics = ts.getPreEmitDiagnostics(program);
+  const relevant = allDiagnostics.filter(diagnostic => diagnostic.code !== 2318);
+  const failed = new Set(relevant.flatMap(diagnostic => diagnostic.file ? [diagnostic.file.fileName] : []));
+  const diagnostics = relevant
+    .sort((left, right) => String(left.file?.fileName ?? null).localeCompare(String(right.file?.fileName ?? null)) ||
+      (left.start ?? 0) - (right.start ?? 0))
+    .slice(0, 20).map(diagnostic => ({
+      severity: 'error',
+      code: diagnostic.code,
+      path: diagnostic.file?.fileName ?? null,
+      message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n').slice(0, 180),
+      start: diagnostic.start ?? 0,
+      length: diagnostic.length ?? 0,
+    }));
+  const omittedLibTypes = allDiagnostics.length - relevant.length;
   const filesOut = [
     ...roots.map(path => ({path, status: failed.has(path) ? 'FAILED' : 'CHECKED'})),
     ...unsupported.sort().map(path => ({path, status: 'UNSUPPORTED'})),
   ];
-  const typeStatus = diagnostics.length ? 'FAILED' : unsupported.length ? 'UNRESOLVED_REMAINS' : 'CHECKED';
-  return report(typeStatus, filesOut, diagnostics, omittedLibTypes, total);
+  const typeStatus = relevant.length ? 'FAILED' : unsupported.length ? 'UNRESOLVED_REMAINS' : 'CHECKED';
+  return report(typeStatus, filesOut, diagnostics, omittedLibTypes, total, relevant.length - diagnostics.length);
 }
 
-function report(typeStatus, files, diagnostics, omittedLibTypes, sourceBytes) {
+function report(typeStatus, files, diagnostics, omittedLibTypes, sourceBytes, omittedDiagnostics = 0) {
   return {
     schemaVersion: 1,
     status: typeStatus,
@@ -126,6 +129,7 @@ function report(typeStatus, files, diagnostics, omittedLibTypes, sourceBytes) {
       moduleResolution: 'SUBMITTED_RELATIVE_OR_CALLER_BOUND',
       hostFilesystem: 'NOT_READ',
       omittedLibTypes,
+      omittedDiagnostics,
       libTypes: 'OMITTED',
       jsx: 'UNSUPPORTED',
       semanticAnalysis: 'NOT_IMPLEMENTED',
@@ -148,34 +152,4 @@ function normalizeBindings(bindings, byPath) {
   }
   if (map.size > 32) throw Error('Invalid submitted bindings');
   return map;
-}
-
-function resolveSpecifier(from, specifier, present, bindings) {
-  const relative = resolveRelative(from, specifier, present);
-  if (relative) return relative;
-  const bound = bindings.get(specifier);
-  return bound && present.has(bound) ? bound : null;
-}
-
-function resolveRelative(from, specifier, present) {
-  if (!specifier.startsWith('./') && !specifier.startsWith('../')) return null;
-  if (specifier.includes('\\') || specifier.includes('\0')) return null;
-  const directory = from.includes('/') ? from.slice(0, from.lastIndexOf('/')) : '';
-  const parts = [];
-  for (const part of `${directory}/${specifier}`.split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..') {
-      if (!parts.length) return null;
-      parts.pop();
-      continue;
-    }
-    parts.push(part);
-  }
-  const normalized = parts.join('/');
-  const candidates = [normalized];
-  const extension = normalized.slice(normalized.lastIndexOf('.'));
-  if (!extensions.has(extension)) {
-    candidates.push(`${normalized}.ts`, `${normalized}.mts`, `${normalized}.cts`, `${normalized}/index.ts`);
-  }
-  return candidates.find(candidate => present.has(candidate)) ?? null;
 }
