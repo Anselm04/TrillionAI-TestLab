@@ -36,3 +36,55 @@ test('mismatched definitions and resource refusal do not execute',async t=>{
 test('independent coverage verifier can reject a journal verified result',async t=>{
  const journal=setup(t);const r=await coordinateJournalTests({...args(journal),verifyObservation:async()=>false});assert.equal(r.status,'INCOMPLETE');assert.equal(r.coverage.counts.UNVERIFIED,1);
 });
+test('a bounded requirements cycle resumes across reopen and rechecks its verified evidence',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'testlab-plan-resume-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const path=join(root,'runs.sqlite'),executions=[];
+ const bindings=[binding,{...binding,testId:'t2',profileId:'fixture2'}];
+ const expanded=createTraceabilityPlan({revisionSha256,requirements:plan.requirements,
+  tests:bindings.map(b=>({id:b.testId,definitionSha256,environmentId,requirementIds:['r1']}))});
+ const profiles=bindings.map(({profileId,testId})=>({id:profileId,definitionSha256,
+  async execute(context){executions.push(testId);return {...context,testId,environmentId,status:'PASSED',evidenceId:context.runId};},
+  async verify(){return true;}
+ }));
+ let journal=new DurableExecution(path,{profiles});
+ try{
+  const options={...args(journal),plan:expanded,bindings,cycleId:'fixture-cycle',maxTests:1};
+  const first=await coordinateJournalTests(options);
+  assert.equal(first.status,'INCOMPLETE');
+  assert.deepEqual(executions,['t1']);
+  journal.close();
+  journal=new DurableExecution(path,{profiles});
+  const reviews=[];
+  const resumed=await coordinateJournalTests({...options,journal,async verifyObservation(o){reviews.push(o.testId);return true;}});
+  assert.equal(resumed.status,'DECLARED_REQUIREMENTS_VERIFIED');
+  assert.equal(resumed.attempts,1);
+  assert.deepEqual(executions,['t1','t2']);
+  assert.deepEqual(reviews,['t1','t2']);
+  assert.equal(resumed.coverage.tests[0].evidenceId,first.coverage.tests[0].evidenceId);
+  const rejected=await coordinateJournalTests({...options,journal,verifyObservation:()=>false});
+  assert.equal(rejected.coverage.counts.UNVERIFIED,1);
+  assert.equal(rejected.attempts,0);
+  const rebound=await coordinateJournalTests({...options,journal,bindings:[binding]});
+  assert.equal(rebound.status,'INCOMPLETE');
+  assert.equal(rebound.coverage.counts.PASSED,0);
+  assert.equal(journal.historyPage().entries.length,2);
+ }finally{journal.close();}
+});
+
+test('a blocked cycle stays blocked and a second journal cannot duplicate its run',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'testlab-plan-blocked-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const path=join(root,'runs.sqlite');
+ let executions=0;
+ const profiles=[{id:'fixture',definitionSha256,async execute(){executions++;throw Error('fixture failure');},verify:async()=>true}];
+ const journal=new DurableExecution(path,{profiles}),other=new DurableExecution(path,{profiles});
+ try{
+  await Promise.all([journal,other].map(j=>coordinateJournalTests({...args(j),cycleId:'blocked-cycle'})));
+  const result=await coordinateJournalTests({...args(other),cycleId:'blocked-cycle'});
+  assert.equal(result.status,'INCOMPLETE');
+  assert.equal(result.attempts,0);
+  assert.equal(executions,1);
+  assert.deepEqual(other.historyPage().entries.map(r=>r.state),['BLOCKED']);
+ }finally{other.close();journal.close();}
+});
