@@ -117,6 +117,23 @@ test('unowned orphan, cancelled and expired intent cannot dispatch; reservations
  for(let i=0;i<18;i++)resources.reserveRun(a.tenantId);
  assert.throws(()=>resources.reserveRun(a.tenantId),/RUN_BUDGET/);
 });
+test('unmetered admission rolls back on journal failure and checks quota before enqueue',async t=>{
+ const {api,journal,resources}=await fixture(t);
+ const account=principal('tenant-a');
+ const submit=journal.submit.bind(journal);
+ journal.submit=()=>{throw Error('Fixture journal write failure');};
+ await assert.rejects(api.submit(account,'fixture'),/Fixture journal write failure/);
+ assert.deepEqual(resources.pendingExecutions(),[]);
+ assert.deepEqual(journal.historyPage().entries,[]);
+
+ journal.submit=submit;
+ const admitted=await api.submit(account,'fixture');
+ assert.equal(resources.executionJob(admitted.runId).state,'PENDING');
+ for(let i=0;i<19;i++)resources.reserveRun(account.tenantId);
+ await assert.rejects(api.submit(account,'fixture'),/RUN_BUDGET/);
+ assert.deepEqual(journal.historyPage().entries.map(entry=>entry.runId),[admitted.runId]);
+ assert.equal((await api.submit(principal('tenant-b'),'fixture')).state,'QUEUED');
+});
 test('tampered or missing signed bundle prevents result publication',async t=>{
  const {api,runtime}=await fixture(t),a=principal('tenant-a'),queued=await api.submit(a,'fixture');await api.pump();runtime.verifyStored=async()=>false;
  const result=await api.get(a,queued.runId);assert.equal(result.state,'BLOCKED');assert.equal(result.result,null);assert.equal(result.integrity,false);

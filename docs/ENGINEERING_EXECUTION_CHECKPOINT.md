@@ -8,6 +8,12 @@
 - The next committed batch adds exact scalar checks and wires reviewed HTTP observations through the existing requirements coordinator. Loopback fixtures cover verified pass, verified failure and reviewer disagreement. Continue the original adapter and orchestration work against the remaining approved environments, then the open LANG, FV, TI and applicable SSA/AF-SA requirements. The original-scope inventory still needs completion.
 - Keep independent qualification and live host, custody, provider and production validation in the deferred acceptance register. Retain the tester-only boundary for defect reporting and retest. The security authority repository is TrillionOS-Security. Generation 1.0 remains open.
 
+### Integrated original-scope work
+
+- PR #274 merged at `ea19cc8fd23cee61c8fdc0b96d672ca8dc83b03c` after both pull-request workflows succeeded. See [main CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49507310767) and [main VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49507311054) for the merged SHA.
+- [PR #275](https://github.com/Anselm04/TrillionAI-TestLab/pull/275) contains the registered HTTP contract and traceability batch at `4ff49662b11fd363742a697d5e4aff28d4277a46`. See [PR CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49507255035) and [PR VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49507254998).
+- Unmetered execution admission now creates the storage reservation and publishes ownership in one API-state transaction. Budget denials precede the journal write. A journal submission failure rolls back the reservation. Unowned rows left by a process exit cannot dispatch. The execution API regression checks journal failure, an exhausted run budget, a successful retry, and another tenant's unaffected budget.
+
 ## Historical checkpoint
 
 Status date: 2026-12-08. This file records what was actually run and where it lives. It is not acceptance of external custody or production recovery.

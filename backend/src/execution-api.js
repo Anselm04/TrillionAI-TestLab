@@ -132,12 +132,16 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    if(stopping||resources.hasUnconfirmedExecution()||await checkCapacity()!==true)throw new AccessError(503,'EXECUTION_PAUSED');
    const expiresAt=Math.min(now()+240000,principal.expiresAt??Number.MAX_SAFE_INTEGER);
    if(expiresAt<=now()+1000)throw new AccessError(401,'SESSION_EXPIRING');
-   const reservationId=creditMode?undefined:resources.reserveRun(principal.tenantId);
-   const job=journal.submit({profileId:profile.id,revisionSha256:profile.revisionSha256});
+   let job;
+   const createJobId=()=>{
+    job=journal.submit({profileId:profile.id,revisionSha256:profile.revisionSha256});
+    return job.runId;
+   };
    try{
-    const bound=resources.bindExecution({jobId:job.runId,reservationId,tenant:principal.tenantId,expiresAt,authority,credit});
+    const bound=resources.bindExecution({tenant:principal.tenantId,expiresAt,authority,
+     ...(creditMode?{jobId:createJobId(),credit}:{createJobId})});
     if(bound!==job.runId){journal.cancel(job.runId);return submitted(bound);}
-   }catch(e){journal.cancel(job.runId);throw e;}
+   }catch(e){if(job)journal.cancel(job.runId);throw e;}
    wake();return job;
   },
   async get(principal,jobId){
