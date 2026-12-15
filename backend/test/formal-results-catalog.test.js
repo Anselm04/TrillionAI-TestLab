@@ -69,7 +69,12 @@ test('formal result access verifies both signatures and enforces tenant and proj
     });
     const assess = (principal, digest = permitted.evidenceSha256) =>
       assessWholeSystemFormalEvidence(traceInput(digest), {catalog, principal});
-    const traced = await assess(user);
+    let reads = 0;
+    const traced = await assessWholeSystemFormalEvidence(traceInput(permitted.evidenceSha256), {
+      principal: user,
+      catalog: {get(...args) { reads++; return catalog.get(...args); }}
+    });
+    assert.equal(reads, 1);
     assert.equal(traced.wholeSystem, 'NOT_ASSURED');
     assert.equal(traced.executed, false);
     assert.equal(traced.propertyTrace.independentVerification, 'FORMAL_CATALOG_CHECKED');
@@ -80,6 +85,10 @@ test('formal result access verifies both signatures and enforces tenant and proj
     assert.equal(unregistered.status, 'FORMAL_BINDING_MISMATCH');
     const wrongDigest = await assess(user, 'f'.repeat(64));
     assert.equal(wrongDigest.propertyTrace.properties[0].components[0].status, 'FORMAL_BINDING_MISMATCH');
+    const changed = traceInput(permitted.evidenceSha256);
+    changed.propertyManifest.revisionSha256 = changed.components[0].revisionSha256 = 'f'.repeat(64);
+    const stale = await assessWholeSystemFormalEvidence(changed, {catalog, principal: user});
+    assert.equal(stale.propertyTrace.properties[0].components[0].status, 'FORMAL_BINDING_MISMATCH');
     const wrongTenant = await assess({...user, tenantId: 'tenant-b'});
     assert.equal(wrongTenant.propertyTrace.properties[0].components[0].status, 'FORMAL_RESULT_UNAVAILABLE');
     assert.equal(await catalog.get({...user, tenantId: 'tenant-b'}, scope.runId), null);
