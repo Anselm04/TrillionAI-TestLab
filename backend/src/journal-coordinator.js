@@ -1,31 +1,58 @@
+import {createHash} from 'node:crypto';
 import {createTraceabilityPlan} from './requirement-traceability.js';
 import {coordinateSeniorTests} from './senior-test-coordinator.js';
+const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 // The journal and registry are trusted local supervisor dependencies.
 // Each registered profile must independently verify its execution evidence.
 // This bridge does not accept executable commands from submitted plans.
-export async function coordinateJournalTests({plan,journal,bindings,verifyObservation,checkCapacity,signal,maxTests=30}={}){
+export async function coordinateJournalTests({plan,journal,bindings,verifyObservation,checkCapacity,signal,maxTests=30,cycleId}={}){
  const canonical=createTraceabilityPlan(plan);
  if(canonical.planSha256!==plan.planSha256||!Array.isArray(bindings)||bindings.length>500||
  typeof verifyObservation!=='function'||typeof checkCapacity!=='function'||
+ (cycleId!==undefined&&(typeof cycleId!=='string'||!id.test(cycleId)||typeof journal?.findPlanRun!=='function'))||
  !['submit','get','runNext'].every(k=>typeof journal?.[k]==='function'))throw Error('Invalid journal coordinator configuration');
- const seen=new Set(),adapters=[];
+ const profiles=new Map();
  for(const b of bindings){
   const t=canonical.tests.find(x=>x.id===b?.testId);
-  if(!t||seen.has(t.id)||typeof b.profileId!=='string'||b.definitionSha256!==t.definitionSha256||b.environmentId!==t.environmentId)throw Error('Invalid profile binding');
-  seen.add(t.id);
-  const profileId=b.profileId;
-  adapters.push({testId:t.id,definitionSha256:t.definitionSha256,environmentId:t.environmentId,execute:async()=>{
-   if(signal?.aborted)throw Error('Cancelled');
-   const queued=journal.submit({profileId,revisionSha256:canonical.revisionSha256,expectedDefinitionSha256:t.definitionSha256});
-   if(queued.definitionSha256!==t.definitionSha256)throw Error('Profile definition mismatch');
-   const completed=await journal.runNext({checkCapacity,signal,expectedRunId:queued.runId});
-   if(completed?.runId!==queued.runId||completed.state!=='VERIFIED'||completed.integrity!==true)throw Error('Execution not independently verified');
-   const stored=journal.get(queued.runId);
-   const o=stored?.result?.observation;
-   if(stored?.state!=='VERIFIED'||stored.integrity!==true||o?.runId!==queued.runId||o.testId!==t.id||o.environmentId!==t.environmentId)throw Error('Journal evidence mismatch');
-   return o;
-  }});
+  if(!t||profiles.has(t.id)||typeof b.profileId!=='string'||!id.test(b.profileId)||b.definitionSha256!==t.definitionSha256||b.environmentId!==t.environmentId)throw Error('Invalid profile binding');
+  profiles.set(t.id,b.profileId);
  }
- return coordinateSeniorTests({plan:canonical,adapters,verifyObservation,checkCapacity:async()=>!signal?.aborted&&await checkCapacity()===true,maxTests});
+ const revisionSha256=canonical.revisionSha256;
+ const scopeDigest=createHash('sha256').update(JSON.stringify({
+  plan:canonical.planSha256,profiles:[...profiles].sort()
+ })).digest('hex');
+ const adapters=canonical.tests.filter(t=>profiles.has(t.id)).map(t=>{
+  const profileId=profiles.get(t.id);
+  const planCycle=cycleId===undefined?undefined:{cycleId,scopeDigest,testId:t.id};
+  function verified(job){
+   const o=job?.result?.observation;
+   if(job?.state!=='VERIFIED'||job.integrity!==true||job.profileId!==profileId||
+      job.revisionSha256!==revisionSha256||job.definitionSha256!==t.definitionSha256||
+      o?.runId!==job.runId||o.testId!==t.id||o.environmentId!==t.environmentId)throw Error('Journal evidence mismatch');
+   return o;
+  }
+  return {testId:t.id,definitionSha256:t.definitionSha256,environmentId:t.environmentId,
+   resume:planCycle?()=>{
+    if(signal?.aborted)return undefined;
+    const job=journal.findPlanRun(planCycle);
+    if(!job||job.state==='QUEUED'||job.state==='RUNNING')return undefined;
+    return verified(job);
+   }:undefined,
+   async execute(){
+    if(signal?.aborted)throw Error('Cancelled');
+    const job=journal.submit({profileId,revisionSha256,expectedDefinitionSha256:t.definitionSha256,
+     ...(planCycle?{planCycle}:{})});
+    if(job.definitionSha256!==t.definitionSha256)throw Error('Profile definition mismatch');
+    if(job.state==='QUEUED')await journal.runNext({checkCapacity,signal,expectedRunId:job.runId});
+    if(signal?.aborted)throw Error('Cancelled');
+    return verified(journal.get(job.runId));
+   }
+  };
+ });
+ const available=async()=>!signal?.aborted&&await checkCapacity()===true&&!signal?.aborted;
+ return coordinateSeniorTests({plan:canonical,adapters,checkCapacity:available,maxTests,
+  verifyObservation:cycleId===undefined?verifyObservation:async (...args)=>
+   await available()&&await verifyObservation(...args)===true&&!signal?.aborted
+ });
 }

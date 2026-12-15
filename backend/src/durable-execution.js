@@ -24,14 +24,48 @@ export class DurableExecution {
    );
    CREATE INDEX IF NOT EXISTS execution_queue ON execution_runs(state,created,id);
    CREATE TABLE IF NOT EXISTS execution_retests(parent_id TEXT PRIMARY KEY, child_id TEXT NOT NULL UNIQUE, root_id TEXT NOT NULL, attempt INTEGER NOT NULL);
-   CREATE INDEX IF NOT EXISTS execution_retest_root ON execution_retests(root_id);`);
+   CREATE INDEX IF NOT EXISTS execution_retest_root ON execution_retests(root_id);
+   CREATE TABLE IF NOT EXISTS execution_plan_cycles(cycle_id TEXT PRIMARY KEY, scope_digest TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS execution_plan_jobs(
+    cycle_id TEXT NOT NULL, test_id TEXT NOT NULL, run_id TEXT NOT NULL UNIQUE,
+    PRIMARY KEY(cycle_id,test_id)
+   );`);
  }
- submit({profileId,revisionSha256,expectedDefinitionSha256}={}){
+ submit({profileId,revisionSha256,expectedDefinitionSha256,planCycle}={}){
   const p=this.#profiles.get(profileId);
   if(!p||!valid(revisionSha256,sha)||(expectedDefinitionSha256!==undefined&&expectedDefinitionSha256!==p.definitionSha256))throw Error('Unknown profile or revision');
-  const runId=randomUUID();
-  this.#db.prepare("INSERT INTO execution_runs(id,profile,definition,revision,state,created) VALUES (?,?,?,?,'QUEUED',?)").run(runId,profileId,p.definitionSha256,revisionSha256,Date.now());
-  return this.get(runId);
+  const enqueue=()=>{
+   const runId=randomUUID();
+   this.#db.prepare("INSERT INTO execution_runs(id,profile,definition,revision,state,created) VALUES (?,?,?,?,'QUEUED',?)").run(runId,profileId,p.definitionSha256,revisionSha256,Date.now());
+   return this.get(runId);
+  };
+  if(planCycle===undefined)return enqueue();
+  this.#db.exec('BEGIN IMMEDIATE');
+  try{
+   let job=this.findPlanRun(planCycle);
+   if(job){
+    if(job.profileId!==profileId||job.definitionSha256!==p.definitionSha256||job.revisionSha256!==revisionSha256)throw Error('Plan job context mismatch');
+   }else{
+    const {cycleId,scopeDigest,testId}=planCycle;
+    this.#db.prepare('INSERT OR IGNORE INTO execution_plan_cycles VALUES (?,?)').run(cycleId,scopeDigest);
+    job=enqueue();
+    this.#db.prepare('INSERT INTO execution_plan_jobs VALUES (?,?,?)').run(cycleId,testId,job.runId);
+   }
+   this.#db.exec('COMMIT');
+   return job;
+  }catch(error){this.#db.exec('ROLLBACK');throw error;}
+ }
+ findPlanRun({cycleId,scopeDigest,testId}={}){
+  if(!valid(cycleId,id)||!valid(scopeDigest,sha)||!valid(testId,id))throw Error('Invalid execution plan cycle');
+  const cycle=this.#db.prepare('SELECT scope_digest AS digest FROM execution_plan_cycles WHERE cycle_id=?').get(cycleId);
+  if(!cycle)return null;
+  if(cycle.digest!==scopeDigest)throw Error('Execution plan cycle scope mismatch');
+  const link=this.#db.prepare('SELECT run_id AS runId FROM execution_plan_jobs WHERE cycle_id=? AND test_id=?').get(cycleId,testId);
+  if(!link)return null;
+  const job=this.get(link.runId);
+  if(!job)throw Error('Execution plan job missing');
+  if(this.#profiles.get(job.profileId)?.definitionSha256!==job.definitionSha256)throw Error('Execution plan profile changed');
+  return job;
  }
  get(runId){
   if(!valid(runId,id))return null;
