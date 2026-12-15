@@ -17,6 +17,7 @@ const focusStyle = `function () {
  return {visible: visible && !node, opaque, outline: [own.outlineStyle, own.outlineWidth, color]};
 }`;
 const tabKey = {key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9};
+const shiftTabKey = {...tabKey,modifiers:8}; // CDP Shift modifier.
 
 function makeJourney(targets,tabOrder) {
  if (!Array.isArray(targets)||targets.length<1||targets.length>50||
@@ -30,12 +31,18 @@ function makeJourney(targets,tabOrder) {
   }
   byId.set(targetId,{id:targetId,selector,requiresKeyboard});
  }
- const keyboard=new Set(tabOrder);
- if (tabOrder.some(target=>!byId.has(target))||
-     [...byId.values()].some(target=>target.requiresKeyboard&&!keyboard.has(target.id))) {
+ const steps=Array.from(tabOrder, step=>{
+  if (typeof step==='string'&&byId.has(step)) return step;
+  if (step?.direction==='backward'&&byId.has(step.targetId)) {
+   return {targetId:step.targetId,direction:'backward'};
+  }
+  throw Error('Incomplete declared keyboard journey');
+ });
+ const keyboard=new Set(steps.map(step=>typeof step==='string'?step:step.targetId));
+ if ([...byId.values()].some(target=>target.requiresKeyboard&&!keyboard.has(target.id))) {
   throw Error('Incomplete declared keyboard journey');
  }
- return {targets:[...byId.values()],tabOrder:[...tabOrder]};
+ return {targets:[...byId.values()],tabOrder:steps};
 }
 
 export function createBrowserAccessibilityProfile({
@@ -99,9 +106,12 @@ export function createBrowserAccessibilityProfile({
     refs.set(target.id,{objectId:object.objectId,outline:before.outline});
     byBackendId.set(backendNodeId,target.id);
    }
-   for (const [index,expectedNodeId] of journey.tabOrder.entries()) {
-    await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...tabKey});
-    await send('Input.dispatchKeyEvent',{type:'keyUp',...tabKey});
+   for (const [index,step] of journey.tabOrder.entries()) {
+    const forward=typeof step==='string';
+    const expectedNodeId=forward?step:step.targetId;
+    const key=forward?tabKey:shiftTabKey;
+    await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...key});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',...key});
     const focus=await send('Runtime.evaluate',{contextId:executionContextId,expression:'document.activeElement'});
     if (focus.exceptionDetails||typeof focus.result?.objectId!=='string') throw Error('Browser focus target unavailable');
     const {node}=await send('DOM.describeNode',{objectId:focus.result.objectId});

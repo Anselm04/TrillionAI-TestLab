@@ -22,6 +22,10 @@ Track engineering completion, local and simulated qualification, and live produc
 
 The protected operator CLI reconstructs a tenant's balance, held amount and gross spend from an inactive restore. It checks execution ownership and states, entitlement and refund records, and binds the report to the inspected database digest. Node 22 fixture and CLI tests cover reviewed charges, open holds, record drift, tenant scope and refusal of live stores. TL-VM-CREDITS still requires independently authenticated transaction and execution evidence and operational restoration qualification.
 
+## Browser keyboard routes
+
+Registered Chromium journeys can interleave Tab steps with `{targetId, direction: 'backward'}` Shift+Tab steps. The fixture digest binds the route. The independent browser replay verifies backward focus and flags a declared target that differs from the observed focus. CI runs the real browser fixtures with Chrome's sandbox enabled. Intended hosts and assistive-technology compatibility remain part of TL-AX-BROWSER.
+
 A protected optional provider comparison checks all tenant credit events against one normalized statement bound to the exact inactive snapshot. It requires signatures from distinct enrolled collector and reviewer keys and reports aggregate missing, unlisted or mismatched credit counts. The fixture uses test-owned keys and transactions. Provider collection, raw statement authenticity and operational settlement remain open.
 
 ## Stage 3 traceability

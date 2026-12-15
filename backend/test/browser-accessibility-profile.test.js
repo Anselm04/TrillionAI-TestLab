@@ -85,17 +85,17 @@ async function browser(html,signal) {
  }catch(error){await close();throw error;}
 }
 
-function profile(html,reviewHtml=html){
+function profile(html,reviewHtml=html,journey={}){
  return createBrowserAccessibilityProfile({
-  profileId:'ax',testId:'declared-tab-order',environmentId,revisionSha256:sha(html),targets,tabOrder,
+  profileId:'ax',testId:'declared-tab-order',environmentId,revisionSha256:sha(html),targets,tabOrder,...journey,
   openBrowser:(_scope,signal)=>browser(html,signal),
   openReviewBrowser:(_scope,signal)=>browser(reviewHtml,signal)
  });
 }
 
-async function run(html,reviewHtml){
+async function run(html,reviewHtml,journey){
  const root=await mkdtemp(join(tmpdir(),'testlab-ax-journal-'));
- const journal=new DurableExecution(join(root,'runs.sqlite'),{profiles:[profile(html,reviewHtml)]});
+ const journal=new DurableExecution(join(root,'runs.sqlite'),{profiles:[profile(html,reviewHtml,journey)]});
  try{
   const queued=journal.submit({profileId:'ax',revisionSha256:sha(html)});
   await journal.runNext({checkCapacity:()=>true,expectedRunId:queued.runId});
@@ -127,4 +127,23 @@ test('real sandboxed Chromium reports computed names and observed keyboard focus
   const disagreement=await run(passing,failing);
   assert.equal(disagreement.state,'BLOCKED');
   assert.equal(disagreement.result.observation,undefined);
+ });
+
+test('real sandboxed Chromium independently reproduces backward keyboard focus',
+ {skip:!binary,timeout:120000},async()=>{
+  const html=passing+'<button id="close">Close</button>';
+  const journey={
+   targets:[...targets,{id:'close',selector:'#close',requiresKeyboard:true}],
+   tabOrder:['save','close',{targetId:'save',direction:'backward'}]
+  };
+  const success=await run(html,html,journey);
+  assert.equal(success.state,'VERIFIED');
+  assert.equal(success.result.observation.status,'PASSED');
+  assert.equal(success.result.observation.report.keyboardStepCount,3);
+  const incorrect={...journey,tabOrder:['save','close',{targetId:'close',direction:'backward'}]};
+  const failure=await run(html,html,incorrect);
+  assert.equal(failure.state,'VERIFIED');
+  assert.equal(failure.result.observation.status,'FAILED');
+  assert.deepEqual(failure.result.observation.report.findings,
+   [{rule:'EXPECTED_FOCUS_NOT_REACHED',stepId:'tab-3'}]);
  });
