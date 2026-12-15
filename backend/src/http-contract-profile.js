@@ -31,7 +31,13 @@ function register(checks) {
         throw Error('Invalid registered JSON field');
       }
       names.add(expected.name);
-      return {name: expected.name, type: expected.type};
+      const {name, type} = expected;
+      if (!Object.hasOwn(expected, 'equals')) return {name, type};
+      const {equals} = expected;
+      if (typeOf(equals) !== type || !validScalar(equals)) {
+        throw Error('Invalid registered JSON field equality');
+      }
+      return {name, type, equals};
     });
     return {id: check.id, route: check.route, status: check.status, fields};
   });
@@ -43,13 +49,18 @@ function typeOf(value) {
   return typeof value;
 }
 
-function fieldType(document, name) {
+function validScalar(value) {
+  return value === null || typeof value === 'boolean' || Number.isFinite(value) ||
+    (typeof value === 'string' && Buffer.byteLength(value, 'utf8') <= 1024);
+}
+
+function fieldValue(document, name) {
   let value = document;
   for (const segment of name.split('.')) {
-    if (typeOf(value) !== 'object' || !Object.hasOwn(value, segment)) return 'missing';
+    if (typeOf(value) !== 'object' || !Object.hasOwn(value, segment)) return undefined;
     value = value[segment];
   }
-  return typeOf(value);
+  return value;
 }
 
 async function inspect(origin, check, signal) {
@@ -89,9 +100,12 @@ async function inspect(origin, check, signal) {
     if (document !== undefined) {
       if (typeOf(document) !== 'object') issues.push({rule: 'JSON_OBJECT_REQUIRED'});
       else for (const expected of check.fields) {
-        const observed = fieldType(document, expected.name);
+        const value = fieldValue(document, expected.name);
+        const observed = value === undefined ? 'missing' : typeOf(value);
         if (observed !== expected.type) {
           issues.push({rule: 'FIELD_TYPE_MISMATCH', field: expected.name, expected: expected.type, observed});
+        } else if (Object.hasOwn(expected, 'equals') && value !== expected.equals) {
+          issues.push({rule: 'FIELD_VALUE_MISMATCH', field: expected.name});
         }
       }
     }
@@ -153,11 +167,14 @@ export function createHttpContractProfile({
     async execute(context, signal) {
       if (!bound(context)) throw Error('Unregistered HTTP contract');
       const report = await collect(context, signal, openFixture);
-      return {...context, status: status(report), report, evidenceId: hash({runId: context.runId, report})};
+      return {...context, testId: profileId, environmentId, status: status(report), report,
+        evidenceId: hash({runId: context.runId, report})};
     },
     async verify(observation, context, signal) {
       try {
         if (!bound(context) || !bound(observation) || observation.runId !== context.runId ||
+            ((Object.hasOwn(observation, 'testId') || Object.hasOwn(observation, 'environmentId')) &&
+              (observation.testId !== profileId || observation.environmentId !== environmentId)) ||
             observation.report?.environmentId !== environmentId || observation.report.fixtureSha256 !== fixtureSha256 ||
             observation.evidenceId !== hash({runId: context.runId, report: observation.report}) ||
             observation.status !== status(observation.report)) return false;

@@ -6,6 +6,8 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 import {DurableExecution} from '../src/durable-execution.js';
 import {createHttpContractProfile} from '../src/http-contract-profile.js';
+import {coordinateJournalTests} from '../src/journal-coordinator.js';
+import {createTraceabilityPlan} from '../src/requirement-traceability.js';
 
 const scope = {profileId: 'service-contracts', revisionSha256: 'a'.repeat(64),
   fixtureSha256: 'b'.repeat(64), environmentId: 'offline-api-fixture'};
@@ -121,4 +123,75 @@ test('rejects ambiguous and over-depth JSON paths in operator registrations', ()
       {...contracts[0], fields: [{name, type: 'boolean'}]}
     ]}), /Invalid registered JSON field/);
   }
+});
+
+test('independently checks exact scalar values and keeps them out of evidence', async t => {
+  const checks = [{...contracts[0], fields: [
+    {name: 'service.state', type: 'string', equals: 'expected-fixture-state'},
+    {name: 'service.pending', type: 'number', equals: 0},
+    {name: 'service.ready', type: 'boolean', equals: false},
+    {name: 'service.error', type: 'null', equals: null}
+  ]}];
+  const matching = {payload: {service: {state: 'expected-fixture-state', pending: 0, ready: false, error: null}}};
+  const different = {payload: {service: {state: 'different-fixture-state', pending: 0, ready: false, error: null}}};
+  const passed = await execute(t, matching, matching, checks);
+  assert.equal(passed.state, 'VERIFIED');
+  assert.equal(passed.result.observation.status, 'PASSED');
+
+  const failed = await execute(t, different, different, checks);
+  assert.equal(failed.state, 'VERIFIED');
+  assert.equal(failed.result.observation.status, 'FAILED');
+  assert.deepEqual(failed.result.observation.report.observations[0].issues, [
+    {rule: 'FIELD_VALUE_MISMATCH', field: 'service.state'}
+  ]);
+  assert.doesNotMatch(JSON.stringify(failed.result.observation), /(?:expected|different)-fixture-state/);
+  assert.equal((await execute(t, matching, different, checks)).state, 'BLOCKED');
+});
+
+test('pins scalar expectations to the definition and rejects invalid equality operands', () => {
+  const options = {...scope, openFixture: () => {}, openReviewer: () => {}, checkCapacity: () => true};
+  const register = (type, equals) => createHttpContractProfile({...options, checks: [
+    {...contracts[0], fields: [{name: 'ready', type, equals}]}
+  ]});
+  assert.notEqual(register('boolean', true).definitionSha256, register('boolean', false).definitionSha256);
+  for (const [type, equals] of [
+    ['boolean', 'true'], ['number', Infinity], ['string', 'x'.repeat(1025)],
+    ['object', {}], ['array', []], ['null', undefined]
+  ]) assert.throws(() => register(type, equals), /Invalid registered JSON field equality/);
+});
+
+test('the requirement coordinator consumes only independently reviewed HTTP results', async t => {
+  const {profileId, environmentId, revisionSha256} = scope;
+  let ready = true;
+  let reviewerReady = true;
+  const profile = createHttpContractProfile({...scope,
+    checks: [{...contracts[0], fields: [{name: 'ready', type: 'boolean', equals: true}]}],
+    openFixture: () => listen(t, {ready}),
+    openReviewer: () => listen(t, {ready: reviewerReady}),
+    checkCapacity: async () => true
+  });
+  const binding = {testId: profileId, profileId, environmentId, definitionSha256: profile.definitionSha256};
+  const plan = createTraceabilityPlan({revisionSha256,
+    requirements: [{id: 'service-health', title: 'Service reports ready'}],
+    tests: [{...binding, id: profileId, requirementIds: ['service-health']}]
+  });
+  const directory = await mkdtemp(join(tmpdir(), 'testlab-contract-trace-'));
+  const journal = new DurableExecution(join(directory, 'execution.sqlite'), {profiles: [profile]});
+  t.after(async () => {
+    journal.close();
+    await rm(directory, {recursive: true, force: true});
+  });
+  const coordinate = () => coordinateJournalTests({plan, journal, bindings: [binding],
+    checkCapacity: async () => true,
+    verifyObservation: (observation, test, revision) =>
+      profile.verify(observation, {profileId, runId: observation.runId, revisionSha256: revision,
+        definitionSha256: test.definitionSha256})
+  });
+  assert.equal((await coordinate()).coverage.requirements[0].status, 'PASSED');
+  ready = reviewerReady = false;
+  assert.equal((await coordinate()).coverage.requirements[0].status, 'FAILED');
+  reviewerReady = true;
+  const disputed = await coordinate();
+  assert.equal(disputed.coverage.requirements[0].status, 'NOT_TESTED');
+  assert.equal(disputed.status, 'INCOMPLETE');
 });
