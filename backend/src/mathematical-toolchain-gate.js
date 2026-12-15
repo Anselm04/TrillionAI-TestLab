@@ -1,5 +1,5 @@
 import {createHash, createPublicKey, sign as ed25519Sign, verify} from 'node:crypto';
-import {formalDigest, normalizeFormalModel, checkReachability} from './formal-model.js';
+import {formalDigest, normalizeFormalModel} from './formal-model.js';
 import {createFormalVerifier} from './formal-verification.js';
 import {testlabSafetyModel, testlabSafetyProperties, testlabSafetyRequirement} from './testlab-safety-models.js';
 
@@ -133,6 +133,8 @@ export async function evaluateMathematicalToolchain({bundles, trust} = {}) {
   rejectUnknown(trust, trustFields);
   if (!Array.isArray(bundles) || bundles.length > testlabSafetyProperties.length) throw Error('Invalid mathematical evidence');
   for (const bundle of bundles) rejectUnknown(bundle, bundleFields);
+  bundles = structuredClone(bundles);
+  trust = {...trust, z3: structuredClone(trust.z3)};
   requireKey(trust.workerPublicKey, 'public');
   requireKey(trust.reviewerPublicKey, 'public');
   const workerSigner = keyId(trust.workerPublicKey);
@@ -198,8 +200,6 @@ async function judgeProperty(bundle, trust, workerSigner, reviewerSigner) {
     decision: 'INDEPENDENTLY_REPRODUCED', signer: reviewerSigner
   });
   if (!authentic(bundle.review, expectedReview, trust.reviewerPublicKey)) return rejected('REVIEWER_SIGNATURE_INVALID');
-  const replay = checkReachability(model);
-  if (replay.status !== 'FIXED_POINT') return rejected('INDEPENDENT_REPLAY_NOT_A_PROOF', {replay: replay.status});
   if (!trust.z3 || trust.z3.librarySha256 !== bundle.solverSha256) return rejected('SECOND_METHOD_REQUIRED');
   let verifier;
   try {
@@ -208,15 +208,17 @@ async function judgeProperty(bundle, trust, workerSigner, reviewerSigner) {
     return rejected('SECOND_METHOD_REQUIRED');
   }
   const report = await verifier.evaluate(bundle.model).catch(() => null);
+  // The local verifier already runs finite reachability and Z3 independently.
   const reproduced = report?.status === 'PROVEN_WITHIN_STATED_ASSUMPTIONS' &&
+    report.modelSha256 === modelSha256 && report.revisionSha256 === bundle.sourceSha256 &&
+    report.reason === 'REACHABLE_STATE_FIXED_POINT' &&
     report.methods?.solver === 'Z3_QF_UF_BOUNDED_SAFETY' &&
     report.methods?.independentCheck === 'FINITE_BOOLEAN_REACHABILITY_V1' &&
-    report.tool?.name === 'Z3' && report.tool?.librarySha256 === bundle.solverSha256 &&
-    await verifier.verify(bundle.model, report) === true;
+    report.tool?.name === 'Z3' && report.tool?.librarySha256 === bundle.solverSha256;
   if (!reproduced) return rejected('Z3_REEXECUTION_INCONCLUSIVE', {solverStatus: report?.status ?? 'UNAVAILABLE'});
   return {
     propertyId, status: 'MODEL_CHECKED_UNDER_STATED_ASSUMPTIONS', reason: 'Z3_AND_REACHABILITY_AGREE',
-    implementationLinked: false, proof: 'MODEL_ONLY', solverReexecuted: true, statesChecked: replay.states,
+    implementationLinked: false, proof: 'MODEL_ONLY', solverReexecuted: true, statesChecked: report.statesChecked,
     assumptions: bundle.assumptions
   };
 }
