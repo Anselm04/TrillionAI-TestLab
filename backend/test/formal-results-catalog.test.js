@@ -7,6 +7,7 @@ import {test} from 'node:test';
 import {createFormalEvidenceReviewer, createFormalEvidenceWorker} from '../src/formal-evidence.js';
 import {formalDigest, normalizeFormalModel} from '../src/formal-model.js';
 import {openFormalResultsCatalog} from '../src/formal-results-catalog.js';
+import {assessWholeSystemFormalEvidence} from '../src/whole-system-assurance.js';
 
 const model = {
   version: 1, id: 'approved-workflow', revisionSha256: 'a'.repeat(64), requirements: ['FV-REQ-01'],
@@ -52,15 +53,56 @@ test('formal result access verifies both signatures and enforces tenant and proj
     assert.equal(permitted.status, 'BOUNDED_VERIFICATION_PASSED');
     assert.equal(permitted.review, 'INDEPENDENTLY_REPRODUCED');
     assert.deepEqual(permitted.requirementIds, ['FV-REQ-01']);
+    assert.equal(permitted.evidenceSha256, formalDigest(definitive));
+    permitted.requirementIds.push('unregistered-property');
+    const traceInput = evidenceSha256 => ({
+      catalogSemanticAnalysis: 'NOT_IMPLEMENTED',
+      components: [{
+        id: 'worker', language: 'javascript', semanticAnalysis: 'NOT_IMPLEMENTED',
+        proof: 'NOT_A_PROOF', wholeSystem: 'NOT_ASSURED', runStatus: 'NOT_EXECUTED',
+        revisionSha256: model.revisionSha256, evidenceSha256, formalRunId: scope.runId
+      }],
+      propertyManifest: {
+        revisionSha256: model.revisionSha256,
+        properties: ['FV-REQ-01', 'unregistered-property'].map(id => ({id, componentIds: ['worker'], assumptions: []}))
+      }
+    });
+    const assess = (principal, digest = permitted.evidenceSha256) =>
+      assessWholeSystemFormalEvidence(traceInput(digest), {catalog, principal});
+    let reads = 0;
+    const traced = await assessWholeSystemFormalEvidence(traceInput(permitted.evidenceSha256), {
+      principal: user,
+      catalog: {get(...args) { reads++; return catalog.get(...args); }}
+    });
+    assert.equal(reads, 1);
+    assert.equal(traced.wholeSystem, 'NOT_ASSURED');
+    assert.equal(traced.executed, false);
+    assert.equal(traced.propertyTrace.independentVerification, 'FORMAL_CATALOG_CHECKED');
+    const [verified, unregistered] = traced.propertyTrace.properties.map(p => p.components[0]);
+    assert.equal(verified.status, 'MODEL_EVIDENCE_REVIEWED');
+    assert.equal(verified.modelSha256, report.modelSha256);
+    assert.equal(verified.formalStatus, 'BOUNDED_VERIFICATION_PASSED');
+    assert.equal(unregistered.status, 'FORMAL_BINDING_MISMATCH');
+    const wrongDigest = await assess(user, 'f'.repeat(64));
+    assert.equal(wrongDigest.propertyTrace.properties[0].components[0].status, 'FORMAL_BINDING_MISMATCH');
+    const changed = traceInput(permitted.evidenceSha256);
+    changed.propertyManifest.revisionSha256 = changed.components[0].revisionSha256 = 'f'.repeat(64);
+    const stale = await assessWholeSystemFormalEvidence(changed, {catalog, principal: user});
+    assert.equal(stale.propertyTrace.properties[0].components[0].status, 'FORMAL_BINDING_MISMATCH');
+    const wrongTenant = await assess({...user, tenantId: 'tenant-b'});
+    assert.equal(wrongTenant.propertyTrace.properties[0].components[0].status, 'FORMAL_RESULT_UNAVAILABLE');
     assert.equal(await catalog.get({...user, tenantId: 'tenant-b'}, scope.runId), null);
     assert.equal(await catalog.get({...user, projects: []}, scope.runId), null);
     await assert.rejects(catalog.get({...user, permissions: []}, scope.runId), /ACCESS_DENIED/);
     const unconfirmed = await reviewers[1].review({model, scope, observation});
     await writeFile(file, JSON.stringify(unconfirmed));
     assert.equal((await catalog.get(user, scope.runId)).status, 'INCONCLUSIVE');
+    assert.equal((await assess(user, formalDigest(unconfirmed))).propertyTrace.properties[0].components[0].status,
+      'FORMAL_INCONCLUSIVE');
     definitive.observation.report.status = 'PROVEN_WITHIN_STATED_ASSUMPTIONS';
     await writeFile(file, JSON.stringify(definitive));
     await assert.rejects(catalog.get(user, scope.runId), /FORMAL_EVIDENCE_UNAVAILABLE/);
+    assert.equal((await assess(user)).propertyTrace.properties[0].components[0].status, 'FORMAL_RESULT_UNAVAILABLE');
   } finally {
     for (const reviewer of reviewers) reviewer.close();
     worker.close();

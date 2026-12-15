@@ -1,5 +1,14 @@
 # Engineering execution checkpoint
 
+## Continued source engineering
+
+- Baseline `b072afa9be2497a7258e7b66e9c67b62d6ec0c8e` passed [main CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49511284987) and [main VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49511284878).
+- [PR #280](https://github.com/Anselm04/TrillionAI-TestLab/pull/280) merged at `4d6b7750e176f49a86b5885ad5c71b544455eda4` after [CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49514913859) and [VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49514913828) passed. It adds cycle-bound requirements resume and removes the independent qualification dependency from source freeze while preserving release safeguards.
+- [PR #281](https://github.com/Anselm04/TrillionAI-TestLab/pull/281) merged at `e59a2156f39b291c8156dbd8fc36fadb4d4995e8` after [CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49515261872) and [VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49515261797) passed. It checks order and multiplicity in read-only synthetic event projections.
+- [PR #282](https://github.com/Anselm04/TrillionAI-TestLab/pull/282) merged at `6e0269b42786b2e1ef86f84259b3bf2a46178aa9` after [CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49515716799) and [VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49515716638) passed. It connects the finite model to real SQLite transitions and checks both negative controls with Z3.
+- [PR #283](https://github.com/Anselm04/TrillionAI-TestLab/pull/283) shares the submitted TypeScript resolver and fixes false per-file verdicts under diagnostic truncation. All 77 focused TypeScript tests passed on Node 22.24.0. GitHub and merge evidence are linked from the PR.
+- Generation 1.0 remains open. The original adapter and orchestration inventory, broader language support, further implementation-linked verification and whole-system composition still require source work. Independent qualification and production validation have separate status.
+
 ## 2026-12-15 resume checkpoint
 
 - Baseline main `7fb5fddb4a55db0badc86e9bb552db5c50c9a596` passed [push CI 49268178194](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49268178194).

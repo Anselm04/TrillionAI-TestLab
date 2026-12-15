@@ -1,6 +1,6 @@
 import {AccessError, requirePermission} from './api-access.js';
 import {inspectFormalEvidence} from './formal-evidence.js';
-import {normalizeFormalModel} from './formal-model.js';
+import {formalDigest, normalizeFormalModel} from './formal-model.js';
 import {readProtectedConfig, requireProtectedDatabase} from './protected-config.js';
 import {loadServiceKey} from './service-keys.js';
 
@@ -47,7 +47,8 @@ export async function openFormalResultsCatalog({path, workspaceRoot} = {}) {
         const {report, review, status} = evidence;
         return {
           schemaVersion: 1, runId, modelId: record.registered.id, revisionSha256: record.registered.revisionSha256,
-          requirementIds: record.registered.requirements,
+          modelSha256: report.modelSha256, evidenceSha256: formalDigest(bundle),
+          requirementIds: [...record.registered.requirements],
           bound: {transitions: record.registered.steps, booleanVariables: record.registered.variables.length},
           review, status, assumptions: report.assumptions, tool: report.tool,
           ...(status === 'DISPROVEN_WITH_COUNTEREXAMPLE' ? {counterexample: report.counterexample} : {})
