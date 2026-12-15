@@ -167,11 +167,14 @@ export function createHttpContractProfile({
     async execute(context, signal) {
       if (!bound(context)) throw Error('Unregistered HTTP contract');
       const report = await collect(context, signal, openFixture);
-      return {...context, status: status(report), report, evidenceId: hash({runId: context.runId, report})};
+      return {...context, testId: profileId, environmentId, status: status(report), report,
+        evidenceId: hash({runId: context.runId, report})};
     },
     async verify(observation, context, signal) {
       try {
         if (!bound(context) || !bound(observation) || observation.runId !== context.runId ||
+            ((Object.hasOwn(observation, 'testId') || Object.hasOwn(observation, 'environmentId')) &&
+              (observation.testId !== profileId || observation.environmentId !== environmentId)) ||
             observation.report?.environmentId !== environmentId || observation.report.fixtureSha256 !== fixtureSha256 ||
             observation.evidenceId !== hash({runId: context.runId, report: observation.report}) ||
             observation.status !== status(observation.report)) return false;
