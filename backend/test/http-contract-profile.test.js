@@ -16,7 +16,8 @@ const contracts = [
   {id: 'redirect', route: '/legacy', status: 302, fields: []}
 ];
 
-async function listen(t, {ready = true, longBody = false, wrongRevision = false, payload} = {}) {
+async function listen(t, {ready = true, longBody = false, wrongRevision = false, payload,
+  authorize, bearerFor} = {}) {
   let followed = false;
   const server = createServer((request, response) => {
     if (request.url === '/legacy') {
@@ -24,6 +25,11 @@ async function listen(t, {ready = true, longBody = false, wrongRevision = false,
       return;
     }
     if (request.url === '/must-not-follow') followed = true;
+    const access = authorize?.(request.headers.authorization);
+    if (access && access !== 200) {
+      response.writeHead(access).end();
+      return;
+    }
     const body = longBody ? 'x'.repeat(65537) : JSON.stringify(payload ?? {ready, token: 'fixture-only-value'});
     response.writeHead(200, {'content-type': 'application/json'}).end(body);
   });
@@ -37,7 +43,7 @@ async function listen(t, {ready = true, longBody = false, wrongRevision = false,
     assert.equal(followed, false);
   });
   return {...scope, revisionSha256: wrongRevision ? 'c'.repeat(64) : scope.revisionSha256,
-    origin: 'http://127.0.0.1:' + server.address().port, close};
+    origin: 'http://127.0.0.1:' + server.address().port, close, bearerFor};
 }
 
 async function execute(t, collection, review = collection, checks = contracts) {
@@ -194,4 +200,33 @@ test('the requirement coordinator consumes only independently reviewed HTTP resu
   const disputed = await coordinate();
   assert.equal(disputed.coverage.requirements[0].status, 'NOT_TESTED');
   assert.equal(disputed.status, 'INCOMPLETE');
+});
+
+test('registered access cases use fixture-local credentials and distinguish 401, 403 and 200', async t => {
+  const checks = [
+    {id: 'anonymous', route: '/private', status: 401, fields: []},
+    {id: 'forbidden', route: '/private', status: 403, fields: [], credentialId: 'limited'},
+    {id: 'permitted', route: '/private', status: 200, fields: contracts[0].fields, credentialId: 'reader'}
+  ];
+  const fixture = (prefix, acceptLimited = false) => ({
+    bearerFor: scope => prefix + '-' + scope,
+    authorize: authorization => {
+      if (authorization === `Bearer ${prefix}-reader`) return 200;
+      if (authorization === `Bearer ${prefix}-limited`) return acceptLimited ? 200 : 403;
+      return 401;
+    }
+  });
+  const result = await execute(t, fixture('collector-bearer'), fixture('review-bearer'), checks);
+  assert.equal(result.state, 'VERIFIED');
+  assert.equal(result.result.observation.status, 'PASSED');
+  assert.deepEqual(result.result.observation.report.observations.map(item => item.status), [401, 403, 200]);
+  assert.doesNotMatch(JSON.stringify(result.result.observation), /(?:collector|review)-bearer/);
+
+  const wrongAccess = await execute(t, fixture('collector-bearer', true), fixture('review-bearer', true), checks);
+  assert.equal(wrongAccess.state, 'VERIFIED');
+  assert.equal(wrongAccess.result.observation.status, 'FAILED');
+  assert.deepEqual(wrongAccess.result.observation.report.observations[1].issues, [
+    {rule: 'STATUS_MISMATCH', expected: 403, observed: 200}
+  ]);
+  assert.equal((await execute(t, fixture('collector-bearer'), {}, checks)).state, 'BLOCKED');
 });
