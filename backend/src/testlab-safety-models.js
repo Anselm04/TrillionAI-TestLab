@@ -71,9 +71,11 @@ export function testlabSafetyRequirement(propertyId) {
 }
 
 export function testlabSafetyModel(propertyId, {revisionSha256, faulty = false} = {}) {
+  if (!Object.hasOwn(specifications, propertyId) || typeof revisionSha256 !== 'string') {
+    throw Error('Unknown TestLab safety property');
+  }
   const specification = specifications[propertyId];
-  if (!specification || typeof revisionSha256 !== 'string') throw Error('Unknown TestLab safety property');
-  return {
+  return structuredClone({
     version: 1,
     id: 'testlab-' + propertyId,
     revisionSha256,
@@ -87,5 +89,5 @@ export function testlabSafetyModel(propertyId, {revisionSha256, faulty = false} 
       when: faulty && Object.hasOwn(action, 'faultyWhen') ? action.faultyWhen : action.when,
       set: action.set
     }))
-  };
+  });
 }

@@ -53,6 +53,18 @@ function trust(keys, changes = {}) {
   return {currentSourceSha256: sourceSha256, workerPublicKey: keys.workerPublicKey, reviewerPublicKey: keys.reviewerPublicKey, ...changes};
 }
 
+test('caller-owned model copies leave the canonical safety specification stable', () => {
+  const options = {revisionSha256: sourceSha256};
+  const expected = formalDigest(normalizeFormalModel(testlabSafetyModel('authorization', options)));
+  const copy = testlabSafetyModel('authorization', options);
+  copy.variables.reverse();
+  copy.initial[1] = true;
+  copy.invariant[1] = true;
+  copy.actions[0].set.granted = false;
+  const fresh = testlabSafetyModel('authorization', options);
+  assert.equal(formalDigest(normalizeFormalModel(fresh)), expected);
+});
+
 test('the mathematical toolchain description qualifies nothing', () => {
   const tools = describeMathematicalToolchain();
   assert.deepEqual(tools.map(tool => tool.id), [
@@ -134,16 +146,19 @@ test('pinned Z3 re-execution can model-check TestLab properties and still fails 
   const keys = pair();
   const solverSha256 = process.env.TESTLAB_Z3_SHA256;
   const bundles = testlabSafetyProperties.map(property => bundle(keys, property, {solverSha256}));
-  const report = await evaluateMathematicalToolchain({
-    bundles, trust: trust(keys, {z3: {
-      library: z3Library, librarySha256: solverSha256, version: process.env.TESTLAB_Z3_VERSION
-    }})
-  });
+  const context = trust(keys, {z3: {
+    library: z3Library, librarySha256: solverSha256, version: process.env.TESTLAB_Z3_VERSION
+  }});
+  const evaluation = evaluateMathematicalToolchain({bundles, trust: context});
+  context.currentSourceSha256 = 'f'.repeat(64);
+  bundles[1].assumptions.push('Changed after initial submission.');
+  const report = await evaluation;
   assert.equal(report.status, 'FAIL_CLOSED');
   assert.equal(report.reason, 'TOOLCHAIN_INCOMPLETE');
   assert.equal(report.releaseAuthorized, false);
   assert.equal(report.implementationLinked, false);
   assert.equal(report.solverBinaryExecutedByGate, true);
+  assert.equal(report.sourceSha256, sourceSha256);
   for (const property of report.properties) {
     assert.equal(property.status, 'MODEL_CHECKED_UNDER_STATED_ASSUMPTIONS', property.propertyId);
     assert.equal(property.implementationLinked, false);
