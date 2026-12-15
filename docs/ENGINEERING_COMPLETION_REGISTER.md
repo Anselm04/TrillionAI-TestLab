@@ -232,6 +232,8 @@ The formal evidence path uses the protected result catalog to check enrolled wor
 
 ## Go submitted-set type checking
 
+The native worker now reports up to 20 type-error locations as indices into the sorted source digest inventory, with physical line, byte column and byte offset. It counts omitted diagnostics separately from the package verdict and keeps diagnostic text and submitted literals out of the report. Fixtures verify a cross-package call, a misleading Go line directive, and the diagnostic display limit.
+
 The Go 1.27.5 syntax binary exposes a separate `--submitted-types` mode for an explicitly supplied, digest-bound file set. The native type checker reports per-package status, follows only submitted packages, refuses missing packages and import cycles, and uses the fixed gc/amd64 size model. Build selection and runtime execution remain outside this mode. The pinned worker fixture compares a valid cross-package signature with a rejected call. General Go build and module resolution and independent qualification remain open.
 
 
