@@ -24,6 +24,10 @@ function register(checks) {
         (check.fields.length > 0 && [204, 205, 304].includes(check.status))) {
       throw Error('Invalid registered HTTP contract');
     }
+    const {credentialId} = check;
+    if (credentialId !== undefined && !valid(credentialId, id)) {
+      throw Error('Invalid HTTP fixture credential identity');
+    }
     unique.add(check.id);
     const names = new Set();
     const fields = [...check.fields].map(expected => {
@@ -39,7 +43,8 @@ function register(checks) {
       }
       return {name, type, equals};
     });
-    return {id: check.id, route: check.route, status: check.status, fields};
+    return {id: check.id, route: check.route, status: check.status, fields,
+      ...(credentialId === undefined ? {} : {credentialId})};
   });
 }
 
@@ -63,9 +68,18 @@ function fieldValue(document, name) {
   return value;
 }
 
-async function inspect(origin, check, signal) {
+async function inspect(origin, check, signal, fixture) {
+  const headers = {accept: 'application/json'};
+  if (check.credentialId !== undefined) {
+    const bearer = await fixture.bearerFor?.(check.credentialId, signal);
+    if (typeof bearer !== 'string' || bearer.length > 4096 || !/^[A-Za-z0-9._~+/-]+=*$/.test(bearer)) {
+      throw Error('Registered HTTP fixture credential unavailable');
+    }
+    headers.authorization = `Bearer ${bearer}`;
+  }
+  signal.throwIfAborted();
   const response = await fetch(new URL(check.route, origin), {
-    method: 'GET', redirect: 'manual', signal, headers: {accept: 'application/json'}
+    method: 'GET', redirect: 'manual', signal, headers
   });
   const digest = createHash('sha256');
   const chunks = [];
@@ -154,7 +168,7 @@ export function createHttpContractProfile({
       }
       const origin = localOrigin(fixture.origin);
       const observations = [];
-      for (const check of config) observations.push(await inspect(origin, check, signal));
+      for (const check of config) observations.push(await inspect(origin, check, signal, fixture));
       signal.throwIfAborted();
       return {environmentId, fixtureSha256, observations};
     } finally {
