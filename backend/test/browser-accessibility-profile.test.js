@@ -41,10 +41,10 @@ async function browser(html,signal) {
    pending.get(message.id)?.(message.error?Error(message.error.message):null,message.result);
   }
  });
- function send(method,params={},stop=signal,sessionId){
+ function send(method,params={},stop=signal,sessionId,timeout=6000){
   return new Promise((resolve,reject)=>{
    const id=++counter;
-   const time=AbortSignal.timeout(6000);
+   const time=AbortSignal.timeout(timeout);
    const active=stop?AbortSignal.any([stop,time]):time;
    if(active.aborted){reject(active.reason);return;}
    const cancel=()=>reply(active.reason);
@@ -67,7 +67,8 @@ async function browser(html,signal) {
   await rm(directory,{recursive:true,force:true});
  }
  try{
-  const {targetId}=await send('Target.createTarget',{url:'about:blank'});
+  // The first CDP reply also waits for a fresh sandboxed browser to start.
+  const {targetId}=await send('Target.createTarget',{url:'about:blank'},signal,undefined,15000);
   const {sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});
   const bound=(method,params,stop)=>send(method,params,stop,sessionId);
   await bound('Page.bringToFront');
