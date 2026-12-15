@@ -68,6 +68,8 @@ Registered read-only routes can also name a `credentialId`. The collector and re
 
 Exact HTTP equality also covers ordered arrays of up to 256 scalar values. The fixture uses a read-only projection to check event order and multiplicity. Missing, reordered and repeated events fail the contract when independently reproduced. Reports contain the field and rule without event values. This covers the observed projection. Live event brokers and state-changing workflows remain open.
 
+For a corrected revision supplied by the builder, the HTTP comparator checks the same registered contract and environment across two distinct revisions. It independently rechecks both journal records and reports cleared failures, new failures and failures observed on both revisions. The evidence identifies each run and contract while keeping the submitted source read-only.
+
 ## Interrupted execution reconciliation order
 
 The execution coordinator rotates through held jobs so a missing or unverified receipt cannot starve subsequent recovery. The SQLite regression verifies that another tenant's reviewed charge can settle while the unresolved hold and global admission pause persist. This advances TL-VM-CREDITS; provider settlement and physical recovery acceptance remain open.
