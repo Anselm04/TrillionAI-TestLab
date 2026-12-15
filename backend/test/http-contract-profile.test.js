@@ -162,8 +162,34 @@ test('pins scalar expectations to the definition and rejects invalid equality op
   assert.notEqual(register('boolean', true).definitionSha256, register('boolean', false).definitionSha256);
   for (const [type, equals] of [
     ['boolean', 'true'], ['number', Infinity], ['string', 'x'.repeat(1025)],
-    ['object', {}], ['array', []], ['null', undefined]
+    ['object', {}], ['array', [{}]], ['array', Array(2)], ['array', Array(257).fill(0)], ['null', undefined]
   ]) assert.throws(() => register(type, equals), /Invalid registered JSON field equality/);
+});
+
+test('replays ordered event projections and rejects omitted, reordered and duplicate events', async t => {
+  const events = ['fixture-created', 'fixture-confirmed', 'fixture-delivered'];
+  const fixture = types => ({payload: {events: {types}}});
+  const passing = fixture(events);
+  const expected = [...events];
+  const checks = [{...contracts[0], fields: [{name: 'events.types', type: 'array', equals: expected}]}];
+  const started = execute(t, passing, passing, checks);
+  expected.reverse();
+  assert.equal((await started).result.observation.status, 'PASSED');
+  expected.reverse();
+  const accepted = await execute(t, passing, passing, checks);
+  assert.equal(accepted.state, 'VERIFIED');
+  assert.equal(accepted.result.observation.status, 'PASSED');
+
+  for (const bad of [events.slice(1), [...events].reverse(), [...events, events[2]]]) {
+    const broken = fixture(bad);
+    const failed = await execute(t, broken, broken, checks);
+    assert.equal(failed.state, 'VERIFIED');
+    assert.equal(failed.result.observation.status, 'FAILED');
+    assert.deepEqual(failed.result.observation.report.observations[0].issues,
+      [{rule: 'FIELD_VALUE_MISMATCH', field: 'events.types'}]);
+    assert.doesNotMatch(JSON.stringify(failed.result.observation), /fixture-created|fixture-confirmed|fixture-delivered/);
+    assert.equal((await execute(t, passing, broken, checks)).state, 'BLOCKED');
+  }
 });
 
 test('the requirement coordinator consumes only independently reviewed HTTP results', async t => {

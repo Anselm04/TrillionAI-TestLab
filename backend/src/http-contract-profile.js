@@ -37,11 +37,7 @@ function register(checks) {
       names.add(expected.name);
       const {name, type} = expected;
       if (!Object.hasOwn(expected, 'equals')) return {name, type};
-      const {equals} = expected;
-      if (typeOf(equals) !== type || !validScalar(equals)) {
-        throw Error('Invalid registered JSON field equality');
-      }
-      return {name, type, equals};
+      return {name, type, equals: registerEquality(type, expected.equals)};
     });
     return {id: check.id, route: check.route, status: check.status, fields,
       ...(credentialId === undefined ? {} : {credentialId})};
@@ -57,6 +53,22 @@ function typeOf(value) {
 function validScalar(value) {
   return value === null || typeof value === 'boolean' || Number.isFinite(value) ||
     (typeof value === 'string' && Buffer.byteLength(value, 'utf8') <= 1024);
+}
+
+function registerEquality(type, value) {
+  if (typeOf(value) === type) {
+    if (validScalar(value)) return value;
+    if (Array.isArray(value) && value.length <= 256) {
+      const elements = Array.from({length: value.length}, (_, index) => value[index]);
+      if (elements.every(validScalar)) return elements;
+    }
+  }
+  throw Error('Invalid registered JSON field equality');
+}
+
+function matchesValue(value, expected) {
+  if (!Array.isArray(expected)) return value === expected;
+  return value.length === expected.length && expected.every((entry, index) => entry === value[index]);
 }
 
 function fieldValue(document, name) {
@@ -118,7 +130,7 @@ async function inspect(origin, check, signal, fixture) {
         const observed = value === undefined ? 'missing' : typeOf(value);
         if (observed !== expected.type) {
           issues.push({rule: 'FIELD_TYPE_MISMATCH', field: expected.name, expected: expected.type, observed});
-        } else if (Object.hasOwn(expected, 'equals') && value !== expected.equals) {
+        } else if (Object.hasOwn(expected, 'equals') && !matchesValue(value, expected.equals)) {
           issues.push({rule: 'FIELD_VALUE_MISMATCH', field: expected.name});
         }
       }
