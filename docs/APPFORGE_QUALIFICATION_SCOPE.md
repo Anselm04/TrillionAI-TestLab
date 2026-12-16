@@ -39,7 +39,11 @@ disposable PostgreSQL, simulated Stripe persistence and isolated Docker flow.
 Its security workflow ran the changed-history secret scan, dependency audit
 and JavaScript/TypeScript CodeQL. The full-history scan was skipped. The
 source inspection executed no AppForge build or test through TestLab. All
-template requirements remain `NOT_EXECUTED`.
+template requirements remain `NOT_EXECUTED` until an admitted AppForge
+revision is mapped to reviewed evidence. A separate commercial sandbox
+journey can exercise those steps on an operator loopback fixture and project
+passed or failed results onto AF-001–AF-006 and AF-018. That projection is
+not an AppForge product run and does not execute AF-007–AF-017 or AF-019.
 [AppForge CI](https://github.com/Anselm04/AppForge./actions/runs/48503353379)
 · [AppForge security CI](https://github.com/Anselm04/AppForge./actions/runs/48503353268)
 

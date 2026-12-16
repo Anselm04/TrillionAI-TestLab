@@ -1,5 +1,14 @@
 # Engineering execution checkpoint
 
+## 2026-12-16 resume — reviewed corrections and sandbox commerce
+
+- Authoritative main before this batch: `59db20bebd6fb872c3dd363b08b39aee6ab69853` (owner in-house release assurance policy only).
+- Open pull requests [#270](https://github.com/Anselm04/TrillionAI-TestLab/pull/270), [#271](https://github.com/Anselm04/TrillionAI-TestLab/pull/271), [#272](https://github.com/Anselm04/TrillionAI-TestLab/pull/272) and [#273](https://github.com/Anselm04/TrillionAI-TestLab/pull/273) are superseded on that main. Provider credit comparison, one evidence snapshot, strict lifecycle timestamps and tenant-bound admission are already in source. Do not merge those branches.
+- [#286](https://github.com/Anselm04/TrillionAI-TestLab/pull/286) and [#287](https://github.com/Anselm04/TrillionAI-TestLab/pull/287) were still open and not on main. Their unique commits are rebased here: cross-revision HTTP retest, formal-checklist wording, and physical Go type-diagnostic locations. Close those pulls after this branch merges. Do not merge them independently; both were behind main.
+- Local Node 22.24.0 passed `backend/test/http-contract-profile.test.js` (11) and `backend/test/commercial-sandbox-journey.test.js` (3). Go 1.27.5 `go test` in `backend/tools/go-syntax` passed, and `node backend/test/go-parser-imports-e2e.mjs` passed against that built worker. The official Go tarball SHA-256 used locally was `174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91`.
+- The new commercial profile is a loopback sandbox journey only. It does not qualify AppForge, live payments, or production.
+- Generation 1.0 remains open. Continue with submitted-product adapters for the still-unmapped AF-007–AF-017 and AF-019 behaviors, broader language semantics, and implementation-linked whole-system composition. Keep independent qualification and live-host acceptance in the deferred register. The security repository name is TrillionOS-Security.
+
 ## Continued source engineering
 
 - Baseline `b072afa9be2497a7258e7b66e9c67b62d6ec0c8e` passed [main CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49511284987) and [main VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/49511284878).

@@ -70,6 +70,10 @@ Exact HTTP equality also covers ordered arrays of up to 256 scalar values. The f
 
 For a corrected revision supplied by the builder, the HTTP comparator checks the same registered contract and environment across two distinct revisions. It independently rechecks both journal records and reports cleared failures, new failures and failures observed on both revisions. The evidence identifies each run and contract while keeping the submitted source read-only.
 
+## Commercial sandbox customer journey
+
+`backend/src/commercial-sandbox-journey.js` walks a registered loopback fixture through account registration, sandbox verification, sign-in, plan listing, sandbox subscription, invoice, product delivery, refund and cancellation. The durable journal requires a separate fixture to reproduce the step findings. Evidence records states, minor-unit amounts and entitlement outcomes. It refuses redirects, card numbers and any payment instrument other than `SANDBOX`. A failed step is not followed, and later steps stay unexecuted rather than being reported as reviewed failures. The journey can be projected onto AF-001, AF-002, AF-003, AF-004, AF-005, AF-006 and AF-018 only for steps that actually ran. The AppForge template itself stays `NOT_EXECUTED` until a submitted product revision is admitted. Invoice and refund results stay on the journey. They do not invent extra AF identifiers. This is not live payment, provider billing, or production qualification.
+
 ## Interrupted execution reconciliation order
 
 The execution coordinator rotates through held jobs so a missing or unverified receipt cannot starve subsequent recovery. The SQLite regression verifies that another tenant's reviewed charge can settle while the unresolved hold and global admission pause persist. This advances TL-VM-CREDITS; provider settlement and physical recovery acceptance remain open.
