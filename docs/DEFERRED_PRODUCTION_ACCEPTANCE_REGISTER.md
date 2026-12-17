@@ -121,3 +121,40 @@ Each entry remains pending until it is executed and recorded on the approved fin
 | Reproducible acceptance procedure | Run the operator CLI on known safe and faulty models from a single immutable revision. Restart each worker and replay an exact completed request. Repeat with a changed solver pin, mismatched scope and an interrupted solver. Retain both signed journals and reproduce the valid bundles with the offline verifier. |
 | Expected results | Definitive outcomes are independently signed and retain their original proof or bound. Incomplete checking cannot yield a verified verdict. Changed or interrupted requests fail closed. Recovery preserves the signed evidence and counters. |
 | Failure and remediation | Suspend verification admission, preserve the model, solver digest, signed journal and independent logs. Correct isolation, policy, key binding or evidence retention, then repeat the acceptance cases. |
+
+
+## TL-AF-HOST — AppForge production customer host
+
+| Field | Record |
+|---|---|
+| Completed engineering | AppForge source customer routes and the scheduled smoke in `.github/workflows/production-customer-flow-smoke.yml` fail closed when the production host does not answer. Passwordless registration source is merged and is not this check. |
+| Existing evidence | GitHub Actions run `49922814605` on AppForge main `5bd6a6ec48cc8ee9591ea47313300eb1d145bd81` failed in `Verify live customer entry flow`. The command was `curl` to `https://appforge-unfurling-moon-9058.fly.dev/api/health/live`. The error was `curl: (6) Could not resolve host`, exit 1. An independent resolver check on 17 December 2026 reproduced the same DNS failure. Earlier runs `49825424578`, `49712369516` and `49492869559` failed the same way on `90267ce057b7b817e354455df9b3586592c3495b`. |
+| Outstanding physical verification | The named production host must resolve and serve the customer routes and anonymous auth boundaries in that workflow. This is not qualified. |
+| Required infrastructure | The existing Fly application `appforge-unfurling-moon-9058`, or an owner-approved replacement host, with DNS. Not created here. No production deployment was performed. |
+| Reproducible procedure | Resolve `appforge-unfurling-moon-9058.fly.dev`. Then run the customer-flow smoke against that exact origin, including `/api/health/live`, `/api/health/ready`, `/`, `/signup`, `/login`, `/pricing`, `/redeem`, and the anonymous 401 boundaries. |
+| Expected results | DNS resolves. Health and customer pages return below 400 with `id="root"` on pages. Anonymous private APIs return 401. |
+| Failure and remediation | Keep the smoke red. Do not point it at a different host and do not treat a skipped run as a pass. Restore DNS only under a separate production authorization, then rerun the same workflow on the deployed revision. |
+
+## TL-AF-BACKUP — AppForge production database recovery secrets
+
+| Field | Record |
+|---|---|
+| Completed engineering | The recovery workflow refuses to run unless `DATABASE_URL` and `OFFSITE_BACKUP_PASSPHRASE` are set. |
+| Existing evidence | Run `49817119672` on AppForge `90267ce057b7b817e354455df9b3586592c3495b` exited 1 at those secret checks. |
+| Outstanding physical verification | A recoverable production backup has not been executed. |
+| Required infrastructure | Owner-held production database URL and an offsite passphrase in the repository secret store. Not created here. |
+| Reproducible procedure | Set both secrets, rerun Production Database Recovery, and confirm a restore verification against a disposable copy. |
+| Expected results | The job passes only after a real backup and restore check. A missing secret remains a failure. |
+| Failure and remediation | Leave the job failing closed. Do not commit the secrets. Repeat only after the owner supplies them. |
+
+## TL-AUTH-MAIL — passwordless email delivery qualification
+
+| Field | Record |
+|---|---|
+| Completed engineering | AppForge and TrillionAI Identity can request a Supabase-managed six-digit email code for registration and sign-in without a mandatory password or mobile number. Provider OTP lifecycle is used. Offline regression exists in each repository. |
+| Existing evidence | AppForge `src/__tests__/emailOtp.test.ts`, `emailOtpRegistrationHttp.test.ts` and `emailOtpVerify.test.ts`. Identity passwordless registration tests in that repository. Live send was not executed. |
+| Outstanding physical verification | Live transactional delivery, delivery latency and large-scale concurrent registration for both products. |
+| Required infrastructure | An owner-approved mailbox and the already configured Supabase SMTP path. No new mail vendor was purchased. |
+| Reproducible procedure | Against a disposable non-production project, register and sign in with a real inbox, record send-to-receipt latency, reject invalid, expired and reused codes, and run a bounded concurrent registration only after the owner authorizes the volume. |
+| Expected results | One branded numeric code arrives, one session is created, and duplicate, invalid, expired and reused codes do not create a second identity or an owner session. Latency and concurrency are reported as measured numbers or left `NOT_EXECUTED`. |
+| Failure and remediation | Do not mark these rows qualified from unit tests. Fix the product source if the code is wrong, then repeat the live procedure. Templates and SPF, DKIM and DMARC remain operator DNS, not a claimed pass. |
