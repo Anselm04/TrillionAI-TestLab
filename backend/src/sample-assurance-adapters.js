@@ -5,7 +5,7 @@ import {isAbsolute} from 'node:path';
 import {canonicalGoSample, canonicalGoSyntaxReport, goSyntaxRequest} from './go-sample-assurance.js';
 import {createPythonAstAdapter} from './python-ast-adapter.js';
 import {createPythonBoundedFlowAdapter} from './python-bounded-flow-adapter.js';
-import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, createPythonScopeVmExecutor, createPythonVmExecutor} from './vm-python-ast-runner.js';
+import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, createPythonLexicalVmExecutor, createPythonScopeVmExecutor, createPythonVmExecutor} from './vm-python-ast-runner.js';
 import {derivePythonExceptionSuccessors} from './python-exception-successors.js';
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 import {typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
@@ -984,6 +984,95 @@ export function pythonScopeSampleAdapter(options = {}) {
   };
 }
 
+const lexicalFlags = ['local', 'global', 'declaredGlobal', 'nonlocal', 'free', 'parameter', 'imported', 'assigned', 'referenced', 'namespace'];
+const lexicalReasons = {FAILED: ['INVALID_PYTHON_SCOPE_OR_SYNTAX', 'COMPILER_LIMIT_OR_ERROR'], TRUNCATED: ['SCOPE_OR_SYMBOL_BUDGET_EXCEEDED', 'OUTPUT_BUDGET_EXCEEDED']};
+
+function canonicalPythonLexical(report, bound, manifest) {
+  try {
+    const status = report?.status;
+    if (!['CLASSIFIED', 'FAILED', 'TRUNCATED'].includes(status)) return null;
+    if (report.executed !== false || report.runtimeDispatch !== 'NOT_EVALUATED' || report.scope !== 'SINGLE_FILE_LEXICAL_SYMBOLS' ||
+        report.languageVersion !== '3.12.8' || report.analyzerSha256 !== manifest.lexicalAnalyzerSha256 ||
+        report.sourceSha256 !== bound.sourceSha256 || report.revisionSha256 !== bound.revisionSha256 ||
+        report.sourcePath !== bound.path || report.sourceBytes !== bound.source.length) return null;
+    if (report.semanticAnalysis !== undefined && report.semanticAnalysis !== 'NOT_IMPLEMENTED') return null;
+    const runtime = report.runtime;
+    if (runtime?.implementation !== 'CPython' || runtime.version !== '3.12.8' || runtime.uid !== 1000 || runtime.gid !== 1000) return null;
+    if (!Array.isArray(report.scopes) || report.scopes.length > 2048) return null;
+    if (status === 'CLASSIFIED' && (report.reason !== undefined || report.scopes.length < 1)) return null;
+    if (status !== 'CLASSIFIED' && (!lexicalReasons[status].includes(report.reason) || report.scopes.length !== 0)) return null;
+    let symbols = 0;
+    const scopes = report.scopes.map((scope, index) => {
+      if (!scope || scope.id !== index || (scope.parentId !== null && (!Number.isSafeInteger(scope.parentId) || scope.parentId < 0 || scope.parentId >= index)) ||
+          typeof scope.name !== 'string' || !scope.name || scope.name.length > 512 ||
+          !['module', 'function', 'class', 'annotation', 'type'].includes(scope.kind) ||
+          !Number.isSafeInteger(scope.line) || scope.line < 0 || !Array.isArray(scope.symbols)) return null;
+      const copied = scope.symbols.map(item => {
+        if (typeof item?.name !== 'string' || !item.name || item.name.length > 512) return null;
+        const symbol = {name: item.name};
+        for (const flag of lexicalFlags) {
+          if (typeof item[flag] !== 'boolean') return null;
+          symbol[flag] = item[flag];
+        }
+        return symbol;
+      });
+      if (copied.some(item => !item)) return null;
+      symbols += copied.length;
+      if (symbols > 16384) return null;
+      return {id: index, parentId: scope.parentId, name: scope.name, kind: scope.kind, line: scope.line, symbols: copied};
+    });
+    if (scopes.some(item => !item)) return null;
+    return {
+      schemaVersion: 1, status, executed: false, runtimeDispatch: 'NOT_EVALUATED', semanticAnalysis: 'NOT_IMPLEMENTED',
+      scope: 'SINGLE_FILE_LEXICAL_SYMBOLS',
+      classification: {
+        syntaxParsing: 'NOT_A_SYNTAX_CERTIFICATE', lexicalSymbols: status, runtimeDispatch: 'NOT_EVALUATED',
+        crossFileBinding: 'NOT_PERFORMED', typeChecking: 'NOT_PERFORMED', semanticAnalysis: 'NOT_IMPLEMENTED',
+        runtimeVerification: 'NOT_PERFORMED', formalVerification: 'NOT_PERFORMED', sourceExecuted: false
+      },
+      sourcePath: bound.path, sourceSha256: bound.sourceSha256, sourceBytes: bound.source.length,
+      revisionSha256: bound.revisionSha256, languageVersion: '3.12.8', analyzerSha256: manifest.lexicalAnalyzerSha256,
+      ...(status === 'CLASSIFIED' ? {} : {reason: report.reason}),
+      ...(status === 'FAILED' && Number.isSafeInteger(report.line) && report.line > 0 ? {line: report.line} : {}),
+      scopes, runtime: {implementation: 'CPython', version: '3.12.8', uid: 1000, gid: 1000}
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function pythonLexicalSampleAdapter(options = {}) {
+  const manifest = pythonSampleToolchain(options.approvedToolchain, 'lexicalAnalyzerSha256');
+  const execute = typeof options.execute === 'function' ? options.execute : createPythonLexicalVmExecutor({
+    toolchainManifest: options.toolchainManifest, toolchainTrust: options.toolchainTrust,
+    toolchainApproval: options.toolchainApproval, kernel: options.kernel, initrd: options.initrd,
+    workspaceRoot: options.workspaceRoot, reportRoot: options.reportRoot,
+    project: 'testlab-python-lexical', acceleration: options.acceleration ?? 'tcg', timeoutMs: 120000
+  });
+  return {
+    id: 'isolated-python-3.12.8-lexical-scopes',
+    language: 'python', mode: 'single-file-lexical-symbols', toolchain: 'CPython 3.12.8',
+    executionEnvironment: 'QEMU_PYTHON_LEXICAL_V1',
+    passingStatuses: Object.freeze(['CLASSIFIED']),
+    bind(sample) {
+      const source = sample?.source;
+      if (!pythonRelativePath(sample?.path) || typeof sample?.revisionSha256 !== 'string' || !sha256.test(sample.revisionSha256) ||
+          !(source instanceof Uint8Array) || source.length < 1 || source.length > 1024 * 1024) throw Error('Invalid immutable Python sample');
+      const bytes = Buffer.from(source);
+      new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+      return {path: sample.path, revisionSha256: sample.revisionSha256, sourceSha256: digest(bytes), source: bytes};
+    },
+    canonicalize: (report, bound) => canonicalPythonLexical(report, bound, manifest),
+    async observe(bound) {
+      const {parsed, reportId} = await pinnedGuestStdout(execute, '/testlab/backend/tools/python-lexical-scopes.py', pythonGuestRequest(bound));
+      if (parsed?.analyzerSha256 !== manifest.lexicalAnalyzerSha256 || parsed.runtimeDispatch !== 'NOT_EVALUATED' || parsed.executed !== false) {
+        throw Error('Python lexical evidence does not match the approved toolchain and source');
+      }
+      return {...parsed, executionReportId: reportId};
+    }
+  };
+}
+
 export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
@@ -993,5 +1082,6 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'python-bounded-flow') return pythonBoundedFlowSampleAdapter(pythonGuestAdapterOptions(options));
   if (id === 'python-exception-syntax') return pythonExceptionSampleAdapter(pythonGuestAdapterOptions(options));
   if (id === 'python-same-scope') return pythonScopeSampleAdapter(pythonGuestAdapterOptions(options));
+  if (id === 'python-lexical-scopes') return pythonLexicalSampleAdapter(pythonGuestAdapterOptions(options));
   throw Error('Unregistered sample adapter');
 }

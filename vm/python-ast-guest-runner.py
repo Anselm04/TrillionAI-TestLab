@@ -21,12 +21,14 @@ WORKER_PATH = "/testlab/backend/tools/python-ast-worker.py"
 FLOW_PATH = "/testlab/backend/tools/python-bounded-flow.py"
 EXCEPTION_PATH = "/testlab/backend/tools/python-exception-flow.py"
 SCOPE_PATH = "/testlab/backend/tools/python-same-scope-loads.py"
+LEXICAL_PATH = "/testlab/backend/tools/python-lexical-scopes.py"
 GRAMMAR_PATH = "/testlab/backend/grammars/python/3.12.8/python.gram"
 PROFILES = {
     "ast": (WORKER_PATH, None, "TESTLAB_PYTHON_AST_RESULT:"),
     "bounded-flow": (FLOW_PATH, "flowAnalyzerSha256", "TESTLAB_PYTHON_FLOW_RESULT:"),
     "exception-flow": (EXCEPTION_PATH, "exceptionAnalyzerSha256", "TESTLAB_PYTHON_EXCEPTION_RESULT:"),
     "same-scope": (SCOPE_PATH, "sameScopeAnalyzerSha256", "TESTLAB_PYTHON_SCOPE_RESULT:"),
+    "lexical-scopes": (LEXICAL_PATH, "lexicalAnalyzerSha256", "TESTLAB_PYTHON_LEXICAL_RESULT:"),
 }
 
 
