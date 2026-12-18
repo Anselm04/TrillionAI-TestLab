@@ -3,6 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {isAbsolute} from 'node:path';
 import {canonicalGoSample, canonicalGoSyntaxReport, goSyntaxRequest} from './go-sample-assurance.js';
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
+import {typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -233,9 +234,150 @@ export function goSubmittedTypesSampleAdapter({binary} = {}) {
   };
 }
 
+function typescriptRelativePath(path) {
+  return typeof path === 'string' && path.length > 0 && path.length <= 4096 && !path.startsWith('/') &&
+    !path.includes('\\') && !/[\u0000-\u001f\u007f]/.test(path) &&
+    path.split('/').every(part => part && part !== '.' && part !== '..');
+}
+
+function submittedTypeScriptManifest(source) {
+  const parsed = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(source));
+  if (!parsed || parsed.schemaVersion !== 1 || !Array.isArray(parsed.files) ||
+      parsed.files.length < 1 || parsed.files.length > 32) {
+    throw Error('Invalid submitted TypeScript manifest');
+  }
+  const seen = new Set();
+  let total = 0;
+  const files = parsed.files.map(file => {
+    if (!typescriptRelativePath(file?.path) || typeof file.source !== 'string' || seen.has(file.path)) {
+      throw Error('Invalid submitted TypeScript manifest');
+    }
+    const bytes = Buffer.byteLength(file.source);
+    if (bytes < 1 || bytes > 1024 * 1024) throw Error('Invalid submitted TypeScript manifest');
+    total += bytes;
+    seen.add(file.path);
+    return {path: file.path, source: file.source};
+  });
+  if (total > 1024 * 1024) throw Error('Invalid submitted TypeScript manifest');
+  files.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
+  let bindings;
+  if (parsed.bindings != null) {
+    if (typeof parsed.bindings !== 'object' || Array.isArray(parsed.bindings)) throw Error('Invalid submitted TypeScript manifest');
+    bindings = {};
+    for (const specifier of Object.keys(parsed.bindings).sort()) {
+      const target = parsed.bindings[specifier];
+      if (typeof specifier !== 'string' || specifier.length < 1 || specifier.length > 4096 ||
+          specifier.startsWith('./') || specifier.startsWith('../') || specifier.includes('\\') || specifier.includes('\0') ||
+          !typescriptRelativePath(target) || !seen.has(target) || Object.hasOwn(bindings, specifier)) {
+        throw Error('Invalid submitted TypeScript manifest');
+      }
+      bindings[specifier] = target;
+    }
+    if (Object.keys(bindings).length > 32) throw Error('Invalid submitted TypeScript manifest');
+    if (!Object.keys(bindings).length) bindings = undefined;
+  }
+  const canonical = Buffer.from(JSON.stringify({schemaVersion: 1, files, ...(bindings ? {bindings} : {})}));
+  return {files, bindings, canonical};
+}
+
+function canonicalSubmittedTypeScriptReport(report, bound) {
+  try {
+    const manifest = JSON.parse(Buffer.from(bound.source).toString('utf8'));
+    const allowed = new Set(['CHECKED', 'FAILED', 'UNRESOLVED_REMAINS', 'UNSUPPORTED']);
+    if (!report || report.schemaVersion !== 1 || report.status !== report.typeStatus || !allowed.has(report.status) ||
+        report.executed !== false || report.semanticAnalysis !== 'NOT_IMPLEMENTED' || report.language !== 'typescript' ||
+        report.languageVersion !== `typescript@${PINNED_TYPESCRIPT_VERSION}` ||
+        report.compiler?.name !== 'typescript' || report.compiler.version !== PINNED_TYPESCRIPT_VERSION ||
+        report.compiler.implementationSha256 !== PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256 ||
+        !Array.isArray(report.files) || !Array.isArray(report.diagnostics) || report.diagnostics.length > 20) return null;
+    const expected = new Set(manifest.files.map(file => file.path));
+    if (report.files.length !== expected.size) return null;
+    const seen = new Set();
+    const files = [];
+    for (const file of report.files) {
+      const extension = typeof file?.path === 'string' ? file.path.slice(file.path.lastIndexOf('.')) : '';
+      const supported = ['.ts', '.mts', '.cts'].includes(extension);
+      if (!expected.has(file?.path) || seen.has(file.path) || !['CHECKED', 'FAILED', 'UNSUPPORTED'].includes(file.status) ||
+          (supported && file.status === 'UNSUPPORTED') || (!supported && file.status !== 'UNSUPPORTED')) return null;
+      seen.add(file.path);
+      files.push({path: file.path, status: file.status});
+    }
+    const diagnostics = [];
+    for (const item of report.diagnostics) {
+      if (item?.severity !== 'error' || !Number.isSafeInteger(item.code) || item.code < 0 ||
+          !(item.path === null || expected.has(item.path)) || typeof item.message !== 'string' ||
+          item.message.length < 1 || item.message.length > 180 ||
+          !Number.isSafeInteger(item.start) || item.start < 0 || !Number.isSafeInteger(item.length) || item.length < 0 ||
+          Object.keys(item).length !== 6) return null;
+      diagnostics.push({severity: 'error', code: item.code, path: item.path, message: item.message, start: item.start, length: item.length});
+    }
+    const sourceBytes = manifest.files.reduce((sum, file) => sum + Buffer.byteLength(file.source), 0);
+    if (report.sourceBytes !== sourceBytes || !Number.isSafeInteger(report.coverage?.omittedLibTypes) ||
+        report.coverage.omittedLibTypes < 0 || !Number.isSafeInteger(report.coverage.omittedDiagnostics) ||
+        report.coverage.omittedDiagnostics < 0 || report.coverage.omittedDiagnostics > 100000) return null;
+    if (report.status === 'CHECKED' && (files.some(file => file.status !== 'CHECKED') || diagnostics.length || report.coverage.omittedDiagnostics)) return null;
+    if (report.status === 'FAILED' && !diagnostics.length && !report.coverage.omittedDiagnostics) return null;
+    if (report.status === 'UNRESOLVED_REMAINS' && (files.every(file => file.status !== 'UNSUPPORTED') ||
+        files.some(file => file.status === 'FAILED') || diagnostics.length || report.coverage.omittedDiagnostics)) return null;
+    if (report.status === 'UNSUPPORTED' && (files.some(file => file.status !== 'UNSUPPORTED') || diagnostics.length)) return null;
+    const canonical = {
+      schemaVersion: 1, status: report.status, typeStatus: report.typeStatus, executed: false,
+      semanticAnalysis: 'NOT_IMPLEMENTED', files, diagnostics, sourceBytes, language: 'typescript',
+      languageVersion: report.languageVersion,
+      compiler: {
+        name: 'typescript', version: PINNED_TYPESCRIPT_VERSION,
+        implementationSha256: PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256
+      },
+      coverage: {
+        scope: 'SUBMITTED_SET', typeChecking: 'SUBMITTED_SET_NO_LIB',
+        moduleResolution: 'SUBMITTED_RELATIVE_OR_CALLER_BOUND', hostFilesystem: 'NOT_READ',
+        omittedLibTypes: report.coverage.omittedLibTypes, omittedDiagnostics: report.coverage.omittedDiagnostics,
+        libTypes: 'OMITTED', jsx: 'UNSUPPORTED', semanticAnalysis: 'NOT_IMPLEMENTED',
+        catalogSemanticAnalysis: 'NOT_IMPLEMENTED'
+      }
+    };
+    if (report.coverage.scope !== canonical.coverage.scope || report.coverage.typeChecking !== canonical.coverage.typeChecking ||
+        report.coverage.moduleResolution !== canonical.coverage.moduleResolution ||
+        report.coverage.hostFilesystem !== canonical.coverage.hostFilesystem || report.coverage.libTypes !== 'OMITTED' ||
+        report.coverage.jsx !== 'UNSUPPORTED' || report.coverage.semanticAnalysis !== 'NOT_IMPLEMENTED' ||
+        report.coverage.catalogSemanticAnalysis !== 'NOT_IMPLEMENTED') return null;
+    return JSON.stringify(canonical) === JSON.stringify(report) ? canonical : null;
+  } catch {
+    return null;
+  }
+}
+
+export function typeScriptSubmittedTypesSampleAdapter() {
+  return {
+    id: 'isolated-typescript-6.0.3-submitted-types',
+    language: 'typescript',
+    mode: 'submitted-set-types',
+    toolchain: `typescript@${PINNED_TYPESCRIPT_VERSION}`,
+    passingStatuses: Object.freeze(['CHECKED']),
+    bind(sample) {
+      if (sample?.path !== 'submitted-typescript.json' || typeof sample.revisionSha256 !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(sample.revisionSha256) || !(sample.source instanceof Uint8Array) ||
+          sample.source.length < 2 || sample.source.length > 1024 * 1024) {
+        throw Error('Invalid submitted TypeScript manifest');
+      }
+      const manifest = submittedTypeScriptManifest(Buffer.from(sample.source));
+      return Object.freeze({
+        path: 'submitted-typescript.json', revisionSha256: sample.revisionSha256,
+        sourceSha256: digest(manifest.canonical), source: manifest.canonical
+      });
+    },
+    canonicalize: canonicalSubmittedTypeScriptReport,
+    async observe(bound) {
+      const manifest = submittedTypeScriptManifest(Buffer.from(bound.source));
+      return typeCheckSubmittedTypeScript(manifest.files, manifest.bindings);
+    }
+  };
+}
+
 export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
   if (id === 'typescript-syntax') return typeScriptSyntaxSampleAdapter();
+  if (id === 'typescript-submitted-types') return typeScriptSubmittedTypesSampleAdapter();
   throw Error('Unregistered sample adapter');
 }
