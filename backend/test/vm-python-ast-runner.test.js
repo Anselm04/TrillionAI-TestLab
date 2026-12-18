@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {readStoredReport} from '../src/core.js';
-import {parsePythonGuestResult,parsePythonFlowGuestResult,parsePythonExceptionGuestResult,parsePythonScopeGuestResult,pythonGuestArguments,createPythonVmExecutor,createPythonBoundedFlowVmExecutor,createPythonExceptionVmExecutor,createPythonScopeVmExecutor,executeVmPythonAst} from '../src/vm-python-ast-runner.js';
+import {parsePythonGuestResult,parsePythonFlowGuestResult,parsePythonExceptionGuestResult,parsePythonScopeGuestResult,parsePythonLexicalGuestResult,pythonGuestArguments,createPythonVmExecutor,createPythonBoundedFlowVmExecutor,createPythonExceptionVmExecutor,createPythonScopeVmExecutor,createPythonLexicalVmExecutor,executeVmPythonAst} from '../src/vm-python-ast-runner.js';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const revisionSha256='a'.repeat(64),challenge='b'.repeat(64),path='src/example.py';
@@ -144,11 +144,15 @@ test('selects only the pinned guest profile and rejects another worker command',
  assert.throws(()=>pythonGuestArguments({...base,profile:'customer'}),/policy/);
  assert.throws(()=>createPythonExceptionVmExecutor({workerPath:'/tmp/user-controlled.py'}),/pinned by the guest image/);
  assert.throws(()=>createPythonScopeVmExecutor({workerPath:'/tmp/user-controlled.py'}),/pinned by the guest image/);
+ assert.throws(()=>createPythonLexicalVmExecutor({workerPath:'/tmp/user-controlled.py'}),/pinned by the guest image/);
  const policy={command:'/usr/local/bin/python3',input:Buffer.from('{}'),network:'none',memoryMiB:256,cpuSeconds:10,readOnlySource:true,noSecrets:true,timeoutMs:15000,outputLimit:384*1024};
  const exception=createPythonExceptionVmExecutor({});
  assert.equal((await exception({...policy,args:['-I','-S','-B','/testlab/backend/tools/python-same-scope-loads.py']})).error,'PYTHON_VM_EXECUTION_POLICY_MISMATCH');
  const scope=createPythonScopeVmExecutor({});
  assert.equal((await scope({...policy,args:['-I','-S','-B','/testlab/backend/tools/python-exception-flow.py']})).error,'PYTHON_VM_EXECUTION_POLICY_MISMATCH');
+ const lexical=createPythonLexicalVmExecutor({});
+ assert.equal((await lexical({...policy,args:['-I','-S','-B','/testlab/backend/tools/python-same-scope-loads.py']})).error,'PYTHON_VM_EXECUTION_POLICY_MISMATCH');
+ assert.match(pythonGuestArguments({...base,profile:'lexical-scopes'}).at(-3),/ testlab_profile=lexical-scopes$/);
 });
 
 test('accepts exception and same-scope guest evidence only on their own markers',()=>{
@@ -192,6 +196,24 @@ test('accepts exception and same-scope guest evidence only on their own markers'
  const wrongUid=sealed('TESTLAB_PYTHON_SCOPE_RESULT:',{...scopeWorker,runtime:{...scopeWorker.runtime,uid:0}},scopeManifest);
  assert.match(parsePythonScopeGuestResult(wrongUid,scopeOptions).error,/context or cleanup mismatch|provenance/);
  assert.notEqual(parsePythonGuestResult(sealed('TESTLAB_PYTHON_SCOPE_RESULT:',scopeWorker,scopeManifest),scopeOptions).exitCode,0);
+ const lexicalManifest={...toolchainManifest,lexicalAnalyzerSha256:'5'.repeat(64)};
+ const lexicalWorker={
+  schemaVersion:1,status:'CLASSIFIED',executed:false,runtimeDispatch:'NOT_EVALUATED',scope:'SINGLE_FILE_LEXICAL_SYMBOLS',
+  sourcePath:path,sourceSha256,sourceBytes:source.length,revisionSha256,languageVersion:'3.12.8',
+  analyzerSha256:lexicalManifest.lexicalAnalyzerSha256,
+  runtime:{implementation:'CPython',version:'3.12.8',uid:1000,gid:1000},
+  scopes:[{id:0,parentId:null,name:'top',kind:'module',line:1,symbols:[{
+   name:'package',local:false,global:false,declaredGlobal:false,nonlocal:false,free:false,parameter:false,
+   imported:true,assigned:false,referenced:true,namespace:false
+  }]}]
+ };
+ const lexicalOptions={challenge,revisionSha256,sourcePath:path,sourceSha256,sourceBytes:source.length,toolchainManifest:lexicalManifest};
+ const lexicalAccepted=parsePythonLexicalGuestResult(sealed('TESTLAB_PYTHON_LEXICAL_RESULT:',lexicalWorker,lexicalManifest),lexicalOptions);
+ assert.equal(lexicalAccepted.exitCode,0);
+ assert.equal(lexicalAccepted.flowStatus,'CLASSIFIED');
+ const bound={...lexicalWorker,semanticAnalysis:'IMPLEMENTED'};
+ assert.match(parsePythonLexicalGuestResult(sealed('TESTLAB_PYTHON_LEXICAL_RESULT:',bound,lexicalManifest),lexicalOptions).error,/provenance/);
+ assert.notEqual(parsePythonScopeGuestResult(sealed('TESTLAB_PYTHON_LEXICAL_RESULT:',lexicalWorker,lexicalManifest),lexicalOptions).exitCode,0);
 });
 
 test('stages a fixed read-only payload and binds the logical path to the VM receipt',async t=>{

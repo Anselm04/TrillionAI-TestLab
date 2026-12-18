@@ -10,7 +10,7 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {
   attestSample, createIsolatedSampleRuntime, reviewSample, sampleDefinition, verifySampleAttestation, verifySampleDecision
 } from '../src/isolated-sample-assurance.js';
-import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, pythonAstSampleAdapter, pythonBoundedFlowSampleAdapter, pythonExceptionSampleAdapter, pythonScopeSampleAdapter, sampleAssuranceAdapter, typeScriptSubmittedTypesSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
+import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, pythonAstSampleAdapter, pythonBoundedFlowSampleAdapter, pythonExceptionSampleAdapter, pythonLexicalSampleAdapter, pythonScopeSampleAdapter, sampleAssuranceAdapter, typeScriptSubmittedTypesSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
 import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -1099,6 +1099,139 @@ test('Python guest same-scope accounts independently classify one parameter and 
   assert.equal(broken.report.reason, 'INVALID_PYTHON_SCOPE_OR_SYNTAX');
 });
 
+test('Python lexical guest evidence records symbol flags without binding another file', async () => {
+  const toolchain = {
+    pythonVersion: '3.12.8', analyzerSha256: 'b'.repeat(64), grammarSha256: 'c'.repeat(64),
+    runtimeSha256: 'd'.repeat(64), lexicalAnalyzerSha256: 'a'.repeat(64)
+  };
+  const text = 'import package\n';
+  const bytes = Buffer.from(text);
+  const sourceSha256 = digest(bytes);
+  const revisionSha256 = digest('python-lexical');
+  const symbol = (name, flags) => ({
+    name, local: false, global: false, declaredGlobal: false, nonlocal: false, free: false,
+    parameter: false, imported: false, assigned: false, referenced: false, namespace: false, ...flags
+  });
+  const guest = status => ({
+    schemaVersion: 1, status, executed: false, runtimeDispatch: 'NOT_EVALUATED',
+    scope: 'SINGLE_FILE_LEXICAL_SYMBOLS', sourcePath: 'src/example.py', sourceSha256, sourceBytes: bytes.length,
+    revisionSha256, languageVersion: '3.12.8', analyzerSha256: toolchain.lexicalAnalyzerSha256,
+    runtime: {implementation: 'CPython', version: '3.12.8', uid: 1000, gid: 1000},
+    scopes: status === 'CLASSIFIED' ? [{
+      id: 0, parentId: null, name: 'top', kind: 'module', line: 1, symbols: [symbol('package', {imported: true, referenced: true})]
+    }] : [],
+    ...(status === 'FAILED' ? {reason: 'INVALID_PYTHON_SCOPE_OR_SYNTAX', line: 1} : {})
+  });
+  const replies = [guest('CLASSIFIED'), guest('FAILED')];
+  const adapter = pythonLexicalSampleAdapter({
+    approvedToolchain: toolchain,
+    async execute(request) {
+      assert.equal(request.args[3], '/testlab/backend/tools/python-lexical-scopes.py');
+      assert.equal(request.network, 'none');
+      return {exitCode: 0, stdout: JSON.stringify(replies.shift()), stderr: '', cleanupVerified: true, timedOut: false, truncated: false};
+    }
+  });
+  const input = {path: 'src/example.py', revisionSha256, source: bytes};
+  const {bound, definitionSha256} = sampleDefinition(adapter, input);
+  const classified = adapter.canonicalize(await adapter.observe(bound), bound);
+  assert.equal(classified.status, 'CLASSIFIED');
+  assert.equal(classified.scopes[0].symbols[0].imported, true);
+  assert.equal(classified.runtimeDispatch, 'NOT_EVALUATED');
+  assert.equal(classified.classification.crossFileBinding, 'NOT_PERFORMED');
+  assert.equal(classified.classification.semanticAnalysis, 'NOT_IMPLEMENTED');
+  const expected = {runId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', profileId: adapter.id, definitionSha256, revisionSha256};
+  const attestation = attestSample({
+    adapter, sample: bound, report: classified, expected, workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const disagreed = await reviewSample({
+    adapter, sample: bound, report: classified, attestation, expected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => adapter.observe(bound)
+  });
+  assert.equal(disagreed.decision.body.decision, 'BLOCKED');
+  assert.equal(disagreed.decision.body.observationStatus, 'INCONSISTENT');
+  assert.equal(disagreed.decision.body.executionEnvironment, 'QEMU_PYTHON_LEXICAL_V1');
+  assert.equal(disagreed.decision.body.qemuGuest, true);
+  const failedAdapter = pythonLexicalSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(guest('FAILED')), stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  const failedBound = sampleDefinition(failedAdapter, input).bound;
+  const failed = failedAdapter.canonicalize(await failedAdapter.observe(failedBound), failedBound);
+  assert.equal(failed.status, 'FAILED');
+  assert.deepEqual(failed.scopes, []);
+  const failedExpected = {...expected, definitionSha256: sampleDefinition(failedAdapter, input).definitionSha256};
+  const failedAttestation = attestSample({
+    adapter: failedAdapter, sample: failedBound, report: failed, expected: failedExpected,
+    workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const agreed = await reviewSample({
+    adapter: failedAdapter, sample: failedBound, report: failed, attestation: failedAttestation, expected: failedExpected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => failedAdapter.observe(failedBound)
+  });
+  assert.equal(agreed.decision.body.decision, 'ACCEPTED');
+  assert.equal(agreed.decision.body.observationStatus, 'FAILED');
+  const tampered = structuredClone(classified);
+  tampered.scopes[0].symbols[0].free = true;
+  assert.equal(verifySampleAttestation({
+    attestation, report: tampered, expected, sample: bound, adapter,
+    workerPublicKey: workerKeys.publicKey, workerUid: identities.workerUid
+  }), false);
+  const promoted = structuredClone(classified);
+  promoted.semanticAnalysis = 'IMPLEMENTED';
+  promoted.classification.semanticAnalysis = 'IMPLEMENTED';
+  assert.equal(adapter.canonicalize(promoted, bound), null);
+  const drifted = guest('CLASSIFIED');
+  drifted.analyzerSha256 = '9'.repeat(64);
+  const driftedAdapter = pythonLexicalSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(drifted), stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  await assert.rejects(driftedAdapter.observe(sampleDefinition(driftedAdapter, input).bound), /approved toolchain/);
+  const guestFailure = pythonLexicalSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: null, error: 'SPAWN_FAILED', stdout: '', stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  await assert.rejects(guestFailure.observe(sampleDefinition(guestFailure, input).bound), /not verified/);
+  const dirty = pythonLexicalSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(guest('CLASSIFIED')), stderr: '', cleanupVerified: false, timedOut: false, truncated: false})
+  });
+  await assert.rejects(dirty.observe(sampleDefinition(dirty, input).bound), /cleanup was not verified/);
+});
+
+test('Python guest lexical accounts independently classify one function and agree on a scope error', {
+  skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1' || !process.env.TESTLAB_PYTHON_KERNEL ||
+    !process.env.TESTLAB_PYTHON_INITRD || !process.env.TESTLAB_PYTHON_TOOLCHAIN_MANIFEST,
+  timeout: 600000
+}, async t => {
+  const result = await runSeparatedPythonGuest(t, {
+    adapterId: 'python-lexical-scopes', approvalId: 'python-lexical-ci-fixture', environment: 'QEMU_PYTHON_LEXICAL_V1'
+  });
+  const source = 'import package\nraise AssertionError("must not execute")\ndef outer(parameter):\n    captured = parameter\n    def inner():\n        global module_value\n        nonlocal captured\n        captured = package.value\n        module_value = captured\n    return inner\n';
+  const classified = await result.run(source, 'python-lexical-flags', 'PASSED');
+  assert.equal(classified.report.status, 'CLASSIFIED');
+  assert.equal(classified.report.executed, false);
+  assert.equal(classified.report.runtimeDispatch, 'NOT_EVALUATED');
+  assert.equal(classified.report.classification.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(classified.report.classification.crossFileBinding, 'NOT_PERFORMED');
+  const symbols = scope => Object.fromEntries(scope.symbols.map(item => [item.name, item]));
+  const [moduleScope, outer, inner] = classified.report.scopes;
+  assert.equal(moduleScope.parentId, null);
+  assert.equal(outer.parentId, 0);
+  assert.equal(inner.parentId, 1);
+  assert.equal(symbols(moduleScope).package.imported, true);
+  assert.equal(symbols(outer).parameter.parameter, true);
+  assert.equal(symbols(inner).captured.free, true);
+  assert.equal(symbols(inner).captured.nonlocal, true);
+  assert.equal(symbols(inner).module_value.declaredGlobal, true);
+  const broken = await result.run('def inner():\n    nonlocal missing\n', 'python-lexical-syntax', 'FAILED');
+  assert.equal(broken.report.status, 'FAILED');
+  assert.equal(broken.report.reason, 'INVALID_PYTHON_SCOPE_OR_SYNTAX');
+  assert.deepEqual(broken.report.scopes, []);
+});
+
 async function runSeparatedPythonGuest(t, {adapterId, approvalId, environment}) {
   assert.equal(process.getuid(), 0);
   const kernel = process.env.TESTLAB_PYTHON_KERNEL;
@@ -1150,9 +1283,12 @@ async function runSeparatedPythonGuest(t, {adapterId, approvalId, environment}) 
     kernel, initrd, manifestPath, approvalPath, trustPublicKeyPath: trustPublic,
     workspaceRoot: workerWorkspace, reportRoot: workerReports, acceleration: 'tcg'
   });
-  const coordinator = adapterId === 'python-exception-syntax'
-    ? pythonExceptionSampleAdapter({approvedToolchain: manifest, execute: async () => { throw Error('coordinator must not execute the Python guest'); }})
-    : pythonScopeSampleAdapter({approvedToolchain: manifest, execute: async () => { throw Error('coordinator must not execute the Python guest'); }});
+  const coordinators = {
+    'python-exception-syntax': pythonExceptionSampleAdapter,
+    'python-same-scope': pythonScopeSampleAdapter,
+    'python-lexical-scopes': pythonLexicalSampleAdapter
+  };
+  const coordinator = coordinators[adapterId]({approvedToolchain: manifest, execute: async () => { throw Error('coordinator must not execute the Python guest'); }});
   async function config(directory, uid, body) {
     const path = join(directory, 'config.json');
     await writeFile(path, JSON.stringify(body), {mode: 0o600});

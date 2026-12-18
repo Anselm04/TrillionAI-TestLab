@@ -28,12 +28,13 @@ test('Python toolchain approval binds the complete executor manifest and enrolle
   assert.equal(authorize(withFlow, flowApproval), true);
   assert.equal(authorize(manifest, flowApproval), false);
   assert.equal(authorize({...withFlow, flowAnalyzerSha256: '8'.repeat(64)}, flowApproval), false);
-  const withProfiles = {...withFlow, exceptionAnalyzerSha256: '7'.repeat(64), sameScopeAnalyzerSha256: '6'.repeat(64)};
+  const withProfiles = {...withFlow, exceptionAnalyzerSha256: '7'.repeat(64), sameScopeAnalyzerSha256: '6'.repeat(64), lexicalAnalyzerSha256: '3'.repeat(64)};
   const profileApproval = signPythonToolchainApproval({manifest: withProfiles, privateKey, approvalId: 'python-profile-approved', notBefore: 100, notAfter: 200});
   assert.equal(authorize(withProfiles, profileApproval), true);
   assert.equal(authorize(withFlow, profileApproval), false);
   assert.equal(authorize({...withProfiles, exceptionAnalyzerSha256: '5'.repeat(64)}, profileApproval), false);
   assert.equal(authorize({...withProfiles, sameScopeAnalyzerSha256: '4'.repeat(64)}, profileApproval), false);
+  assert.equal(authorize({...withProfiles, lexicalAnalyzerSha256: '2'.repeat(64)}, profileApproval), false);
 });
 
 test('the Python VM executor refuses invalid enrollment and enforces expiry after startup', async () => {

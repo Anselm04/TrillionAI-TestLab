@@ -1064,6 +1064,7 @@ const pythonLexicalScopeProfiles = new Map([
       'Not semantic analysis and not LANG-06 closure',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'Not a QEMU guest and not the parser run 48524886699',
+      'A later guest sample does not promote this fixture into cross-file binding or catalog semantic analysis',
       'Run 48946041420 checked out c348419ccfd91930f580daa5f272af3bde2a9254, which does not change this worker',
     ],
     profiles: [{
