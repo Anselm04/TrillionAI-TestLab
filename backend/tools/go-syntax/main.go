@@ -168,6 +168,10 @@ func emit(result report) []byte {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--submitted-bindings" {
+		_ = json.NewEncoder(os.Stdout).Encode(runSubmittedTypesWithOptions(os.Stdin, true))
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--submitted-types" {
 		_ = json.NewEncoder(os.Stdout).Encode(runSubmittedTypes(os.Stdin))
 		return

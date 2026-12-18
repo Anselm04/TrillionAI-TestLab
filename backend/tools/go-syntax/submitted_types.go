@@ -58,6 +58,21 @@ type submittedTypeDiagnostic struct {
 	ByteColumn int `json:"byteColumn"`
 }
 
+type submittedBindingLocation struct {
+	FileIndex  int `json:"fileIndex"`
+	ByteOffset int `json:"byteOffset"`
+}
+
+type submittedBinding struct {
+	Use         submittedBindingLocation  `json:"use"`
+	Declaration *submittedBindingLocation `json:"declaration"`
+}
+
+type submittedBindings struct {
+	Status string             `json:"status"`
+	Uses   []submittedBinding `json:"uses"`
+}
+
 type submittedTypeReport struct {
 	SchemaVersion      int                       `json:"schemaVersion"`
 	Status             string                    `json:"status"`
@@ -73,6 +88,7 @@ type submittedTypeReport struct {
 	Diagnostics        []submittedTypeDiagnostic `json:"diagnostics"`
 	OmittedDiagnostics int                       `json:"omittedDiagnostics"`
 	Executed           bool                      `json:"executed"`
+	Bindings           *submittedBindings        `json:"bindings,omitempty"`
 }
 
 func blankSubmittedTypes(reason string) submittedTypeReport {
@@ -109,7 +125,14 @@ func internalImportAllowed(from, to string) bool {
 }
 
 func checkSubmittedTypes(input submittedTypeRequest) submittedTypeReport {
+	return checkSubmittedTypesWithOptions(input, false)
+}
+
+func checkSubmittedTypesWithOptions(input submittedTypeRequest, collectBindings bool) submittedTypeReport {
 	result := blankSubmittedTypes("INVALID_SOURCE_REQUEST")
+	if collectBindings {
+		result.Bindings = &submittedBindings{Status: "NOT_APPLICABLE", Uses: []submittedBinding{}}
+	}
 	if input.SchemaVersion != 1 || len(input.Module) > 256 || !packagePathPattern.MatchString(input.Module) ||
 		!digestPattern.MatchString(input.Revision) || len(input.Files) == 0 || len(input.Files) > maxTypeFiles {
 		return result
@@ -173,6 +196,17 @@ func checkSubmittedTypes(input submittedTypeRequest) submittedTypeReport {
 		pkg.files = append(pkg.files, parsed)
 	}
 
+	const maxBindingUses = 2000
+	var uses []submittedBinding
+	truncated := false
+	location := func(position token.Pos) *submittedBindingLocation {
+		physical := positions.PositionFor(position, false)
+		index, present := fileIndex[physical.Filename]
+		if !present || !physical.IsValid() {
+			return nil
+		}
+		return &submittedBindingLocation{FileIndex: index, ByteOffset: physical.Offset}
+	}
 	var check func(string) string
 	check = func(packagePath string) string {
 		pkg := packages[packagePath]
@@ -209,11 +243,28 @@ func checkSubmittedTypes(input submittedTypeRequest) submittedTypeReport {
 			}
 			result.OmittedDiagnostics++
 		}}
-		checked, err := config.Check(packagePath, positions, pkg.files, nil)
+		var info *types.Info
+		if collectBindings && !truncated {
+			info = &types.Info{Uses: make(map[*ast.Ident]types.Object)}
+		}
+		checked, err := config.Check(packagePath, positions, pkg.files, info)
 		if err != nil {
 			pkg.status = "TYPE_ERRORS"
 		} else {
 			pkg.status, pkg.checked = "CHECKED", checked
+			if info != nil {
+				if len(uses)+len(info.Uses) > maxBindingUses {
+					truncated = true
+					uses = nil
+				} else {
+					for identifier, object := range info.Uses {
+						use := location(identifier.Pos())
+						if use != nil {
+							uses = append(uses, submittedBinding{Use: *use, Declaration: location(object.Pos())})
+						}
+					}
+				}
+			}
 		}
 		return pkg.status
 	}
@@ -230,10 +281,28 @@ func checkSubmittedTypes(input submittedTypeRequest) submittedTypeReport {
 			result.Status = status
 		}
 	}
+	if collectBindings && result.Status == "CHECKED" {
+		result.Bindings.Status = "RECORDED"
+		if truncated {
+			result.Bindings.Status = "TRUNCATED"
+		} else if len(uses) > 0 {
+			slices.SortFunc(uses, func(a, b submittedBinding) int {
+				if a.Use.FileIndex != b.Use.FileIndex {
+					return a.Use.FileIndex - b.Use.FileIndex
+				}
+				return a.Use.ByteOffset - b.Use.ByteOffset
+			})
+			result.Bindings.Uses = uses
+		}
+	}
 	return result
 }
 
 func runSubmittedTypes(reader io.Reader) submittedTypeReport {
+	return runSubmittedTypesWithOptions(reader, false)
+}
+
+func runSubmittedTypesWithOptions(reader io.Reader, collectBindings bool) submittedTypeReport {
 	if runtime.Version() != toolchain {
 		return blankSubmittedTypes("TOOLCHAIN_VERSION_MISMATCH")
 	}
@@ -247,5 +316,5 @@ func runSubmittedTypes(reader io.Reader) submittedTypeReport {
 	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
 		return blankSubmittedTypes("INVALID_SOURCE_REQUEST")
 	}
-	return checkSubmittedTypes(input)
+	return checkSubmittedTypesWithOptions(input, collectBindings)
 }

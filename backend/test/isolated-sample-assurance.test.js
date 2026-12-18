@@ -609,6 +609,15 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
         ...graphSample, path: 'submitted-go-dependencies.json'
       }, {reportStatus: status, observationStatus: status === 'RECORDED' ? 'PASSED' : 'FAILED'});
     }
+    const bindingId = 'go-submitted-bindings';
+    const bindings = sampleAssuranceAdapter(bindingId, {binary: goBinary});
+    const bindingSample = submittedTypeSample('go-cross-package-binding', {
+      'main.go': 'package main\nimport "example.com/app/lib"\nvar value = lib.Read()\n',
+      'lib/lib.go': 'package lib\nfunc Read() int { return 7 }\n',
+    });
+    await runAdapter(bindings, bindingId, {binary: goBinary}, {
+      ...bindingSample, path: 'submitted-go-bindings.json'
+    }, {reportStatus: 'RECORDED'});
     const typed = goSubmittedTypesSampleAdapter({binary: goBinary});
     await runAdapter(typed, 'go-submitted-types', {binary: goBinary}, submittedTypeSample('isolated-go-types-checked', {
       'main.go': 'package main\nimport "example.com/app/lib"\nvar result int = lib.Read()\n',

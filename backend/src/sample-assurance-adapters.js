@@ -237,17 +237,71 @@ export function goSubmittedTypesSampleAdapter({binary} = {}) {
     passingStatuses: Object.freeze(['CHECKED']),
     bind: sample => bindSubmittedGoManifest(sample, 'submitted-types.json'),
     canonicalize: canonicalSubmittedTypeReport,
+    observe: async bound => observeSubmittedGo(worker, '--submitted-types', bound)
+  };
+}
+
+function observeSubmittedGo(worker, mode, bound) {
+  const manifest = submittedTypeManifest(Buffer.from(bound.source));
+  const output = spawnSync(worker, [mode], {
+    input: JSON.stringify({
+      schemaVersion: 1, modulePath: manifest.modulePath, revisionSha256: bound.revisionSha256, files: manifest.files
+    }),
+    encoding: 'utf8', timeout: 5000, maxBuffer: 512 * 1024,
+    env: {PATH: '/usr/bin:/bin', LANG: 'C.UTF-8'}, shell: false
+  });
+  if (output.error || output.status !== 0 || !output.stdout) throw Error('Go submitted-type worker failed');
+  return JSON.parse(output.stdout);
+}
+
+function validGoBindingStatus(status, typeStatus) {
+  return typeStatus === 'CHECKED'
+    ? status === 'RECORDED' || status === 'TRUNCATED'
+    : status === 'NOT_APPLICABLE' && typeStatuses.has(typeStatus);
+}
+
+function goSubmittedBindingsSampleAdapter({binary} = {}) {
+  const worker = pinnedBinary(binary);
+  const toolchain = 'go1.27.5';
+  const evidence = (bound, status, typeStatus, bindingsSha256) => ({
+    schemaVersion: 1, status, typeStatus, scope: 'SUBMITTED_USE_DECLARATION_BINDINGS',
+    sourceSha256: bound.sourceSha256, revisionSha256: bound.revisionSha256, bindingsSha256,
+    toolchain, buildSelection: 'NOT_EVALUATED', executed: false, semanticAnalysis: 'NOT_IMPLEMENTED',
+    reachingDefinitions: 'NOT_DECIDED', proof: 'NOT_A_PROOF',
+  });
+  return {
+    id: 'isolated-go-1.27.5-submitted-bindings',
+    language: 'go',
+    mode: 'submitted-identifier-bindings',
+    toolchain,
+    passingStatuses: Object.freeze(['RECORDED']),
+    bind: sample => bindSubmittedGoManifest(sample, 'submitted-go-bindings.json'),
+    canonicalize(report, bound) {
+      if (!report || !validGoBindingStatus(report.status, report.typeStatus) ||
+          typeof report.bindingsSha256 !== 'string' || !sha256.test(report.bindingsSha256)) return null;
+      const canonical = evidence(bound, report.status, report.typeStatus, report.bindingsSha256);
+      return JSON.stringify(canonical) === JSON.stringify(report) ? canonical : null;
+    },
     async observe(bound) {
-      const manifest = submittedTypeManifest(Buffer.from(bound.source));
-      const output = spawnSync(worker, ['--submitted-types'], {
-        input: JSON.stringify({
-          schemaVersion: 1, modulePath: manifest.modulePath, revisionSha256: bound.revisionSha256, files: manifest.files
-        }),
-        encoding: 'utf8', timeout: 5000, maxBuffer: 512 * 1024,
-        env: {PATH: '/usr/bin:/bin', LANG: 'C.UTF-8'}, shell: false
-      });
-      if (output.error || output.status !== 0 || !output.stdout) throw Error('Go submitted-type worker failed');
-      return JSON.parse(output.stdout);
+      const {bindings, ...typed} = observeSubmittedGo(worker, '--submitted-bindings', bound);
+      if (!canonicalSubmittedTypeReport(typed, bound) || !validGoBindingStatus(bindings?.status, typed.status) ||
+          !Array.isArray(bindings.uses) || bindings.uses.length > 2000 ||
+          (bindings.status !== 'RECORDED' && bindings.uses.length)) throw Error('Invalid Go identifier binding evidence');
+
+      const sizes = submittedTypeManifest(bound.source).files.map(file => Buffer.from(file.sourceBase64, 'base64').length);
+      const validLocation = item => Number.isInteger(item?.fileIndex) && Number.isInteger(item.byteOffset) &&
+        item.fileIndex >= 0 && item.fileIndex < sizes.length && item.byteOffset >= 0 &&
+        item.byteOffset < sizes[item.fileIndex] && Object.keys(item).length === 2;
+      let previous;
+      for (const {use, declaration} of bindings.uses) {
+        if (!validLocation(use) || (declaration !== null && !validLocation(declaration)) ||
+            (previous && (use.fileIndex < previous.fileIndex ||
+              (use.fileIndex === previous.fileIndex && use.byteOffset <= previous.byteOffset)))) {
+          throw Error('Invalid Go identifier binding location');
+        }
+        previous = use;
+      }
+      return evidence(bound, bindings.status, typed.status, digest(JSON.stringify(bindings)));
     }
   };
 }
@@ -1260,6 +1314,7 @@ export function pythonStraightSampleAdapter(options = {}) {
 
 export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
+  if (id === 'go-submitted-bindings') return goSubmittedBindingsSampleAdapter(options);
   if (id === 'go-submitted-dependencies') return goSubmittedDependenciesSampleAdapter(options);
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
   if (id === 'javascript-syntax') return scriptSyntaxSampleAdapter(true);
