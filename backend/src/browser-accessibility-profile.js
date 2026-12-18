@@ -67,7 +67,6 @@ export function createBrowserAccessibilityProfile({
   const deadline=AbortSignal.timeout(20000);
   const stop=signal?AbortSignal.any([signal,deadline]):deadline;
   stop.throwIfAborted();
-  const session=await openSession({...scope,fixtureSha256},stop);
   try {
    if (session?.revisionSha256!==scope.revisionSha256||session.environmentId!==scope.environmentId||
        typeof session.send!=='function'||typeof session.close!=='function') throw Error('Browser fixture binding mismatch');
