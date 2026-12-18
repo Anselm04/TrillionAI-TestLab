@@ -76,3 +76,32 @@ export function createMobileTraceVerifier({bindings,workerPublicKeys,reviewerPub
   return result.status==='REQUIRED_EVIDENCE_VERIFIED';
  };
 }
+
+// The coordinator supplies the approved test mapping and protected Node runtime.
+// The registered profile definition binds the execution environment and inputs.
+export function createReviewedNodeTraceVerifier({bindings, runtime} = {}) {
+ if (!Array.isArray(bindings) || bindings.length > 500 || typeof runtime?.verifyStored !== 'function') {
+  throw Error('Invalid reviewed Node trace bindings');
+ }
+ const byTest = new Map();
+ for (const binding of bindings) {
+  if (!valid(binding?.testId, id) || byTest.has(binding.testId) || !valid(binding.profileId, id) ||
+      !valid(binding.environmentId, id) || !valid(binding.revisionSha256, sha) || !valid(binding.definitionSha256, sha)) {
+   throw Error('Invalid reviewed Node trace binding');
+  }
+  byTest.set(binding.testId, structuredClone(binding));
+ }
+ return async (observation, test, revisionSha256) => {
+  const binding = byTest.get(test.id);
+  const evidence = observation.evidence;
+  if (!binding || binding.revisionSha256 !== revisionSha256 || binding.definitionSha256 !== test.definitionSha256 ||
+      binding.environmentId !== test.environmentId || evidence?.status !== observation.status ||
+      evidence?.evidenceId !== observation.evidenceId || evidence?.runId !== observation.evidenceId) return false;
+  return runtime.verifyStored(evidence, {
+   runId: observation.evidenceId,
+   profileId: binding.profileId,
+   definitionSha256: binding.definitionSha256,
+   revisionSha256: binding.revisionSha256,
+  });
+ };
+}
