@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {assessWholeSystem} from '../src/whole-system-assurance.js';
+import {assessWholeSystem, assessWholeSystemReviewedRuntime} from '../src/whole-system-assurance.js';
+import {createTraceabilityPlan} from '../src/requirement-traceability.js';
 
 const component = {
   id: 'python-bounded-flow',
@@ -117,4 +118,51 @@ test('refuses ambiguous property and component identities', () => {
   assert.throws(() => assessWholeSystem({...input, components: [component, component]}), /duplicate component/i);
   assert.throws(() => assessWholeSystem({...input,
     propertyManifest: {...input.propertyManifest, properties: [property, property]}}), /duplicate property/i);
+});
+
+test('matches a formal model and separate runtime receipts to the same property without substituting digests', async () => {
+  const revisionSha256 = 'a'.repeat(64);
+  const formalDigest = 'b'.repeat(64);
+  const runtimeDigests = ['c'.repeat(64), 'd'.repeat(64)];
+  const definitionSha256 = 'e'.repeat(64);
+  const id = 'interface-compatibility';
+  const tests = ['client', 'server'].map(testId => ({
+    id: testId, definitionSha256, environmentId: 'qemu-node-v1', requirementIds: [id],
+  }));
+  const plan = createTraceabilityPlan({revisionSha256, requirements: [{id, title: 'Compatible interface'}], tests});
+  const bindings = tests.map(test => ({
+    testId: test.id, environmentId: test.environmentId, componentId: component.id,
+    profileId: 'protected-runtime', revisionSha256, definitionSha256,
+  }));
+  const runtimeObservations = tests.map((test, index) => ({
+    testId: test.id, evidenceId: test.id, revisionSha256, definitionSha256,
+    environmentId: test.environmentId, status: 'PASSED', evidence: {
+      runId: test.id, evidenceId: test.id, status: 'PASSED', reportSha256: runtimeDigests[index],
+    },
+  }));
+  const input = {
+    components: [{...component, revisionSha256, formalEvidenceSha256: formalDigest, formalRunId: 'model-run',
+      runtimeEvidence: tests.map((test, index) => ({testId: test.id, evidenceSha256: runtimeDigests[index]}))}],
+    catalogSemanticAnalysis: 'NOT_IMPLEMENTED',
+    propertyManifest: {revisionSha256, properties: [{id, componentIds: [component.id], assumptions: []}]},
+    runtimeObservations,
+  };
+  const options = {
+    plan, bindings, runtime: {verifyStored: async (observation, expected) => observation.runId === expected.runId &&
+      observation.reportSha256 === runtimeDigests[tests.findIndex(test => test.id === expected.runId)]},
+    formalEvidence: {catalog: {get: async () => ({
+      runId: 'model-run', evidenceSha256: formalDigest, revisionSha256, requirementIds: [id],
+      review: 'INDEPENDENTLY_REPRODUCED', status: 'PROVEN_FOR_FINITE_MODEL',
+    })}},
+  };
+  const report = await assessWholeSystemReviewedRuntime(input, options);
+  const [property] = report.propertyTrace.properties;
+  assert.equal(property.components[0].status, 'MODEL_EVIDENCE_REVIEWED');
+  assert.equal(property.reviewedRuntime.status, 'PASSED');
+  assert.equal(report.wholeSystem, 'NOT_ASSURED');
+
+  const swapped = structuredClone(input);
+  swapped.components[0].runtimeEvidence.reverse();
+  swapped.components[0].runtimeEvidence.forEach((reference, index) => { reference.testId = tests[index].id; });
+  assert.equal((await assessWholeSystemReviewedRuntime(swapped, options)).propertyTrace.properties[0].reviewedRuntime.status, 'UNVERIFIED');
 });

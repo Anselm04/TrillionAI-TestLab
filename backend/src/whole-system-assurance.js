@@ -6,7 +6,7 @@ const componentLimit = 100;
 const validDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const validId = value => typeof value === 'string' && value.length > 0 && value.length <= 200;
 
-function traceProperties(manifest, components) {
+function traceProperties(manifest, components, {formal = false} = {}) {
   if (!validDigest(manifest?.revisionSha256) || !Array.isArray(manifest.properties) ||
       manifest.properties.length < 1 || manifest.properties.length > componentLimit) {
     throw Error('Invalid whole-system property manifest');
@@ -30,13 +30,15 @@ function traceProperties(manifest, components) {
     const links = property.componentIds.map(id => {
       const component = byId.get(id);
       if (!component) return {id, status: 'MISSING_COMPONENT', evidenceSha256: null};
-      if (!validDigest(component.evidenceSha256) || !validDigest(component.revisionSha256)) {
+      const evidenceSha256 = formal && Object.hasOwn(component, 'formalEvidenceSha256')
+        ? component.formalEvidenceSha256 : component.evidenceSha256;
+      if (!validDigest(evidenceSha256) || !validDigest(component.revisionSha256)) {
         return {id, status: 'MISSING_EVIDENCE_REFERENCE', evidenceSha256: null};
       }
       if (component.revisionSha256 !== revisionSha256) {
         return {id, status: 'REVISION_MISMATCH', evidenceSha256: null};
       }
-      return {id, status: 'EVIDENCE_REFERENCE_RECORDED', evidenceSha256: component.evidenceSha256};
+      return {id, status: 'EVIDENCE_REFERENCE_RECORDED', evidenceSha256};
     });
     return {id: property.id, status: 'NOT_ASSURED', assumptions: [...property.assumptions], components: links};
   });
@@ -109,7 +111,8 @@ export async function assessWholeSystemFormalEvidence(input, {catalog, principal
   if (typeof catalog?.get !== 'function') throw Error('Registered formal results catalog required');
   const report = assessWholeSystem(input);
   if (!report.propertyTrace) throw Error('Whole-system property manifest required');
-  const trace = report.propertyTrace;
+  const trace = traceProperties(input.propertyManifest, input.components, {formal: true});
+  report.propertyTrace = trace;
   const authorized = structuredClone(principal);
   const registrations = new Map(input.components.map(component => [component.id, component.formalRunId]));
   const results = new Map();
@@ -168,6 +171,21 @@ export async function assessWholeSystemReviewedRuntime(input, {
   const properties = new Map(propertyTrace.properties.map(property => [property.id, property]));
   const verifier = createReviewedNodeTraceVerifier({bindings: approvedBindings, runtime});
   const byTest = new Map(approvedBindings.map(binding => [binding.testId, binding.componentId]));
+  const components = new Map(submitted.components.map(component => [component.id, component]));
+  const runtimeReferences = new Map();
+  for (const component of components.values()) {
+    if (!Object.hasOwn(component, 'runtimeEvidence')) continue;
+    const references = component.runtimeEvidence;
+    if (!Array.isArray(references) || references.length > 500) throw Error('Invalid runtime evidence references');
+    const byTestId = new Map();
+    for (const reference of references) {
+      if (!validId(reference?.testId) || !validDigest(reference.evidenceSha256) || byTestId.has(reference.testId)) {
+        throw Error('Invalid runtime evidence reference');
+      }
+      byTestId.set(reference.testId, reference.evidenceSha256);
+    }
+    runtimeReferences.set(component.id, byTestId);
+  }
   if (!Array.isArray(approvedPlan.requirements) || approvedPlan.requirements.some(requirement => !properties.has(requirement?.id))) {
     throw Error('Reviewed runtime plan references an unknown property');
   }
@@ -178,8 +196,12 @@ export async function assessWholeSystemReviewedRuntime(input, {
       const componentId = byTest.get(test.id);
       const digest = observation.evidence?.reportSha256;
       if (!validId(componentId) || !validDigest(digest)) return false;
-      const covered = test.requirementIds.every(id => properties.get(id)?.components.some(component =>
-        component.id === componentId && component.evidenceSha256 === digest));
+      const component = components.get(componentId);
+      if (component?.revisionSha256 !== revisionSha256) return false;
+      const references = runtimeReferences.get(componentId);
+      const expected = references ? references.get(test.id) : component.evidenceSha256;
+      const covered = expected === digest && test.requirementIds.every(id =>
+        properties.get(id)?.components.some(link => link.id === componentId));
       return covered && verifier(observation, test, revisionSha256);
     },
   });
