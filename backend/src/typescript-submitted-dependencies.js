@@ -1,6 +1,9 @@
 import ts from 'typescript';
+import {cyclicDependencyGroups} from './dependency-cycles.js';
+import {hasTypeScriptSyntax} from './javascript-grammar.js';
 
 const extensions = new Set(['.ts', '.mts', '.cts']);
+const javaScriptExtensions = new Set(['.js', '.mjs']);
 const sourceExtensions = new Map([
   ['.js', ['.ts', '.d.ts']],
   ['.mjs', ['.mts', '.d.mts']],
@@ -21,6 +24,14 @@ const relativePath = path => typeof path === 'string' && path.length > 0 && path
  * This is not catalog semantic analysis.
  */
 export function resolveSubmittedTypeScriptDependencies(files, bindings) {
+  return resolveDependencies(files, bindings, false);
+}
+
+export function resolveSubmittedJavaScriptAndTypeScriptDependencies(files, bindings) {
+  return resolveDependencies(files, bindings, true);
+}
+
+function resolveDependencies(files, bindings, includeJavaScript) {
   if (!Array.isArray(files) || files.length < 1 || files.length > 32) throw Error('Invalid submitted TypeScript set');
   const byPath = new Map();
   let total = 0;
@@ -38,30 +49,35 @@ export function resolveSubmittedTypeScriptDependencies(files, bindings) {
   const parsed = [];
   for (const [path, source] of byPath) {
     const extension = path.slice(path.lastIndexOf('.'));
-    if (!extensions.has(extension)) {
+    const javaScript = includeJavaScript && javaScriptExtensions.has(extension);
+    if (!extensions.has(extension) && !javaScript) {
       parsed.push({path, source, status: 'UNSUPPORTED', sourceFile: null, exports: emptyExports()});
       continue;
     }
-    const sourceFile = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-    if ((sourceFile.parseDiagnostics ?? []).length) {
+    const sourceFile = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, javaScript ? ts.ScriptKind.JS : ts.ScriptKind.TS);
+    if ((sourceFile.parseDiagnostics ?? []).length || (javaScript && hasTypeScriptSyntax(sourceFile))) {
       parsed.push({path, source, status: 'FAILED', sourceFile: null, exports: emptyExports()});
       continue;
     }
     parsed.push({path, source, status: 'PARSED', sourceFile, exports: collectExports(sourceFile)});
   }
   const present = new Map(parsed.filter(file => file.status === 'PARSED').map(file => [file.path, file]));
-  const filesOut = parsed.map(file => fileReport(file, present, bound));
-  const unresolved = filesOut.some(file => file.status !== 'PARSED' || file.imports.some(item => !edgeResolved(item)));
+  const resolve = (path, specifier) => resolveSubmittedSpecifier(path, specifier, present, bound, includeJavaScript);
+  const resolveExport = includeJavaScript ? resolve : (path, specifier) => resolveRelative(path, specifier, present);
+  const filesOut = parsed.map(file => fileReport(file, present, resolve, resolveExport, includeJavaScript));
+  const unresolved = filesOut.some(file => file.status !== 'PARSED' || file.unmodeled?.length || file.imports.some(item => !edgeResolved(item)));
   return {
     schemaVersion: 1,
     status: unresolved ? 'UNRESOLVED_REMAINS' : 'RESOLVED',
     executed: false,
     semanticAnalysis: 'NOT_IMPLEMENTED',
     files: filesOut,
+    ...(includeJavaScript ? {graph: dependencyGraph(filesOut, unresolved)} : {}),
     coverage: {
       scope: 'SUBMITTED_SET',
       dependencies: 'RELATIVE_AND_CALLER_BOUND',
-      reExports: 'BOUNDED_RELATIVE',
+      reExports: includeJavaScript ? 'BOUNDED_RELATIVE_AND_CALLER_BOUND' : 'BOUNDED_RELATIVE',
+      ...(includeJavaScript ? {moduleSyntax: 'STATIC_ES_MODULE_DECLARATIONS'} : {}),
       reExportDepth: maxReExportHops,
       aliases: 'IMPORT_RENAME_ONLY',
       namespaceFields: 'SYNTACTIC_PROPERTY_ACCESS',
@@ -71,6 +87,23 @@ export function resolveSubmittedTypeScriptDependencies(files, bindings) {
       catalogSemanticAnalysis: 'NOT_IMPLEMENTED',
       jsx: 'UNSUPPORTED',
     },
+  };
+}
+
+function dependencyGraph(files, unresolved) {
+  const nodes = files.filter(file => file.status === 'PARSED').map(file => file.path).sort();
+  const neighbors = new Map(nodes.map(path => [path, new Set()]));
+  for (const file of files) {
+    for (const entry of file.imports) {
+      if (entry.resolvedPath !== null) neighbors.get(file.path).add(entry.resolvedPath);
+    }
+  }
+  return {
+    scope: 'SUBMITTED_STATIC_MODULE_DECLARATIONS',
+    status: unresolved ? 'PARTIAL' : 'RECORDED',
+    nodes,
+    edges: nodes.flatMap(from => [...neighbors.get(from)].sort().map(to => ({from, to}))),
+    cycles: cyclicDependencyGroups(neighbors),
   };
 }
 
@@ -210,17 +243,39 @@ function hasModifier(node, kind) {
   return (node.modifiers ?? []).some(modifier => modifier.kind === kind);
 }
 
-function fileReport(file, present, bindings) {
+function fileReport(file, present, resolve, resolveExport, includeJavaScript) {
   if (file.status !== 'PARSED') return {path: file.path, status: file.status, imports: []};
   const imports = [];
   for (const statement of file.sourceFile.statements) {
     if (ts.isImportDeclaration(statement) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
-      imports.push(dependency(file, statement.moduleSpecifier.text, importNames(statement), present, false, bindings));
+      imports.push(dependency(file, statement.moduleSpecifier.text, importNames(statement), present, false, resolve, resolveExport, includeJavaScript));
     } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
-      imports.push(dependency(file, statement.moduleSpecifier.text, [], present, true, bindings));
+      imports.push(dependency(file, statement.moduleSpecifier.text, [], present, true, resolve, resolveExport, includeJavaScript));
     }
   }
-  return {path: file.path, status: 'PARSED', imports};
+  return {path: file.path, status: 'PARSED', imports,
+    ...(includeJavaScript ? {unmodeled: unmodeledModuleSyntax(file.sourceFile)} : {})};
+}
+
+function unmodeledModuleSyntax(sourceFile) {
+  const kinds = new Set();
+  const pending = [sourceFile];
+  while (pending.length) {
+    const node = pending.pop();
+    if (ts.isImportEqualsDeclaration(node) || (ts.isExportAssignment(node) && node.isExportEquals)) {
+      kinds.add('COMMONJS');
+    } else if (ts.isIdentifier(node) && ['require', 'module', 'exports'].includes(node.text)) {
+      kinds.add('POSSIBLE_COMMONJS');
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      kinds.add('DYNAMIC_IMPORT');
+    } else if (ts.isImportTypeNode(node)) {
+      kinds.add('IMPORT_TYPE_EXPRESSION');
+    } else if (ts.isJsxElement(node) || ts.isJsxFragment(node) || ts.isJsxSelfClosingElement(node)) {
+      kinds.add('JSX');
+    }
+    ts.forEachChild(node, child => { pending.push(child); });
+  }
+  return [...kinds].sort();
 }
 
 function importNames(statement) {
@@ -244,14 +299,14 @@ function importNames(statement) {
   return names;
 }
 
-function dependency(file, specifier, names, present, reexport, bindings) {
-  const resolved = resolveSubmittedSpecifier(file.path, specifier, present, bindings);
+function dependency(file, specifier, names, present, reexport, resolve, resolveExport, requireAllStars) {
+  const resolved = resolve(file.path, specifier);
   const reportedNames = names.map(name => {
-    if (name.namespace) return namespaceReport(file.sourceFile, name, resolved, present);
+    if (name.namespace) return namespaceReport(file.sourceFile, name, resolved, present, resolveExport, requireAllStars);
     if (!resolved) {
       return {local: name.local, exported: name.exported, alias: name.local !== name.exported, status: 'UNRESOLVED', originPath: null, originName: null};
     }
-    const found = lookupExport(resolved, name.exported, present, new Set(), 0, name.typeOnly, {steps: 0});
+    const found = lookupExport(resolved, name.exported, present, new Set(), 0, name.typeOnly, {steps: 0, resolveExport, requireAllStars});
     return {
       local: name.local,
       exported: name.exported,
@@ -269,7 +324,7 @@ function dependency(file, specifier, names, present, reexport, bindings) {
   return {specifier, status, resolvedPath: resolved, names: reportedNames};
 }
 
-function namespaceReport(sourceFile, name, resolved, present) {
+function namespaceReport(sourceFile, name, resolved, present, resolveExport, requireAllStars) {
   const properties = referencedProperties(sourceFile, name.local);
   if (!resolved) {
     return {
@@ -279,7 +334,7 @@ function namespaceReport(sourceFile, name, resolved, present) {
   }
   if (!properties.length) return {local: name.local, exported: '*', alias: false, status: 'NAMESPACE_NOT_EXPANDED', fields: []};
   const fields = properties.map(property => {
-    const found = lookupExport(resolved, property, present, new Set(), 0, name.typeOnly, {steps: 0});
+    const found = lookupExport(resolved, property, present, new Set(), 0, name.typeOnly, {steps: 0, resolveExport, requireAllStars});
     return {property, status: found.status, originPath: found.originPath, originName: found.originName};
   });
   return {local: name.local, exported: '*', alias: false, status: 'NAMESPACE_EXPANDED', fields};
@@ -337,7 +392,10 @@ function bindsName(name, local) {
 
 function lookupExport(path, name, present, stack, depth, typeOnly, budget) {
   const missed = {status: 'NOT_EXPORTED', originPath: null, originName: null};
-  if (depth > maxReExportHops || budget.steps >= maxLookupSteps) return {status: 'CYCLE', originPath: null, originName: null};
+  if (depth > maxReExportHops || budget.steps >= maxLookupSteps) {
+    budget.exhausted = true;
+    return {status: 'CYCLE', originPath: null, originName: null};
+  }
   const key = `${path}\0${name}\0${typeOnly ? 't' : 'v'}`;
   if (stack.has(key)) return {status: 'CYCLE', originPath: null, originName: null};
   budget.steps += 1;
@@ -355,18 +413,24 @@ function lookupExport(path, name, present, stack, depth, typeOnly, budget) {
   const link = file.exports.named.get(name);
   if (link) {
     if (link.typeOnly && !typeOnly) return missed;
-    const next = resolveRelative(path, link.specifier, present);
+    const next = budget.resolveExport(path, link.specifier);
     if (!next) return {status: 'UNRESOLVED', originPath: null, originName: null};
     stack.add(key);
     const found = lookupExport(next, link.local, present, stack, depth + 1, typeOnly || link.typeOnly, budget);
     stack.delete(key);
     return followResult(found, typeOnly || link.typeOnly);
   }
+  if (name === 'default') return missed;
   let cycle = false;
+  let incomplete = false;
+  let candidate = null;
   for (const star of file.exports.stars) {
     if (star.typeOnly && !typeOnly) continue;
-    const next = resolveRelative(path, star.specifier, present);
-    if (!next) continue;
+    const next = budget.resolveExport(path, star.specifier);
+    if (!next) {
+      if (budget.requireAllStars) incomplete = true;
+      continue;
+    }
     stack.add(key);
     const found = lookupExport(next, name, present, stack, depth + 1, typeOnly || star.typeOnly, budget);
     stack.delete(key);
@@ -374,11 +438,18 @@ function lookupExport(path, name, present, stack, depth, typeOnly, budget) {
       cycle = true;
       continue;
     }
+    if (found.status === 'AMBIGUOUS_EXPORT') return found;
+    if (found.status === 'UNRESOLVED') incomplete = true;
     if (found.status === 'EXPORTED' || found.status === 'TYPE_EXPORTED' || found.status === 'RE_EXPORTED') {
-      return followResult(found, typeOnly || star.typeOnly);
+      if (candidate && (candidate.originPath !== found.originPath || candidate.originName !== found.originName)) {
+        return {status: 'AMBIGUOUS_EXPORT', originPath: null, originName: null};
+      }
+      candidate = followResult(found, typeOnly || star.typeOnly);
     }
   }
-  return cycle ? {status: 'CYCLE', originPath: null, originName: null} : missed;
+  if (budget.exhausted || (cycle && !candidate)) return {status: 'CYCLE', originPath: null, originName: null};
+  if (incomplete) return {status: 'UNRESOLVED', originPath: null, originName: null};
+  return candidate ?? missed;
 }
 
 function followResult(found, typeOnly) {
