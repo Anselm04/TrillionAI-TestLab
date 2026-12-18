@@ -5,7 +5,7 @@ import {isAbsolute} from 'node:path';
 import {canonicalGoSample, canonicalGoSyntaxReport, goSyntaxRequest} from './go-sample-assurance.js';
 import {createPythonAstAdapter} from './python-ast-adapter.js';
 import {createPythonBoundedFlowAdapter} from './python-bounded-flow-adapter.js';
-import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, createPythonLexicalVmExecutor, createPythonScopeVmExecutor, createPythonVmExecutor} from './vm-python-ast-runner.js';
+import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, createPythonLexicalVmExecutor, createPythonScopeVmExecutor, createPythonStraightVmExecutor, createPythonVmExecutor} from './vm-python-ast-runner.js';
 import {derivePythonExceptionSuccessors} from './python-exception-successors.js';
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 import {typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
@@ -1073,6 +1073,102 @@ export function pythonLexicalSampleAdapter(options = {}) {
   };
 }
 
+const straightClasses = new Set(['UNIQUE_REACHING_DEFINITION', 'LOCAL_BEFORE_DEFINITION', 'OUTSIDE_SCOPE_UNRESOLVED']);
+const straightReasons = {
+  UNMODELED_SCOPE: 'OUTSIDE_STRAIGHT_LINE_SUBSET',
+  FAILED: ['INVALID_PYTHON_SCOPE_OR_SYNTAX', 'COMPILER_LIMIT_OR_ERROR'],
+  TRUNCATED: 'OUTPUT_BUDGET_EXCEEDED'
+};
+
+function canonicalPythonStraight(report, bound, manifest) {
+  try {
+    const status = report?.status;
+    if (!['CLASSIFIED', 'UNMODELED_SCOPE', 'FAILED', 'TRUNCATED'].includes(status)) return null;
+    const reaching = status === 'CLASSIFIED' ? 'BOUNDED_STRAIGHT_LINE_ONLY' : 'NOT_DECIDED';
+    if (report.schemaVersion !== 1 || report.executed !== false || report.implementationLinked !== false ||
+        report.proof !== 'NOT_A_PROOF' || report.semanticAnalysis !== 'NOT_IMPLEMENTED' ||
+        report.reachingDefinitions !== reaching || report.scope !== 'STRAIGHT_LINE_LOCAL_DEFINITIONS' ||
+        report.languageVersion !== '3.12.8' || report.analyzerSha256 !== manifest.straightLineAnalyzerSha256 ||
+        report.sourceSha256 !== bound.sourceSha256 || report.revisionSha256 !== bound.revisionSha256 ||
+        report.sourcePath !== bound.path || report.sourceBytes !== bound.source.length) return null;
+    const runtime = report.runtime;
+    if (runtime?.implementation !== 'CPython' || runtime.version !== '3.12.8' || runtime.uid !== 1000 || runtime.gid !== 1000) return null;
+    if (!Array.isArray(report.uses) || report.uses.length > 1024) return null;
+    if (status === 'CLASSIFIED' && report.reason !== undefined) return null;
+    if (status !== 'CLASSIFIED' && (report.uses.length !== 0 ||
+        !(Array.isArray(straightReasons[status]) ? straightReasons[status].includes(report.reason) : report.reason === straightReasons[status]))) return null;
+    if (status === 'UNMODELED_SCOPE' && report.detail !== undefined && (typeof report.detail !== 'string' || report.detail.length > 300)) return null;
+    const uses = report.uses.map(item => {
+      if (typeof item?.name !== 'string' || !item.name || item.name.length > 512 || !Number.isSafeInteger(item.line) || item.line < 1 ||
+          !Number.isSafeInteger(item.column) || item.column < 0 || typeof item.scopeName !== 'string' || !item.scopeName ||
+          item.scopeName.length > 512 || !Number.isSafeInteger(item.scopeLine) || item.scopeLine < 1 ||
+          !straightClasses.has(item.classification)) return null;
+      let definition = null;
+      if (item.classification === 'UNIQUE_REACHING_DEFINITION') {
+        const source = item.definition;
+        if (!source || (source.kind !== 'PARAMETER' && source.kind !== 'ASSIGNMENT') ||
+            !Number.isSafeInteger(source.line) || source.line < 1 || !Number.isSafeInteger(source.column) || source.column < 0) return null;
+        definition = {kind: source.kind, line: source.line, column: source.column};
+      } else if (item.definition !== null) return null;
+      return {
+        name: item.name, line: item.line, column: item.column, scopeName: item.scopeName, scopeLine: item.scopeLine,
+        classification: item.classification, definition
+      };
+    });
+    if (uses.some(item => !item)) return null;
+    return {
+      schemaVersion: 1, status, executed: false, implementationLinked: false, proof: 'NOT_A_PROOF',
+      semanticAnalysis: 'NOT_IMPLEMENTED', reachingDefinitions: reaching, scope: 'STRAIGHT_LINE_LOCAL_DEFINITIONS',
+      classification: {
+        syntaxParsing: 'NOT_A_SYNTAX_CERTIFICATE', straightLineDefinitions: status, reachingDefinitions: reaching,
+        typeChecking: 'NOT_PERFORMED', semanticAnalysis: 'NOT_IMPLEMENTED', runtimeVerification: 'NOT_PERFORMED',
+        formalVerification: 'NOT_PERFORMED', sourceExecuted: false
+      },
+      sourcePath: bound.path, sourceSha256: bound.sourceSha256, sourceBytes: bound.source.length,
+      revisionSha256: bound.revisionSha256, languageVersion: '3.12.8', analyzerSha256: manifest.straightLineAnalyzerSha256,
+      ...(status === 'CLASSIFIED' ? {} : {reason: report.reason}),
+      ...(status === 'UNMODELED_SCOPE' && report.detail !== undefined ? {detail: report.detail} : {}),
+      uses, runtime: {implementation: 'CPython', version: '3.12.8', uid: 1000, gid: 1000}
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function pythonStraightSampleAdapter(options = {}) {
+  const manifest = pythonSampleToolchain(options.approvedToolchain, 'straightLineAnalyzerSha256');
+  const execute = typeof options.execute === 'function' ? options.execute : createPythonStraightVmExecutor({
+    toolchainManifest: options.toolchainManifest, toolchainTrust: options.toolchainTrust,
+    toolchainApproval: options.toolchainApproval, kernel: options.kernel, initrd: options.initrd,
+    workspaceRoot: options.workspaceRoot, reportRoot: options.reportRoot,
+    project: 'testlab-python-straight', acceleration: options.acceleration ?? 'tcg', timeoutMs: 120000
+  });
+  return {
+    id: 'isolated-python-3.12.8-straight-line',
+    language: 'python', mode: 'single-file-straight-line-definitions', toolchain: 'CPython 3.12.8',
+    executionEnvironment: 'QEMU_PYTHON_STRAIGHT_V1',
+    passingStatuses: Object.freeze(['CLASSIFIED']),
+    bind(sample) {
+      const source = sample?.source;
+      if (!pythonRelativePath(sample?.path) || typeof sample?.revisionSha256 !== 'string' || !sha256.test(sample.revisionSha256) ||
+          !(source instanceof Uint8Array) || source.length < 1 || source.length > 1024 * 1024) throw Error('Invalid immutable Python sample');
+      const bytes = Buffer.from(source);
+      new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+      return {path: sample.path, revisionSha256: sample.revisionSha256, sourceSha256: digest(bytes), source: bytes};
+    },
+    canonicalize: (report, bound) => canonicalPythonStraight(report, bound, manifest),
+    async observe(bound) {
+      const {parsed, reportId} = await pinnedGuestStdout(execute, '/testlab/backend/tools/python-straight-line-definitions.py', pythonGuestRequest(bound));
+      if (parsed?.analyzerSha256 !== manifest.straightLineAnalyzerSha256 || parsed.reachingDefinitions === 'DECIDED' ||
+          parsed.semanticAnalysis !== 'NOT_IMPLEMENTED' || parsed.executed !== false || parsed.proof !== 'NOT_A_PROOF' ||
+          parsed.implementationLinked !== false || parsed.schemaVersion !== 1) {
+        throw Error('Python straight-line evidence does not match the approved toolchain and source');
+      }
+      return {...parsed, executionReportId: reportId};
+    }
+  };
+}
+
 export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
@@ -1083,5 +1179,6 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'python-exception-syntax') return pythonExceptionSampleAdapter(pythonGuestAdapterOptions(options));
   if (id === 'python-same-scope') return pythonScopeSampleAdapter(pythonGuestAdapterOptions(options));
   if (id === 'python-lexical-scopes') return pythonLexicalSampleAdapter(pythonGuestAdapterOptions(options));
+  if (id === 'python-straight-line') return pythonStraightSampleAdapter(pythonGuestAdapterOptions(options));
   throw Error('Unregistered sample adapter');
 }

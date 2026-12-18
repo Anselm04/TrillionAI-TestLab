@@ -6,6 +6,7 @@ import binascii
 from collections import deque
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import symtable
@@ -284,6 +285,7 @@ def main():
         "sourcePath": path, "sourceSha256": source_sha, "revisionSha256": revision,
         "sourceBytes": len(source), "languageVersion": ".".join(map(str, VERSION)),
         "analyzerSha256": digest(Path(__file__).read_bytes()),
+        "runtime": {"implementation": "CPython", "version": "3.12.8", "uid": os.getuid(), "gid": os.getgid()},
     })
     try:
         uses = classify(text, path, structured)
