@@ -21,10 +21,13 @@ export function sampleKeyId(key) {
 }
 
 function adapterShape(adapter) {
+  const passing = adapter?.passingStatuses;
   if (typeof adapter?.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(adapter.id) ||
       typeof adapter.language !== 'string' || !adapter.language || adapter.language.length > 64 ||
       typeof adapter.mode !== 'string' || !adapter.mode || adapter.mode.length > 64 ||
       typeof adapter.toolchain !== 'string' || !adapter.toolchain || adapter.toolchain.length > 128 ||
+      !Array.isArray(passing) || passing.length < 1 || passing.length > 8 || new Set(passing).size !== passing.length ||
+      !passing.every(status => typeof status === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(status)) ||
       typeof adapter.bind !== 'function' || typeof adapter.canonicalize !== 'function' ||
       typeof adapter.observe !== 'function') {
     throw Error('Invalid sample adapter');
@@ -49,7 +52,8 @@ export function sampleDefinition(adapter, sample) {
     }),
     definitionSha256: digest(JSON.stringify({
       version: 1, profileId: adapter.id, language: adapter.language, mode: adapter.mode,
-      toolchain: adapter.toolchain, path: bound.path, sourceSha256: bound.sourceSha256,
+      toolchain: adapter.toolchain, passingStatuses: [...adapter.passingStatuses],
+      path: bound.path, sourceSha256: bound.sourceSha256,
       revisionSha256: bound.revisionSha256
     }))
   };
@@ -305,7 +309,7 @@ export async function createIsolatedSampleRuntime({
         observation.definitionSha256 === definitionSha256 && observation.revisionSha256 === bound.revisionSha256 &&
         observation.evidenceId === expected.runId && observation.reportSha256 === digest(JSON.stringify(canonical)) &&
         observation.attestationSha256 === digest(JSON.stringify(stored.attestation)) &&
-        observation.status === (canonical?.status === 'PARSED' ? 'PASSED' : 'FAILED') &&
+        observation.status === (active.passingStatuses.includes(canonical?.status) ? 'PASSED' : 'FAILED') &&
         stored.decision?.body?.decision === 'ACCEPTED' && stored.decision.body.identitySeparation === 'OS_ACCOUNT' &&
         stored.decision.body.certification === 'NOT_CERTIFICATION' && stored.decision.body.productionReady === false &&
         verifySampleDecision({
@@ -338,7 +342,8 @@ export async function createIsolatedSampleRuntime({
         })) throw Error('Sample worker evidence rejected');
         await writeBundle(bundleRoot, expected.runId, {report, attestation: produced.attestation});
         return {
-          ...expected, evidenceId: expected.runId, status: report.status === 'PARSED' ? 'PASSED' : 'FAILED',
+          ...expected, evidenceId: expected.runId,
+          status: active.passingStatuses.includes(report.status) ? 'PASSED' : 'FAILED',
           reportSha256: digest(JSON.stringify(report)), attestationSha256: digest(JSON.stringify(produced.attestation))
         };
       },
