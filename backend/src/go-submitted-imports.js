@@ -1,3 +1,5 @@
+import {describeDependencyGraph} from './dependency-cycles.js';
+
 const sha = /^[a-f0-9]{64}$/;
 const identifier = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const modulePattern = /^[A-Za-z0-9][A-Za-z0-9._~+-]*(?:\/[A-Za-z0-9][A-Za-z0-9._~+-]*){0,16}$/;
@@ -124,4 +126,32 @@ export function resolveParsedGoImports({modulePath, revisionSha256, files, repor
     };
   });
   return resolveSubmittedGoImports({modulePath, revisionSha256, files: normalized});
+}
+
+
+export function summarizeParsedGoDependencies(input) {
+  const resolution = resolveParsedGoImports(input);
+  const conflicts = new Set(resolution.packageNameConflicts);
+  const neighbors = new Map();
+  for (const file of resolution.files) {
+    if (!conflicts.has(file.packagePath) && !neighbors.has(file.packagePath)) neighbors.set(file.packagePath, new Set());
+  }
+  for (const file of resolution.files) {
+    const targets = neighbors.get(file.packagePath);
+    if (!targets) continue;
+    for (const dependency of file.dependencies) {
+      if (dependency.category === 'resolved') targets.add(dependency.path);
+    }
+  }
+  const graph = describeDependencyGraph(neighbors);
+  const incomplete = resolution.status === 'UNRESOLVED_REMAINS' || resolution.counts.external > 0;
+  return {
+    ...resolution,
+    graph: {
+      scope: 'SUBMITTED_PACKAGE_IMPORT_DECLARATIONS',
+      status: graph.cycles.length ? 'CYCLE_OBSERVED' : incomplete ? 'PARTIAL' : 'RECORDED',
+      completeWithinDeclaredScope: !incomplete,
+      ...graph,
+    },
+  };
 }

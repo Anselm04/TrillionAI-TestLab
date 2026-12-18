@@ -41,3 +41,12 @@ export function cyclicDependencyGroups(graph) {
   }
   return cycles.sort((left, right) => left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0);
 }
+
+export function describeDependencyGraph(neighbors) {
+  const nodes = [...neighbors.keys()].sort();
+  return {
+    nodes,
+    edges: nodes.flatMap(from => [...neighbors.get(from)].sort().map(to => ({from, to}))),
+    cycles: cyclicDependencyGroups(neighbors),
+  };
+}

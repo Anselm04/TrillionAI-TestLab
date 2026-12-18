@@ -595,6 +595,20 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
   const goBinary = process.env.TESTLAB_GO_SYNTAX;
   if (goBinary) {
     await runAdapter(goSyntaxSampleAdapter({binary: goBinary}), 'go-syntax', {binary: goBinary}, sample);
+    const dependencyId = 'go-submitted-dependencies';
+    const dependencies = sampleAssuranceAdapter(dependencyId, {binary: goBinary});
+    for (const [status, library] of [
+      ['RECORDED', 'package lib\nfunc Read() int { return 7 }\n'],
+      ['CYCLE_OBSERVED', 'package lib\nimport _ "example.com/app"\n'],
+    ]) {
+      const graphSample = submittedTypeSample(`go-package-graph-${status}`, {
+        'main.go': 'package main\nimport _ "example.com/app/lib"\n',
+        'lib/lib.go': library,
+      });
+      await runAdapter(dependencies, dependencyId, {binary: goBinary}, {
+        ...graphSample, path: 'submitted-go-dependencies.json'
+      }, {reportStatus: status, observationStatus: status === 'RECORDED' ? 'PASSED' : 'FAILED'});
+    }
     const typed = goSubmittedTypesSampleAdapter({binary: goBinary});
     await runAdapter(typed, 'go-submitted-types', {binary: goBinary}, submittedTypeSample('isolated-go-types-checked', {
       'main.go': 'package main\nimport "example.com/app/lib"\nvar result int = lib.Read()\n',
