@@ -8,6 +8,7 @@ import {createPythonBoundedFlowAdapter} from './python-bounded-flow-adapter.js';
 import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, createPythonLexicalVmExecutor, createPythonScopeVmExecutor, createPythonStraightVmExecutor, createPythonVmExecutor, straightUsesOk} from './vm-python-ast-runner.js';
 import {derivePythonExceptionSuccessors} from './python-exception-successors.js';
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
+import {parseJavaScriptGrammar} from './javascript-grammar.js';
 import {summarizeSubmittedJavaScriptAndTypeScriptProgram} from './typescript-submitted-program.js';
 import {submittedTypeExtension, typeCheckSubmittedJavaScriptAndTypeScript, typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
 
@@ -42,17 +43,17 @@ export function goSyntaxSampleAdapter({binary} = {}) {
   };
 }
 
-function canonicalTypeScriptReport(report, bound) {
+function canonicalScriptSyntaxReport(report, bound, language, grammar) {
   try {
     if (!report || report.schemaVersion !== 1 || report.executed !== false || report.semanticAnalysis !== 'NOT_IMPLEMENTED' ||
-        report.language !== 'typescript' || report.languageVersion !== `typescript@${PINNED_TYPESCRIPT_VERSION}` ||
+        report.language !== language || report.languageVersion !== `typescript@${PINNED_TYPESCRIPT_VERSION}` ||
         report.sourcePath !== bound.path || report.sourceSha256 !== bound.sourceSha256 ||
         report.sourceBytes !== bound.source.length || report.status !== report.parseStatus ||
         !['PARSED', 'FAILED', 'UNSUPPORTED'].includes(report.parseStatus) ||
         report.compiler?.name !== 'typescript' || report.compiler.version !== PINNED_TYPESCRIPT_VERSION ||
         report.compiler.implementationSha256 !== PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256 ||
         report.coverage?.jsx !== 'UNSUPPORTED' || report.coverage?.typeChecking !== 'NOT_IMPLEMENTED' ||
-        report.coverage?.semanticAnalysis !== 'NOT_IMPLEMENTED' || report.coverage?.grammar !== 'TYPESCRIPT_6.0.3_PARSE_ONLY') {
+        report.coverage?.semanticAnalysis !== 'NOT_IMPLEMENTED' || report.coverage?.grammar !== grammar) {
       return null;
     }
     const canonical = {
@@ -70,29 +71,37 @@ function canonicalTypeScriptReport(report, bound) {
 }
 
 export function typeScriptSyntaxSampleAdapter() {
+  return scriptSyntaxSampleAdapter(false);
+}
+
+function scriptSyntaxSampleAdapter(javaScript) {
+  const language = javaScript ? 'javascript' : 'typescript';
+  const grammar = javaScript ? 'TYPESCRIPT_6.0.3_JAVASCRIPT_SYNTAX' : 'TYPESCRIPT_6.0.3_PARSE_ONLY';
+  const extensions = javaScript ? ['.js', '.mjs', '.cjs'] : ['.ts', '.mts', '.cts'];
+  const parse = javaScript ? parseJavaScriptGrammar : extractTypeScriptDeclarations;
   return {
-    id: 'isolated-typescript-6.0.3-syntax',
-    language: 'typescript',
+    id: `isolated-${language}-6.0.3-syntax`,
+    language,
     mode: 'single-file-syntax',
     toolchain: `typescript@${PINNED_TYPESCRIPT_VERSION}`,
     passingStatuses: Object.freeze(['PARSED']),
     bind(sample) {
       const source = sample?.source;
       const path = sample?.path;
-      if (typeof path !== 'string' || !['.ts', '.mts', '.cts'].includes(path.slice(path.lastIndexOf('.'))) ||
+      if (typeof path !== 'string' || !extensions.includes(path.slice(path.lastIndexOf('.'))) ||
           path.length > 4096 || path.includes('\\') || path.includes('\0') ||
           path.split('/').some(part => !part || part === '.' || part === '..') ||
           typeof sample?.revisionSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sample.revisionSha256) ||
           !(source instanceof Uint8Array) || source.length < 1 || source.length > 1024 * 1024) {
-        throw Error('Invalid immutable TypeScript sample');
+        throw Error(`Invalid immutable ${language} sample`);
       }
       const bytes = Buffer.from(source);
       new TextDecoder('utf-8', {fatal: true}).decode(bytes);
       return Object.freeze({path, revisionSha256: sample.revisionSha256, sourceSha256: digest(bytes), source: bytes});
     },
-    canonicalize: canonicalTypeScriptReport,
+    canonicalize: (report, bound) => canonicalScriptSyntaxReport(report, bound, language, grammar),
     async observe(bound) {
-      return extractTypeScriptDeclarations(new TextDecoder('utf-8', {fatal: true}).decode(bound.source), bound.path);
+      return parse(new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bound.source), bound.path);
     }
   };
 }
@@ -1208,6 +1217,7 @@ export function pythonStraightSampleAdapter(options = {}) {
 export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
+  if (id === 'javascript-syntax') return scriptSyntaxSampleAdapter(true);
   if (id === 'typescript-syntax') return typeScriptSyntaxSampleAdapter();
   if (id === 'javascript-typescript-submitted-program') return mixedProgramSampleAdapter();
   if (id === 'javascript-typescript-submitted-types') return submittedTypesSampleAdapter(true);

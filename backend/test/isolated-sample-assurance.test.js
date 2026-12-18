@@ -11,6 +11,9 @@ import {
   attestSample, createIsolatedSampleRuntime, reviewSample, sampleDefinition, verifySampleAttestation, verifySampleDecision
 } from '../src/isolated-sample-assurance.js';
 import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, pythonAstSampleAdapter, pythonBoundedFlowSampleAdapter, pythonExceptionSampleAdapter, pythonLexicalSampleAdapter, pythonScopeSampleAdapter, pythonStraightSampleAdapter, sampleAssuranceAdapter, typeScriptSubmittedTypesSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
+import {HcieSourceStore} from '../src/hcie-source-store.js';
+import {HcieChunkStore} from '../src/hcie-chunk-store.js';
+import {createReviewedScriptGrammarEvidence} from '../src/reviewed-script-grammar-evidence.js';
 import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -522,6 +525,30 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
       assert.equal(bundle.decision.body.catalogRunStatus, 'NOT_EXECUTED');
       if (outcome.reportStatus) assert.equal(bundle.decision.body.observationStatus, outcome.reportStatus);
       assert.notEqual(bundle.decision.body.workerKeyId, bundle.decision.body.reviewerKeyId);
+      if (outcome.indexGrammar) {
+        const sourcePath = join(root, input.path);
+        await writeFile(sourcePath, input.source);
+        const store = new HcieSourceStore(join(root, 'grammar-source'));
+        const entry = {...await store.capture(sourcePath), path: input.path, status: 'INDEXED'};
+        const grammar = await createReviewedScriptGrammarEvidence({
+          runtime, observation: completed.result.observation, expected: queued,
+        });
+        const path = join(root, adapter.id + '-chunks.sqlite');
+        const chunks = new HcieChunkStore(path, {revisionSha256: input.revisionSha256});
+        try {
+          const tampered = structuredClone(grammar.parserEvidence);
+          tampered.topLevelNodes[0].kind = 'changed';
+          await assert.rejects(chunks.index({
+            store, entry, ...grammar, parserEvidence: tampered, checkCapacity: async () => true,
+          }), /Independent parser evidence review rejected/);
+          const indexed = await chunks.index({store, entry, ...grammar, checkCapacity: async () => true});
+          assert.ok(indexed.grammarBoundaryChunks >= 1);
+        } finally { chunks.close(); }
+        const reopened = new HcieChunkStore(path, {revisionSha256: input.revisionSha256});
+        try {
+          assert.ok(reopened.page({path: entry.path}).entries.some(chunk => chunk.partitionMode === 'AST_BOUNDARY'));
+        } finally { reopened.close(); }
+      }
       const original = await readFile(join(bundleRoot, queued.runId + '.json'));
       await writeFile(join(bundleRoot, queued.runId + '.json'), original.toString('utf8').replace('ACCEPTED', 'ALTERED'));
       assert.equal(await runtime.verifyStored(completed.result.observation, queued), false);
@@ -530,7 +557,11 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
   await runAdapter(typeScriptSyntaxSampleAdapter(), 'typescript-syntax', {}, {
     path: 'sample.ts', revisionSha256: digest('typescript-sample'),
     source: Buffer.from('export const answer: number = 1;\n')
-  });
+  }, {indexGrammar: true});
+  await runAdapter(sampleAssuranceAdapter('javascript-syntax'), 'javascript-syntax', {}, {
+    path: 'sample.mjs', revisionSha256: digest('javascript-sample'),
+    source: Buffer.from('export const answer = 1;\nexport const next = answer + 1;\n')
+  }, {indexGrammar: true});
   const typedTypeScript = typeScriptSubmittedTypesSampleAdapter();
   const typeScriptLibrary = 'export function read(value: number): number { return value; }\n';
   await runAdapter(typedTypeScript, 'typescript-submitted-types', {}, submittedTypeScriptSample('isolated-typescript-types-checked', {
