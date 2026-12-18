@@ -1,5 +1,6 @@
 import { technologyIntelligenceRequirements } from './technology-intelligence-evidence.js';
 import { mathematicalAssuranceGaps } from './mathematical-toolchain-gate.js';
+import { createReviewedNodeTraceVerifier, evaluateTraceability } from './requirement-traceability.js';
 
 const componentLimit = 100;
 const validDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -145,5 +146,49 @@ export async function assessWholeSystemFormalEvidence(input, {catalog, principal
     }
   }
   if (results.size) trace.independentVerification = 'FORMAL_CATALOG_CHECKED';
+  return report;
+}
+
+
+// Runtime observations are linked through the operator's approved trace plan
+// and the registered runtime's protected worker and reviewer evidence store.
+export async function assessWholeSystemReviewedRuntime(input, {
+  plan, bindings, runtime, formalEvidence,
+} = {}) {
+  const submitted = structuredClone(input);
+  const approvedPlan = structuredClone(plan);
+  const approvedBindings = structuredClone(bindings);
+  const report = formalEvidence === undefined
+    ? assessWholeSystem(submitted)
+    : await assessWholeSystemFormalEvidence(submitted, formalEvidence);
+  const propertyTrace = report.propertyTrace;
+  if (!propertyTrace || approvedPlan?.revisionSha256 !== propertyTrace.revisionSha256) {
+    throw Error('Reviewed runtime plan must match the property manifest revision');
+  }
+  const properties = new Map(propertyTrace.properties.map(property => [property.id, property]));
+  const verifier = createReviewedNodeTraceVerifier({bindings: approvedBindings, runtime});
+  const byTest = new Map(approvedBindings.map(binding => [binding.testId, binding.componentId]));
+  if (!Array.isArray(approvedPlan.requirements) || approvedPlan.requirements.some(requirement => !properties.has(requirement?.id))) {
+    throw Error('Reviewed runtime plan references an unknown property');
+  }
+  const trace = await evaluateTraceability({
+    plan: approvedPlan,
+    observations: submitted.runtimeObservations,
+    verifyObservation(observation, test, revisionSha256) {
+      const componentId = byTest.get(test.id);
+      const digest = observation.evidence?.reportSha256;
+      if (!validId(componentId) || !validDigest(digest)) return false;
+      const covered = test.requirementIds.every(id => properties.get(id)?.components.some(component =>
+        component.id === componentId && component.evidenceSha256 === digest));
+      return covered && verifier(observation, test, revisionSha256);
+    },
+  });
+  for (const requirement of trace.requirements) {
+    properties.get(requirement.id).reviewedRuntime = {
+      status: requirement.status,
+      tests: requirement.checks,
+    };
+  }
+  propertyTrace.runtimePlanSha256 = trace.planSha256;
   return report;
 }
