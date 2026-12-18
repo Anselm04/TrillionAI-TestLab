@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import ts from 'typescript';
+import {resolveIntraFileBindings} from './typescript-bindings.js';
 import {PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 import {followedSyntacticEdges, summarizeSyntacticReachability} from './typescript-syntactic-reachability.js';
 
@@ -18,11 +19,21 @@ export function summarizeSyntacticDataFlow(source, path, options) {
   }
   const sourceFile = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true,
     reachability.language === 'javascript' ? ts.ScriptKind.JS : ts.ScriptKind.TS);
+  const lexical = options?.includeJavaScript
+    ? resolveIntraFileBindings(source, path, {includeJavaScript: true})
+    : null;
+  if (lexical && !['RESOLVED_LOCAL', 'UNRESOLVED_REMAINS'].includes(lexical.status)) {
+    return reject(reachability, 'Lexical bindings could not be established');
+  }
+  const bindingKeys = new Map(lexical?.references
+    .filter(reference => reference.status === 'LOCAL')
+    .map(reference => [reference.startByte, reference.declarationStartByte]));
   const functions = collectFunctions(sourceFile);
   if (reachability.regions[0]?.kind !== 'module' || reachability.regions.length !== functions.length + 1) {
     return reject(reachability, 'Data-flow regions did not match the parsed functions');
   }
   const definitions = [];
+  const keys = new Map();
   const notModeled = new Set();
   const gens = new Map();
   let overflow = false;
@@ -33,6 +44,11 @@ export function summarizeSyntacticDataFlow(source, path, options) {
     }
     const startByte = byte(sourceFile, nameNode.getStart(sourceFile));
     const endByte = byte(sourceFile, nameNode.end);
+    const key = !lexical ? name : kind === 'assignment' ? bindingKeys.get(startByte) : startByte;
+    if (key === undefined) {
+      notModeled.add(name);
+      return;
+    }
     const id = definitions.length + 1;
     const regionIndex = owner ?? regionIndexFor(startByte, endByte, functions, sourceFile);
     const node = kind === 'parameter' ? null : smallestNode(startByte, endByte, reachability.nodes);
@@ -44,11 +60,12 @@ export function summarizeSyntacticDataFlow(source, path, options) {
       id, name, kind, startByte, endByte, nodeId: node?.id ?? null, regionIndex,
       region: reachability.regions[regionIndex]?.name ?? null,
     });
+    keys.set(id, key);
     if (kind === 'parameter') return;
     const byName = gens.get(node.id) ?? new Map();
-    const ids = byName.get(name) ?? new Set();
+    const ids = byName.get(key) ?? new Set();
     ids.add(id);
-    byName.set(name, ids);
+    byName.set(key, ids);
     gens.set(node.id, byName);
   }
   function visit(node) {
@@ -90,9 +107,10 @@ export function summarizeSyntacticDataFlow(source, path, options) {
     const parameters = new Map();
     for (const definition of definitions) {
       if (definition.kind !== 'parameter' || definition.regionIndex !== index) continue;
-      const ids = parameters.get(definition.name) ?? new Set();
+      const key = keys.get(definition.id);
+      const ids = parameters.get(key) ?? new Set();
       ids.add(definition.id);
-      parameters.set(definition.name, ids);
+      parameters.set(key, ids);
     }
     const outs = new Map();
     const work = [region.entry];
@@ -132,13 +150,14 @@ export function summarizeSyntacticDataFlow(source, path, options) {
     const regionIndex = regionIndexFor(startByte, endByte, functions, sourceFile);
     const region = reachability.regions[regionIndex];
     const reachable = owner ? region?.reachableNodeIds.includes(owner.id) : false;
-    const local = definitions.filter(definition => definition.name === node.text && definition.regionIndex === regionIndex);
+    const key = lexical ? bindingKeys.get(startByte) : node.text;
+    const local = definitions.some(definition => keys.get(definition.id) === key && definition.regionIndex === regionIndex);
     let status = 'UNRESOLVED';
     let definitionIds = [];
     if (!reachable) status = 'NOT_REACHABLE';
-    else if (local.length) {
+    else if (local) {
       status = 'REACHING';
-      definitionIds = [...(reachingIn.get(owner.id)?.get(node.text) ?? [])].sort((left, right) => left - right);
+      definitionIds = [...(reachingIn.get(owner.id)?.get(key) ?? [])].sort((left, right) => left - right);
     } else if (notModeled.has(node.text) || definitions.some(definition => definition.name === node.text)) status = 'NOT_MODELED';
     reads.push({name: node.text, startByte, endByte, nodeId: owner?.id ?? null, status, definitionIds});
   }
@@ -148,7 +167,9 @@ export function summarizeSyntacticDataFlow(source, path, options) {
   }
   walkReads(sourceFile);
   if (overflow) return reject(reachability, 'Data-flow budget exceeded');
-  return annotate(reachability, definitions, reads, 'SYNTACTIC_REACHING_DEFINITIONS');
+  const result = annotate(reachability, definitions, reads, 'SYNTACTIC_REACHING_DEFINITIONS');
+  if (lexical) result.coverage.bindingIdentity = 'SINGLE_LEXICAL_DECLARATION';
+  return result;
 }
 
 function reject(reachability, message) {

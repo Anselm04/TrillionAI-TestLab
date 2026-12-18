@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import ts from 'typescript';
+import {parseJavaScriptGrammar} from './javascript-grammar.js';
 import {PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -13,18 +14,24 @@ const relativePath = path => typeof path === 'string' && path.length > 0 && path
  * The sealed host cannot read any other path. Imports are recorded and not resolved.
  * This is not control-flow, data-flow, or whole-program semantic analysis.
  */
-export function resolveIntraFileBindings(source, path) {
+export function resolveIntraFileBindings(source, path, {includeJavaScript = false} = {}) {
   if (!relativePath(path) || typeof source !== 'string' || Buffer.byteLength(source) > 1024 * 1024) {
     throw Error('Invalid TypeScript source scope');
   }
   const extension = path.slice(path.lastIndexOf('.'));
-  if (!extensions.has(extension)) {
+  const javaScript = includeJavaScript && ['.js', '.mjs', '.cjs'].includes(extension);
+  if (!javaScript && !extensions.has(extension)) {
     return result(path, source, 'UNSUPPORTED', [], [], [{severity: 'info', message: 'Only .ts, .mts and .cts are accepted; JSX and .tsx are unsupported'}]);
   }
+  if (javaScript) {
+    const grammar = parseJavaScriptGrammar(source, path);
+    if (grammar.parseStatus !== 'PARSED') return result(path, source, grammar.parseStatus, [], [], grammar.diagnostics, 'javascript');
+  }
+  const language = javaScript ? 'javascript' : 'typescript';
   const reads = [];
   const host = {
     getSourceFile: (fileName, languageVersion) => fileName === path
-      ? ts.createSourceFile(fileName, source, languageVersion, true, ts.ScriptKind.TS)
+      ? ts.createSourceFile(fileName, source, languageVersion, true, javaScript ? ts.ScriptKind.JS : ts.ScriptKind.TS)
       : undefined,
     getDefaultLibFileName: () => 'lib.d.ts',
     writeFile: () => { throw Error('TypeScript emit is disabled'); },
@@ -39,6 +46,7 @@ export function resolveIntraFileBindings(source, path) {
   };
   const program = ts.createProgram([path], {
     noEmit: true,
+    ...(javaScript ? {allowJs: true} : {}),
     noResolve: true,
     noLib: true,
     strict: true,
@@ -56,7 +64,7 @@ export function resolveIntraFileBindings(source, path) {
       message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n').slice(0, 180),
       start: diagnostic.start ?? 0,
       length: diagnostic.length ?? 0,
-    })));
+    })), language);
   }
   const checker = program.getTypeChecker();
   const references = [];
@@ -70,7 +78,7 @@ export function resolveIntraFileBindings(source, path) {
     }
     if (ts.isIdentifier(node) && isValueReference(node)) {
       const symbol = checker.getSymbolAtLocation(node);
-      const declaration = symbol ? localDeclaration(symbol, sourceFile) : undefined;
+      const declaration = symbol ? localDeclaration(symbol, sourceFile, includeJavaScript) : undefined;
       references.push(declaration
         ? {name: node.text, status: 'LOCAL', startByte: byte(sourceFile, node.getStart(sourceFile)), endByte: byte(sourceFile, node.end), declarationStartByte: byte(sourceFile, declaration.name?.getStart(sourceFile) ?? declaration.getStart(sourceFile))}
         : {name: node.text, status: 'UNRESOLVED', startByte: byte(sourceFile, node.getStart(sourceFile)), endByte: byte(sourceFile, node.end)});
@@ -79,10 +87,10 @@ export function resolveIntraFileBindings(source, path) {
     ts.forEachChild(node, visit);
   }
   visit(sourceFile);
-  if (overflow) return result(path, source, 'FAILED', [], [], [{severity: 'error', message: 'Binding budget exceeded'}]);
+  if (overflow) return result(path, source, 'FAILED', [], [], [{severity: 'error', message: 'Binding budget exceeded'}], language);
   const status = references.some(reference => reference.status === 'UNRESOLVED') || modules.length
     ? 'UNRESOLVED_REMAINS' : 'RESOLVED_LOCAL';
-  return result(path, source, status, references, modules, []);
+  return result(path, source, status, references, modules, [], language);
 }
 
 export function isValueReference(node) {
@@ -112,8 +120,10 @@ function inTypePosition(node) {
   return false;
 }
 
-function localDeclaration(symbol, sourceFile) {
-  for (const declaration of symbol.getDeclarations() ?? []) {
+function localDeclaration(symbol, sourceFile, unique) {
+  const declarations = symbol.getDeclarations() ?? [];
+  if (unique && declarations.length !== 1) return undefined;
+  for (const declaration of declarations) {
     if (declaration.getSourceFile() === sourceFile) return declaration;
   }
   return undefined;
@@ -123,7 +133,7 @@ function byte(sourceFile, offset) {
   return Buffer.byteLength(sourceFile.text.slice(0, offset));
 }
 
-function result(path, source, status, references, modules, diagnostics) {
+function result(path, source, status, references, modules, diagnostics, language = 'typescript') {
   return {
     schemaVersion: 1,
     status,
@@ -131,7 +141,7 @@ function result(path, source, status, references, modules, diagnostics) {
     sourcePath: path,
     sourceSha256: hash(source),
     sourceBytes: Buffer.byteLength(source),
-    language: 'typescript',
+    language,
     languageVersion: `typescript@${PINNED_TYPESCRIPT_VERSION}`,
     executed: false,
     semanticAnalysis: 'INTRA_FILE_BINDINGS_ONLY',

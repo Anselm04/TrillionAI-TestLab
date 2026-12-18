@@ -87,3 +87,13 @@ test('binds simple cross-module arguments to declared parameters without claimin
   }]);
   assert.deepEqual(report.symbols.calls[1].arguments, []);
 });
+
+test('mixed syntactic reaching definitions keep block-shadowed bindings separate', () => {
+  const source = 'export function model(flag) { let value = 1; if (flag) { let value = 2; value = 3; } return value; }';
+  const flow = summarizeSyntacticDataFlow(source, 'flow.js', {includeJavaScript: true});
+  assert.equal(flow.coverage.bindingIdentity, 'SINGLE_LEXICAL_DECLARATION');
+  const reads = flow.reads.filter(read => read.name === 'value');
+  assert.equal(reads.length, 1);
+  const outer = flow.definitions.find(definition => definition.startByte === source.indexOf('value'));
+  assert.deepEqual(reads[0].definitionIds, [outer.id]);
+});
