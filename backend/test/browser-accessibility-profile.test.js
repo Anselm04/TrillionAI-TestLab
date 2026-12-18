@@ -135,7 +135,7 @@ test('browser accessibility profile requires bounded declared targets and separa
 test('real sandboxed Chromium reports computed names and observed keyboard focus through the durable journal',
  {skip:!binary,timeout:120000},async()=>{
   const success=await run(passing);
-  assert.equal(success.state,'VERIFIED');
+  assert.equal(success.state,'VERIFIED', JSON.stringify(success.result));
   assert.equal(success.result.observation.status,'PASSED');
   assert.equal(success.result.observation.report.wcagConformance,'NOT_ESTABLISHED');
   const failure=await run(failing);
