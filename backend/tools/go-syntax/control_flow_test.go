@@ -81,12 +81,44 @@ func TestEmptySelectHasNoSyntacticExit(t *testing.T) {
 	}
 }
 
-func TestSyntacticFlowClearsEvidenceOnUnsupportedStatements(t *testing.T) {
+func TestSyntacticFlowRecordsLabeledBreakAndContinue(t *testing.T) {
+	kinds, _ := flowKinds(t, `package sample
+func f(values []int) int {
+Outer:
+  for _, value := range values {
+    for {
+      if value < 0 { break Outer }
+      continue Outer
+    }
+  }
+  Done:
+    switch len(values) {
+    case 0:
+      break Done
+    }
+  return 0
+}`)
+	if kinds["BREAK"] != 2 || kinds["CONTINUE"] != 1 || kinds["TRUE"] != 3 || kinds["FALSE"] != 3 {
+		t.Fatalf("unexpected labeled jumps: %+v", kinds)
+	}
+}
+
+func TestLabelNamesCanRepeatInSeparateFunctions(t *testing.T) {
+	kinds, flow := flowKinds(t, "package sample\nfunc a() { A: for { break A } }\nfunc b() { A: for { break A } }")
+	if kinds["BREAK"] != 2 || len(flow.Regions) != 2 {
+		t.Fatalf("label names did not restart per function: %+v regions=%d", kinds, len(flow.Regions))
+	}
+}
+
+func TestSyntacticFlowClearsDuplicateAndNonLoopLabels(t *testing.T) {
 	for _, source := range []string{
 		"package sample\nfunc first() { return }; func second() { defer first() }",
 		"package sample\nfunc f(v any) { switch v.(type) { case int: fallthrough; default: } }",
 		"package sample\nfunc f() { goto End; End: return }",
 		"package sample\nfunc f() { go f() }",
+		"package sample\nfunc f() { A: for { break A }; A: for { break A } }",
+		"package sample\nfunc f(n int) int { S: switch n { default: continue S }; return 0 }",
+		"package sample\nfunc f() { L: f() }",
 	} {
 		typed := typedFile("flow.go", source)
 		report := analyzeWithFlow(request{SchemaVersion: 1, Path: typed.Path, Revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Digest: typed.Digest, Source: typed.Source}, true)
