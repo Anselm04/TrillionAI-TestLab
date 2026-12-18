@@ -271,7 +271,7 @@ function lexicalScopesOk(scopes,status){
  return scopes.every((scope,index)=>{
   if(!scope||scope.id!==index||(scope.parentId!==null&&(!Number.isSafeInteger(scope.parentId)||scope.parentId<0||scope.parentId>=index))||
      typeof scope.name!=='string'||!scope.name||scope.name.length>512||!lexicalKinds.has(scope.kind)||
-     !Number.isSafeInteger(scope.line)||scope.line<1||!Array.isArray(scope.symbols))return false;
+     !Number.isSafeInteger(scope.line)||scope.line<0||!Array.isArray(scope.symbols))return false;
   symbols+=scope.symbols.length;
   if(symbols>16384)return false;
   return scope.symbols.every(item=>typeof item?.name==='string'&&item.name.length>0&&item.name.length<=512&&

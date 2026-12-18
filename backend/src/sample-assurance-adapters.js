@@ -1006,7 +1006,7 @@ function canonicalPythonLexical(report, bound, manifest) {
       if (!scope || scope.id !== index || (scope.parentId !== null && (!Number.isSafeInteger(scope.parentId) || scope.parentId < 0 || scope.parentId >= index)) ||
           typeof scope.name !== 'string' || !scope.name || scope.name.length > 512 ||
           !['module', 'function', 'class', 'annotation', 'type'].includes(scope.kind) ||
-          !Number.isSafeInteger(scope.line) || scope.line < 1 || !Array.isArray(scope.symbols)) return null;
+          !Number.isSafeInteger(scope.line) || scope.line < 0 || !Array.isArray(scope.symbols)) return null;
       const copied = scope.symbols.map(item => {
         if (typeof item?.name !== 'string' || !item.name || item.name.length > 512) return null;
         const symbol = {name: item.name};

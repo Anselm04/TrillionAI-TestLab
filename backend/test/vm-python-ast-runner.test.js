@@ -202,7 +202,7 @@ test('accepts exception and same-scope guest evidence only on their own markers'
   sourcePath:path,sourceSha256,sourceBytes:source.length,revisionSha256,languageVersion:'3.12.8',
   analyzerSha256:lexicalManifest.lexicalAnalyzerSha256,
   runtime:{implementation:'CPython',version:'3.12.8',uid:1000,gid:1000},
-  scopes:[{id:0,parentId:null,name:'top',kind:'module',line:1,symbols:[{
+  scopes:[{id:0,parentId:null,name:'top',kind:'module',line:0,symbols:[{
    name:'package',local:false,global:false,declaredGlobal:false,nonlocal:false,free:false,parameter:false,
    imported:true,assigned:false,referenced:true,namespace:false
   }]}]
