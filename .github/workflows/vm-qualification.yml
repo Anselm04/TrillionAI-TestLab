@@ -83,4 +83,4 @@ jobs:
           sudo install -m 0444 "$TESTLAB_PYTHON_TOOLCHAIN_MANIFEST" "$stage/toolchain-manifest.json"
           sudo chmod -R a+rX "$stage/backend"
           cd "$stage/backend"
-          sudo env PATH="$PATH" TESTLAB_SEPARATED_SAMPLE_E2E=1 TESTLAB_PYTHON_KERNEL="$stage/vmlinuz" TESTLAB_PYTHON_INITRD="$stage/initrd.gz" TESTLAB_PYTHON_TOOLCHAIN_MANIFEST="$stage/toolchain-manifest.json" "$(command -v node)" --test --test-name-pattern "Python guest (accounts|flow)" test/isolated-sample-assurance.test.js
+          sudo env PATH="$PATH" TESTLAB_SEPARATED_SAMPLE_E2E=1 TESTLAB_PYTHON_KERNEL="$stage/vmlinuz" TESTLAB_PYTHON_INITRD="$stage/initrd.gz" TESTLAB_PYTHON_TOOLCHAIN_MANIFEST="$stage/toolchain-manifest.json" "$(command -v node)" --test --test-name-pattern "Python guest (accounts|flow|exception|same-scope)" test/isolated-sample-assurance.test.js

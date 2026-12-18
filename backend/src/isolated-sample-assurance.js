@@ -20,9 +20,13 @@ export function sampleKeyId(key) {
   return digest(pub.export({type: 'spki', format: 'der'}));
 }
 
+const guestEnvironments = new Set([
+  'QEMU_PYTHON_AST_V1', 'QEMU_PYTHON_FLOW_V1', 'QEMU_PYTHON_EXCEPTION_V1', 'QEMU_PYTHON_SCOPE_V1'
+]);
+
 function executionEnvironment(adapter) {
   const value = adapter?.executionEnvironment ?? 'HOST_ROLE_PROCESS';
-  if (value !== 'HOST_ROLE_PROCESS' && value !== 'QEMU_PYTHON_AST_V1' && value !== 'QEMU_PYTHON_FLOW_V1') throw Error('Invalid sample adapter');
+  if (value !== 'HOST_ROLE_PROCESS' && !guestEnvironments.has(value)) throw Error('Invalid sample adapter');
   return value;
 }
 
@@ -142,7 +146,7 @@ function decisionBody({expected, bound, adapter, attestation, independent, ident
     executed: false,
     semanticAnalysis: 'NOT_IMPLEMENTED',
     catalogRunStatus: 'NOT_EXECUTED',
-    qemuGuest: executionEnvironment(adapter) === 'QEMU_PYTHON_AST_V1' || executionEnvironment(adapter) === 'QEMU_PYTHON_FLOW_V1',
+    qemuGuest: guestEnvironments.has(executionEnvironment(adapter)),
     certification: 'NOT_CERTIFICATION',
     productionReady: false,
     deploymentAuthorized: false,

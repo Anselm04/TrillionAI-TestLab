@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {readStoredReport} from '../src/core.js';
-import {parsePythonGuestResult,parsePythonFlowGuestResult,pythonGuestArguments,createPythonVmExecutor,createPythonBoundedFlowVmExecutor,executeVmPythonAst} from '../src/vm-python-ast-runner.js';
+import {parsePythonGuestResult,parsePythonFlowGuestResult,parsePythonExceptionGuestResult,parsePythonScopeGuestResult,pythonGuestArguments,createPythonVmExecutor,createPythonBoundedFlowVmExecutor,createPythonExceptionVmExecutor,createPythonScopeVmExecutor,executeVmPythonAst} from '../src/vm-python-ast-runner.js';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const revisionSha256='a'.repeat(64),challenge='b'.repeat(64),path='src/example.py';
@@ -122,6 +122,76 @@ test('accepts a bounded-flow guest result only on its own marker and flow hash',
  followed.dependencies[0].followed=true;
  const followedReport={...report,stdoutBase64:Buffer.from(JSON.stringify(followed)).toString('base64')};
  assert.match(parsePythonFlowGuestResult({exitCode:0,cleanupVerified:true,stdout:'TESTLAB_PYTHON_FLOW_RESULT:'+Buffer.from(JSON.stringify(followedReport)).toString('base64')+'\n',stderr:''},options).error,/provenance/);
+});
+
+function sealed(marker,worker,manifest,overrides={}){
+ const report={
+  schemaVersion:2,challenge,revisionSha256,inputVerified:true,sourcePath:path,sourceSha256,
+  inventoryDigest:inventoryDigest(path),toolchainVerified:true,runtimeSha256:manifest.runtimeSha256,
+  workerExitCode:0,timedOut:false,truncated:false,cleanupVerified:true,childUid:1000,childGid:1000,
+  stdoutBase64:Buffer.from(JSON.stringify(worker)).toString('base64'),stderrBase64:'',
+  ...overrides
+ };
+ return {exitCode:0,cleanupVerified:true,stdout:marker+Buffer.from(JSON.stringify(report)).toString('base64')+'\n',stderr:''};
+}
+
+test('selects only the pinned guest profile and rejects another worker command',async()=>{
+ const base={kernel:'/tmp/kernel',initrd:'/tmp/initrd',payload:'/tmp/input.iso',challenge,revisionSha256};
+ const astAppend=pythonGuestArguments(base)[pythonGuestArguments(base).indexOf('-append')+1];
+ assert.equal(astAppend.includes('testlab_profile='),false);
+ assert.match(pythonGuestArguments({...base,profile:'exception-flow'})[pythonGuestArguments({...base,profile:'bounded-flow'}).indexOf('-append')+1],/ testlab_profile=exception-flow$/);
+ assert.match(pythonGuestArguments({...base,profile:'same-scope'}).at(-3),/ testlab_profile=same-scope$/);
+ assert.throws(()=>pythonGuestArguments({...base,profile:'customer'}),/policy/);
+ assert.throws(()=>createPythonExceptionVmExecutor({workerPath:'/tmp/user-controlled.py'}),/pinned by the guest image/);
+ assert.throws(()=>createPythonScopeVmExecutor({workerPath:'/tmp/user-controlled.py'}),/pinned by the guest image/);
+ const policy={command:'/usr/local/bin/python3',input:Buffer.from('{}'),network:'none',memoryMiB:256,cpuSeconds:10,readOnlySource:true,noSecrets:true,timeoutMs:15000,outputLimit:384*1024};
+ const exception=createPythonExceptionVmExecutor({});
+ assert.equal((await exception({...policy,args:['-I','-S','-B','/testlab/backend/tools/python-same-scope-loads.py']})).error,'PYTHON_VM_EXECUTION_POLICY_MISMATCH');
+ const scope=createPythonScopeVmExecutor({});
+ assert.equal((await scope({...policy,args:['-I','-S','-B','/testlab/backend/tools/python-exception-flow.py']})).error,'PYTHON_VM_EXECUTION_POLICY_MISMATCH');
+});
+
+test('accepts exception and same-scope guest evidence only on their own markers',()=>{
+ const exceptionManifest={...toolchainManifest,exceptionAnalyzerSha256:'7'.repeat(64)};
+ const scopeManifest={...toolchainManifest,sameScopeAnalyzerSha256:'6'.repeat(64)};
+ const exceptionWorker={
+  schemaVersion:1,status:'UNRESOLVED_REMAINS',executed:false,semanticAnalysis:'NOT_IMPLEMENTED',
+  sourcePath:path,sourceSha256,sourceBytes:source.length,revisionSha256,language:'python',languageVersion:'3.12.8',
+  analyzer:{analyzerId:'testlab-python-exception-flow',analyzerVersion:'0.1.0',analyzerSha256:exceptionManifest.exceptionAnalyzerSha256,
+   grammarId:'cpython-ast',grammarVersion:'3.12.8',runtimeSha256:exceptionManifest.runtimeSha256},
+  runtime:{implementation:'CPython',version:'3.12.8',uid:1000,gid:1000,runtimeSha256:exceptionManifest.runtimeSha256},
+  tries:[{scope:'<module>',lineno:1,star:false,handlers:[{kind:'NAMED',names:['ValueError']}],hasElse:false,hasFinally:false,
+   bodyRaises:[{kind:'INSTANCE',name:'ValueError',lineno:2,scope:'<module>',nameOverlap:true}],handlerRaises:[],elseRaises:[],finallyRaises:[]}],
+  unhandledRaises:[],diagnostics:[],
+  assurance:{wholeSystem:'NOT_ASSURED',proof:'NOT_A_PROOF',semanticAnalysis:'NOT_IMPLEMENTED',scope:'SINGLE_FILE',reachability:'NOT_DECIDED',executed:false,customerRunStatus:'NOT_EXECUTED'},
+  coverage:{astNodesVisited:4,truncated:false,exceptions:'SYNTACTIC_HANDLER_NAMES',reachability:'NOT_DECIDED',nameOverlap:'NOT_A_CATCH_DECISION',semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED'}
+ };
+ const scopeWorker={
+  schemaVersion:1,status:'CLASSIFIED',executed:false,semanticAnalysis:'NOT_IMPLEMENTED',reachingDefinitions:'NOT_DECIDED',
+  scope:'SAME_SCOPE_NAME_LOADS',sourcePath:path,sourceSha256,sourceBytes:source.length,revisionSha256,languageVersion:'3.12.8',
+  analyzerSha256:scopeManifest.sameScopeAnalyzerSha256,
+  runtime:{implementation:'CPython',version:'3.12.8',uid:1000,gid:1000},
+  uses:[{name:'parameter',line:2,scopeName:'shown',scopeLine:1,classification:'BOUND_TO_PARAMETER'}]
+ };
+ const exceptionOptions={challenge,revisionSha256,sourcePath:path,sourceSha256,sourceBytes:source.length,toolchainManifest:exceptionManifest};
+ const scopeOptions={...exceptionOptions,toolchainManifest:scopeManifest};
+ const exceptionAccepted=parsePythonExceptionGuestResult(sealed('TESTLAB_PYTHON_EXCEPTION_RESULT:',exceptionWorker,exceptionManifest),exceptionOptions);
+ assert.equal(exceptionAccepted.exitCode,0);
+ assert.equal(exceptionAccepted.flowStatus,'UNRESOLVED_REMAINS');
+ assert.equal(JSON.parse(exceptionAccepted.stdout).tries[0].bodyRaises[0].nameOverlap,true);
+ const decided={...exceptionWorker,coverage:{...exceptionWorker.coverage,nameOverlap:'DECIDED'}};
+ assert.match(parsePythonExceptionGuestResult(sealed('TESTLAB_PYTHON_EXCEPTION_RESULT:',decided,exceptionManifest),exceptionOptions).error,/provenance/);
+ assert.notEqual(parsePythonExceptionGuestResult(sealed('TESTLAB_PYTHON_FLOW_RESULT:',exceptionWorker,exceptionManifest),exceptionOptions).exitCode,0);
+ assert.notEqual(parsePythonExceptionGuestResult({...sealed('TESTLAB_PYTHON_EXCEPTION_RESULT:',exceptionWorker,exceptionManifest),cleanupVerified:false},exceptionOptions).exitCode,0);
+ const scopeAccepted=parsePythonScopeGuestResult(sealed('TESTLAB_PYTHON_SCOPE_RESULT:',scopeWorker,scopeManifest),scopeOptions);
+ assert.equal(scopeAccepted.exitCode,0);
+ assert.equal(scopeAccepted.flowStatus,'CLASSIFIED');
+ assert.equal(JSON.parse(scopeAccepted.stdout).reachingDefinitions,'NOT_DECIDED');
+ const promoted={...scopeWorker,reachingDefinitions:'DECIDED'};
+ assert.match(parsePythonScopeGuestResult(sealed('TESTLAB_PYTHON_SCOPE_RESULT:',promoted,scopeManifest),scopeOptions).error,/provenance/);
+ const wrongUid=sealed('TESTLAB_PYTHON_SCOPE_RESULT:',{...scopeWorker,runtime:{...scopeWorker.runtime,uid:0}},scopeManifest);
+ assert.match(parsePythonScopeGuestResult(wrongUid,scopeOptions).error,/context or cleanup mismatch|provenance/);
+ assert.notEqual(parsePythonGuestResult(sealed('TESTLAB_PYTHON_SCOPE_RESULT:',scopeWorker,scopeManifest),scopeOptions).exitCode,0);
 });
 
 test('stages a fixed read-only payload and binds the logical path to the VM receipt',async t=>{

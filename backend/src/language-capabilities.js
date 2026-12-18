@@ -1030,6 +1030,7 @@ const pythonExceptionFlowProfiles = new Map([
       'Not semantic analysis',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'Not a QEMU guest and not the bounded-flow run 48713122832',
+      'A later guest sample does not promote this fixture into a catch decision or catalog semantic analysis',
     ],
     profiles: [{
       id: 'cpython-3.12.8-exception-syntax',
@@ -1133,6 +1134,7 @@ const pythonSameScopeLoadProfiles = new Map([
       'Not semantic analysis and not LANG-06 closure',
       'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
       'Not a QEMU guest and not the symbol-table run 48946041420',
+      'A later guest sample does not promote this fixture into reaching-definition analysis',
     ],
     profiles: [{
       id: 'cpython-3.12.8-same-scope-loads',

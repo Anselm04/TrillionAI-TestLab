@@ -10,7 +10,7 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {
   attestSample, createIsolatedSampleRuntime, reviewSample, sampleDefinition, verifySampleAttestation, verifySampleDecision
 } from '../src/isolated-sample-assurance.js';
-import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, pythonAstSampleAdapter, pythonBoundedFlowSampleAdapter, sampleAssuranceAdapter, typeScriptSubmittedTypesSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
+import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, pythonAstSampleAdapter, pythonBoundedFlowSampleAdapter, pythonExceptionSampleAdapter, pythonScopeSampleAdapter, sampleAssuranceAdapter, typeScriptSubmittedTypesSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
 import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -850,4 +850,359 @@ test('Python guest flow accounts independently observe one file and agree on a s
   assert.equal(broken.report.flowEvidence, null);
   assert.equal(broken.report.diagnostics[0].code, 'SYNTAX_ERROR');
 });
+
+test('Python exception guest evidence records syntax without making a catch decision', async () => {
+  const toolchain = {
+    pythonVersion: '3.12.8', analyzerSha256: 'b'.repeat(64), grammarSha256: 'c'.repeat(64),
+    runtimeSha256: 'd'.repeat(64), exceptionAnalyzerSha256: 'e'.repeat(64)
+  };
+  const text = 'x = 1\n';
+  const bytes = Buffer.from(text);
+  const sourceSha256 = digest(bytes);
+  const revisionSha256 = digest('python-exception');
+  const guest = status => ({
+    schemaVersion: 1, status, executed: false, semanticAnalysis: 'NOT_IMPLEMENTED',
+    sourcePath: 'src/example.py', sourceSha256, sourceBytes: bytes.length, revisionSha256,
+    language: 'python', languageVersion: '3.12.8',
+    analyzer: {
+      analyzerId: 'testlab-python-exception-flow', analyzerVersion: '0.1.0', analyzerSha256: toolchain.exceptionAnalyzerSha256,
+      grammarId: 'cpython-ast', grammarVersion: '3.12.8', runtimeSha256: toolchain.runtimeSha256
+    },
+    runtime: {
+      implementation: 'CPython', version: '3.12.8', uid: 1000, gid: 1000, runtimeSha256: toolchain.runtimeSha256,
+      executableSha256: '1'.repeat(64), librarySha256: '2'.repeat(64)
+    },
+    tries: [], unhandledRaises: [],
+    diagnostics: status === 'FAILED' ? [{code: 'SYNTAX_ERROR', message: 'invalid syntax', line: 1, column: 1}] : [],
+    assurance: {
+      wholeSystem: 'NOT_ASSURED', proof: 'NOT_A_PROOF', semanticAnalysis: 'NOT_IMPLEMENTED', scope: 'SINGLE_FILE',
+      reachability: 'NOT_DECIDED', executed: false, customerRunStatus: 'NOT_EXECUTED'
+    },
+    coverage: {
+      astNodesVisited: 1, truncated: false, exceptions: 'SYNTACTIC_HANDLER_NAMES', reachability: 'NOT_DECIDED',
+      nameOverlap: 'NOT_A_CATCH_DECISION', semanticAnalysis: 'NOT_IMPLEMENTED', proof: 'NOT_A_PROOF', wholeSystem: 'NOT_ASSURED'
+    }
+  });
+  const replies = [guest('STRUCTURED'), guest('FAILED')];
+  const adapter = pythonExceptionSampleAdapter({
+    approvedToolchain: toolchain,
+    async execute(request) {
+      assert.equal(request.args[3], '/testlab/backend/tools/python-exception-flow.py');
+      assert.equal(request.network, 'none');
+      assert.equal(request.noSecrets, true);
+      return {exitCode: 0, stdout: JSON.stringify(replies.shift()), stderr: '', cleanupVerified: true, timedOut: false, truncated: false};
+    }
+  });
+  const input = {path: 'src/example.py', revisionSha256, source: bytes};
+  const {bound, definitionSha256} = sampleDefinition(adapter, input);
+  const structured = adapter.canonicalize(await adapter.observe(bound), bound);
+  assert.equal(structured.status, 'STRUCTURED');
+  assert.equal(structured.successors.reachability, 'NOT_DECIDED');
+  assert.equal(structured.classification.catchDecision, 'NOT_MADE');
+  assert.equal(structured.classification.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(structured.coverage.nameOverlap, 'NOT_A_CATCH_DECISION');
+  const expected = {runId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', profileId: adapter.id, definitionSha256, revisionSha256};
+  const attestation = attestSample({
+    adapter, sample: bound, report: structured, expected, workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const disagreed = await reviewSample({
+    adapter, sample: bound, report: structured, attestation, expected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => adapter.observe(bound)
+  });
+  assert.equal(disagreed.decision.body.decision, 'BLOCKED');
+  assert.equal(disagreed.decision.body.observationStatus, 'INCONSISTENT');
+  assert.equal(disagreed.decision.body.qemuGuest, true);
+  assert.equal(disagreed.decision.body.executionEnvironment, 'QEMU_PYTHON_EXCEPTION_V1');
+  assert.equal(disagreed.decision.body.certification, 'NOT_CERTIFICATION');
+  const failedAdapter = pythonExceptionSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(guest('FAILED')), stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  const failedBound = sampleDefinition(failedAdapter, input).bound;
+  const failed = failedAdapter.canonicalize(await failedAdapter.observe(failedBound), failedBound);
+  assert.equal(failed.status, 'FAILED');
+  assert.equal(failed.successors, null);
+  const failedExpected = {...expected, definitionSha256: sampleDefinition(failedAdapter, input).definitionSha256};
+  const failedAttestation = attestSample({
+    adapter: failedAdapter, sample: failedBound, report: failed, expected: failedExpected,
+    workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const agreed = await reviewSample({
+    adapter: failedAdapter, sample: failedBound, report: failed, attestation: failedAttestation, expected: failedExpected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => failedAdapter.observe(failedBound)
+  });
+  assert.equal(agreed.decision.body.decision, 'ACCEPTED');
+  assert.equal(agreed.decision.body.observationStatus, 'FAILED');
+  const tampered = structuredClone(failed);
+  tampered.diagnostics[0].line = 9;
+  assert.equal(verifySampleAttestation({
+    attestation: failedAttestation, report: tampered, expected: failedExpected, sample: failedBound, adapter: failedAdapter,
+    workerPublicKey: workerKeys.publicKey, workerUid: identities.workerUid
+  }), false);
+  const drifted = guest('STRUCTURED');
+  drifted.analyzer = {...drifted.analyzer, analyzerSha256: '9'.repeat(64)};
+  const driftedAdapter = pythonExceptionSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(drifted), stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  await assert.rejects(driftedAdapter.observe(sampleDefinition(driftedAdapter, input).bound), /approved toolchain/);
+  const guestFailure = pythonExceptionSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: null, error: 'SPAWN_FAILED', stdout: '', stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  await assert.rejects(guestFailure.observe(sampleDefinition(guestFailure, input).bound), /not verified/);
+  const dirty = pythonExceptionSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(guest('STRUCTURED')), stderr: '', cleanupVerified: false, timedOut: false, truncated: false})
+  });
+  await assert.rejects(dirty.observe(sampleDefinition(dirty, input).bound), /cleanup was not verified/);
+});
+
+test('Python same-scope guest evidence does not decide reaching definitions', async () => {
+  const toolchain = {
+    pythonVersion: '3.12.8', analyzerSha256: 'b'.repeat(64), grammarSha256: 'c'.repeat(64),
+    runtimeSha256: 'd'.repeat(64), sameScopeAnalyzerSha256: 'f'.repeat(64)
+  };
+  const text = 'def shown(parameter):\n    return parameter\n';
+  const bytes = Buffer.from(text);
+  const sourceSha256 = digest(bytes);
+  const revisionSha256 = digest('python-scope');
+  const guest = status => ({
+    schemaVersion: 1, status, executed: false, semanticAnalysis: 'NOT_IMPLEMENTED', reachingDefinitions: 'NOT_DECIDED',
+    scope: 'SAME_SCOPE_NAME_LOADS', sourcePath: 'src/example.py', sourceSha256, sourceBytes: bytes.length, revisionSha256,
+    languageVersion: '3.12.8', analyzerSha256: toolchain.sameScopeAnalyzerSha256,
+    runtime: {implementation: 'CPython', version: '3.12.8', uid: 1000, gid: 1000},
+    uses: status === 'CLASSIFIED' ? [{name: 'parameter', line: 2, scopeName: 'shown', scopeLine: 1, classification: 'BOUND_TO_PARAMETER'}] : [],
+    ...(status === 'UNMODELED_SCOPE' ? {reason: 'LAMBDA_COMPREHENSION_OR_SCOPE_MISMATCH', detail: ''} : {}),
+    ...(status === 'FAILED' ? {reason: 'INVALID_PYTHON_SCOPE_OR_SYNTAX'} : {})
+  });
+  const replies = [guest('CLASSIFIED'), guest('UNMODELED_SCOPE')];
+  const adapter = pythonScopeSampleAdapter({
+    approvedToolchain: toolchain,
+    async execute(request) {
+      assert.equal(request.args[3], '/testlab/backend/tools/python-same-scope-loads.py');
+      assert.equal(request.network, 'none');
+      const payload = JSON.parse(request.input.toString('utf8'));
+      assert.deepEqual(Object.keys(payload).sort(), ['path', 'revisionSha256', 'schemaVersion', 'sourceBase64', 'sourceSha256']);
+      return {exitCode: 0, stdout: JSON.stringify(replies.shift()), stderr: '', cleanupVerified: true, timedOut: false, truncated: false};
+    }
+  });
+  const input = {path: 'src/example.py', revisionSha256, source: bytes};
+  const {bound, definitionSha256} = sampleDefinition(adapter, input);
+  const classified = adapter.canonicalize(await adapter.observe(bound), bound);
+  assert.equal(classified.status, 'CLASSIFIED');
+  assert.equal(classified.uses[0].classification, 'BOUND_TO_PARAMETER');
+  assert.equal(classified.reachingDefinitions, 'NOT_DECIDED');
+  assert.equal(classified.classification.semanticAnalysis, 'NOT_IMPLEMENTED');
+  const expected = {runId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', profileId: adapter.id, definitionSha256, revisionSha256};
+  const attestation = attestSample({
+    adapter, sample: bound, report: classified, expected, workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const disagreed = await reviewSample({
+    adapter, sample: bound, report: classified, attestation, expected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => adapter.observe(bound)
+  });
+  assert.equal(disagreed.decision.body.decision, 'BLOCKED');
+  assert.equal(disagreed.decision.body.observationStatus, 'INCONSISTENT');
+  assert.equal(disagreed.decision.body.executionEnvironment, 'QEMU_PYTHON_SCOPE_V1');
+  assert.equal(disagreed.decision.body.qemuGuest, true);
+  const unsupported = pythonScopeSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(guest('UNMODELED_SCOPE')), stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  const unsupportedBound = sampleDefinition(unsupported, input).bound;
+  const unmodeled = unsupported.canonicalize(await unsupported.observe(unsupportedBound), unsupportedBound);
+  assert.equal(unmodeled.status, 'UNMODELED_SCOPE');
+  assert.deepEqual(unmodeled.uses, []);
+  const unsupportedExpected = {...expected, definitionSha256: sampleDefinition(unsupported, input).definitionSha256};
+  const unsupportedAttestation = attestSample({
+    adapter: unsupported, sample: unsupportedBound, report: unmodeled, expected: unsupportedExpected,
+    workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const agreedUnsupported = await reviewSample({
+    adapter: unsupported, sample: unsupportedBound, report: unmodeled, attestation: unsupportedAttestation, expected: unsupportedExpected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => unsupported.observe(unsupportedBound)
+  });
+  assert.equal(agreedUnsupported.decision.body.decision, 'ACCEPTED');
+  assert.equal(agreedUnsupported.decision.body.observationStatus, 'UNMODELED_SCOPE');
+  const tampered = structuredClone(classified);
+  tampered.uses[0].classification = 'OUTSIDE_SCOPE_UNRESOLVED';
+  assert.equal(verifySampleAttestation({
+    attestation, report: tampered, expected, sample: bound, adapter,
+    workerPublicKey: workerKeys.publicKey, workerUid: identities.workerUid
+  }), false);
+  const promoted = structuredClone(classified);
+  promoted.reachingDefinitions = 'DECIDED';
+  promoted.classification.reachingDefinitions = 'DECIDED';
+  assert.equal(adapter.canonicalize(promoted, bound), null);
+  const drifted = guest('CLASSIFIED');
+  drifted.analyzerSha256 = '9'.repeat(64);
+  const driftedAdapter = pythonScopeSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(drifted), stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  await assert.rejects(driftedAdapter.observe(sampleDefinition(driftedAdapter, input).bound), /approved toolchain/);
+  const guestFailure = pythonScopeSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: null, error: 'SPAWN_FAILED', stdout: '', stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  await assert.rejects(guestFailure.observe(sampleDefinition(guestFailure, input).bound), /not verified/);
+  const dirty = pythonScopeSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(guest('CLASSIFIED')), stderr: '', cleanupVerified: false, timedOut: false, truncated: false})
+  });
+  await assert.rejects(dirty.observe(sampleDefinition(dirty, input).bound), /cleanup was not verified/);
+});
+
+test('Python guest exception accounts independently record one handler and agree on a syntax error', {
+  skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1' || !process.env.TESTLAB_PYTHON_KERNEL ||
+    !process.env.TESTLAB_PYTHON_INITRD || !process.env.TESTLAB_PYTHON_TOOLCHAIN_MANIFEST,
+  timeout: 600000
+}, async t => {
+  const result = await runSeparatedPythonGuest(t, {
+    adapterId: 'python-exception-syntax', approvalId: 'python-exception-ci-fixture', environment: 'QEMU_PYTHON_EXCEPTION_V1'
+  });
+  const recorded = await result.run('try:\n    raise ValueError("x")\nexcept ValueError:\n    pass\n', 'python-exception-recorded', 'PASSED');
+  assert.equal(recorded.report.status, 'UNRESOLVED_REMAINS');
+  assert.equal(recorded.report.classification.catchDecision, 'NOT_MADE');
+  assert.equal(recorded.report.successors.reachability, 'NOT_DECIDED');
+  assert.equal(recorded.report.coverage.nameOverlap, 'NOT_A_CATCH_DECISION');
+  assert.equal(recorded.report.tries[0].bodyRaises[0].nameOverlap, true);
+  const broken = await result.run('def\n', 'python-exception-syntax', 'FAILED');
+  assert.equal(broken.report.status, 'FAILED');
+  assert.equal(broken.report.successors, null);
+  assert.equal(broken.report.diagnostics[0].code, 'SYNTAX_ERROR');
+});
+
+test('Python guest same-scope accounts independently classify one parameter and agree on unsupported syntax', {
+  skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1' || !process.env.TESTLAB_PYTHON_KERNEL ||
+    !process.env.TESTLAB_PYTHON_INITRD || !process.env.TESTLAB_PYTHON_TOOLCHAIN_MANIFEST,
+  timeout: 600000
+}, async t => {
+  const result = await runSeparatedPythonGuest(t, {
+    adapterId: 'python-same-scope', approvalId: 'python-scope-ci-fixture', environment: 'QEMU_PYTHON_SCOPE_V1'
+  });
+  const classified = await result.run('def shown(parameter):\n    return parameter\n', 'python-scope-parameter', 'PASSED');
+  assert.equal(classified.report.status, 'CLASSIFIED');
+  assert.equal(classified.report.reachingDefinitions, 'NOT_DECIDED');
+  assert.equal(classified.report.uses[0].classification, 'BOUND_TO_PARAMETER');
+  assert.equal(classified.report.classification.semanticAnalysis, 'NOT_IMPLEMENTED');
+  const unsupported = await result.run('values = [item for item in items]\n', 'python-scope-unmodeled', 'FAILED');
+  assert.equal(unsupported.report.status, 'UNMODELED_SCOPE');
+  assert.deepEqual(unsupported.report.uses, []);
+  const broken = await result.run('def inner(:\n', 'python-scope-syntax', 'FAILED');
+  assert.equal(broken.report.status, 'FAILED');
+  assert.equal(broken.report.reason, 'INVALID_PYTHON_SCOPE_OR_SYNTAX');
+});
+
+async function runSeparatedPythonGuest(t, {adapterId, approvalId, environment}) {
+  assert.equal(process.getuid(), 0);
+  const kernel = process.env.TESTLAB_PYTHON_KERNEL;
+  const initrd = process.env.TESTLAB_PYTHON_INITRD;
+  const manifestPath = process.env.TESTLAB_PYTHON_TOOLCHAIN_MANIFEST;
+  await chmod(kernel, 0o444);
+  await chmod(initrd, 0o444);
+  await chmod(manifestPath, 0o444);
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const approvalKeys = generateKeyPairSync('ed25519');
+  const now = Date.now();
+  const approval = signPythonToolchainApproval({
+    manifest, privateKey: approvalKeys.privateKey, approvalId,
+    notBefore: now - 1000, notAfter: now + 30 * 60 * 1000
+  });
+  const root = await mkdtemp(join(tmpdir(), 'isolated-python-guest-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  await chmod(root, 0o755);
+  const workerDir = join(root, 'worker');
+  const reviewerDir = join(root, 'reviewer');
+  const bundleRoot = join(root, 'bundles');
+  await mkdir(workerDir, {mode: 0o700});
+  await mkdir(reviewerDir, {mode: 0o700});
+  await chown(workerDir, identities.workerUid, identities.workerUid);
+  await chown(reviewerDir, identities.reviewerUid, identities.reviewerUid);
+  async function owned(directory, name, uid) {
+    const path = join(directory, name);
+    await mkdir(path, {mode: 0o700});
+    await chown(path, uid, uid);
+    return path;
+  }
+  const workerWorkspace = await owned(workerDir, 'workspace', identities.workerUid);
+  const workerReports = await owned(workerDir, 'reports', identities.workerUid);
+  const reviewerWorkspace = await owned(reviewerDir, 'workspace', identities.reviewerUid);
+  const reviewerReports = await owned(reviewerDir, 'reports', identities.reviewerUid);
+  async function keyFile(directory, name, key, uid, mode) {
+    const path = join(directory, name);
+    await writeFile(path, key.export({type: key.type === 'private' ? 'pkcs8' : 'spki', format: 'pem'}), {mode});
+    await chown(path, uid, uid);
+    return path;
+  }
+  const workerPrivate = await keyFile(workerDir, 'worker.pem', workerKeys.privateKey, identities.workerUid, 0o600);
+  const workerPublic = await keyFile(root, 'worker.pub', workerKeys.publicKey, 0, 0o644);
+  const reviewerPrivate = await keyFile(reviewerDir, 'reviewer.pem', reviewerKeys.privateKey, identities.reviewerUid, 0o600);
+  const trustPublic = await keyFile(root, 'toolchain.pub', approvalKeys.publicKey, 0, 0o644);
+  const approvalPath = join(root, 'approval.json');
+  await writeFile(approvalPath, JSON.stringify(approval), {mode: 0o444});
+  const adapter = sampleAssuranceAdapter(adapterId, {
+    kernel, initrd, manifestPath, approvalPath, trustPublicKeyPath: trustPublic,
+    workspaceRoot: workerWorkspace, reportRoot: workerReports, acceleration: 'tcg'
+  });
+  const coordinator = adapterId === 'python-exception-syntax'
+    ? pythonExceptionSampleAdapter({approvedToolchain: manifest, execute: async () => { throw Error('coordinator must not execute the Python guest'); }})
+    : pythonScopeSampleAdapter({approvedToolchain: manifest, execute: async () => { throw Error('coordinator must not execute the Python guest'); }});
+  async function config(directory, uid, body) {
+    const path = join(directory, 'config.json');
+    await writeFile(path, JSON.stringify(body), {mode: 0o600});
+    await chown(path, uid, uid);
+    return path;
+  }
+  const workerKeyId = digestOfKey(workerKeys.publicKey);
+  const reviewerKeyId = digestOfKey(reviewerKeys.publicKey);
+  return {
+    async run(text, revisionLabel, observationStatus) {
+      const input = {path: 'src/example.py', revisionSha256: digest(revisionLabel), source: Buffer.from(text)};
+      const workerConfig = await config(workerDir, identities.workerUid, {
+        ...identities, adapter: adapterId, workerPrivateKey: workerPrivate, workerKeyId,
+        adapterOptions: {
+          kernel, initrd, manifestPath, approvalPath, trustPublicKeyPath: trustPublic,
+          workspaceRoot: workerWorkspace, reportRoot: workerReports, acceleration: 'tcg'
+        }
+      });
+      const reviewerConfig = await config(reviewerDir, identities.reviewerUid, {
+        ...identities, adapter: adapterId, workerPublicKey: workerPublic, reviewerPrivateKey: reviewerPrivate,
+        workerKeyId, reviewerKeyId,
+        adapterOptions: {
+          kernel, initrd, manifestPath, approvalPath, trustPublicKeyPath: trustPublic,
+          workspaceRoot: reviewerWorkspace, reportRoot: reviewerReports, acceleration: 'tcg'
+        }
+      });
+      const runtime = await createIsolatedSampleRuntime({
+        adapter: coordinator, sample: input, identities, workerPublicKey: workerKeys.publicKey, reviewerPublicKey: reviewerKeys.publicKey,
+        workerConfig, reviewerConfig, workerDirectory: workerDir, reviewerDirectory: reviewerDir, bundleRoot,
+        roleTimeoutMs: 180000
+      });
+      const journal = new DurableExecution(join(root, revisionLabel + '.sqlite'), {profiles: runtime.profiles});
+      try {
+        const queued = journal.submit({profileId: coordinator.id, revisionSha256: input.revisionSha256});
+        const completed = await journal.runNext({expectedRunId: queued.runId, checkCapacity: async () => true});
+        assert.equal(completed.state, 'VERIFIED', runtime.lastRoleError()?.message ?? JSON.stringify(completed));
+        assert.equal(completed.result.observation.status, observationStatus);
+        const bundle = await runtime.readBundle(queued.runId);
+        assert.equal(bundle.decision.body.decision, 'ACCEPTED');
+        assert.equal(bundle.decision.body.executionEnvironment, environment);
+        assert.equal(bundle.decision.body.qemuGuest, true);
+        assert.equal(bundle.decision.body.certification, 'NOT_CERTIFICATION');
+        assert.equal(bundle.decision.body.semanticAnalysis, 'NOT_IMPLEMENTED');
+        assert.equal(bundle.decision.body.productionReady, false);
+        assert.equal(bundle.report.runtime.uid, 1000);
+        assert.equal(bundle.report.runtime.gid, 1000);
+        assert.equal(bundle.report.executed, false);
+        return bundle;
+      } finally { journal.close(); }
+    }
+  };
+}
 

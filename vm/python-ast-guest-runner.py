@@ -19,7 +19,15 @@ MAX_WORKER_OUTPUT = 384 * 1024
 MAX_WORKER_ERROR = 16 * 1024
 WORKER_PATH = "/testlab/backend/tools/python-ast-worker.py"
 FLOW_PATH = "/testlab/backend/tools/python-bounded-flow.py"
+EXCEPTION_PATH = "/testlab/backend/tools/python-exception-flow.py"
+SCOPE_PATH = "/testlab/backend/tools/python-same-scope-loads.py"
 GRAMMAR_PATH = "/testlab/backend/grammars/python/3.12.8/python.gram"
+PROFILES = {
+    "ast": (WORKER_PATH, None, "TESTLAB_PYTHON_AST_RESULT:"),
+    "bounded-flow": (FLOW_PATH, "flowAnalyzerSha256", "TESTLAB_PYTHON_FLOW_RESULT:"),
+    "exception-flow": (EXCEPTION_PATH, "exceptionAnalyzerSha256", "TESTLAB_PYTHON_EXCEPTION_RESULT:"),
+    "same-scope": (SCOPE_PATH, "sameScopeAnalyzerSha256", "TESTLAB_PYTHON_SCOPE_RESULT:"),
+}
 
 
 def digest(data):
@@ -158,7 +166,8 @@ def kill_and_reap(process):
 
 
 def result_prefix():
-    return "TESTLAB_PYTHON_FLOW_RESULT:" if argument("testlab_profile=") == "bounded-flow" else "TESTLAB_PYTHON_AST_RESULT:"
+    profile = argument("testlab_profile=") or "ast"
+    return PROFILES.get(profile, PROFILES["ast"])[2]
 
 
 def worker_run(request_bytes, worker_path):
@@ -220,9 +229,9 @@ def main():
     if platform.python_version() != "3.12.8":
         raise ValueError("GUEST_PYTHON_VERSION")
     profile = argument("testlab_profile=") or "ast"
-    if profile not in ("ast", "bounded-flow"):
+    if profile not in PROFILES:
         raise ValueError("GUEST_PROFILE_INVALID")
-    worker_path = WORKER_PATH if profile == "ast" else FLOW_PATH
+    worker_path, extra_hash, _prefix = PROFILES[profile]
     if not os.path.ismount("/inputs") or not os.path.isdir("/testlab"):
         raise ValueError("GUEST_MOUNTS_MISSING")
     with open("/proc/mounts", "r", encoding="utf-8") as stream:
@@ -262,7 +271,7 @@ def main():
             expected.get("analyzerSha256") != analyzer_sha or
             expected.get("grammarSha256") != grammar_sha or
             expected.get("runtimeSha256") != runtime["runtimeSha256"] or
-            (profile == "bounded-flow" and expected.get("flowAnalyzerSha256") != file_digest(FLOW_PATH))):
+            (extra_hash is not None and expected.get(extra_hash) != file_digest(worker_path))):
         raise ValueError("TOOLCHAIN_DIGEST_MISMATCH")
 
     request = {

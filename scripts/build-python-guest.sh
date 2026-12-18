@@ -18,7 +18,8 @@ base="python@$digest"
 mkdir -p "$stage/context/vm/python" "$stage/context/backend/tools" "$stage/context/backend/grammars/python/3.12.8"
 cp vm/python/Dockerfile "$stage/context/vm/python/Dockerfile"
 cp vm/python-init vm/python-ast-guest-runner.py "$stage/context/vm/"
-cp backend/tools/python-ast-worker.py backend/tools/python-bounded-flow.py "$stage/context/backend/tools/"
+cp backend/tools/python-ast-worker.py backend/tools/python-bounded-flow.py \
+  backend/tools/python-exception-flow.py backend/tools/python-same-scope-loads.py "$stage/context/backend/tools/"
 cp backend/grammars/python/3.12.8/python.gram backend/grammars/python/3.12.8/LICENSE "$stage/context/backend/grammars/python/3.12.8/"
 docker build --build-arg "PYTHON_IMAGE=$base" -f "$stage/context/vm/python/Dockerfile" -t testlab-python-ast-guest:qualification "$stage/context"
 container_id=$(docker create testlab-python-ast-guest:qualification /bin/sh -c true)
@@ -42,12 +43,15 @@ docker run --rm testlab-python-ast-guest:qualification /usr/local/bin/python3 -c
 import importlib.util,json
 p="/testlab/backend/tools/python-ast-worker.py"
 f="/testlab/backend/tools/python-bounded-flow.py"
+e="/testlab/backend/tools/python-exception-flow.py"
+scope="/testlab/backend/tools/python-same-scope-loads.py"
 s=importlib.util.spec_from_file_location("testlab_python_ast_worker",p)
 m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
 r=m.runtime_manifest()
 print(json.dumps({"pythonVersion":r["version"],"analyzerSha256":m.file_sha256(p),
  "grammarSha256":m.file_sha256(m.GRAMMAR_PATH),"runtimeSha256":r["runtimeSha256"],
- "flowAnalyzerSha256":m.file_sha256(f),
+ "flowAnalyzerSha256":m.file_sha256(f),"exceptionAnalyzerSha256":m.file_sha256(e),
+ "sameScopeAnalyzerSha256":m.file_sha256(scope),
  "pythonExecutableSha256":r["executableSha256"],"pythonLibrarySha256":r["librarySha256"]},
  separators=(",",":")))
 ' > "$stage/toolchain.json"
