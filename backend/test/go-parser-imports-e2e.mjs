@@ -51,9 +51,15 @@ function checkTypes(call) {
   assert.equal(result.buildSelection, 'NOT_EVALUATED');
   assert.deepEqual(result.files, typed.map(({path, sourceSha256}) => ({path, sourceSha256}))
     .sort((a, b) => a.path.localeCompare(b.path)));
-  return result.status;
+  return result;
 }
 
-assert.equal(checkTypes('lib.Read()'), 'CHECKED');
-assert.equal(checkTypes('lib.Read("incorrect")'), 'TYPE_ERRORS');
+const correct = checkTypes('lib.Read()');
+assert.equal(correct.status, 'CHECKED');
+assert.deepEqual(correct.diagnostics, []);
+const incorrect = checkTypes('lib.Read("incorrect")');
+assert.equal(incorrect.status, 'TYPE_ERRORS');
+assert.equal(incorrect.diagnostics[0].line, 3);
+assert.equal(incorrect.files[incorrect.diagnostics[0].fileIndex].path, 'main.go');
+assert.equal(incorrect.omittedDiagnostics, 0);
 console.log('Pinned Go type checker compared positive and negative cross-package fixtures');
