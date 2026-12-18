@@ -71,3 +71,16 @@ jobs:
         run: |
           install -d -m 0700 "$RUNNER_TEMP/testlab-python-workspace" "$RUNNER_TEMP/testlab-python-reports"
           node backend/test/python-ast-vm-e2e.mjs
+      - name: Isolate Python guest assurance across worker and reviewer accounts
+        run: |
+          npm ci --ignore-scripts --prefix backend
+          stage=/tmp/testlab-python-sample-${GITHUB_RUN_ID}
+          sudo rm -rf "$stage"
+          sudo install -d -m 0755 "$stage"
+          sudo cp -a backend "$stage/backend"
+          sudo install -m 0444 "$TESTLAB_PYTHON_KERNEL" "$stage/vmlinuz"
+          sudo install -m 0444 "$TESTLAB_PYTHON_INITRD" "$stage/initrd.gz"
+          sudo install -m 0444 "$TESTLAB_PYTHON_TOOLCHAIN_MANIFEST" "$stage/toolchain-manifest.json"
+          sudo chmod -R a+rX "$stage/backend"
+          cd "$stage/backend"
+          sudo env PATH="$PATH" TESTLAB_SEPARATED_SAMPLE_E2E=1 TESTLAB_PYTHON_KERNEL="$stage/vmlinuz" TESTLAB_PYTHON_INITRD="$stage/initrd.gz" TESTLAB_PYTHON_TOOLCHAIN_MANIFEST="$stage/toolchain-manifest.json" "$(command -v node)" --test --test-name-pattern "Python guest accounts" test/isolated-sample-assurance.test.js

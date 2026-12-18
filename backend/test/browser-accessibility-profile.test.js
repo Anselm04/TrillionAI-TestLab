@@ -67,8 +67,26 @@ async function browser(html,signal) {
   await rm(directory,{recursive:true,force:true});
  }
  try{
-  // The first CDP reply also waits for a fresh sandboxed browser to start.
-  const {targetId}=await send('Target.createTarget',{url:'about:blank'},signal,undefined,15000);
+  // Cold start has exceeded a single 15 second command on a loaded runner.
+  // Retry only this pipe handshake while the browser process is still alive.
+  // Later commands keep the six second limit, and a dead browser is not retried.
+  const deadline = Date.now() + 45000;
+  let handshakeError;
+  let target;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw signal.reason ?? Error('Cancelled');
+    if (child.exitCode !== null) throw Error('Chromium exited before the debugging pipe was ready');
+    const slice = Math.min(5000, Math.max(1, deadline - Date.now()));
+    try {
+      target = await send('Target.createTarget', {url: 'about:blank'}, signal, undefined, slice);
+      break;
+    } catch (error) {
+      handshakeError = error;
+      if (signal?.aborted || child.exitCode !== null || error?.name !== 'TimeoutError') throw error;
+    }
+  }
+  if (!target) throw handshakeError ?? Error('Chromium debugging pipe was not ready');
+  const {targetId} = target;
   const {sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});
   const bound=(method,params,stop)=>send(method,params,stop,sessionId);
   await bound('Page.bringToFront');

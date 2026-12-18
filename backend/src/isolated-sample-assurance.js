@@ -20,6 +20,12 @@ export function sampleKeyId(key) {
   return digest(pub.export({type: 'spki', format: 'der'}));
 }
 
+function executionEnvironment(adapter) {
+  const value = adapter?.executionEnvironment ?? 'HOST_ROLE_PROCESS';
+  if (value !== 'HOST_ROLE_PROCESS' && value !== 'QEMU_PYTHON_AST_V1') throw Error('Invalid sample adapter');
+  return value;
+}
+
 function adapterShape(adapter) {
   const passing = adapter?.passingStatuses;
   if (typeof adapter?.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(adapter.id) ||
@@ -53,6 +59,7 @@ export function sampleDefinition(adapter, sample) {
     definitionSha256: digest(JSON.stringify({
       version: 1, profileId: adapter.id, language: adapter.language, mode: adapter.mode,
       toolchain: adapter.toolchain, passingStatuses: [...adapter.passingStatuses],
+      executionEnvironment: executionEnvironment(adapter),
       path: bound.path, sourceSha256: bound.sourceSha256,
       revisionSha256: bound.revisionSha256
     }))
@@ -68,6 +75,7 @@ function context(expected, bound, adapter) {
   return {
     runId: expected.runId, profileId: adapter.id, definitionSha256, revisionSha256: bound.revisionSha256,
     language: adapter.language, mode: adapter.mode, toolchain: adapter.toolchain,
+    executionEnvironment: executionEnvironment(adapter),
     sourcePath: bound.path, sourceSha256: bound.sourceSha256
   };
 }
@@ -134,7 +142,7 @@ function decisionBody({expected, bound, adapter, attestation, independent, ident
     executed: false,
     semanticAnalysis: 'NOT_IMPLEMENTED',
     catalogRunStatus: 'NOT_EXECUTED',
-    qemuGuest: false,
+    qemuGuest: executionEnvironment(adapter) === 'QEMU_PYTHON_AST_V1',
     certification: 'NOT_CERTIFICATION',
     productionReady: false,
     deploymentAuthorized: false,
@@ -271,9 +279,12 @@ async function readBundle(root, id) {
 // public keys and the signed results. It does not certify production.
 export async function createIsolatedSampleRuntime({
   adapter, sample, identities, workerPublicKey, reviewerPublicKey, workerConfig, reviewerConfig,
-  workerDirectory, reviewerDirectory, bundleRoot, nodeBinary = process.execPath, signal
+  workerDirectory, reviewerDirectory, bundleRoot, nodeBinary = process.execPath, signal, roleTimeoutMs = 15000
 } = {}) {
   const active = adapterShape(adapter);
+  if (!Number.isSafeInteger(roleTimeoutMs) || roleTimeoutMs < 1000 || roleTimeoutMs > 180000) {
+    throw Error('Invalid sample role timeout');
+  }
   const roles = identitiesOf(identities);
   const orchestrator = process.getuid?.();
   if (orchestrator !== 0 && orchestrator !== roles.controllerUid) throw Error('Controller account required');
@@ -294,7 +305,7 @@ export async function createIsolatedSampleRuntime({
     try {
       return await runRole({
         binary: nodeBinary, args: [role === 'worker' ? workerMain : reviewerMain], uid: roles[role + 'Uid'],
-        cwd: directory, env: roleEnv(config), input, signal: roleSignal, timeoutMs: 15000
+        cwd: directory, env: roleEnv(config), input, signal: roleSignal, timeoutMs: roleTimeoutMs
       });
     } catch (error) {
       lastRoleError = error;

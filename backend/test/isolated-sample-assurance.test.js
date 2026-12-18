@@ -8,9 +8,10 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {DurableExecution} from '../src/durable-execution.js';
 import {
-  attestSample, createIsolatedSampleRuntime, reviewSample, sampleDefinition, verifySampleDecision
+  attestSample, createIsolatedSampleRuntime, reviewSample, sampleDefinition, verifySampleAttestation, verifySampleDecision
 } from '../src/isolated-sample-assurance.js';
-import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, sampleAssuranceAdapter, typeScriptSubmittedTypesSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
+import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, pythonAstSampleAdapter, sampleAssuranceAdapter, typeScriptSubmittedTypesSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
+import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const workerKeys = generateKeyPairSync('ed25519');
@@ -219,6 +220,119 @@ test('submitted TypeScript types stay inside the set and are not semantic analys
   assert.equal(unresolved.coverage.jsx, 'UNSUPPORTED');
 });
 
+test('Python guest evidence stays a parse and rejects toolchain, cleanup and reviewer conflicts', async () => {
+  const toolchain = {pythonVersion: '3.12.8', analyzerSha256: 'a'.repeat(64), grammarSha256: 'b'.repeat(64), runtimeSha256: 'c'.repeat(64)};
+  const text = 'import math\nvalue = 1\n';
+  const bytes = Buffer.from(text);
+  const guest = (parseStatus, extra = {}) => ({
+    schemaVersion: 1, status: parseStatus, parseStatus, sourcePath: 'src/example.py', sourceSha256: digest(bytes),
+    sourceBytes: bytes.length, revisionSha256: digest('python-sample'), language: 'python', languageVersion: '3.12.8',
+    analyzer: {
+      analyzerId: 'testlab-python-ast', analyzerVersion: '0.1.0', analyzerSha256: toolchain.analyzerSha256,
+      grammarId: 'cpython-peg-python', grammarVersion: '3.12.8', grammarSha256: toolchain.grammarSha256,
+      runtimeSha256: toolchain.runtimeSha256
+    },
+    runtime: {
+      implementation: 'CPython', version: '3.12.8', uid: 1000, gid: 1000, runtimeSha256: toolchain.runtimeSha256,
+      executableSha256: 'e'.repeat(64), librarySha256: 'f'.repeat(64)
+    },
+    topLevelNodes: parseStatus === 'PARSED' ? [{nodeId: digest('node'), kind: 'Import', startByte: 0, endByte: 11, startLine: 1, endLine: 1}] : [],
+    symbols: [], references: [], dependencies: parseStatus === 'PARSED' ? [{
+      dependencyId: digest('math'), fromPath: 'src/example.py', toPath: null, kind: 'PYTHON_IMPORT', status: 'UNRESOLVED',
+      requested: 'math', unresolvedReason: 'PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED',
+      startByte: 0, endByte: 11, startLine: 1, endLine: 1
+    }] : [],
+    completedCapabilities: parseStatus === 'PARSED' ? ['AST', 'SYMBOLS', 'REFERENCES', 'IMPORTS'] : [],
+    diagnostics: parseStatus === 'FAILED' ? [{code: 'SYNTAX_ERROR', message: 'invalid syntax', line: 1, column: 1, endLine: 1, endColumn: 4}] : [],
+    coverage: {astNodesVisited: parseStatus === 'PARSED' ? 2 : 0, topLevelNodes: parseStatus === 'PARSED' ? 1 : 0, symbols: 0, references: 0, dependencies: parseStatus === 'PARSED' ? 1 : 0, truncated: false},
+    ...extra
+  });
+  const replies = [guest('PARSED'), guest('FAILED')];
+  const adapter = pythonAstSampleAdapter({
+    approvedToolchain: toolchain,
+    async execute(request) {
+      assert.equal(request.command, '/usr/local/bin/python3');
+      assert.equal(request.network, 'none');
+      assert.equal(request.noSecrets, true);
+      const next = replies.shift() ?? guest('PARSED');
+      if (request.input.includes(Buffer.from('mismatch').toString('base64'))) {
+        next.analyzer = {...next.analyzer, grammarSha256: 'd'.repeat(64)};
+      }
+      return {exitCode: 0, stdout: JSON.stringify(next), stderr: '', cleanupVerified: true, timedOut: false, truncated: false};
+    }
+  });
+  const input = {path: 'src/example.py', revisionSha256: digest('python-sample'), source: bytes};
+  const {bound, definitionSha256} = sampleDefinition(adapter, input);
+  const parsed = adapter.canonicalize(await adapter.observe(bound), bound);
+  assert.equal(parsed.status, 'PARSED');
+  assert.equal(parsed.executed, false);
+  assert.equal(parsed.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(parsed.classification.typeChecking, 'NOT_PERFORMED');
+  assert.equal(parsed.classification.formalVerification, 'NOT_PERFORMED');
+  assert.equal(parsed.runtime.uid, 1000);
+  assert.equal(parsed.dependencies[0].status, 'UNRESOLVED');
+  const expected = {runId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', profileId: adapter.id, definitionSha256, revisionSha256: bound.revisionSha256};
+  const attestation = attestSample({
+    adapter, sample: bound, report: parsed, expected, workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const disagreed = await reviewSample({
+    adapter, sample: bound, report: parsed, attestation, expected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => adapter.observe(bound)
+  });
+  assert.equal(disagreed.decision.body.decision, 'BLOCKED');
+  assert.equal(disagreed.decision.body.observationStatus, 'INCONSISTENT');
+  assert.equal(disagreed.decision.body.qemuGuest, true);
+  assert.equal(disagreed.decision.body.executionEnvironment, 'QEMU_PYTHON_AST_V1');
+  assert.equal(disagreed.decision.body.certification, 'NOT_CERTIFICATION');
+  assert.equal(disagreed.decision.body.semanticAnalysis, 'NOT_IMPLEMENTED');
+  const agreedAdapter = pythonAstSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(guest('FAILED')), stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  const failedBound = sampleDefinition(agreedAdapter, input).bound;
+  const failed = agreedAdapter.canonicalize(await agreedAdapter.observe(failedBound), failedBound);
+  assert.equal(failed.status, 'FAILED');
+  assert.equal(failed.parserEvidence, null);
+  assert.equal(failed.diagnostics[0].code, 'SYNTAX_ERROR');
+  const failedExpected = {...expected, definitionSha256: sampleDefinition(agreedAdapter, input).definitionSha256};
+  const failedAttestation = attestSample({
+    adapter: agreedAdapter, sample: failedBound, report: failed, expected: failedExpected,
+    workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const agreed = await reviewSample({
+    adapter: agreedAdapter, sample: failedBound, report: failed, attestation: failedAttestation, expected: failedExpected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => agreedAdapter.observe(failedBound)
+  });
+  assert.equal(agreed.decision.body.decision, 'ACCEPTED');
+  assert.equal(agreed.decision.body.observationStatus, 'FAILED');
+  const tampered = structuredClone(failed);
+  tampered.diagnostics[0].line = 9;
+  assert.equal(verifySampleAttestation({
+    attestation: failedAttestation, report: tampered, expected: failedExpected, sample: failedBound, adapter: agreedAdapter,
+    workerPublicKey: workerKeys.publicKey, workerUid: identities.workerUid
+  }), false);
+  const mismatch = pythonAstSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({
+      exitCode: 0, stdout: JSON.stringify(guest('PARSED', {analyzer: {...guest('PARSED').analyzer, grammarSha256: 'd'.repeat(64)}})),
+      stderr: '', cleanupVerified: true, timedOut: false, truncated: false
+    })
+  });
+  await assert.rejects(mismatch.observe(sampleDefinition(mismatch, input).bound), /approved toolchain/);
+  const guestFailure = pythonAstSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: null, error: 'SPAWN_FAILED', stdout: '', stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  await assert.rejects(guestFailure.observe(sampleDefinition(guestFailure, input).bound), /not verified/);
+  const dirty = pythonAstSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(guest('PARSED')), stderr: '', cleanupVerified: false, timedOut: false, truncated: false})
+  });
+  await assert.rejects(dirty.observe(sampleDefinition(dirty, input).bound), /cleanup was not verified/);
+});
+
 test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 60000}, async t => {
   assert.equal(process.getuid(), 0);
   const root = await mkdtemp(join(tmpdir(), 'isolated-sample-'));
@@ -368,3 +482,136 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
 function digestOfKey(key) {
   return createHash('sha256').update(key.export({type: 'spki', format: 'der'})).digest('hex');
 }
+
+test('Python guest accounts independently parse one file and agree on a syntax error', {
+  skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1' || !process.env.TESTLAB_PYTHON_KERNEL ||
+    !process.env.TESTLAB_PYTHON_INITRD || !process.env.TESTLAB_PYTHON_TOOLCHAIN_MANIFEST,
+  timeout: 600000
+}, async t => {
+  assert.equal(process.getuid(), 0);
+  const kernel = process.env.TESTLAB_PYTHON_KERNEL;
+  const initrd = process.env.TESTLAB_PYTHON_INITRD;
+  const manifestPath = process.env.TESTLAB_PYTHON_TOOLCHAIN_MANIFEST;
+  await chmod(kernel, 0o444);
+  await chmod(initrd, 0o444);
+  await chmod(manifestPath, 0o444);
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const approvalKeys = generateKeyPairSync('ed25519');
+  const now = Date.now();
+  const approval = signPythonToolchainApproval({
+    manifest, privateKey: approvalKeys.privateKey, approvalId: 'python-sample-ci-fixture',
+    notBefore: now - 1000, notAfter: now + 30 * 60 * 1000
+  });
+  const root = await mkdtemp(join(tmpdir(), 'isolated-python-guest-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  await chmod(root, 0o755);
+  const workerDir = join(root, 'worker');
+  const reviewerDir = join(root, 'reviewer');
+  const bundleRoot = join(root, 'bundles');
+  await mkdir(workerDir, {mode: 0o700});
+  await mkdir(reviewerDir, {mode: 0o700});
+  await chown(workerDir, identities.workerUid, identities.workerUid);
+  await chown(reviewerDir, identities.reviewerUid, identities.reviewerUid);
+  async function owned(directory, name, uid) {
+    const path = join(directory, name);
+    await mkdir(path, {mode: 0o700});
+    await chown(path, uid, uid);
+    return path;
+  }
+  const workerWorkspace = await owned(workerDir, 'workspace', identities.workerUid);
+  const workerReports = await owned(workerDir, 'reports', identities.workerUid);
+  const reviewerWorkspace = await owned(reviewerDir, 'workspace', identities.reviewerUid);
+  const reviewerReports = await owned(reviewerDir, 'reports', identities.reviewerUid);
+  async function keyFile(directory, name, key, uid, mode) {
+    const path = join(directory, name);
+    await writeFile(path, key.export({type: key.type === 'private' ? 'pkcs8' : 'spki', format: 'pem'}), {mode});
+    await chown(path, uid, uid);
+    return path;
+  }
+  const workerPrivate = await keyFile(workerDir, 'worker.pem', workerKeys.privateKey, identities.workerUid, 0o600);
+  const workerPublic = await keyFile(root, 'worker.pub', workerKeys.publicKey, 0, 0o644);
+  const reviewerPrivate = await keyFile(reviewerDir, 'reviewer.pem', reviewerKeys.privateKey, identities.reviewerUid, 0o600);
+  const trustPublic = await keyFile(root, 'toolchain.pub', approvalKeys.publicKey, 0, 0o644);
+  const approvalPath = join(root, 'approval.json');
+  await writeFile(approvalPath, JSON.stringify(approval), {mode: 0o444});
+  const denied = spawnSync(process.execPath, ['--input-type=module', '-e', 'import {readFile} from "node:fs/promises"; try { await readFile(process.argv.at(-1)); } catch (error) { process.stdout.write(error.code ?? ""); process.exit(1); }', workerPrivate], {
+    uid: identities.reviewerUid, gid: identities.reviewerUid, encoding: 'utf8', env: {PATH: '/usr/bin:/bin'}
+  });
+  assert.notEqual(denied.status, 0);
+  assert.match(denied.stdout, /EACCES/);
+  const workerKeyId = digestOfKey(workerKeys.publicKey);
+  const reviewerKeyId = digestOfKey(reviewerKeys.publicKey);
+  const adapter = pythonAstSampleAdapter({
+    approvedToolchain: manifest,
+    execute: async () => { throw Error('coordinator must not execute the Python guest'); }
+  });
+  async function config(directory, uid, body) {
+    const path = join(directory, 'config.json');
+    await writeFile(path, JSON.stringify(body), {mode: 0o600});
+    await chown(path, uid, uid);
+    return path;
+  }
+  async function runGuest(text, revisionLabel, observationStatus) {
+    const input = {path: 'src/example.py', revisionSha256: digest(revisionLabel), source: Buffer.from(text)};
+    const workerConfig = await config(workerDir, identities.workerUid, {
+      ...identities, adapter: 'python-ast', workerPrivateKey: workerPrivate, workerKeyId,
+      adapterOptions: {
+        kernel, initrd, manifestPath, approvalPath, trustPublicKeyPath: trustPublic,
+        workspaceRoot: workerWorkspace, reportRoot: workerReports, acceleration: 'tcg'
+      }
+    });
+    const reviewerConfig = await config(reviewerDir, identities.reviewerUid, {
+      ...identities, adapter: 'python-ast', workerPublicKey: workerPublic, reviewerPrivateKey: reviewerPrivate,
+      workerKeyId, reviewerKeyId,
+      adapterOptions: {
+        kernel, initrd, manifestPath, approvalPath, trustPublicKeyPath: trustPublic,
+        workspaceRoot: reviewerWorkspace, reportRoot: reviewerReports, acceleration: 'tcg'
+      }
+    });
+    const runtime = await createIsolatedSampleRuntime({
+      adapter, sample: input, identities, workerPublicKey: workerKeys.publicKey, reviewerPublicKey: reviewerKeys.publicKey,
+      workerConfig, reviewerConfig, workerDirectory: workerDir, reviewerDirectory: reviewerDir, bundleRoot,
+      roleTimeoutMs: 180000
+    });
+    const journal = new DurableExecution(join(root, observationStatus + '.sqlite'), {profiles: runtime.profiles});
+    try {
+      const queued = journal.submit({profileId: adapter.id, revisionSha256: input.revisionSha256});
+      const completed = await journal.runNext({expectedRunId: queued.runId, checkCapacity: async () => true});
+      assert.equal(completed.state, 'VERIFIED', runtime.lastRoleError()?.message ?? JSON.stringify(completed));
+      assert.equal(completed.result.observation.status, observationStatus);
+      assert.equal(completed.productionReady, false);
+      const bundle = await runtime.readBundle(queued.runId);
+      assert.equal(bundle.decision.body.decision, 'ACCEPTED');
+      assert.equal(bundle.decision.body.executionEnvironment, 'QEMU_PYTHON_AST_V1');
+      assert.equal(bundle.decision.body.qemuGuest, true);
+      assert.equal(bundle.decision.body.identitySeparation, 'OS_ACCOUNT');
+      assert.equal(bundle.decision.body.certification, 'NOT_CERTIFICATION');
+      assert.equal(bundle.decision.body.semanticAnalysis, 'NOT_IMPLEMENTED');
+      assert.equal(bundle.decision.body.executed, false);
+      assert.equal(bundle.report.runtime.uid, 1000);
+      assert.equal(bundle.report.runtime.gid, 1000);
+      assert.equal(bundle.report.classification.typeChecking, 'NOT_PERFORMED');
+      assert.equal(bundle.report.classification.formalVerification, 'NOT_PERFORMED');
+      assert.equal(bundle.report.classification.runtimeVerification, 'NOT_PERFORMED');
+      assert.notEqual(bundle.decision.body.workerKeyId, bundle.decision.body.reviewerKeyId);
+      assert.notEqual(bundle.decision.body.workerUid, bundle.decision.body.reviewerUid);
+      return {bundle, observation: completed.result.observation, runtime};
+    } finally { journal.close(); }
+  }
+  const parsed = await runGuest('import math\nvalue = 1\n', 'python-guest-parsed', 'PASSED');
+  assert.equal(parsed.bundle.report.status, 'PARSED');
+  assert.equal(parsed.bundle.report.dependencies.some(item => item.requested === 'math' && item.status === 'UNRESOLVED'), true);
+  assert.equal(parsed.bundle.report.references.every(item => item.resolution === 'UNRESOLVED'), true);
+  const broken = await runGuest('def\n', 'python-guest-syntax', 'FAILED');
+  assert.equal(broken.bundle.report.status, 'FAILED');
+  assert.equal(broken.bundle.report.parserEvidence, null);
+  assert.equal(broken.bundle.report.diagnostics[0].code, 'SYNTAX_ERROR');
+  const runId = parsed.bundle.decision.body.runId;
+  const original = await readFile(join(bundleRoot, runId + '.json'));
+  await writeFile(join(bundleRoot, runId + '.json'), original.toString('utf8').replace('ACCEPTED', 'ALTERED'));
+  assert.equal(await parsed.runtime.verifyStored(parsed.observation, {
+    runId, profileId: adapter.id, definitionSha256: parsed.observation.definitionSha256,
+    revisionSha256: parsed.observation.revisionSha256
+  }), false);
+});
+
