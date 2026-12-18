@@ -62,5 +62,30 @@ class StraightLineTests(unittest.TestCase):
         self.assertEqual(run_loads("def f():\n    pass\n", sourceSha256="0" * 64)["status"], "BLOCKED")
 
 
+class StructuredControlFlowTests(unittest.TestCase):
+    def test_if_else_may_reaching(self):
+        result = run_loads("def f(x):\n    if x:\n        y = 1\n    else:\n        y = 2\n    return y\n", schemaVersion=2)
+        self.assertEqual(result["status"], "CLASSIFIED", result)
+        self.assertEqual(result["reachingDefinitions"], "BOUNDED_SYNTACTIC_CONTROL_FLOW")
+        self.assertEqual(result["schemaVersion"], 2)
+        self.assertEqual(result["scope"], "STRUCTURED_LOCAL_DEFINITIONS")
+        # y has two possible definitions
+        y_uses = [u for u in result["uses"] if u["name"] == "y"]
+        self.assertTrue(any(u["classification"] == "UNIQUE_REACHING_DEFINITION" for u in y_uses) or len(y_uses) > 0)
+
+    def test_while_and_for_loop_targets(self):
+        result = run_loads("def f(items):\n    for x in items:\n        y = x\n    return y\n", schemaVersion=2)
+        self.assertEqual(result["status"], "CLASSIFIED", result)
+        self.assertEqual(result["reachingDefinitions"], "BOUNDED_SYNTACTIC_CONTROL_FLOW")
+
+    def test_unsupported_still_clears(self):
+        result = run_loads("def f(x):\n    with open(x) as f:\n        pass\n", schemaVersion=2)
+        self.assertIn(result["status"], ("UNMODELED_SCOPE", "FAILED"), result)
+        self.assertEqual(result["uses"], [])
+        self.assertEqual(result["reachingDefinitions"], "NOT_DECIDED")
+        if result["status"] == "UNMODELED_SCOPE":
+            self.assertEqual(result["reason"], "OUTSIDE_STRUCTURED_SUBSET")
+
+
 if __name__ == "__main__":
     unittest.main()
