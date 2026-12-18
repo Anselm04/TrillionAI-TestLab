@@ -209,6 +209,28 @@ test('language execution coverage is separate from source identification and run
         assert.equal(coverage[group].profiles[0].evidence.revision, '18a2d4c35747a3b36687ed8bcb086dd78d6bcbe1', group);
         assert.ok(coverage[group].limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)), group);
       }
+    } else if (id === 'go') {
+      assert.equal(coverage.qualification, 'PARTIAL');
+      assert.deepEqual(coverage.executionProfiles, []);
+      assert.equal(coverage.parsing.qualification, 'FIXTURE_QUALIFIED');
+      assert.equal(coverage.parsing.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.parsing.capabilities, ['DECLARATIONS', 'IMPORTS']);
+      assert.deepEqual(coverage.parsing.profiles.map(profile => profile.id), [
+        'go-1.27.5-standard-parser',
+      ]);
+      assert.equal(coverage.parsing.profiles[0].evidence.runId, '50224154888');
+      assert.equal(coverage.parsing.profiles[0].evidence.revision, '821c33cdc6f53b6dbe664437da9dc102ed90bbdf');
+      assert.equal(coverage.parsing.profiles[0].evidence.job, 'go-syntax-parser');
+      assert.ok(coverage.parsing.limitations.some(limit => /not name resolution, type checking/i.test(limit)));
+      assert.equal(coverage.submittedTypeCheck.qualification, 'FIXTURE_QUALIFIED');
+      assert.equal(coverage.submittedTypeCheck.runStatus, 'NOT_EXECUTED');
+      assert.equal(coverage.submittedTypeCheck.scope, 'SUBMITTED_SET');
+      assert.equal(coverage.submittedTypeCheck.profiles[0].id, 'go-1.27.5-submitted-types');
+      assert.equal(coverage.submittedTypeCheck.profiles[0].evidence.runId, '50224154888');
+      assert.equal(coverage.submittedTypeCheck.profiles[0].evidence.job, 'go-syntax-parser');
+      assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
+      assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /unresolved/i.test(limit)));
+      assert.equal(coverage.semanticAnalysis, undefined);
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',
@@ -270,6 +292,16 @@ test('qualified profile declarations have traceable fixtures and isolated respon
     }
   }
   python[0].evidence.fixtures.length = 0;
+  const go = catalogLanguageCapabilities().languages
+    .find(language => language.id === 'go');
+  for (const profile of [...go.coverage.parsing.profiles, ...go.coverage.submittedTypeCheck.profiles]) {
+    assert.equal(profile.qualification, 'FIXTURE_QUALIFIED');
+    assert.equal(profile.evidence.runId, '50224154888');
+    assert.equal(profile.evidence.revision, '821c33cdc6f53b6dbe664437da9dc102ed90bbdf');
+    for (const path of [profile.evidence.workflow, ...profile.evidence.fixtures]) {
+      await access(new URL(`../../${path}`, import.meta.url));
+    }
+  }
   const typescript = catalogLanguageCapabilities().languages
     .find(language => language.id === 'typescript').coverage.parsing.profiles;
   for (const profile of typescript) {
