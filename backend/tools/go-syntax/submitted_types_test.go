@@ -85,3 +85,31 @@ func TestSubmittedTypesRefuseExternalImportsCyclesAndSubstitution(t *testing.T) 
 		t.Fatalf("tampered source was accepted: %+v", result)
 	}
 }
+
+func TestSubmittedBindingsUsePhysicalCrossPackageLocations(t *testing.T) {
+	input := typeFixture("example.com/demo/internal/values", "values.Read()")
+	mainSource := "package main\nimport \"example.com/demo/internal/values\"\n//line alternate.go:900\nvar output int = values.Read()"
+	input.Files[1] = typedFile("main.go", mainSource)
+	result := checkSubmittedTypesWithOptions(input, true)
+	if result.Status != "CHECKED" || result.Bindings == nil || result.Bindings.Status != "RECORDED" {
+		t.Fatalf("bindings were not recorded: %+v", result)
+	}
+	wantUse := strings.LastIndex(mainSource, "Read")
+	wantDecl := strings.Index(string(input.Files[0].Source), "Read")
+	found := false
+	for _, binding := range result.Bindings.Uses {
+		if binding.Use.FileIndex == 1 && binding.Use.ByteOffset == wantUse {
+			found = binding.Declaration != nil && binding.Declaration.FileIndex == 0 && binding.Declaration.ByteOffset == wantDecl
+		}
+	}
+	if !found {
+		t.Fatalf("missing physical cross-package binding: %+v", result.Bindings.Uses)
+	}
+	bad := checkSubmittedTypesWithOptions(typeFixture("example.com/demo/internal/values", "values.Read(1)"), true)
+	if bad.Status != "TYPE_ERRORS" || bad.Bindings.Status != "NOT_APPLICABLE" || len(bad.Bindings.Uses) != 0 {
+		t.Fatalf("type failure must clear bindings: %+v", bad)
+	}
+	if old := checkSubmittedTypes(input); old.Bindings != nil {
+		t.Fatalf("type profile unexpectedly returned new fields: %+v", old.Bindings)
+	}
+}
