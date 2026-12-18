@@ -83,6 +83,6 @@ Every adapter must report the exact environment, supported test capabilities, ev
 
 ## Locked active engineering
 
-- [Autonomous Formal Verification and Mathematical Assurance Engine](docs/DEFERRED_FORMAL_VERIFICATION_ENGINE.md) — owner-approved required engineering milestone; not implemented or qualified. Complete current in-flight work, then implement and qualify before engineering closure; preserve tester-only boundary.
+- [Autonomous Formal Verification and Mathematical Assurance Engine](docs/DEFERRED_FORMAL_VERIFICATION_ENGINE.md) — registered bounded solvers, signed evidence and implementation-linked fixtures are in use for specific properties. The [completion register](docs/ENGINEERING_COMPLETION_REGISTER.md) tracks remaining source engineering. Independent qualification and production validation have separate status.
 
 - [Cross-product technology intelligence qualification](docs/TECHNOLOGY_INTELLIGENCE_QUALIFICATION.md) — TI-01–TI-12 cover differential and mutation testing, independent verifier accuracy, formal assurance, identity, durable agents, knowledge, routing, security, workspaces, component composition and compliance evidence. These requirements protect the reliability of test conclusions and supplement existing formal and universal-language milestones; implementation and actual qualification evidence remain required.

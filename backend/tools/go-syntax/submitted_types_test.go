@@ -3,6 +3,8 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -34,6 +36,34 @@ func TestSubmittedTypesCheckCrossPackageSignature(t *testing.T) {
 	if wrong.Status != "TYPE_ERRORS" || wrong.Packages[0].Path != "example.com/demo" ||
 		wrong.Packages[0].Status != "TYPE_ERRORS" || wrong.Packages[1].Status != "CHECKED" {
 		t.Fatalf("invalid cross-package call was not identified: %+v", wrong)
+	}
+	if len(wrong.Diagnostics) == 0 || wrong.Files[wrong.Diagnostics[0].FileIndex].Path != "main.go" ||
+		wrong.Diagnostics[0].Line != 3 {
+		t.Fatalf("type error did not identify the submitted call site: %+v", wrong)
+	}
+}
+
+func TestSubmittedTypesReportsBoundedPhysicalLocations(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("package main\n//line alternate.go:950\n")
+	for i := 0; i < maxTypeDiagnostics+5; i++ {
+		fmt.Fprintf(&source, "var value%d int = \"private-fixture-value\"\n", i)
+	}
+	input := typeFixture("unused", "0")
+	input.Files = []submittedTypeFile{typedFile("real.go", source.String())}
+	result := checkSubmittedTypes(input)
+	if result.Status != "TYPE_ERRORS" || len(result.Diagnostics) != maxTypeDiagnostics || result.OmittedDiagnostics != 5 {
+		t.Fatalf("diagnostic budget changed the type verdict or count: %+v", result)
+	}
+	for i, location := range result.Diagnostics {
+		if location.FileIndex != 0 || location.Line != i+3 || location.ByteColumn < 1 ||
+			location.ByteOffset >= len(source.String()) || location.ByteOffset < 0 {
+			t.Fatalf("type diagnostic lost its physical position: %+v", location)
+		}
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil || strings.Contains(string(encoded), "private-fixture-value") || strings.Contains(string(encoded), "alternate.go") {
+		t.Fatalf("diagnostic evidence retained raw source or virtual locations: %s", encoded)
 	}
 }
 

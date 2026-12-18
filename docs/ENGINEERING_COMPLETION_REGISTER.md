@@ -2,6 +2,14 @@
 
 Track engineering completion, local and simulated qualification, and live production acceptance independently. Store the tested revision, fixture or run, and any gaps with each decision. Reopen completed engineering for demonstrated defects or regressions. Production acceptance occurs through the final ecosystem qualification.
 
+## Generation 1.0 integration batch
+
+- The Flutter package uses the verified Identity Generation 1.0 repair at [`3c5e2525`](https://github.com/Anselm04/TrillionAI-Identity/commit/3c5e2525f841e54b057749475ef64093b96afa59). The platform workflow compiles the Identity-enabled web path with synthetic configuration. Configured provider lifecycle, native callbacks and managed grants remain under [TL-ID-GRANTS](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md#tl-id-grants--managed-product-access).
+- The HTTP comparison rechecks independently verified results for distinct revisions bound to the same registered fixture contract. The Go parser identifies bounded physical ranges for submitted type diagnostics. These are evidence for the registered HTTP fixtures and Go diagnostic adapter.
+- The signed provider-credit comparison, shared verification snapshot, strict lifecycle dates and tenant-authority binding were already incorporated on main as `f83e60c`, `82cc9eb`, `6ef4b30` and `89ade78`, respectively. The open copies match those patches.
+- The remaining source scope and qualification gates stay in this register, the [language requirements](UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md), the [formal verification roadmap](DEFERRED_FORMAL_VERIFICATION_ENGINE.md) and the [production acceptance record](PRODUCTION_READINESS.md). Current fixture evidence covers specific capabilities. A completion decision still needs mapped evidence for each applicable requirement and approved topology evidence where required.
+
+
 | Existing scope | Engineering completion | Local and simulated qualification | Live production acceptance |
 |---|---|---|---|
 | Stage 2 — secure submission intake | Completed and merged in [PR #127](https://github.com/Anselm04/TrillionAI-TestLab/pull/127). | Use the existing immutable submission, VM and independent reviewer evidence recorded in the repository. | Pending under the [production acceptance gates](PRODUCTION_READINESS.md). |
@@ -67,6 +75,8 @@ The HTTP profile accepts an optional `equals` constraint for string, finite numb
 Registered read-only routes can also name a `credentialId`. The collector and reviewer resolve that identity using their respective fixture's `bearerFor` function. The tests cover anonymous refusal, a forbidden role, authorized access, an independently observed authorization regression, and an unavailable reviewer credential. This is limited to operator-controlled loopback fixtures and synthetic identities. Authenticated state-changing transactions, multi-service testing and intended-host qualification remain open.
 
 Exact HTTP equality also covers ordered arrays of up to 256 scalar values. The fixture uses a read-only projection to check event order and multiplicity. Missing, reordered and repeated events fail the contract when independently reproduced. Reports contain the field and rule without event values. This covers the observed projection. Live event brokers and state-changing workflows remain open.
+
+For a corrected revision supplied by the builder, the HTTP comparator checks the same registered contract and environment across two distinct revisions. It independently rechecks both journal records and reports cleared failures, new failures and failures observed on both revisions. The evidence identifies each run and contract while keeping the submitted source read-only.
 
 ## Interrupted execution reconciliation order
 
@@ -231,6 +241,8 @@ The formal evidence path uses the protected result catalog to check enrolled wor
 `backend/src/specification-structure.js` records contradictory MUST and MUST_NOT clauses, unspecified obligations and missing authority for a supplied requirement list. Completeness stays `NOT_CLAIMED` and vacuity stays `NOT_ASSESSED`. This is not LANG-29 closure. `backend/src/oracle-independence.js` rejects an expected digest copied from the implementation or labelled as coming from it. Independence does not establish that the expected value is correct, so LANG-30 stays open. `backend/src/numerical-observation.js` compares supplied overflow, rounding, unit and tolerance observations and refuses a result that omits one of those kinds. It is not a proof for every input, so LANG-36 stays open. `backend/src/information-flow-accounting.js` records a supplied sensitive flow only when it is authorized, fails a sensitive flow to an unauthorized sink, and leaves an unknown decision incomplete. Public flows alone cannot record a privacy result. Cross-language tracing stays `NOT_ASSESSED`, so LANG-46 stays open. Whole-system assessment lists these four as `PARTIAL_NOT_QUALIFIED` and still refuses to aggregate partial evidence into a pass. Those checks passed in CI run [48909064241](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48909064241) on `d08c390cb0bf21452420bea0b440e70463244c50`, merged by [PR #236](https://github.com/Anselm04/TrillionAI-TestLab/pull/236) at `50b0969d9bc91c1fa2469ffec09d7dc3ca7d4d62`. VM qualification run [48909064220](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/48909064220) is the existing Node and Python guest workflow, not LANG-29, LANG-30, LANG-36 or LANG-46 qualification. Completeness, vacuity, universal numerical proof and cross-language tracing remain unclaimed.
 
 ## Go submitted-set type checking
+
+The native worker now reports up to 20 type-error locations as indices into the sorted source digest inventory, with physical line, byte column and byte offset. It counts omitted diagnostics separately from the package verdict and keeps diagnostic text and submitted literals out of the report. Fixtures verify a cross-package call, a misleading Go line directive, and the diagnostic display limit.
 
 The Go 1.27.5 syntax binary exposes a separate `--submitted-types` mode for an explicitly supplied, digest-bound file set. The native type checker reports per-package status, follows only submitted packages, refuses missing packages and import cycles, and uses the fixed gc/amd64 size model. Build selection and runtime execution remain outside this mode. The pinned worker fixture compares a valid cross-package signature with a rejected call. General Go build and module resolution and independent qualification remain open.
 

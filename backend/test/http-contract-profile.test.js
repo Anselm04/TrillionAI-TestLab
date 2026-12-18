@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {DurableExecution} from '../src/durable-execution.js';
-import {createHttpContractProfile} from '../src/http-contract-profile.js';
+import {compareReviewedHttpRevisions, createHttpContractProfile} from '../src/http-contract-profile.js';
 import {coordinateJournalTests} from '../src/journal-coordinator.js';
 import {createTraceabilityPlan} from '../src/requirement-traceability.js';
 
@@ -17,7 +17,7 @@ const contracts = [
 ];
 
 async function listen(t, {ready = true, longBody = false, wrongRevision = false, payload,
-  authorize, bearerFor} = {}) {
+  authorize, bearerFor, fixtureScope = scope} = {}) {
   let followed = false;
   const server = createServer((request, response) => {
     if (request.url === '/legacy') {
@@ -42,7 +42,7 @@ async function listen(t, {ready = true, longBody = false, wrongRevision = false,
     if (server.listening) await close();
     assert.equal(followed, false);
   });
-  return {...scope, revisionSha256: wrongRevision ? 'c'.repeat(64) : scope.revisionSha256,
+  return {...fixtureScope, revisionSha256: wrongRevision ? 'c'.repeat(64) : fixtureScope.revisionSha256,
     origin: 'http://127.0.0.1:' + server.address().port, close, bearerFor};
 }
 
@@ -52,10 +52,14 @@ async function execute(t, collection, review = collection, checks = contracts) {
     openReviewer: () => listen(t, review),
     checkCapacity: async () => true
   });
+  return runProfile(profile, scope);
+}
+
+async function runProfile(profile, fixtureScope) {
   const directory = await mkdtemp(join(tmpdir(), 'testlab-contract-'));
   const journal = new DurableExecution(join(directory, 'execution.sqlite'), {profiles: [profile]});
   try {
-    const job = journal.submit(scope);
+    const job = journal.submit(fixtureScope);
     await journal.runNext({expectedRunId: job.runId, checkCapacity: () => true});
     return journal.get(job.runId);
   } finally {
@@ -63,6 +67,38 @@ async function execute(t, collection, review = collection, checks = contracts) {
     await rm(directory, {recursive: true, force: true});
   }
 }
+
+test('reviewed cross-revision HTTP retests distinguish a cleared failure from a new one', async t => {
+  const checks = [
+    {id: 'ready', route: '/health', status: 200, fields: [{name: 'ready', type: 'boolean', equals: true}]},
+    {id: 'mode', route: '/mode', status: 200, fields: [{name: 'mode', type: 'string', equals: 'active'}]}
+  ];
+  const profileFor = (fixtureScope, payload, registeredChecks = checks) => createHttpContractProfile({
+    ...fixtureScope, checks: registeredChecks, checkCapacity: async () => true,
+    openFixture: () => listen(t, {fixtureScope, payload}),
+    openReviewer: () => listen(t, {fixtureScope, payload})
+  });
+  const next = {...scope, revisionSha256: 'e'.repeat(64), fixtureSha256: 'f'.repeat(64)};
+  const baseline = profileFor(scope, {ready: false, mode: 'active'});
+  const candidate = profileFor(next, {ready: true, mode: 'degraded'});
+  const before = {profile: baseline, record: await runProfile(baseline, scope)};
+  const after = {profile: candidate, record: await runProfile(candidate, next)};
+  const result = await compareReviewedHttpRevisions({before, after});
+  assert.equal(result.status, 'REVIEWED_COMPARISON');
+  assert.deepEqual(result.checks, [
+    {checkId: 'ready', status: 'OBSERVED_FAILURE_CLEARED'},
+    {checkId: 'mode', status: 'NEW_FAILURE_OBSERVED'}
+  ]);
+  assert.equal(result.after.revisionSha256, next.revisionSha256);
+  assert.equal(result.productionReady, false);
+  assert.equal((await compareReviewedHttpRevisions({before, after: before})).status, 'DISTINCT_REVISIONS_REQUIRED');
+  const changedContract = profileFor(next, {ready: true}, checks.slice(0, 1));
+  assert.equal((await compareReviewedHttpRevisions({before, after: {...after, profile: changedContract}})).status, 'CONTRACT_MISMATCH');
+  const tampered = structuredClone(after.record);
+  tampered.result.observation.report.observations[1].issues = [];
+  assert.equal((await compareReviewedHttpRevisions({before, after: {...after, record: tampered}})).status,
+    'UNVERIFIED_EVIDENCE');
+});
 
 test('real loopback fixtures yield reviewed API contract results and never follow redirects', async t => {
   const passing = await execute(t, {});

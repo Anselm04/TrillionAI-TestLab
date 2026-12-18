@@ -40,6 +40,16 @@ jobs:
           flutter pub get
           flutter build web --release
           flutter build apk --debug
+      - name: Compile the account-enabled web path with synthetic configuration
+        working-directory: ${{ runner.temp }}/testlab-build
+        run: |
+          flutter build web --release --no-pub \
+            --dart-define=TESTLAB_IDENTITY_ENABLED=true \
+            --dart-define=TESTLAB_IDENTITY_ORIGIN=https://identity.invalid \
+            --dart-define=TESTLAB_IDENTITY_PUBLISHABLE_KEY=synthetic-build-placeholder \
+            --dart-define=TESTLAB_API_ORIGIN=https://api.identity.invalid \
+            --dart-define=TESTLAB_VERIFICATION_URL=https://testlab.identity.invalid/verified \
+            --dart-define=TESTLAB_RECOVERY_URL=https://testlab.identity.invalid/reset
   ios-simulator:
     runs-on: macos-15
     timeout-minutes: 20

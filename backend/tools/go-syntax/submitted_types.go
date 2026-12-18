@@ -24,6 +24,7 @@ const maxTypeFiles = 32
 const maxTypeFileBytes = 64 * 1024
 const maxTypeSetBytes = 512 * 1024
 const maxTypeNodes = 20000
+const maxTypeDiagnostics = 20
 
 var packagePathPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]*(/[A-Za-z0-9][A-Za-z0-9._~-]*){0,16}$`)
 
@@ -50,25 +51,35 @@ type packageTypeEvidence struct {
 	Status string `json:"status"`
 }
 
+type submittedTypeDiagnostic struct {
+	FileIndex  int `json:"fileIndex"`
+	ByteOffset int `json:"byteOffset"`
+	Line       int `json:"line"`
+	ByteColumn int `json:"byteColumn"`
+}
+
 type submittedTypeReport struct {
-	SchemaVersion  int                   `json:"schemaVersion"`
-	Status         string                `json:"status"`
-	Reason         string                `json:"reason,omitempty"`
-	Scope          string                `json:"scope"`
-	Toolchain      string                `json:"toolchain"`
-	Target         string                `json:"target"`
-	BuildSelection string                `json:"buildSelection"`
-	Module         string                `json:"modulePath,omitempty"`
-	Revision       string                `json:"revisionSha256,omitempty"`
-	Files          []typedFileEvidence   `json:"files"`
-	Packages       []packageTypeEvidence `json:"packages"`
-	Executed       bool                  `json:"executed"`
+	SchemaVersion      int                       `json:"schemaVersion"`
+	Status             string                    `json:"status"`
+	Reason             string                    `json:"reason,omitempty"`
+	Scope              string                    `json:"scope"`
+	Toolchain          string                    `json:"toolchain"`
+	Target             string                    `json:"target"`
+	BuildSelection     string                    `json:"buildSelection"`
+	Module             string                    `json:"modulePath,omitempty"`
+	Revision           string                    `json:"revisionSha256,omitempty"`
+	Files              []typedFileEvidence       `json:"files"`
+	Packages           []packageTypeEvidence     `json:"packages"`
+	Diagnostics        []submittedTypeDiagnostic `json:"diagnostics"`
+	OmittedDiagnostics int                       `json:"omittedDiagnostics"`
+	Executed           bool                      `json:"executed"`
 }
 
 func blankSubmittedTypes(reason string) submittedTypeReport {
 	return submittedTypeReport{SchemaVersion: 1, Status: "BLOCKED", Reason: reason,
 		Scope: "EXPLICIT_SUBMITTED_GO_FILES", Toolchain: runtime.Version(), Target: "gc/amd64",
-		BuildSelection: "NOT_EVALUATED", Files: []typedFileEvidence{}, Packages: []packageTypeEvidence{}}
+		BuildSelection: "NOT_EVALUATED", Files: []typedFileEvidence{}, Packages: []packageTypeEvidence{},
+		Diagnostics: []submittedTypeDiagnostic{}}
 }
 
 type submittedPackage struct {
@@ -117,14 +128,17 @@ func checkSubmittedTypes(input submittedTypeRequest) submittedTypeReport {
 	}
 
 	result.Module, result.Revision = input.Module, input.Revision
-	for _, file := range input.Files {
+	files := slices.Clone(input.Files)
+	slices.SortFunc(files, func(a, b submittedTypeFile) int { return strings.Compare(a.Path, b.Path) })
+	fileIndex := make(map[string]int, len(files))
+	for i, file := range files {
+		fileIndex[file.Path] = i
 		result.Files = append(result.Files, typedFileEvidence{Path: file.Path, Digest: file.Digest})
 	}
-	slices.SortFunc(result.Files, func(a, b typedFileEvidence) int { return strings.Compare(a.Path, b.Path) })
 	positions := token.NewFileSet()
 	packages := submittedPackageImporter{}
 	nodes := 0
-	for _, file := range input.Files {
+	for _, file := range files {
 		packagePath := input.Module
 		if dir := path.Dir(file.Path); dir != "." {
 			packagePath += "/" + dir
@@ -181,7 +195,20 @@ func checkSubmittedTypes(input submittedTypeRequest) submittedTypeReport {
 				}
 			}
 		}
-		config := types.Config{Importer: packages, Sizes: types.SizesFor("gc", "amd64")}
+		config := types.Config{Importer: packages, Sizes: types.SizesFor("gc", "amd64"), Error: func(err error) {
+			native, ok := err.(types.Error)
+			if ok && len(result.Diagnostics) < maxTypeDiagnostics {
+				physical := positions.PositionFor(native.Pos, false)
+				index, present := fileIndex[physical.Filename]
+				if present && physical.IsValid() {
+					result.Diagnostics = append(result.Diagnostics, submittedTypeDiagnostic{
+						FileIndex: index, ByteOffset: physical.Offset, Line: physical.Line, ByteColumn: physical.Column,
+					})
+					return
+				}
+			}
+			result.OmittedDiagnostics++
+		}}
 		checked, err := config.Check(packagePath, positions, pkg.files, nil)
 		if err != nil {
 			pkg.status = "TYPE_ERRORS"
