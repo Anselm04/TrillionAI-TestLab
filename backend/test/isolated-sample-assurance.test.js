@@ -10,7 +10,7 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {
   attestSample, createIsolatedSampleRuntime, reviewSample, sampleDefinition, verifySampleDecision
 } from '../src/isolated-sample-assurance.js';
-import {goSyntaxSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
+import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, sampleAssuranceAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const workerKeys = generateKeyPairSync('ed25519');
@@ -25,6 +25,7 @@ function fakeAdapter() {
     language: 'fixture',
     mode: 'single-file-syntax',
     toolchain: 'fixture-1',
+    passingStatuses: Object.freeze(['PARSED']),
     bind(input) {
       const bytes = Buffer.from(input.source);
       return {path: input.path, revisionSha256: input.revisionSha256, sourceSha256: digest(bytes), source: bytes};
@@ -84,7 +85,74 @@ test('reviewer disagreement, tampering and a shared signing key are refused', as
   }), /Independent review refused/);
 });
 
-test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 30000}, async t => {
+function submittedTypeSample(revisionLabel, files) {
+  const encoded = Object.entries(files).map(([path, text]) => ({
+    path, sourceBase64: Buffer.from(text).toString('base64')
+  }));
+  return {
+    path: 'submitted-types.json',
+    revisionSha256: digest(revisionLabel),
+    source: Buffer.from(JSON.stringify({schemaVersion: 1, modulePath: 'example.com/app', files: encoded}))
+  };
+}
+
+test('submitted Go types stay unexecuted and are refused when the report is altered', {skip: !process.env.TESTLAB_GO_SYNTAX}, async () => {
+  const adapter = goSubmittedTypesSampleAdapter({binary: process.env.TESTLAB_GO_SYNTAX});
+  assert.equal(sampleAssuranceAdapter('go-submitted-types', {binary: process.env.TESTLAB_GO_SYNTAX}).id, adapter.id);
+  const checked = submittedTypeSample('isolated-go-types-checked', {
+    'main.go': 'package main\nimport "example.com/app/lib"\nvar result int = lib.Read()\n',
+    'lib/lib.go': 'package lib\nfunc Read() int { return 7 }\n'
+  });
+  const {bound, definitionSha256} = sampleDefinition(adapter, checked);
+  const report = adapter.canonicalize(await adapter.observe(bound), bound);
+  assert.equal(report.status, 'CHECKED');
+  assert.equal(report.executed, false);
+  assert.equal(report.buildSelection, 'NOT_EVALUATED');
+  assert.equal(report.semanticAnalysis, undefined);
+  const expected = {runId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', profileId: adapter.id, definitionSha256, revisionSha256: bound.revisionSha256};
+  const attestation = attestSample({
+    adapter, sample: bound, report, expected, workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const reviewed = await reviewSample({
+    adapter, sample: bound, report, attestation, expected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => adapter.observe(bound)
+  });
+  assert.equal(reviewed.decision.body.decision, 'ACCEPTED');
+  assert.equal(reviewed.decision.body.observationStatus, 'CHECKED');
+  assert.equal(reviewed.decision.body.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(reviewed.decision.body.catalogRunStatus, 'NOT_EXECUTED');
+  assert.equal(reviewed.decision.body.certification, 'NOT_CERTIFICATION');
+  assert.equal(reviewed.decision.body.productionReady, false);
+  assert.equal(reviewed.decision.body.deploymentAuthorized, false);
+  assert.equal(reviewed.decision.body.qemuGuest, false);
+  const wrong = submittedTypeSample('isolated-go-types-error', {
+    'main.go': 'package main\nimport "example.com/app/lib"\nvar result int = lib.Read("incorrect")\n',
+    'lib/lib.go': 'package lib\nfunc Read() int { return 7 }\n'
+  });
+  const failedBound = sampleDefinition(adapter, wrong).bound;
+  const failed = adapter.canonicalize(await adapter.observe(failedBound), failedBound);
+  assert.equal(failed.status, 'TYPE_ERRORS');
+  assert.equal(failed.files[failed.diagnostics[0].fileIndex].path, 'main.go');
+  assert.equal(failed.diagnostics[0].line, 3);
+  const external = submittedTypeSample('isolated-go-types-external', {
+    'main.go': 'package main\nimport "fmt"\nvar output int = fmt.Println()\n'
+  });
+  const unresolvedBound = sampleDefinition(adapter, external).bound;
+  const unresolved = adapter.canonicalize(await adapter.observe(unresolvedBound), unresolvedBound);
+  assert.equal(unresolved.status, 'UNRESOLVED_IMPORTS');
+  const altered = structuredClone(failed);
+  altered.status = 'CHECKED';
+  assert.equal(adapter.canonicalize(altered, failedBound), null);
+  const executed = structuredClone(failed);
+  executed.executed = true;
+  assert.equal(adapter.canonicalize(executed, failedBound), null);
+  const digested = structuredClone(report);
+  digested.files[0].sourceSha256 = 'b'.repeat(64);
+  assert.equal(adapter.canonicalize(digested, bound), null);
+});
+
+test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 60000}, async t => {
   assert.equal(process.getuid(), 0);
   const root = await mkdtemp(join(tmpdir(), 'isolated-sample-'));
   t.after(() => rm(root, {recursive: true, force: true}));
@@ -118,7 +186,8 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
   }
   const workerKeyId = digestOfKey(workerKeys.publicKey);
   const reviewerKeyId = digestOfKey(reviewerKeys.publicKey);
-  async function runAdapter(adapter, adapterName, options, input) {
+  async function runAdapter(adapter, adapterName, options, input, outcome = {}) {
+    const observationStatus = outcome.observationStatus ?? 'PASSED';
     const workerConfig = await config(workerDir, identities.workerUid, {
       ...identities, adapter: adapterName, adapterOptions: options, workerPrivateKey: workerPrivate, workerKeyId
     });
@@ -130,19 +199,24 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
       adapter, sample: input, identities, workerPublicKey: workerKeys.publicKey, reviewerPublicKey: reviewerKeys.publicKey,
       workerConfig, reviewerConfig, workerDirectory: workerDir, reviewerDirectory: reviewerDir, bundleRoot
     });
-    const journal = new DurableExecution(join(root, adapter.id + '.sqlite'), {profiles: runtime.profiles});
+    const journal = new DurableExecution(join(root, `${adapter.id}-${observationStatus}.sqlite`), {profiles: runtime.profiles});
     try {
       const queued = journal.submit({profileId: adapter.id, revisionSha256: input.revisionSha256});
       const completed = await journal.runNext({expectedRunId: queued.runId, checkCapacity: async () => true});
       assert.equal(completed.state, 'VERIFIED', runtime.lastRoleError()?.message ?? JSON.stringify(completed));
-      assert.equal(completed.result.observation.status, 'PASSED');
+      assert.equal(completed.result.observation.status, observationStatus);
       assert.equal(completed.productionReady, false);
+      assert.equal(completed.deploymentAuthorized, false);
       const bundle = await runtime.readBundle(queued.runId);
       assert.equal(bundle.decision.body.decision, 'ACCEPTED');
       assert.equal(bundle.decision.body.identitySeparation, 'OS_ACCOUNT');
       assert.equal(bundle.decision.body.workerUid, identities.workerUid);
       assert.equal(bundle.decision.body.reviewerUid, identities.reviewerUid);
       assert.equal(bundle.decision.body.certification, 'NOT_CERTIFICATION');
+      assert.equal(bundle.decision.body.semanticAnalysis, 'NOT_IMPLEMENTED');
+      assert.equal(bundle.decision.body.executed, false);
+      assert.equal(bundle.decision.body.catalogRunStatus, 'NOT_EXECUTED');
+      if (outcome.reportStatus) assert.equal(bundle.decision.body.observationStatus, outcome.reportStatus);
       assert.notEqual(bundle.decision.body.workerKeyId, bundle.decision.body.reviewerKeyId);
       const original = await readFile(join(bundleRoot, queued.runId + '.json'));
       await writeFile(join(bundleRoot, queued.runId + '.json'), original.toString('utf8').replace('ACCEPTED', 'ALTERED'));
@@ -156,6 +230,15 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
   const goBinary = process.env.TESTLAB_GO_SYNTAX;
   if (goBinary) {
     await runAdapter(goSyntaxSampleAdapter({binary: goBinary}), 'go-syntax', {binary: goBinary}, sample);
+    const typed = goSubmittedTypesSampleAdapter({binary: goBinary});
+    await runAdapter(typed, 'go-submitted-types', {binary: goBinary}, submittedTypeSample('isolated-go-types-checked', {
+      'main.go': 'package main\nimport "example.com/app/lib"\nvar result int = lib.Read()\n',
+      'lib/lib.go': 'package lib\nfunc Read() int { return 7 }\n'
+    }), {reportStatus: 'CHECKED'});
+    await runAdapter(typed, 'go-submitted-types', {binary: goBinary}, submittedTypeSample('isolated-go-types-error', {
+      'main.go': 'package main\nimport "example.com/app/lib"\nvar result int = lib.Read("incorrect")\n',
+      'lib/lib.go': 'package lib\nfunc Read() int { return 7 }\n'
+    }), {observationStatus: 'FAILED', reportStatus: 'TYPE_ERRORS'});
   }
   const stall = join(root, 'stall.sh');
   await writeFile(stall, '#!/bin/sh\nsleep 60\n', {mode: 0o755});
