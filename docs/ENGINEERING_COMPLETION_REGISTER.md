@@ -340,3 +340,7 @@ Schema 2 of `backend/tools/python-straight-line-definitions.py` adds bounded syn
 ## Python iterator target definitions
 
 The structured worker also models a synchronous `for` with a simple name target and a name or literal iterable expression. The iterable expression is read once. The loop target binds only on the body edge, and exhaustion reaches the `else` edge. A zero-iteration path can leave the target unbound. `continue` advances the iterator and `break` bypasses the `else` block. This records syntactic alternatives without modeling iterator values, exceptions or runtime effects. Local CPython 3.12.8 passed the structured and straight-line regressions. LANG-07 and independent qualification remain open.
+
+## Submitted JavaScript and TypeScript type observations
+
+The submitted-set checker has a separate JavaScript and TypeScript profile. It enables TypeScript 6.0.3 `checkJs` for JavaScript, including JSDoc types, and checks calls across the submitted files. Resolution uses relative paths and caller bindings inside the set. Type-check suppression directives fail this profile. Default library types, JSX, package-manager resolution, source execution and complete semantic analysis are outside its scope. The existing TypeScript-only profile retains its report format. The mixed profile uses the existing separately signed worker and reviewer process path. Its observations cover a bounded submitted set, with repository-scale qualification and whole-system assurance still open.

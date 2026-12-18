@@ -8,7 +8,7 @@ import {createPythonBoundedFlowAdapter} from './python-bounded-flow-adapter.js';
 import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, createPythonLexicalVmExecutor, createPythonScopeVmExecutor, createPythonStraightVmExecutor, createPythonVmExecutor, straightUsesOk} from './vm-python-ast-runner.js';
 import {derivePythonExceptionSuccessors} from './python-exception-successors.js';
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
-import {typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
+import {submittedTypeExtension, typeCheckSubmittedJavaScriptAndTypeScript, typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -285,12 +285,13 @@ function submittedTypeScriptManifest(source) {
   return {files, bindings, canonical};
 }
 
-function canonicalSubmittedTypeScriptReport(report, bound) {
+function canonicalSubmittedTypeScriptReport(report, bound, includeJavaScript) {
   try {
     const manifest = JSON.parse(Buffer.from(bound.source).toString('utf8'));
+    const language = includeJavaScript ? 'javascript-typescript' : 'typescript';
     const allowed = new Set(['CHECKED', 'FAILED', 'UNRESOLVED_REMAINS', 'UNSUPPORTED']);
     if (!report || report.schemaVersion !== 1 || report.status !== report.typeStatus || !allowed.has(report.status) ||
-        report.executed !== false || report.semanticAnalysis !== 'NOT_IMPLEMENTED' || report.language !== 'typescript' ||
+        report.executed !== false || report.semanticAnalysis !== 'NOT_IMPLEMENTED' || report.language !== language ||
         report.languageVersion !== `typescript@${PINNED_TYPESCRIPT_VERSION}` ||
         report.compiler?.name !== 'typescript' || report.compiler.version !== PINNED_TYPESCRIPT_VERSION ||
         report.compiler.implementationSha256 !== PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256 ||
@@ -300,8 +301,7 @@ function canonicalSubmittedTypeScriptReport(report, bound) {
     const seen = new Set();
     const files = [];
     for (const file of report.files) {
-      const extension = typeof file?.path === 'string' ? file.path.slice(file.path.lastIndexOf('.')) : '';
-      const supported = ['.ts', '.mts', '.cts'].includes(extension);
+      const supported = typeof file?.path === 'string' && submittedTypeExtension(file.path, includeJavaScript) !== null;
       if (!expected.has(file?.path) || seen.has(file.path) || !['CHECKED', 'FAILED', 'UNSUPPORTED'].includes(file.status) ||
           (supported && file.status === 'UNSUPPORTED') || (!supported && file.status !== 'UNSUPPORTED')) return null;
       seen.add(file.path);
@@ -327,14 +327,14 @@ function canonicalSubmittedTypeScriptReport(report, bound) {
     if (report.status === 'UNSUPPORTED' && (files.some(file => file.status !== 'UNSUPPORTED') || diagnostics.length)) return null;
     const canonical = {
       schemaVersion: 1, status: report.status, typeStatus: report.typeStatus, executed: false,
-      semanticAnalysis: 'NOT_IMPLEMENTED', files, diagnostics, sourceBytes, language: 'typescript',
+      semanticAnalysis: 'NOT_IMPLEMENTED', files, diagnostics, sourceBytes, language,
       languageVersion: report.languageVersion,
       compiler: {
         name: 'typescript', version: PINNED_TYPESCRIPT_VERSION,
         implementationSha256: PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256
       },
       coverage: {
-        scope: 'SUBMITTED_SET', typeChecking: 'SUBMITTED_SET_NO_LIB',
+        scope: 'SUBMITTED_SET', typeChecking: includeJavaScript ? 'SUBMITTED_SET_CHECK_JS_NO_LIB' : 'SUBMITTED_SET_NO_LIB',
         moduleResolution: 'SUBMITTED_RELATIVE_OR_CALLER_BOUND', hostFilesystem: 'NOT_READ',
         omittedLibTypes: report.coverage.omittedLibTypes, omittedDiagnostics: report.coverage.omittedDiagnostics,
         libTypes: 'OMITTED', jsx: 'UNSUPPORTED', semanticAnalysis: 'NOT_IMPLEMENTED',
@@ -353,28 +353,34 @@ function canonicalSubmittedTypeScriptReport(report, bound) {
 }
 
 export function typeScriptSubmittedTypesSampleAdapter() {
+  return submittedTypesSampleAdapter(false);
+}
+
+function submittedTypesSampleAdapter(includeJavaScript) {
+  const path = includeJavaScript ? 'submitted-javascript-typescript.json' : 'submitted-typescript.json';
+  const checkTypes = includeJavaScript ? typeCheckSubmittedJavaScriptAndTypeScript : typeCheckSubmittedTypeScript;
   return {
-    id: 'isolated-typescript-6.0.3-submitted-types',
-    language: 'typescript',
+    id: includeJavaScript ? 'isolated-js-ts-6.0.3-submitted-types' : 'isolated-typescript-6.0.3-submitted-types',
+    language: includeJavaScript ? 'javascript-typescript' : 'typescript',
     mode: 'submitted-set-types',
     toolchain: `typescript@${PINNED_TYPESCRIPT_VERSION}`,
     passingStatuses: Object.freeze(['CHECKED']),
     bind(sample) {
-      if (sample?.path !== 'submitted-typescript.json' || typeof sample.revisionSha256 !== 'string' ||
+      if (sample?.path !== path || typeof sample.revisionSha256 !== 'string' ||
           !/^[a-f0-9]{64}$/.test(sample.revisionSha256) || !(sample.source instanceof Uint8Array) ||
           sample.source.length < 2 || sample.source.length > 1024 * 1024) {
         throw Error('Invalid submitted TypeScript manifest');
       }
       const manifest = submittedTypeScriptManifest(Buffer.from(sample.source));
       return Object.freeze({
-        path: 'submitted-typescript.json', revisionSha256: sample.revisionSha256,
+        path, revisionSha256: sample.revisionSha256,
         sourceSha256: digest(manifest.canonical), source: manifest.canonical
       });
     },
-    canonicalize: canonicalSubmittedTypeScriptReport,
+    canonicalize: (report, bound) => canonicalSubmittedTypeScriptReport(report, bound, includeJavaScript),
     async observe(bound) {
       const manifest = submittedTypeScriptManifest(Buffer.from(bound.source));
-      return typeCheckSubmittedTypeScript(manifest.files, manifest.bindings);
+      return checkTypes(manifest.files, manifest.bindings);
     }
   };
 }
@@ -1170,6 +1176,7 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
   if (id === 'typescript-syntax') return typeScriptSyntaxSampleAdapter();
+  if (id === 'javascript-typescript-submitted-types') return submittedTypesSampleAdapter(true);
   if (id === 'typescript-submitted-types') return typeScriptSubmittedTypesSampleAdapter();
   if (id === 'python-ast') return pythonAstSampleAdapter(pythonGuestAdapterOptions(options));
   if (id === 'python-bounded-flow') return pythonBoundedFlowSampleAdapter(pythonGuestAdapterOptions(options));

@@ -541,6 +541,18 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
     'src/app.ts': 'import { read } from "./lib";\nexport const value: number = read("no");\n',
     'src/lib.ts': typeScriptLibrary
   }), {observationStatus: 'FAILED', reportStatus: 'FAILED'});
+  const mixedAdapterId = 'javascript-typescript-submitted-types';
+  const mixedAdapter = sampleAssuranceAdapter(mixedAdapterId);
+  const javaScriptLibrary = '/** @param {number} value */\nexport function read(value) { return value; }';
+  for (const [argument, expected] of [['1', 'CHECKED'], ['"wrong"', 'FAILED']]) {
+    const mixed = submittedTypeScriptSample(`mixed-js-ts-${expected}`, {
+      'src/app.ts': `import { read } from "./lib.mjs"; export const value = read(${argument});`,
+      'src/lib.mjs': javaScriptLibrary,
+    });
+    await runAdapter(mixedAdapter, mixedAdapterId, {}, {...mixed, path: 'submitted-javascript-typescript.json'}, {
+      observationStatus: expected === 'CHECKED' ? 'PASSED' : 'FAILED', reportStatus: expected
+    });
+  }
   const goBinary = process.env.TESTLAB_GO_SYNTAX;
   if (goBinary) {
     await runAdapter(goSyntaxSampleAdapter({binary: goBinary}), 'go-syntax', {binary: goBinary}, sample);

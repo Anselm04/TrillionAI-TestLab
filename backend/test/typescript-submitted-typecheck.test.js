@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {catalogLanguageCapabilities} from '../src/language-capabilities.js';
-import {typeCheckSubmittedTypeScript} from '../src/typescript-submitted-typecheck.js';
+import {typeCheckSubmittedJavaScriptAndTypeScript, typeCheckSubmittedTypeScript} from '../src/typescript-submitted-typecheck.js';
 import {typeCheckTypeScriptFile} from '../src/typescript-syntax.js';
 
 const library = 'export function read(value: number): number { return value; }\n';
@@ -98,4 +98,48 @@ test('runtime extensions resolve only to matching submitted TypeScript sources o
     {path: 'src/read.ts', source: library},
   ]);
   assert.ok(mismatched.diagnostics.some(({code}) => code === 2307));
+});
+
+
+test('checks JSDoc types across submitted JavaScript and TypeScript modules', () => {
+  const library = '/** @param {number} value */\nexport function read(value) { return value; }';
+  const files = [
+    {path: 'src/main.ts', source: 'import {read} from "./lib.mjs"; export const value: number = read(1);'},
+    {path: 'src/lib.mjs', source: library},
+  ];
+  const checked = typeCheckSubmittedJavaScriptAndTypeScript(files);
+  assert.equal(checked.typeStatus, 'CHECKED');
+  assert.equal(checked.executed, false);
+  assert.equal(checked.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(checked.coverage.hostFilesystem, 'NOT_READ');
+  assert.equal(checked.coverage.typeChecking, 'SUBMITTED_SET_CHECK_JS_NO_LIB');
+  const wrong = typeCheckSubmittedJavaScriptAndTypeScript([
+    {...files[0], source: 'import {read} from "bound-lib"; export const value = read("wrong");'},
+    files[1],
+  ], {'bound-lib': 'src/lib.mjs'});
+  assert.equal(wrong.typeStatus, 'FAILED');
+  assert.deepEqual(wrong.diagnostics.map(({path, code}) => [path, code]), [['src/main.ts', 2345]]);
+  assert.equal(typeCheckSubmittedTypeScript(files).files.find(file => file.path === 'src/lib.mjs').status, 'UNSUPPORTED');
+});
+
+test('keeps JavaScript syntax errors and type-check suppressions from producing a checked result', () => {
+  for (const [source, code] of [
+    ['export const x: number = 1;', 8010],
+    ['export const x = <X/>;', 17004],
+    ['// @ts-nocheck\nexport const x = unknownName;', 90001],
+    ['// @ts-ignore\nexport const x = unknownName;', 90001],
+    ['// @ts-expect-error\nexport const x = unknownName;', 90001],
+  ]) {
+    const result = typeCheckSubmittedJavaScriptAndTypeScript([{path: 'src/check.js', source}]);
+    assert.equal(result.typeStatus, 'FAILED');
+    assert.equal(result.files[0].status, 'FAILED');
+    assert.ok(result.diagnostics.some(item => item.code === code));
+  }
+  const result = typeCheckSubmittedJavaScriptAndTypeScript([
+    {path: 'src/main.js', source: 'import {read} from "testlab-unsubmitted"; export const value = read(1);'},
+    {path: 'src/ui.jsx', source: 'export const view = null;'},
+  ]);
+  assert.equal(result.typeStatus, 'FAILED');
+  assert.ok(result.diagnostics.some(item => item.code === 2307));
+  assert.equal(result.files.find(file => file.path === 'src/ui.jsx').status, 'UNSUPPORTED');
 });
