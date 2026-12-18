@@ -612,9 +612,20 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
     const flowId = 'go-syntactic-control-flow';
     const flow = sampleAssuranceAdapter(flowId, {binary: goBinary});
     await runAdapter(flow, flowId, {binary: goBinary}, {
-      path: 'flow.go', revisionSha256: digest('go-branch-flow'),
-      source: Buffer.from('package sample\nfunc f(flag bool) int { if flag { return 1 }; return 2 }\n')
+      path: 'flow.go', revisionSha256: digest('go-switch-select-range-flow'),
+      source: Buffer.from(`package sample
+func f(n int, ch chan int, values []int) int {
+  switch n { case 1: return 1; case 2: fallthrough; default: break }
+  select { case ch <- n: return 2; default: }
+  for _, value := range values { if value < 0 { break } }
+  return 0
+}
+`)
     }, {reportStatus: 'RECORDED'});
+    await runAdapter(flow, flowId, {binary: goBinary}, {
+      path: 'flow.go', revisionSha256: digest('go-deferred-call-flow'),
+      source: Buffer.from('package sample\nfunc f() { defer f() }\n')
+    }, {observationStatus: 'FAILED', reportStatus: 'UNMODELED'});
     const bindingId = 'go-submitted-bindings';
     const bindings = sampleAssuranceAdapter(bindingId, {binary: goBinary});
     const bindingSample = submittedTypeSample('go-cross-package-binding', {

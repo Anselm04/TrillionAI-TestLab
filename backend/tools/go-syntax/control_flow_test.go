@@ -2,12 +2,13 @@ package main
 
 import "testing"
 
-func TestSyntacticFlowRecordsBranchLoopAndReturnEdges(t *testing.T) {
-	typed := typedFile("flow.go", "package sample\nfunc f(flag bool) int { for i:=0; i<2; i++ { if flag { return i }; continue }; return 2 }")
+func flowKinds(t *testing.T, source string) (map[string]int, *syntacticFlow) {
+	t.Helper()
+	typed := typedFile("flow.go", source)
 	input := request{SchemaVersion: 1, Path: typed.Path, Revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Digest: typed.Digest, Source: typed.Source}
 	report := analyzeWithFlow(input, true)
-	if report.Status != "PARSED" || report.Flow.Status != "RECORDED" || len(report.Flow.Regions) != 1 {
-		t.Fatalf("expected recorded function region: %+v", report)
+	if report.Status != "PARSED" || report.Flow == nil || report.Flow.Status != "RECORDED" {
+		t.Fatalf("expected recorded flow: %+v", report)
 	}
 	kinds := map[string]int{}
 	for _, edge := range report.Flow.Edges {
@@ -16,19 +17,81 @@ func TestSyntacticFlowRecordsBranchLoopAndReturnEdges(t *testing.T) {
 			t.Fatalf("invalid edge %+v", edge)
 		}
 	}
+	return kinds, report.Flow
+}
+
+func TestSyntacticFlowRecordsBranchLoopAndReturnEdges(t *testing.T) {
+	kinds, _ := flowKinds(t, "package sample\nfunc f(flag bool) int { for i:=0; i<2; i++ { if flag { return i }; continue }; return 2 }")
 	if kinds["TRUE"] != 2 || kinds["FALSE"] != 2 || kinds["RETURN"] != 2 || kinds["CONTINUE"] != 1 {
 		t.Fatalf("unexpected branch, loop and return edges: %+v", kinds)
 	}
-	inputFlow := analyze(input)
-	if inputFlow.Flow != nil {
+	typed := typedFile("flow.go", "package sample\nfunc f(flag bool) int { for i:=0; i<2; i++ { if flag { return i }; continue }; return 2 }")
+	input := request{SchemaVersion: 1, Path: typed.Path, Revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Digest: typed.Digest, Source: typed.Source}
+	if analyze(input).Flow != nil {
 		t.Fatal("the syntax-only report must not include flow evidence")
 	}
 }
 
+func TestSyntacticFlowRecordsSwitchSelectAndRange(t *testing.T) {
+	kinds, flow := flowKinds(t, `package sample
+func f(n int, ch chan int, values []int) int {
+  switch n {
+  case 1:
+    return 1
+  case 2:
+    fallthrough
+  default:
+    break
+  }
+  select {
+  case ch <- n:
+    return 2
+  default:
+  }
+  for _, value := range values {
+    if value < 0 { break }
+  }
+  return 0
+}`)
+	if kinds["CASE"] != 3 || kinds["DEFAULT"] != 2 || kinds["FALLTHROUGH"] != 1 || kinds["BREAK"] != 2 || kinds["TRUE"] != 2 || kinds["FALSE"] != 2 {
+		t.Fatalf("unexpected switch, select or range edges: %+v", kinds)
+	}
+	selects := 0
+	for _, node := range flow.Nodes {
+		if node.Kind == "SELECT" {
+			selects++
+		}
+	}
+	if selects != 1 || len(flow.Regions) != 1 {
+		t.Fatalf("expected one select and one function region: %+v", flow)
+	}
+}
+
+func TestSyntacticFlowRecordsTypeSwitchWithoutImplicitMatch(t *testing.T) {
+	kinds, _ := flowKinds(t, "package sample\nfunc f(v any) int { switch v.(type) { case int: return 1; default: return 2 } }")
+	if kinds["CASE"] != 1 || kinds["DEFAULT"] != 1 || kinds["RETURN"] != 2 || kinds["FALSE"] != 0 || kinds["FALLTHROUGH"] != 0 {
+		t.Fatalf("unexpected type-switch edges: %+v", kinds)
+	}
+}
+
+func TestEmptySelectHasNoSyntacticExit(t *testing.T) {
+	_, flow := flowKinds(t, "package sample\nfunc f() { select {} }")
+	if len(flow.Edges) != 0 || len(flow.Regions) != 1 || flow.Regions[0].Entry == flow.Regions[0].Exit {
+		t.Fatalf("empty select gained a syntactic exit: %+v", flow)
+	}
+}
+
 func TestSyntacticFlowClearsEvidenceOnUnsupportedStatements(t *testing.T) {
-	typed := typedFile("flow.go", "package sample\nfunc first() { return }; func second() { select {} }")
-	report := analyzeWithFlow(request{SchemaVersion: 1, Path: typed.Path, Revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Digest: typed.Digest, Source: typed.Source}, true)
-	if report.Flow == nil || report.Flow.Status != "UNMODELED" || len(report.Flow.Nodes) != 0 || len(report.Flow.Edges) != 0 || len(report.Flow.Regions) != 0 {
-		t.Fatalf("unsupported statement retained flow evidence: %+v", report.Flow)
+	for _, source := range []string{
+		"package sample\nfunc first() { return }; func second() { defer first() }",
+		"package sample\nfunc f(v any) { switch v.(type) { case int: fallthrough; default: } }",
+		"package sample\nfunc f() { goto End; End: return }",
+		"package sample\nfunc f() { go f() }",
+	} {
+		typed := typedFile("flow.go", source)
+		report := analyzeWithFlow(request{SchemaVersion: 1, Path: typed.Path, Revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Digest: typed.Digest, Source: typed.Source}, true)
+		if report.Flow == nil || report.Flow.Status != "UNMODELED" || len(report.Flow.Nodes) != 0 || len(report.Flow.Edges) != 0 || len(report.Flow.Regions) != 0 {
+			t.Fatalf("unsupported statement retained flow evidence for %q: %+v", source, report.Flow)
+		}
 	}
 }
