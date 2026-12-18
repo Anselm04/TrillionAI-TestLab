@@ -8,6 +8,7 @@ import {createPythonBoundedFlowAdapter} from './python-bounded-flow-adapter.js';
 import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, createPythonLexicalVmExecutor, createPythonScopeVmExecutor, createPythonStraightVmExecutor, createPythonVmExecutor, straightUsesOk} from './vm-python-ast-runner.js';
 import {derivePythonExceptionSuccessors} from './python-exception-successors.js';
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
+import {summarizeSubmittedJavaScriptAndTypeScriptProgram} from './typescript-submitted-program.js';
 import {submittedTypeExtension, typeCheckSubmittedJavaScriptAndTypeScript, typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -381,6 +382,38 @@ function submittedTypesSampleAdapter(includeJavaScript) {
     async observe(bound) {
       const manifest = submittedTypeScriptManifest(Buffer.from(bound.source));
       return checkTypes(manifest.files, manifest.bindings);
+    }
+  };
+}
+
+function mixedProgramSampleAdapter() {
+  const types = submittedTypesSampleAdapter(true);
+  const evidence = (bound, status, analysisSha256) => ({
+    schemaVersion: 1, status,
+    sourceSha256: bound.sourceSha256, revisionSha256: bound.revisionSha256,
+    analysisSha256, compilerVersion: PINNED_TYPESCRIPT_VERSION,
+    compilerSha256: PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256,
+    scope: 'SUBMITTED_SET', executed: false, semanticAnalysis: 'NOT_IMPLEMENTED',
+    implementationLinked: false, proof: 'NOT_A_PROOF', wholeSystem: 'NOT_ASSURED',
+  });
+  return {
+    id: 'isolated-js-ts-6.0.3-submitted-program',
+    language: types.language,
+    mode: 'submitted-set-program-observations',
+    toolchain: types.toolchain,
+    passingStatuses: Object.freeze(['BOUNDED']),
+    bind: types.bind,
+    canonicalize(report, bound) {
+      if (!['BOUNDED', 'UNRESOLVED_REMAINS'].includes(report?.status) ||
+          typeof report.analysisSha256 !== 'string' || !sha256.test(report.analysisSha256)) return null;
+      // Compare every field while accepting only the bound source and fixed scope.
+      const canonical = evidence(bound, report.status, report.analysisSha256);
+      return JSON.stringify(canonical) === JSON.stringify(report) ? canonical : null;
+    },
+    async observe(bound) {
+      const manifest = submittedTypeScriptManifest(Buffer.from(bound.source));
+      const analysis = summarizeSubmittedJavaScriptAndTypeScriptProgram(manifest.files, manifest.bindings);
+      return evidence(bound, analysis.status, digest(JSON.stringify(analysis)));
     }
   };
 }
@@ -1176,6 +1209,7 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
   if (id === 'typescript-syntax') return typeScriptSyntaxSampleAdapter();
+  if (id === 'javascript-typescript-submitted-program') return mixedProgramSampleAdapter();
   if (id === 'javascript-typescript-submitted-types') return submittedTypesSampleAdapter(true);
   if (id === 'typescript-submitted-types') return typeScriptSubmittedTypesSampleAdapter();
   if (id === 'python-ast') return pythonAstSampleAdapter(pythonGuestAdapterOptions(options));

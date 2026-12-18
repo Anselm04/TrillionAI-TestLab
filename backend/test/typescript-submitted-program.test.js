@@ -54,7 +54,7 @@ test('records mixed-module and shadowed local bindings alongside intra-file Java
     ['SUBMITTED_MODULE', {path: 'src/lib.js', start: library.indexOf('value')}],
     ['LOCAL', {path: 'src/app.ts', start: app.indexOf('value: number')}],
   ]);
-  assert.equal(report.coverage.crossModuleDataFlow, 'NOT_IMPLEMENTED');
+  assert.equal(report.coverage.crossModuleDataFlow, 'DIRECT_POSITIONAL_ARGUMENT_BINDINGS_ONLY');
   const flow = summarizeSyntacticDataFlow(library, 'src/lib.js', {includeJavaScript: true});
   assert.equal(flow.language, 'javascript');
   const result = flow.reads.find(read => read.name === 'result');
@@ -68,4 +68,22 @@ test('records mixed-module and shadowed local bindings alongside intra-file Java
   assert.equal(unsupported.symbols.status, 'NOT_APPLICABLE');
   assert.deepEqual(unsupported.symbols.references, []);
   assert.equal(unsupported.flow[0].status, 'UNSUPPORTED');
+});
+
+
+test('binds simple cross-module arguments to declared parameters without claiming runtime dispatch', () => {
+  const library = '/** @param {number} value */\nexport function read(value) { return value; }';
+  const app = 'import {read as other} from "./lib.js"; const input = 2; export const given = other(input); export const literal = other(1);';
+  const report = summarizeSubmittedJavaScriptAndTypeScriptProgram([
+    {path: 'app.ts', source: app}, {path: 'lib.js', source: library},
+  ]);
+  assert.equal(report.symbols.typeCheck.status, 'CHECKED');
+  assert.equal(report.symbols.coverage.runtimeDispatch, 'NOT_DECIDED');
+  assert.deepEqual(report.symbols.calls.map(call => [call.status, call.target.path]), [
+    ['POSITIONAL_ARGUMENTS_BOUND', 'lib.js'], ['SIGNATURE_ONLY', 'lib.js'],
+  ]);
+  assert.deepEqual(report.symbols.calls[0].arguments, [{
+    name: 'input', start: app.indexOf('input)'), parameter: 'value', parameterStart: library.indexOf('value)'),
+  }]);
+  assert.deepEqual(report.symbols.calls[1].arguments, []);
 });
