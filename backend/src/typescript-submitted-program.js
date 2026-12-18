@@ -96,7 +96,7 @@ export function summarizeSubmittedJavaScriptAndTypeScriptProgram(files, bindings
       scope: 'SUBMITTED_SET',
       crossModuleTypes: 'SUBMITTED_SET_CHECK_JS_NO_LIB',
       dataFlow: 'SYNTACTIC_INTRA_FILE_ONLY',
-      crossModuleDataFlow: 'NOT_IMPLEMENTED',
+      crossModuleDataFlow: 'DIRECT_POSITIONAL_ARGUMENT_BINDINGS_ONLY',
       runtimeVerification: 'NOT_PERFORMED',
       formalVerification: 'NOT_PERFORMED',
     },

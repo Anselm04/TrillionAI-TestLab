@@ -553,6 +553,14 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
       observationStatus: expected === 'CHECKED' ? 'PASSED' : 'FAILED', reportStatus: expected
     });
   }
+  const programId = 'javascript-typescript-submitted-program';
+  const mixedProgram = submittedTypeScriptSample('isolated-mixed-program', {
+    'src/app.ts': 'import { read } from "./lib.mjs"; const input = 1; export const value = read(input);',
+    'src/lib.mjs': javaScriptLibrary,
+  });
+  await runAdapter(sampleAssuranceAdapter(programId), programId, {}, {
+    ...mixedProgram, path: 'submitted-javascript-typescript.json'
+  }, {reportStatus: 'BOUNDED'});
   const goBinary = process.env.TESTLAB_GO_SYNTAX;
   if (goBinary) {
     await runAdapter(goSyntaxSampleAdapter({binary: goBinary}), 'go-syntax', {binary: goBinary}, sample);

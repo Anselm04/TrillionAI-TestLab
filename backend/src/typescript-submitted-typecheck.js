@@ -147,19 +147,30 @@ function bindingReport(typeCheck, program) {
     scope: 'SUBMITTED_SET', bindings: 'IDENTIFIER_REFERENCES_WITH_SINGLE_VALUE_DECLARATION',
     coordinates: 'UTF16_CODE_UNITS', reachingDefinitions: 'NOT_DECIDED',
     hostFilesystem: 'NOT_READ', semanticAnalysis: 'NOT_IMPLEMENTED',
+    calls: 'DIRECT_CROSS_MODULE_DECLARED_SIGNATURES',
+    arguments: 'FIXED_POSITIONAL_IDENTIFIER_TO_PARAMETER',
+    runtimeDispatch: 'NOT_DECIDED',
   };
   const result = {schemaVersion: 1, status: 'NOT_APPLICABLE', executed: false,
-    semanticAnalysis: 'NOT_IMPLEMENTED', typeCheck, coverage, references: []};
+    semanticAnalysis: 'NOT_IMPLEMENTED', typeCheck, coverage, references: [], calls: []};
   if (!program) return result;
 
   const checker = program.getTypeChecker();
   const files = program.getSourceFiles();
   const submitted = new Set(files);
   const references = [];
+  const calls = [];
   for (const file of files) {
     const pending = [file];
     while (pending.length) {
       const node = pending.pop();
+      if (ts.isCallExpression(node)) {
+        const call = crossModuleCall(node, file, checker, submitted);
+        if (call) {
+          if (calls.length >= 256) return {...result, status: 'TRUNCATED'};
+          calls.push(call);
+        }
+      }
       if (ts.isIdentifier(node) && isValueReference(node) && !isModuleBindingOrPropertyName(node)) {
         if (references.length >= 2000) return {...result, status: 'TRUNCATED'};
         const symbol = ts.isShorthandPropertyAssignment(node.parent)
@@ -185,7 +196,36 @@ function bindingReport(typeCheck, program) {
   }
   return {...result,
     status: references.some(reference => !reference.origin) ? 'UNRESOLVED_REMAINS' : 'RECORDED',
-    references,
+    references, calls,
+  };
+}
+
+function crossModuleCall(node, file, checker, submitted) {
+  if (!ts.isIdentifier(node.expression) || node.questionDotToken) return null;
+  const alias = checker.getSymbolAtLocation(node.expression);
+  if (!alias || !(alias.flags & ts.SymbolFlags.Alias)) return null;
+  const symbol = checker.getAliasedSymbol(alias);
+  const target = symbol.valueDeclaration;
+  const declaration = checker.getResolvedSignature(node)?.getDeclaration();
+  if (!target || !declaration || !ts.isFunctionDeclaration(target) || !target.body ||
+      declaration !== target || symbol.getDeclarations()?.length !== 1) return null;
+  const owner = target.getSourceFile();
+  if (owner === file || !submitted.has(owner)) return null;
+
+  const parameters = target.parameters;
+  const fixed = parameters.length === node.arguments.length &&
+    parameters.every(parameter => ts.isIdentifier(parameter.name) && !parameter.dotDotDotToken &&
+      !parameter.initializer && !parameter.questionToken && parameter.name.text !== 'this') &&
+    node.arguments.every(argument => ts.isIdentifier(argument));
+  return {
+    path: file.fileName,
+    start: node.expression.getStart(file),
+    target: {path: owner.fileName, start: target.name?.getStart(owner) ?? target.getStart(owner)},
+    status: fixed ? 'POSITIONAL_ARGUMENTS_BOUND' : 'SIGNATURE_ONLY',
+    arguments: fixed ? node.arguments.map((argument, index) => ({
+      name: argument.text, start: argument.getStart(file),
+      parameter: parameters[index].name.text, parameterStart: parameters[index].name.getStart(owner),
+    })) : [],
   };
 }
 
