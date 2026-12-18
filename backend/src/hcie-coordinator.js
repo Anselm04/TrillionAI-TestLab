@@ -12,7 +12,7 @@ export class HcieCoordinator {
  #db;#options;#binding;#busy=false;#supervisorLock;
  constructor(path,options={}){
   const {revisionSha256,policySha256,expectedInventoryDigest,expectedFileCount,maxChunkBytes=16384,maxChunks=100000,maxTasks=1000000,reductionPath,fanout=32}=options;
-  const {workerMode = 'local', tenantId, runId, maxSourceBytes, incrementalSha256} = options;
+  const {workerMode = 'local', tenantId, runId, maxSourceBytes, incrementalSha256, grammarEvidence} = options;
   if(typeof path!=='string'||!path||path===':memory:'||typeof reductionPath!=='string'||!reductionPath||reductionPath===':memory:'||path===reductionPath||![revisionSha256,policySha256,expectedInventoryDigest].every(valid)||!integer(expectedFileCount,1,10000000)||!integer(maxChunkBytes,1,65536)||!integer(maxChunks,1,1000000)||!integer(maxTasks,1,10000000)||!integer(fanout,2,128))throw Error('Invalid coordinator policy');
   this.#binding={revisionSha256,policySha256,expectedInventoryDigest,expectedFileCount,maxChunkBytes,maxChunks,maxTasks,reductionPath,fanout};
   if (!['local', 'remote'].includes(workerMode) || (workerMode === 'remote' &&
@@ -24,7 +24,13 @@ export class HcieCoordinator {
    if (workerMode !== 'remote' || !valid(incrementalSha256)) throw Error('Invalid incremental coordinator policy');
    this.#binding.incrementalSha256 = incrementalSha256;
   }
-  this.#options={...options,...this.#binding};
+  if (grammarEvidence !== undefined) {
+   if (!valid(grammarEvidence?.policySha256) || typeof grammarEvidence.resolve !== 'function') {
+    throw Error('Invalid reviewed grammar policy');
+   }
+   this.#binding.grammarPolicySha256 = grammarEvidence.policySha256;
+  }
+  this.#options={...options,...this.#binding, resolveGrammarEvidence: grammarEvidence?.resolve};
   this.#db=new DatabaseSync(path);
   try{
    if (workerMode === 'remote') {
@@ -74,8 +80,21 @@ export class HcieCoordinator {
     const p=inventory.page({after:s.cursor,limit:1}),entry=p.entries[0];
     if(!entry){this.#advance('MANIFEST');return {status:'PROGRESS',phase:'MANIFEST'};}
     try{
-     if(entry.status==='INDEXED')await chunks.index({store,entry,maxChunkBytes:o.maxChunkBytes,maxChunks:o.maxChunks,signal,checkCapacity});
-    }catch(e){if(e?.message==='CHUNKING_PAUSED')return {status:'PAUSED',phase:s.phase};throw e;}
+     if (entry.status === 'INDEXED') {
+      let grammar;
+      if (o.resolveGrammarEvidence) {
+       grammar = await o.resolveGrammarEvidence({
+        entry: Object.freeze({...entry}), revisionSha256: o.revisionSha256, signal, checkCapacity,
+       });
+       if (!await allowed()) return {status:'PAUSED',phase:s.phase};
+       if (grammar !== null && (!grammar?.parserEvidence || typeof grammar.verifyParserEvidence !== 'function')) {
+        throw Error('Reviewed grammar source required an explicit evidence or fallback result');
+       }
+      }
+      await chunks.index({store,entry,maxChunkBytes:o.maxChunkBytes,maxChunks:o.maxChunks,signal,checkCapacity,
+       parserEvidence:grammar?.parserEvidence,verifyParserEvidence:grammar?.verifyParserEvidence});
+     }
+    }catch(e){if(signal?.aborted||e?.message==='CHUNKING_PAUSED'||e?.message==='GRAMMAR_CHUNKING_PAUSED')return {status:'PAUSED',phase:s.phase};throw e;}
     if(signal?.aborted)return {status:'PAUSED',phase:s.phase};
     this.#advance('INDEX',entry.path);return {status:'PROGRESS',phase:'INDEX'};
    }
