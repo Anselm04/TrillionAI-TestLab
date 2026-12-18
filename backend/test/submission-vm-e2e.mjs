@@ -16,6 +16,7 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {ApiResources} from '../src/api-resources.js';
 import {createExecutionApi} from '../src/execution-api.js';
 import {createReviewedNodeTraceVerifier, createTraceabilityPlan, evaluateTraceability} from '../src/requirement-traceability.js';
+import {assessWholeSystemReviewedRuntime} from '../src/whole-system-assurance.js';
 
 const root=await mkdtemp(join(tmpdir(),'submission-vm-e2e-'));
 let admission;
@@ -81,7 +82,8 @@ try{
    bundle=await runtime.readBundle(job.runId);
    if(mixed){
     const environmentId='qemu-node-v1',testId='mixed-module-boundary';
-    const binding={testId,environmentId,profileId:job.profileId,revisionSha256:job.revisionSha256,definitionSha256:job.definitionSha256};
+    const componentId='mixed-node-fixture';
+    const binding={testId,componentId,environmentId,profileId:job.profileId,revisionSha256:job.revisionSha256,definitionSha256:job.definitionSha256};
     const plan=createTraceabilityPlan({revisionSha256:job.revisionSha256,
      requirements:[{id:'LANG-49',title:'Mixed JavaScript and TypeScript module interface'}],
      tests:[{id:testId,environmentId,definitionSha256:job.definitionSha256,requirementIds:['LANG-49']}],
@@ -93,6 +95,22 @@ try{
     const forged={...traceObservation,evidence:{...observed,reportSha256:'0'.repeat(64)}};
     const rejected=await evaluateTraceability({plan,observations:[forged],verifyObservation});
     assert.equal(rejected.requirements[0].status,'UNVERIFIED');
+    const system={
+     catalogSemanticAnalysis:'NOT_IMPLEMENTED',
+     components:[{id:componentId,language:'javascript-typescript',status:'RUNTIME_RECEIPT_RECORDED',
+      runStatus:'NOT_EXECUTED',semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',
+      revisionSha256:job.revisionSha256,evidenceSha256:observed.reportSha256}],
+     propertyManifest:{revisionSha256:job.revisionSha256,
+      properties:[{id:'LANG-49',componentIds:[componentId],assumptions:['Submitted modules and the pinned guest']}]},
+     runtimeObservations:[traceObservation],
+    };
+    const whole=await assessWholeSystemReviewedRuntime(system,{plan,bindings:[binding],runtime});
+    assert.equal(whole.wholeSystem,'NOT_ASSURED');
+    assert.equal(whole.propertyTrace.properties[0].status,'NOT_ASSURED');
+    assert.equal(whole.propertyTrace.properties[0].reviewedRuntime.status,expected);
+    const mismatched={...system,components:[{...system.components[0],evidenceSha256:'0'.repeat(64)}]};
+    const unlinked=await assessWholeSystemReviewedRuntime(mismatched,{plan,bindings:[binding],runtime});
+    assert.equal(unlinked.propertyTrace.properties[0].reviewedRuntime.status,'UNVERIFIED');
     for(const receipt of [bundle.report,bundle.independent]){
      const output=Buffer.from(receipt.evidence.stdoutBase64,'base64').toString('utf8');
      const outcome=expected==='PASSED'?'ok':'not ok';
