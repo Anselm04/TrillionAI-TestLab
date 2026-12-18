@@ -9,8 +9,8 @@ const abrupt = new Set(['return', 'throw', 'break', 'continue']);
  * continuation is used only when a non-abrupt edge enters that finally.
  * Data flow and semantic analysis are not modeled.
  */
-export function summarizeSyntacticReachability(source, path) {
-  const graph = extractSyntacticControlFlow(source, path);
+export function summarizeSyntacticReachability(source, path, options) {
+  const graph = extractSyntacticControlFlow(source, path, options);
   if (graph.status !== 'STRUCTURED' && graph.status !== 'UNRESOLVED_REMAINS') {
     return {
       ...graph,

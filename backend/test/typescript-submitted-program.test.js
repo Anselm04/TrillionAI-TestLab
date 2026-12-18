@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {catalogLanguageCapabilities} from '../src/language-capabilities.js';
-import {summarizeSubmittedProgram} from '../src/typescript-submitted-program.js';
+import {summarizeSubmittedJavaScriptAndTypeScriptProgram, summarizeSubmittedProgram} from '../src/typescript-submitted-program.js';
+import {summarizeSyntacticDataFlow} from '../src/typescript-syntactic-dataflow.js';
 import {summarizeSyntacticReachability} from '../src/typescript-syntactic-reachability.js';
 
 test('composes submitted-set analyses without catalog semantic analysis', () => {
@@ -35,4 +36,36 @@ test('composes submitted-set analyses without catalog semantic analysis', () => 
   assert.equal(appConditions.pinnedConstantConditions, 'NOT_DECIDED');
   assert.equal(pinned.coverage.constantConditions, 'NOT_DECIDED');
   assert.equal(catalogLanguageCapabilities().semanticAnalysis, 'NOT_IMPLEMENTED');
+});
+
+
+test('records mixed-module and shadowed local bindings alongside intra-file JavaScript flow', () => {
+  const app = 'import {value} from "./lib.js"; export const use = value; export function local(value: number) { return value; }';
+  const library = 'export const value = 1; export function f(flag = true) { let result = 0; if (flag) result = 1; return result; }';
+  const files = [{path: 'src/app.ts', source: app}, {path: 'src/lib.js', source: library}];
+  const report = summarizeSubmittedJavaScriptAndTypeScriptProgram(files);
+  assert.equal(report.status, 'BOUNDED');
+  assert.equal(report.executed, false);
+  assert.equal(report.wholeSystem, 'NOT_ASSURED');
+  assert.equal(report.proof, 'NOT_A_PROOF');
+  assert.equal(report.semanticAnalysis, 'NOT_IMPLEMENTED');
+  const reads = report.symbols.references.filter(item => item.path === 'src/app.ts' && item.name === 'value');
+  assert.deepEqual(reads.map(({status, origin}) => [status, origin]), [
+    ['SUBMITTED_MODULE', {path: 'src/lib.js', start: library.indexOf('value')}],
+    ['LOCAL', {path: 'src/app.ts', start: app.indexOf('value: number')}],
+  ]);
+  assert.equal(report.coverage.crossModuleDataFlow, 'NOT_IMPLEMENTED');
+  const flow = summarizeSyntacticDataFlow(library, 'src/lib.js', {includeJavaScript: true});
+  assert.equal(flow.language, 'javascript');
+  const result = flow.reads.find(read => read.name === 'result');
+  assert.equal(result.definitionIds.length, 2);
+  assert.equal(summarizeSyntacticDataFlow(library, 'src/lib.js').status, 'UNSUPPORTED');
+
+  const unsupported = summarizeSubmittedJavaScriptAndTypeScriptProgram([
+    {path: 'src/view.js', source: 'export const view = <Page/>;'},
+  ]);
+  assert.equal(unsupported.status, 'UNRESOLVED_REMAINS');
+  assert.equal(unsupported.symbols.status, 'NOT_APPLICABLE');
+  assert.deepEqual(unsupported.symbols.references, []);
+  assert.equal(unsupported.flow[0].status, 'UNSUPPORTED');
 });

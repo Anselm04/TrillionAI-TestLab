@@ -11,12 +11,13 @@ const hash = value => createHash('sha256').update(value).digest('hex');
  * compound assignments and order inside one statement are not modeled.
  * This is not semantic analysis.
  */
-export function summarizeSyntacticDataFlow(source, path) {
-  const reachability = summarizeSyntacticReachability(source, path);
+export function summarizeSyntacticDataFlow(source, path, options) {
+  const reachability = summarizeSyntacticReachability(source, path, options);
   if (reachability.status !== 'STRUCTURED' && reachability.status !== 'UNRESOLVED_REMAINS') {
     return annotate(reachability, [], [], 'NOT_APPLICABLE');
   }
-  const sourceFile = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const sourceFile = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true,
+    reachability.language === 'javascript' ? ts.ScriptKind.JS : ts.ScriptKind.TS);
   const functions = collectFunctions(sourceFile);
   if (reachability.regions[0]?.kind !== 'module' || reachability.regions.length !== functions.length + 1) {
     return reject(reachability, 'Data-flow regions did not match the parsed functions');

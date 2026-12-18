@@ -85,7 +85,7 @@ export function resolveIntraFileBindings(source, path) {
   return result(path, source, status, references, modules, []);
 }
 
-function isValueReference(node) {
+export function isValueReference(node) {
   const parent = node.parent;
   if (!parent) return false;
   if (inTypePosition(node)) return false;

@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import {isValueReference} from './typescript-bindings.js';
 import {resolveSubmittedSpecifier} from './typescript-submitted-dependencies.js';
 import {PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 const extensionKind = new Map([
@@ -29,7 +30,11 @@ export function typeCheckSubmittedJavaScriptAndTypeScript(files, bindings) {
   return typeCheckSubmittedFiles(files, bindings, true);
 }
 
-function typeCheckSubmittedFiles(files, bindings, includeJavaScript) {
+export function resolveSubmittedJavaScriptAndTypeScriptBindings(files, bindings) {
+  return typeCheckSubmittedFiles(files, bindings, true, true);
+}
+
+function typeCheckSubmittedFiles(files, bindings, includeJavaScript, includeBindings = false) {
   if (!Array.isArray(files) || files.length < 1 || files.length > 32) throw Error('Invalid submitted TypeScript set');
   const byPath = new Map();
   let total = 0;
@@ -51,7 +56,8 @@ function typeCheckSubmittedFiles(files, bindings, includeJavaScript) {
     else accepted.set(path, source);
   }
   if (!accepted.size) {
-    return report('UNSUPPORTED', [...byPath.keys()].sort().map(path => ({path, status: 'UNSUPPORTED'})), [], 0, total, 0, includeJavaScript);
+    const unsupportedReport = report('UNSUPPORTED', [...byPath.keys()].sort().map(path => ({path, status: 'UNSUPPORTED'})), [], 0, total, 0, includeJavaScript);
+    return includeBindings ? bindingReport(unsupportedReport) : unsupportedReport;
   }
   const reads = [];
   const host = {
@@ -131,7 +137,63 @@ function typeCheckSubmittedFiles(files, bindings, includeJavaScript) {
     ...unsupported.sort().map(path => ({path, status: 'UNSUPPORTED'})),
   ];
   const typeStatus = relevant.length ? 'FAILED' : unsupported.length ? 'UNRESOLVED_REMAINS' : 'CHECKED';
-  return report(typeStatus, filesOut, diagnostics, omittedLibTypes, total, relevant.length - diagnostics.length, includeJavaScript);
+  const typeReport = report(typeStatus, filesOut, diagnostics, omittedLibTypes, total, relevant.length - diagnostics.length, includeJavaScript);
+  if (!includeBindings) return typeReport;
+  return bindingReport(typeReport, typeStatus === 'CHECKED' ? program : undefined);
+}
+
+function bindingReport(typeCheck, program) {
+  const coverage = {
+    scope: 'SUBMITTED_SET', bindings: 'IDENTIFIER_REFERENCES_WITH_SINGLE_VALUE_DECLARATION',
+    coordinates: 'UTF16_CODE_UNITS', reachingDefinitions: 'NOT_DECIDED',
+    hostFilesystem: 'NOT_READ', semanticAnalysis: 'NOT_IMPLEMENTED',
+  };
+  const result = {schemaVersion: 1, status: 'NOT_APPLICABLE', executed: false,
+    semanticAnalysis: 'NOT_IMPLEMENTED', typeCheck, coverage, references: []};
+  if (!program) return result;
+
+  const checker = program.getTypeChecker();
+  const files = program.getSourceFiles();
+  const submitted = new Set(files);
+  const references = [];
+  for (const file of files) {
+    const pending = [file];
+    while (pending.length) {
+      const node = pending.pop();
+      if (ts.isIdentifier(node) && isValueReference(node) && !isModuleBindingOrPropertyName(node)) {
+        if (references.length >= 2000) return {...result, status: 'TRUNCATED'};
+        const symbol = ts.isShorthandPropertyAssignment(node.parent)
+          ? checker.getShorthandAssignmentValueSymbol(node.parent)
+          : checker.getSymbolAtLocation(node);
+        const target = symbol && (symbol.flags & ts.SymbolFlags.Alias) ? checker.getAliasedSymbol(symbol) : symbol;
+        const declarations = target?.getDeclarations() ?? [];
+        const declaration = declarations.length === 1 && (target.flags & ts.SymbolFlags.Value) ? declarations[0] : null;
+        const owner = declaration?.getSourceFile();
+        const origin = submitted.has(owner) ? {
+          path: owner.fileName, start: declaration.name?.getStart(owner) ?? declaration.getStart(owner),
+        } : null;
+        references.push({
+          path: file.fileName, name: node.text, start: node.getStart(file), end: node.end,
+          status: origin ? (owner === file ? 'LOCAL' : 'SUBMITTED_MODULE') : 'UNRESOLVED',
+          origin,
+        });
+      }
+      const children = [];
+      ts.forEachChild(node, child => { children.push(child); });
+      for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]);
+    }
+  }
+  return {...result,
+    status: references.some(reference => !reference.origin) ? 'UNRESOLVED_REMAINS' : 'RECORDED',
+    references,
+  };
+}
+
+function isModuleBindingOrPropertyName(node) {
+  const parent = node.parent;
+  return ts.isExportSpecifier(parent) || ts.isNamespaceExport(parent) || ts.isImportEqualsDeclaration(parent) ||
+    (ts.isPropertyAssignment(parent) && parent.name === node) ||
+    ((ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) && parent.label === node);
 }
 
 function report(typeStatus, files, diagnostics, omittedLibTypes, sourceBytes, omittedDiagnostics, includeJavaScript) {

@@ -1,9 +1,11 @@
 import {createHash} from 'node:crypto';
 import ts from 'typescript';
+import {parseJavaScriptGrammar} from './javascript-grammar.js';
 import {PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const extensions = new Set(['.ts', '.mts', '.cts']);
+const javaScriptExtensions = new Set(['.js', '.mjs', '.cjs']);
 const relativePath = path => typeof path === 'string' && path.length > 0 && path.length <= 4096 &&
   !path.startsWith('/') && !path.includes('\\') && !/[\x00-\x1f\x7f]/.test(path) &&
   path.split('/').every(part => part && part !== '.' && part !== '..');
@@ -15,15 +17,23 @@ const relativePath = path => typeof path === 'string' && path.length > 0 && path
  * the enclosing finally blocks in order, without cloning those blocks.
  * Reachability, data flow and semantic analysis are not modeled.
  */
-export function extractSyntacticControlFlow(source, path) {
+export function extractSyntacticControlFlow(source, path, {includeJavaScript = false} = {}) {
   if (!relativePath(path) || typeof source !== 'string' || Buffer.byteLength(source) > 1024 * 1024) {
     throw Error('Invalid TypeScript source scope');
   }
   const extension = path.slice(path.lastIndexOf('.'));
-  if (!extensions.has(extension)) {
+  const javaScript = includeJavaScript && javaScriptExtensions.has(extension);
+  if (!javaScript && !extensions.has(extension)) {
     return result(path, source, 'UNSUPPORTED', [], [], [], [{severity: 'info', message: 'Only .ts, .mts and .cts are accepted; JSX and .tsx are unsupported'}]);
   }
-  const sourceFile = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  if (javaScript) {
+    const grammar = parseJavaScriptGrammar(source, path);
+    if (grammar.parseStatus !== 'PARSED') {
+      return result(path, source, grammar.parseStatus, [], [], [], grammar.diagnostics, 'javascript');
+    }
+  }
+  const language = javaScript ? 'javascript' : 'typescript';
+  const sourceFile = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, javaScript ? ts.ScriptKind.JS : ts.ScriptKind.TS);
   const parseDiagnostics = sourceFile.parseDiagnostics ?? [];
   if (parseDiagnostics.length) {
     return result(path, source, 'FAILED', [], [], [], parseDiagnostics.slice(0, 20).map(diagnostic => ({
@@ -31,11 +41,11 @@ export function extractSyntacticControlFlow(source, path) {
       message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n').slice(0, 180),
       start: diagnostic.start ?? 0,
       length: diagnostic.length ?? 0,
-    })));
+    })), language);
   }
   const graph = build(sourceFile);
-  if (graph.overflow) return result(path, source, 'FAILED', [], [], [], [{severity: 'error', message: 'Control-flow budget exceeded'}]);
-  return result(path, source, graph.unresolved ? 'UNRESOLVED_REMAINS' : 'STRUCTURED', graph.regions, graph.nodes, graph.edges, []);
+  if (graph.overflow) return result(path, source, 'FAILED', [], [], [], [{severity: 'error', message: 'Control-flow budget exceeded'}], language);
+  return result(path, source, graph.unresolved ? 'UNRESOLVED_REMAINS' : 'STRUCTURED', graph.regions, graph.nodes, graph.edges, [], language);
 }
 
 function build(sourceFile) {
@@ -249,7 +259,7 @@ function functions(sourceFile) {
   return found;
 }
 
-function result(path, source, status, regions, nodes, edges, diagnostics) {
+function result(path, source, status, regions, nodes, edges, diagnostics, language = 'typescript') {
   return {
     schemaVersion: 1,
     status,
@@ -257,7 +267,7 @@ function result(path, source, status, regions, nodes, edges, diagnostics) {
     sourcePath: path,
     sourceSha256: hash(source),
     sourceBytes: Buffer.byteLength(source),
-    language: 'typescript',
+    language,
     languageVersion: `typescript@${PINNED_TYPESCRIPT_VERSION}`,
     executed: false,
     semanticAnalysis: 'NOT_IMPLEMENTED',
