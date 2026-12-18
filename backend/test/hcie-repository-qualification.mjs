@@ -124,6 +124,8 @@ async function qualify([source, output, revisionSha256, byteLimit]) {
   throw Error('Required arguments: source directory, new evidence directory, SHA-256 revision, source byte limit');
  }
  const started = performance.now();
+ const milliseconds = since => Math.round(performance.now() - since);
+ const phases = {};
  const sourceRoot = await realpath(source);
  const evidence = resolve(output);
  const rel = relative(sourceRoot, evidence);
@@ -131,6 +133,7 @@ async function qualify([source, output, revisionSha256, byteLimit]) {
  await mkdir(evidence, {mode: 0o700});
  const path = name => join(evidence, name + '.sqlite');
  const expected = await expectedInventory(sourceRoot, revisionSha256, maxSourceBytes);
+ phases.independentInventory = milliseconds(started);
  const scope = {tenantId: 'qualification', runId: 'qualification', revisionSha256, policySha256, maxTasks: 150000};
  const budget = {runs: 1, sourceBytes: maxSourceBytes, tasks: scope.maxTasks, workers: workerCount};
  const store = new HcieSourceStore(join(evidence, 'objects'));
@@ -156,33 +159,59 @@ async function qualify([source, output, revisionSha256, byteLimit]) {
  let run;
  try {
   console.error('Independent inventory:', expected);
+  let phaseStarted = performance.now();
   const ingest = await ingestSourceInventory({
    inventory, store, sourceRoot, checkCapacity, expectedManifest: expected,
    limits: {maxTotalBytes: maxSourceBytes}
   });
   assert.equal(ingest.status, 'INVENTORY_SEALED', JSON.stringify(ingest));
   assert.equal(ingest.knownBytes, String(expected.sourceBytes));
-  run = createHcieDistributedRun({
+  phases.ingest = milliseconds(phaseStarted);
+  let paused = false;
+  const createRun = () => createHcieDistributedRun({
    runId: 'qualification', runAdmission, coordinatorPath: path('coordinator'),
    options: {...scope, expectedInventoryDigest: expected.expectedDigest, expectedFileCount: expected.expectedFileCount,
     reductionPath: path('reduction'), maxChunkBytes: chunkBytes, maxSourceBytes},
-   inventory, store, chunks, queue, workers, checkCapacity, maxActive: workerCount,
+   inventory, store, chunks, queue, workers, checkCapacity: async () => !paused && await checkCapacity(), maxActive: workerCount,
    review({scope: item, bytes, observation, observationSha256}) {
     return {accepted: observation.summary === summarize(bytes), observationSha256,
      chunkSha256: item.descriptor.chunkSha256, reviewerId: 'qualification-reviewer', reviewerDefinitionSha256: policySha256};
    }
   });
+  run = createRun();
   console.error('Indexing and scheduling sealed sources');
-  while (run.status().phase !== 'ANALYZE') assert.equal((await run.step()).status, 'PROGRESS');
+  phaseStarted = performance.now();
+  assert.equal((await run.step()).status, 'PROGRESS');
+  const checkpoint = run.status();
+  paused = true;
+  assert.equal((await run.step()).status, 'PAUSED');
+  assert.deepEqual(run.status(), checkpoint);
+  const recoveryStarted = performance.now();
+  run.close();
+  run = null;
+  paused = false;
+  run = createRun();
+  assert.deepEqual(run.status(), checkpoint);
+  phases.checkpointReopen = milliseconds(recoveryStarted);
+  for (const [phase, metric] of [['INDEX', 'index'], ['MANIFEST', 'schedulingManifest'], ['SCHEDULE', 'schedule']]) {
+   while (run.status().phase === phase) assert.equal((await run.step()).status, 'PROGRESS');
+   phases[metric] = milliseconds(phaseStarted);
+   phaseStarted = performance.now();
+  }
+  assert.equal(run.status().phase, 'ANALYZE');
   const address = await run.service.listen();
   const origin = 'http://127.0.0.1:' + address.port;
   console.error('Running', workerCount, 'separate loopback worker processes');
   const counts = await Promise.all(workers.map(entry => startWorker(origin, entry, revisionSha256, stop.signal)));
+  phases.workers = milliseconds(phaseStarted);
+  phaseStarted = performance.now();
   console.error('Reducing', counts.reduce((total, count) => total + count, 0), 'reviewed observations');
   while (run.status().phase !== 'DONE') {
    const result = await run.step();
    assert.equal(result.status, run.status().phase === 'DONE' ? 'REDUCED' : 'PROGRESS');
   }
+  phases.reduction = milliseconds(phaseStarted);
+  phaseStarted = performance.now();
   const report = run.status().report;
   assert.equal(report.status, 'REDUCED');
   assert.equal(report.incomplete, 0);
@@ -190,9 +219,14 @@ async function qualify([source, output, revisionSha256, byteLimit]) {
   assert.equal(report.analyzed, counts.reduce((total, count) => total + count, 0));
   assert.equal(report.testingComplete, false);
   const traceSamples = await verifyTraceSamples({report, reductionPath: path('reduction'), sourceRoot, store, chunks});
+  phases.reverseTrace = milliseconds(phaseStarted);
+  const elapsedMilliseconds = milliseconds(started);
   const results = {
    ...report, sourceBytes: expected.sourceBytes, workerCount, workerCompletions: counts,
-   traceSamples, elapsedSeconds: Math.round((performance.now() - started) / 1000),
+   traceSamples, elapsedSeconds: Math.round(elapsedMilliseconds / 1000), elapsedMilliseconds,
+   phaseMilliseconds: phases, capacityPauseAndReopenVerified: true,
+   sourceBytesPerSecond: Math.round(expected.sourceBytes * 1000 / Math.max(1, elapsedMilliseconds)),
+   scheduledChunksPerSecond: Math.round(report.expectedCount * 1000 / Math.max(1, phases.schedule)),
    coordinatorMaxRssKiB: process.resourceUsage().maxRSS
   };
   await writeFile(join(evidence, 'qualification.json'), JSON.stringify(results, null, 2) + '\n');

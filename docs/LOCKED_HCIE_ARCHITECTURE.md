@@ -45,3 +45,17 @@ The local persistent inventory has an operator-selected, database-bound total en
 - Execute actual applicable tests independently and report measured outcomes and unavailable tests separately.
 
 Architectural change requires an explicit decision and corresponding regression tests; this document is the authoritative design contract for future HCIE work.
+
+### Measured single-host scheduling and recovery
+
+The repository qualification harness records coordinator peak RSS, end-to-end source throughput, scheduling throughput, and timing for inventory, ingestion, indexing, manifest construction, scheduling, workers, reduction and reverse lookup. The fixture asserts a capacity pause leaves the checkpoint unchanged, closes the coordinator, reopens the same durable stores, verifies the recovered checkpoint and then completes all reviewed work.
+
+Local runs used eight loopback worker processes. Each source file contained 1,024 copies of a 64-byte ASCII comment line. The line starts with `// fixture ` and a five-digit zero-padded file index, followed by spaces and a newline. Files were named with that index and a `.js` suffix. Each run used exactly 64 KiB per file as its byte budget.
+
+| Files | Source MiB | Elapsed s | Coordinator peak RSS KiB | Source bytes/s | Scheduled chunks/s | Checkpoint reopen ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 4 | 3.132 | 66,792 | 1,339,178 | 444 | 2 |
+| 512 | 32 | 11.945 | 96,764 | 2,809,078 | 522 | 3 |
+| 2,048 | 128 | 38.785 | 152,880 | 3,460,558 | 655 | 2 |
+
+All runs reviewed one chunk per file with zero incomplete results and checked reverse lookup against original bytes. RSS is for the coordinator process. Workers performed byte counts and digests. The approved targets of repositories exceeding one billion lines and millions of simultaneous customers still require measured multi-host workloads, tenant isolation under concurrent load, and recovery under representative resource limits.
