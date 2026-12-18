@@ -10,7 +10,7 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {
   attestSample, createIsolatedSampleRuntime, reviewSample, sampleDefinition, verifySampleAttestation, verifySampleDecision
 } from '../src/isolated-sample-assurance.js';
-import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, pythonAstSampleAdapter, pythonBoundedFlowSampleAdapter, pythonExceptionSampleAdapter, pythonLexicalSampleAdapter, pythonScopeSampleAdapter, sampleAssuranceAdapter, typeScriptSubmittedTypesSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
+import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, pythonAstSampleAdapter, pythonBoundedFlowSampleAdapter, pythonExceptionSampleAdapter, pythonLexicalSampleAdapter, pythonScopeSampleAdapter, pythonStraightSampleAdapter, sampleAssuranceAdapter, typeScriptSubmittedTypesSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
 import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -1232,6 +1232,130 @@ test('Python guest lexical accounts independently classify one function and agre
   assert.deepEqual(broken.report.scopes, []);
 });
 
+test('Python straight-line guest evidence records one assignment and not a full reaching analysis', async () => {
+  const toolchain = {
+    pythonVersion: '3.12.8', analyzerSha256: 'b'.repeat(64), grammarSha256: 'c'.repeat(64),
+    runtimeSha256: 'd'.repeat(64), straightLineAnalyzerSha256: 'e'.repeat(64)
+  };
+  const text = 'def f(x):\n    return x\n';
+  const bytes = Buffer.from(text);
+  const sourceSha256 = digest(bytes);
+  const revisionSha256 = digest('python-straight');
+  const guest = status => ({
+    schemaVersion: 1, status, executed: false, implementationLinked: false, proof: 'NOT_A_PROOF',
+    semanticAnalysis: 'NOT_IMPLEMENTED', scope: 'STRAIGHT_LINE_LOCAL_DEFINITIONS',
+    reachingDefinitions: status === 'CLASSIFIED' ? 'BOUNDED_STRAIGHT_LINE_ONLY' : 'NOT_DECIDED',
+    sourcePath: 'src/example.py', sourceSha256, sourceBytes: bytes.length, revisionSha256, languageVersion: '3.12.8',
+    analyzerSha256: toolchain.straightLineAnalyzerSha256,
+    runtime: {implementation: 'CPython', version: '3.12.8', uid: 1000, gid: 1000},
+    uses: status === 'CLASSIFIED' ? [{
+      name: 'x', line: 2, column: 11, scopeName: 'f', scopeLine: 1,
+      classification: 'UNIQUE_REACHING_DEFINITION', definition: {kind: 'PARAMETER', line: 1, column: 6}
+    }] : [],
+    ...(status === 'UNMODELED_SCOPE' ? {reason: 'OUTSIDE_STRAIGHT_LINE_SUBSET', detail: 'unsupported statement'} : {})
+  });
+  const replies = [guest('CLASSIFIED'), guest('UNMODELED_SCOPE')];
+  const adapter = pythonStraightSampleAdapter({
+    approvedToolchain: toolchain,
+    async execute(request) {
+      assert.equal(request.args[3], '/testlab/backend/tools/python-straight-line-definitions.py');
+      assert.equal(request.network, 'none');
+      return {exitCode: 0, stdout: JSON.stringify(replies.shift()), stderr: '', cleanupVerified: true, timedOut: false, truncated: false};
+    }
+  });
+  const input = {path: 'src/example.py', revisionSha256, source: bytes};
+  const {bound, definitionSha256} = sampleDefinition(adapter, input);
+  const classified = adapter.canonicalize(await adapter.observe(bound), bound);
+  assert.equal(classified.status, 'CLASSIFIED');
+  assert.equal(classified.reachingDefinitions, 'BOUNDED_STRAIGHT_LINE_ONLY');
+  assert.equal(classified.uses[0].definition.kind, 'PARAMETER');
+  assert.equal(classified.classification.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(classified.proof, 'NOT_A_PROOF');
+  const expected = {runId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', profileId: adapter.id, definitionSha256, revisionSha256};
+  const attestation = attestSample({
+    adapter, sample: bound, report: classified, expected, workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const disagreed = await reviewSample({
+    adapter, sample: bound, report: classified, attestation, expected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => adapter.observe(bound)
+  });
+  assert.equal(disagreed.decision.body.decision, 'BLOCKED');
+  assert.equal(disagreed.decision.body.observationStatus, 'INCONSISTENT');
+  assert.equal(disagreed.decision.body.executionEnvironment, 'QEMU_PYTHON_STRAIGHT_V1');
+  const unsupported = pythonStraightSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(guest('UNMODELED_SCOPE')), stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  const unsupportedBound = sampleDefinition(unsupported, input).bound;
+  const unmodeled = unsupported.canonicalize(await unsupported.observe(unsupportedBound), unsupportedBound);
+  assert.equal(unmodeled.reachingDefinitions, 'NOT_DECIDED');
+  assert.deepEqual(unmodeled.uses, []);
+  const unsupportedExpected = {...expected, definitionSha256: sampleDefinition(unsupported, input).definitionSha256};
+  const unsupportedAttestation = attestSample({
+    adapter: unsupported, sample: unsupportedBound, report: unmodeled, expected: unsupportedExpected,
+    workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const agreed = await reviewSample({
+    adapter: unsupported, sample: unsupportedBound, report: unmodeled, attestation: unsupportedAttestation, expected: unsupportedExpected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => unsupported.observe(unsupportedBound)
+  });
+  assert.equal(agreed.decision.body.decision, 'ACCEPTED');
+  assert.equal(agreed.decision.body.observationStatus, 'UNMODELED_SCOPE');
+  const promoted = structuredClone(classified);
+  promoted.reachingDefinitions = 'DECIDED';
+  promoted.classification.reachingDefinitions = 'DECIDED';
+  assert.equal(adapter.canonicalize(promoted, bound), null);
+  const tampered = structuredClone(classified);
+  tampered.uses[0].definition.kind = 'ASSIGNMENT';
+  assert.equal(verifySampleAttestation({
+    attestation, report: tampered, expected, sample: bound, adapter,
+    workerPublicKey: workerKeys.publicKey, workerUid: identities.workerUid
+  }), false);
+  const drifted = guest('CLASSIFIED');
+  drifted.analyzerSha256 = '9'.repeat(64);
+  await assert.rejects(pythonStraightSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(drifted), stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  }).observe(bound), /approved toolchain/);
+  await assert.rejects(pythonStraightSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: null, error: 'SPAWN_FAILED', stdout: '', stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  }).observe(bound), /not verified/);
+  await assert.rejects(pythonStraightSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(guest('CLASSIFIED')), stderr: '', cleanupVerified: false, timedOut: false, truncated: false})
+  }).observe(bound), /cleanup was not verified/);
+});
+
+test('Python guest straight-line accounts independently record one assignment and agree on an unsupported branch', {
+  skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1' || !process.env.TESTLAB_PYTHON_KERNEL ||
+    !process.env.TESTLAB_PYTHON_INITRD || !process.env.TESTLAB_PYTHON_TOOLCHAIN_MANIFEST,
+  timeout: 600000
+}, async t => {
+  const result = await runSeparatedPythonGuest(t, {
+    adapterId: 'python-straight-line', approvalId: 'python-straight-ci-fixture', environment: 'QEMU_PYTHON_STRAIGHT_V1'
+  });
+  const recorded = await result.run('def f(x):\n    y = x\n    x = y\n    return x\n', 'python-straight-assignment', 'PASSED');
+  assert.equal(recorded.report.status, 'CLASSIFIED');
+  assert.equal(recorded.report.reachingDefinitions, 'BOUNDED_STRAIGHT_LINE_ONLY');
+  assert.equal(recorded.report.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(recorded.report.proof, 'NOT_A_PROOF');
+  assert.equal(recorded.report.implementationLinked, false);
+  assert.deepEqual(recorded.report.uses.map(item => [item.name, item.definition.kind, item.definition.line]), [
+    ['x', 'PARAMETER', 1], ['y', 'ASSIGNMENT', 2], ['x', 'ASSIGNMENT', 3]
+  ]);
+  const unsupported = await result.run('def f(x):\n    y = x\n    if x:\n        x = 1\n', 'python-straight-branch', 'FAILED');
+  assert.equal(unsupported.report.status, 'UNMODELED_SCOPE');
+  assert.equal(unsupported.report.reachingDefinitions, 'NOT_DECIDED');
+  assert.equal(unsupported.report.reason, 'OUTSIDE_STRAIGHT_LINE_SUBSET');
+  assert.deepEqual(unsupported.report.uses, []);
+  const broken = await result.run('def f(:\n', 'python-straight-syntax', 'FAILED');
+  assert.equal(broken.report.status, 'FAILED');
+  assert.equal(broken.report.reason, 'INVALID_PYTHON_SCOPE_OR_SYNTAX');
+});
+
 async function runSeparatedPythonGuest(t, {adapterId, approvalId, environment}) {
   assert.equal(process.getuid(), 0);
   const kernel = process.env.TESTLAB_PYTHON_KERNEL;
@@ -1286,7 +1410,8 @@ async function runSeparatedPythonGuest(t, {adapterId, approvalId, environment}) 
   const coordinators = {
     'python-exception-syntax': pythonExceptionSampleAdapter,
     'python-same-scope': pythonScopeSampleAdapter,
-    'python-lexical-scopes': pythonLexicalSampleAdapter
+    'python-lexical-scopes': pythonLexicalSampleAdapter,
+    'python-straight-line': pythonStraightSampleAdapter
   };
   const coordinator = coordinators[adapterId]({approvedToolchain: manifest, execute: async () => { throw Error('coordinator must not execute the Python guest'); }});
   async function config(directory, uid, body) {

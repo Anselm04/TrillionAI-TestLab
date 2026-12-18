@@ -23,7 +23,7 @@ function manifestBody(manifest) {
     }
     body.flowAnalyzerSha256 = manifest.flowAnalyzerSha256;
   }
-  for (const field of ['exceptionAnalyzerSha256', 'sameScopeAnalyzerSha256', 'lexicalAnalyzerSha256']) {
+  for (const field of ['exceptionAnalyzerSha256', 'sameScopeAnalyzerSha256', 'lexicalAnalyzerSha256', 'straightLineAnalyzerSha256']) {
     if (!Object.hasOwn(manifest, field)) continue;
     if (typeof manifest[field] !== 'string' || !sha.test(manifest[field])) throw Error('Pinned Python VM manifest required');
     body[field] = manifest[field];

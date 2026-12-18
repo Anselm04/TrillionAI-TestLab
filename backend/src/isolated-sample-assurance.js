@@ -22,7 +22,7 @@ export function sampleKeyId(key) {
 
 const guestEnvironments = new Set([
   'QEMU_PYTHON_AST_V1', 'QEMU_PYTHON_FLOW_V1', 'QEMU_PYTHON_EXCEPTION_V1', 'QEMU_PYTHON_SCOPE_V1',
-  'QEMU_PYTHON_LEXICAL_V1'
+  'QEMU_PYTHON_LEXICAL_V1', 'QEMU_PYTHON_STRAIGHT_V1'
 ]);
 
 function executionEnvironment(adapter) {

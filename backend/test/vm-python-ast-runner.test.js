@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {readStoredReport} from '../src/core.js';
-import {parsePythonGuestResult,parsePythonFlowGuestResult,parsePythonExceptionGuestResult,parsePythonScopeGuestResult,parsePythonLexicalGuestResult,pythonGuestArguments,createPythonVmExecutor,createPythonBoundedFlowVmExecutor,createPythonExceptionVmExecutor,createPythonScopeVmExecutor,createPythonLexicalVmExecutor,executeVmPythonAst} from '../src/vm-python-ast-runner.js';
+import {parsePythonGuestResult,parsePythonFlowGuestResult,parsePythonExceptionGuestResult,parsePythonScopeGuestResult,parsePythonLexicalGuestResult,parsePythonStraightGuestResult,pythonGuestArguments,createPythonVmExecutor,createPythonBoundedFlowVmExecutor,createPythonExceptionVmExecutor,createPythonScopeVmExecutor,createPythonLexicalVmExecutor,createPythonStraightVmExecutor,executeVmPythonAst} from '../src/vm-python-ast-runner.js';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const revisionSha256='a'.repeat(64),challenge='b'.repeat(64),path='src/example.py';
@@ -214,6 +214,19 @@ test('accepts exception and same-scope guest evidence only on their own markers'
  const bound={...lexicalWorker,semanticAnalysis:'IMPLEMENTED'};
  assert.match(parsePythonLexicalGuestResult(sealed('TESTLAB_PYTHON_LEXICAL_RESULT:',bound,lexicalManifest),lexicalOptions).error,/provenance/);
  assert.notEqual(parsePythonScopeGuestResult(sealed('TESTLAB_PYTHON_LEXICAL_RESULT:',lexicalWorker,lexicalManifest),lexicalOptions).exitCode,0);
+ const straightManifest={...toolchainManifest,straightLineAnalyzerSha256:'4'.repeat(64)};
+ const straightWorker={
+  schemaVersion:1,status:'CLASSIFIED',executed:false,implementationLinked:false,proof:'NOT_A_PROOF',semanticAnalysis:'NOT_IMPLEMENTED',
+  reachingDefinitions:'BOUNDED_STRAIGHT_LINE_ONLY',scope:'STRAIGHT_LINE_LOCAL_DEFINITIONS',
+  sourcePath:path,sourceSha256,sourceBytes:source.length,revisionSha256,languageVersion:'3.12.8',
+  analyzerSha256:straightManifest.straightLineAnalyzerSha256,
+  runtime:{implementation:'CPython',version:'3.12.8',uid:1000,gid:1000},
+  uses:[{name:'x',line:2,column:11,scopeName:'f',scopeLine:1,classification:'UNIQUE_REACHING_DEFINITION',definition:{kind:'PARAMETER',line:1,column:6}}]
+ };
+ const straightOptions={challenge,revisionSha256,sourcePath:path,sourceSha256,sourceBytes:source.length,toolchainManifest:straightManifest};
+ assert.equal(parsePythonStraightGuestResult(sealed('TESTLAB_PYTHON_STRAIGHT_RESULT:',straightWorker,straightManifest),straightOptions).flowStatus,'CLASSIFIED');
+ const fullAnalysis={...straightWorker,reachingDefinitions:'DECIDED'};
+ assert.match(parsePythonStraightGuestResult(sealed('TESTLAB_PYTHON_STRAIGHT_RESULT:',fullAnalysis,straightManifest),straightOptions).error,/provenance/);
 });
 
 test('stages a fixed read-only payload and binds the logical path to the VM receipt',async t=>{

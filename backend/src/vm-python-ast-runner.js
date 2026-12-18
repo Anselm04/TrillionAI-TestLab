@@ -23,20 +23,23 @@ const FLOW_WORKER_GUEST_PATH='/testlab/backend/tools/python-bounded-flow.py';
 const EXCEPTION_WORKER_GUEST_PATH='/testlab/backend/tools/python-exception-flow.py';
 const SCOPE_WORKER_GUEST_PATH='/testlab/backend/tools/python-same-scope-loads.py';
 const LEXICAL_WORKER_GUEST_PATH='/testlab/backend/tools/python-lexical-scopes.py';
+const STRAIGHT_WORKER_GUEST_PATH='/testlab/backend/tools/python-straight-line-definitions.py';
 const PYTHON_COMMAND='/usr/local/bin/python3';
-const GUEST_PROFILES=new Set(['ast','bounded-flow','exception-flow','same-scope','lexical-scopes']);
+const GUEST_PROFILES=new Set(['ast','bounded-flow','exception-flow','same-scope','lexical-scopes','straight-line']);
 const PROFILE_HASH={
   'bounded-flow':'flowAnalyzerSha256',
   'exception-flow':'exceptionAnalyzerSha256',
   'same-scope':'sameScopeAnalyzerSha256',
-  'lexical-scopes':'lexicalAnalyzerSha256'
+  'lexical-scopes':'lexicalAnalyzerSha256',
+  'straight-line':'straightLineAnalyzerSha256'
 };
 const PROFILE_WORKER={
   ast:WORKER_GUEST_PATH,
   'bounded-flow':FLOW_WORKER_GUEST_PATH,
   'exception-flow':EXCEPTION_WORKER_GUEST_PATH,
   'same-scope':SCOPE_WORKER_GUEST_PATH,
-  'lexical-scopes':LEXICAL_WORKER_GUEST_PATH
+  'lexical-scopes':LEXICAL_WORKER_GUEST_PATH,
+  'straight-line':STRAIGHT_WORKER_GUEST_PATH
 };
 
 async function protectedFileDigest(path,maxBytes){
@@ -302,6 +305,48 @@ export function parsePythonLexicalGuestResult(processResult,context={}){
  }
 }
 
+const straightStatuses=new Set(['CLASSIFIED','UNMODELED_SCOPE','FAILED','TRUNCATED']);
+const straightClasses=new Set(['UNIQUE_REACHING_DEFINITION','LOCAL_BEFORE_DEFINITION','OUTSIDE_SCOPE_UNRESOLVED']);
+function straightUsesOk(uses,status){
+ if(!Array.isArray(uses)||uses.length>1024)return false;
+ if(status!=='CLASSIFIED'&&uses.length!==0)return false;
+ return uses.every(item=>{
+  if(typeof item?.name!=='string'||!item.name||item.name.length>512||!Number.isSafeInteger(item.line)||item.line<1||
+     !Number.isSafeInteger(item.column)||item.column<0||typeof item.scopeName!=='string'||!item.scopeName||item.scopeName.length>512||
+     !Number.isSafeInteger(item.scopeLine)||item.scopeLine<1||!straightClasses.has(item.classification))return false;
+  if(item.classification==='UNIQUE_REACHING_DEFINITION'){
+   const definition=item.definition;
+   return definition&&(definition.kind==='PARAMETER'||definition.kind==='ASSIGNMENT')&&
+    Number.isSafeInteger(definition.line)&&definition.line>0&&Number.isSafeInteger(definition.column)&&definition.column>=0;
+  }
+  return item.definition===null;
+ });
+}
+export function parsePythonStraightGuestResult(processResult,context={}){
+ try{
+  const opened=guestEnvelope(processResult,context,'TESTLAB_PYTHON_STRAIGHT_RESULT:','straightLineAnalyzerSha256');
+  if(opened.blocked)return opened.value;
+  const {parsed}=opened;
+  const reaching=parsed.status==='CLASSIFIED'?'BOUNDED_STRAIGHT_LINE_ONLY':'NOT_DECIDED';
+  if(parsed.schemaVersion!==1||!straightStatuses.has(parsed.status)||parsed.executed!==false||
+     parsed.implementationLinked!==false||parsed.proof!=='NOT_A_PROOF'||parsed.semanticAnalysis!=='NOT_IMPLEMENTED'||
+     parsed.reachingDefinitions!==reaching||parsed.scope!=='STRAIGHT_LINE_LOCAL_DEFINITIONS'||
+     parsed.analyzerSha256!==context.toolchainManifest.straightLineAnalyzerSha256||
+     parsed.sourcePath!==context.sourcePath||parsed.sourceSha256!==context.sourceSha256||parsed.sourceBytes!==context.sourceBytes||
+     parsed.revisionSha256!==context.revisionSha256||parsed.languageVersion!=='3.12.8'||
+     parsed.runtime?.implementation!=='CPython'||parsed.runtime?.version!=='3.12.8'||
+     parsed.runtime?.uid!==1000||parsed.runtime?.gid!==1000||!straightUsesOk(parsed.uses,parsed.status)){
+   throw Error('Python straight-line output provenance mismatch');
+  }
+  const success=guestSuccess(opened,parsed.status);
+  success.serialStdout=processResult.stdout;
+  return success;
+ }catch(error){
+  return {exitCode:null,error:'PYTHON_GUEST_RESULT_UNVERIFIED:'+String(error.message).slice(0,180),stdout:'',stderr:'',
+   cleanupVerified:processResult?.cleanupVerified===true,timedOut:processResult?.timedOut===true,truncated:processResult?.truncated===true};
+ }
+}
+
 export async function executeVmPythonAst({
  request,toolchainManifest,kernel,initrd,workspaceRoot,reportRoot,project='python-ast-analysis',
  acceleration='tcg',signal,runner=runGuestProcess,isoRunner=runGuestProcess,
@@ -368,6 +413,7 @@ export async function executeVmPythonAst({
    :profile==='exception-flow'?parsePythonExceptionGuestResult
    :profile==='same-scope'?parsePythonScopeGuestResult
    :profile==='lexical-scopes'?parsePythonLexicalGuestResult
+   :profile==='straight-line'?parsePythonStraightGuestResult
    :parsePythonGuestResult;
   runnerResult=parseGuest(raw,guestContext);
  }catch(error){
@@ -382,7 +428,7 @@ export async function executeVmPythonAst({
  if(!tempCleanupVerified)runnerResult.error='PYTHON_VM_TEMPORARY_INPUT_CLEANUP_UNCONFIRMED';
  const parsedOutput=runnerResult.stdout?JSON.parse(runnerResult.stdout):null;
  const workerPath=PROFILE_WORKER[profile];
- const profileName=profile==='exception-flow'?'python-exception-syntax':profile==='same-scope'?'python-same-scope':profile==='lexical-scopes'?'python-lexical-scopes':profile==='bounded-flow'?'python-bounded-flow':'python-ast-parse';
+ const profileName=profile==='exception-flow'?'python-exception-syntax':profile==='same-scope'?'python-same-scope':profile==='lexical-scopes'?'python-lexical-scopes':profile==='straight-line'?'python-straight-line':profile==='bounded-flow'?'python-bounded-flow':'python-ast-parse';
  const checkId=profile==='ast'?'python-ast-worker':profile==='bounded-flow'?'python-bounded-flow-worker':profileName;
  const checkName=profile==='ast'?'CPython 3.12.8 isolated parser process':profile==='bounded-flow'?'CPython 3.12.8 isolated bounded-flow process':'CPython 3.12.8 isolated '+profileName+' process';
  const observation=makeObservation({
@@ -405,6 +451,7 @@ export async function executeVmPythonAst({
   ...(profile==='exception-flow'?{exceptionStatus:runnerResult.flowStatus??null}:{}),
   ...(profile==='same-scope'?{scopeStatus:runnerResult.flowStatus??null}:{}),
   ...(profile==='lexical-scopes'?{lexicalStatus:runnerResult.flowStatus??null}:{}),
+  ...(profile==='straight-line'?{straightStatus:runnerResult.flowStatus??null}:{}),
   checks:[{name:checkName,status:observation.status,exitCode:observation.exitCode}],
   scope:profile==='ast'
    ?'One immutable source file parsed as data in an unprivileged isolated VM; not a semantic correctness certificate'
@@ -463,4 +510,8 @@ export function createPythonScopeVmExecutor(options={}){
 
 export function createPythonLexicalVmExecutor(options={}){
  return createPinnedPythonGuestExecutor(options,LEXICAL_WORKER_GUEST_PATH,'lexical-scopes','testlab-python-lexical');
+}
+
+export function createPythonStraightVmExecutor(options={}){
+ return createPinnedPythonGuestExecutor(options,STRAIGHT_WORKER_GUEST_PATH,'straight-line','testlab-python-straight');
 }
