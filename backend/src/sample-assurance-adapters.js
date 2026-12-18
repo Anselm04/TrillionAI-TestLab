@@ -4,7 +4,8 @@ import {spawnSync} from 'node:child_process';
 import {isAbsolute} from 'node:path';
 import {canonicalGoSample, canonicalGoSyntaxReport, goSyntaxRequest} from './go-sample-assurance.js';
 import {createPythonAstAdapter} from './python-ast-adapter.js';
-import {createPythonVmExecutor} from './vm-python-ast-runner.js';
+import {createPythonBoundedFlowAdapter} from './python-bounded-flow-adapter.js';
+import {createPythonBoundedFlowVmExecutor, createPythonVmExecutor} from './vm-python-ast-runner.js';
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 import {typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
 
@@ -623,11 +624,152 @@ export function pythonAstSampleAdapter(options = {}) {
   };
 }
 
+const flowAssurance = {
+  wholeSystem: 'NOT_ASSURED', proof: 'NOT_A_PROOF', semanticAnalysis: 'NOT_IMPLEMENTED',
+  scope: 'SINGLE_FILE', imports: 'NOT_FOLLOWED', exceptions: 'NOT_MODELED', concurrency: 'NOT_MODELED',
+  reachability: 'NOT_DECIDED', order: 'SYNTACTIC_LINE_ORDER_NOT_PATH_SENSITIVE',
+  executed: false, customerRunStatus: 'NOT_EXECUTED'
+};
+
+function pythonFlowDiagnostic(item) {
+  if (!item || typeof item !== 'object' || !['SYNTAX_ERROR', 'UNSUPPORTED_ENCODING', 'PARSER_LIMIT_OR_ERROR', 'OUTPUT_LIMIT', 'TRUNCATED'].includes(item.code) ||
+      typeof item.message !== 'string' || !item.message || item.message.length > 512) return null;
+  const diagnostic = {code: item.code, message: item.message};
+  for (const key of ['line', 'column', 'endLine', 'endColumn', 'byteOffset']) {
+    if (item[key] === undefined) continue;
+    if (item[key] !== null && (!Number.isSafeInteger(item[key]) || item[key] < 0 || item[key] > 10000000)) return null;
+    diagnostic[key] = item[key];
+  }
+  return diagnostic;
+}
+
+function canonicalPythonFlow(report, bound, manifest) {
+  try {
+    const path = bound.path;
+    const sourceLength = bound.source.length;
+    const status = report?.status;
+    if (!['STRUCTURED', 'UNRESOLVED_REMAINS', 'FAILED', 'TRUNCATED'].includes(status) ||
+        report.executed !== false || report.semanticAnalysis !== 'NOT_IMPLEMENTED' ||
+        report.sourceSha256 !== bound.sourceSha256 || report.sourceBytes !== sourceLength) return null;
+    const runtime = report.runtime;
+    if (runtime?.implementation !== 'CPython' || runtime.version !== '3.12.8' || runtime.uid !== 1000 || runtime.gid !== 1000 ||
+        runtime.runtimeSha256 !== manifest.runtimeSha256 || !sha256.test(runtime.executableSha256 ?? '') ||
+        (runtime.librarySha256 !== null && !sha256.test(runtime.librarySha256 ?? ''))) return null;
+    const assurance = report.assurance;
+    if (!assurance || Object.keys(flowAssurance).some(key => assurance[key] !== flowAssurance[key])) return null;
+    const coverage = report.coverage;
+    if (!coverage || coverage.semanticAnalysis !== 'NOT_IMPLEMENTED' || coverage.proof !== 'NOT_A_PROOF' ||
+        coverage.wholeSystem !== 'NOT_ASSURED' || coverage.reachability !== 'NOT_DECIDED' ||
+        typeof coverage.truncated !== 'boolean' || !Number.isSafeInteger(coverage.astNodesVisited) || coverage.astNodesVisited < 0) return null;
+    if (!Array.isArray(report.diagnostics) || report.diagnostics.length > 20) return null;
+    const diagnostics = report.diagnostics.map(pythonFlowDiagnostic);
+    if (diagnostics.some(item => !item)) return null;
+    const settled = status === 'STRUCTURED' || status === 'UNRESOLVED_REMAINS';
+    const evidence = report.flowEvidence ?? null;
+    if (settled !== (evidence !== null) || (status === 'STRUCTURED' && (coverage.truncated || diagnostics.length !== 0)) ||
+        (status === 'UNRESOLVED_REMAINS' && coverage.truncated) || (status === 'TRUNCATED' && !coverage.truncated) ||
+        (status === 'FAILED' && diagnostics.length < 1)) return null;
+    let flowEvidence = null;
+    if (evidence) {
+      if (evidence.schemaVersion !== 1 || evidence.revisionSha256 !== bound.revisionSha256 || evidence.sourcePath !== path ||
+          evidence.sourceSha256 !== bound.sourceSha256 || evidence.status !== status ||
+          !Array.isArray(evidence.functions) || evidence.functions.length > 2000 ||
+          !Array.isArray(evidence.mutations) || evidence.mutations.length > 8000 ||
+          !Array.isArray(evidence.properties) || evidence.properties.length > 8000 ||
+          !Array.isArray(evidence.calls) || evidence.calls.length > 8000 ||
+          !Array.isArray(evidence.flows) || evidence.flows.length > 8000 ||
+          !Array.isArray(evidence.recursion) || evidence.recursion.length > 2000 ||
+          !Array.isArray(evidence.dependencies) || evidence.dependencies.length > 50000 ||
+          evidence.dependencies.some(item => item?.followed !== false || typeof item.requested !== 'string' || !item.requested || item.requested.length > 4096) ||
+          !evidence.assurance || Object.keys(flowAssurance).some(key => evidence.assurance[key] !== flowAssurance[key]) ||
+          evidence.coverage?.truncated !== false || evidence.coverage?.semanticAnalysis !== 'NOT_IMPLEMENTED' ||
+          evidence.coverage?.proof !== 'NOT_A_PROOF' || evidence.coverage?.wholeSystem !== 'NOT_ASSURED' ||
+          evidence.coverage?.reachability !== 'NOT_DECIDED' ||
+          !Number.isSafeInteger(evidence.coverage?.astNodesVisited) || evidence.coverage.astNodesVisited < 0) return null;
+      flowEvidence = {
+        schemaVersion: 1, revisionSha256: bound.revisionSha256, sourcePath: path, sourceSha256: bound.sourceSha256, status,
+        functions: evidence.functions, mutations: evidence.mutations, properties: evidence.properties,
+        calls: evidence.calls, flows: evidence.flows, recursion: evidence.recursion,
+        dependencies: evidence.dependencies.map(item => ({requested: item.requested, followed: false})),
+        assurance: {...flowAssurance},
+        coverage: {
+          astNodesVisited: evidence.coverage.astNodesVisited, truncated: false,
+          semanticAnalysis: 'NOT_IMPLEMENTED', proof: 'NOT_A_PROOF', wholeSystem: 'NOT_ASSURED', reachability: 'NOT_DECIDED'
+        }
+      };
+    }
+    return {
+      schemaVersion: 1, status, executed: false, semanticAnalysis: 'NOT_IMPLEMENTED',
+      classification: {
+        syntaxParsing: 'NOT_A_SYNTAX_CERTIFICATE', boundedFlow: status, typeChecking: 'NOT_PERFORMED',
+        semanticAnalysis: 'NOT_IMPLEMENTED', runtimeVerification: 'NOT_PERFORMED', formalVerification: 'NOT_PERFORMED',
+        sourceExecuted: false
+      },
+      sourcePath: path, sourceSha256: bound.sourceSha256, sourceBytes: sourceLength,
+      flowEvidence, diagnostics, assurance: {...flowAssurance},
+      coverage: {
+        astNodesVisited: coverage.astNodesVisited, truncated: coverage.truncated,
+        semanticAnalysis: 'NOT_IMPLEMENTED', proof: 'NOT_A_PROOF', wholeSystem: 'NOT_ASSURED', reachability: 'NOT_DECIDED'
+      },
+      runtime: {
+        implementation: 'CPython', version: '3.12.8', uid: 1000, gid: 1000,
+        executableSha256: runtime.executableSha256, librarySha256: runtime.librarySha256,
+        runtimeSha256: manifest.runtimeSha256
+      }
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function pythonBoundedFlowSampleAdapter(options = {}) {
+  const manifest = options.approvedToolchain;
+  if (!manifest || manifest.pythonVersion !== '3.12.8' ||
+      ![manifest.analyzerSha256, manifest.grammarSha256, manifest.runtimeSha256, manifest.flowAnalyzerSha256].every(value => sha256.test(value ?? ''))) {
+    throw Error('Pinned Python sample toolchain required');
+  }
+  const approvedToolchain = {
+    pythonVersion: '3.12.8', analyzerSha256: manifest.flowAnalyzerSha256, runtimeSha256: manifest.runtimeSha256
+  };
+  const execute = typeof options.execute === 'function' ? options.execute : createPythonBoundedFlowVmExecutor({
+    toolchainManifest: options.toolchainManifest, toolchainTrust: options.toolchainTrust,
+    toolchainApproval: options.toolchainApproval, kernel: options.kernel, initrd: options.initrd,
+    workspaceRoot: options.workspaceRoot, reportRoot: options.reportRoot,
+    project: 'testlab-python-flow', acceleration: options.acceleration ?? 'tcg', timeoutMs: 120000
+  });
+  const analyze = createPythonBoundedFlowAdapter({
+    execute, workerPath: '/testlab/backend/tools/python-bounded-flow.py', approvedToolchain
+  });
+  return {
+    id: 'isolated-python-3.12.8-bounded-flow',
+    language: 'python',
+    mode: 'single-file-bounded-flow',
+    toolchain: 'CPython 3.12.8',
+    executionEnvironment: 'QEMU_PYTHON_FLOW_V1',
+    passingStatuses: Object.freeze(['STRUCTURED']),
+    bind(sample) {
+      const source = sample?.source;
+      if (!pythonRelativePath(sample?.path) || typeof sample?.revisionSha256 !== 'string' || !sha256.test(sample.revisionSha256) ||
+          !(source instanceof Uint8Array) || source.length < 1 || source.length > 1024 * 1024) {
+        throw Error('Invalid immutable Python sample');
+      }
+      const bytes = Buffer.from(source);
+      new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+      return {path: sample.path, revisionSha256: sample.revisionSha256, sourceSha256: digest(bytes), source: bytes};
+    },
+    canonicalize: (report, bound) => canonicalPythonFlow(report, bound, manifest),
+    observe(bound) {
+      return analyze({path: bound.path, sourceBytes: bound.source, revisionSha256: bound.revisionSha256});
+    }
+  };
+}
+
 export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
   if (id === 'typescript-syntax') return typeScriptSyntaxSampleAdapter();
   if (id === 'typescript-submitted-types') return typeScriptSubmittedTypesSampleAdapter();
   if (id === 'python-ast') return pythonAstSampleAdapter(pythonGuestAdapterOptions(options));
+  if (id === 'python-bounded-flow') return pythonBoundedFlowSampleAdapter(pythonGuestAdapterOptions(options));
   throw Error('Unregistered sample adapter');
 }

@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {readStoredReport} from '../src/core.js';
-import {parsePythonGuestResult,pythonGuestArguments,createPythonVmExecutor,executeVmPythonAst} from '../src/vm-python-ast-runner.js';
+import {parsePythonGuestResult,parsePythonFlowGuestResult,pythonGuestArguments,createPythonVmExecutor,createPythonBoundedFlowVmExecutor,executeVmPythonAst} from '../src/vm-python-ast-runner.js';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const revisionSha256='a'.repeat(64),challenge='b'.repeat(64),path='src/example.py';
@@ -76,8 +76,52 @@ test('rejects missing cleanup, wrong identity, wrong runtime and malformed guest
  assert.match(parsePythonGuestResult(wrongInventory,options).error,/context or cleanup mismatch/);
 });
 
-test('pins the adapter worker path to the VM image contract',()=>{
+test('pins the adapter worker path to the VM image contract',async()=>{
  assert.throws(()=>createPythonVmExecutor({workerPath:'/tmp/user-controlled.py'}),/pinned by the guest image/);
+ assert.throws(()=>createPythonBoundedFlowVmExecutor({workerPath:'/tmp/user-controlled.py'}),/pinned by the guest image/);
+ const flow=createPythonBoundedFlowVmExecutor({});
+ const rejected=await flow({
+  command:'/usr/local/bin/python3',args:['-I','-S','-B','/testlab/backend/tools/python-ast-worker.py'],
+  input:Buffer.from('{}'),network:'none',memoryMiB:256,cpuSeconds:10,readOnlySource:true,noSecrets:true,
+  timeoutMs:15000,outputLimit:384*1024
+ });
+ assert.equal(rejected.error,'PYTHON_VM_EXECUTION_POLICY_MISMATCH');
+ const ast=createPythonVmExecutor({});
+ const astRejected=await ast({
+  command:'/usr/local/bin/python3',args:['-I','-S','-B','/testlab/backend/tools/python-bounded-flow.py'],
+  input:Buffer.from('{}'),network:'none',memoryMiB:256,cpuSeconds:10,readOnlySource:true,noSecrets:true,
+  timeoutMs:15000,outputLimit:384*1024
+ });
+ assert.equal(astRejected.error,'PYTHON_VM_EXECUTION_POLICY_MISMATCH');
+});
+
+test('accepts a bounded-flow guest result only on its own marker and flow hash',()=>{
+ const flowManifest={...toolchainManifest,flowAnalyzerSha256:'7'.repeat(64)};
+ const worker={
+  schemaVersion:1,status:'STRUCTURED',sourcePath:path,sourceSha256,sourceBytes:source.length,revisionSha256,
+  language:'python',languageVersion:'3.12.8',executed:false,semanticAnalysis:'NOT_IMPLEMENTED',
+  analyzer:{analyzerId:'testlab-python-bounded-flow',analyzerVersion:'0.1.0',analyzerSha256:flowManifest.flowAnalyzerSha256,
+   grammarId:'cpython-ast',grammarVersion:'3.12.8',runtimeSha256:flowManifest.runtimeSha256},
+  runtime:{implementation:'CPython',version:'3.12.8',uid:1000,gid:1000,runtimeSha256:flowManifest.runtimeSha256},
+  functions:[],mutations:[],properties:[],calls:[],flows:[],recursion:[],dependencies:[{requested:'math',followed:false}],
+  diagnostics:[],assurance:{wholeSystem:'NOT_ASSURED',proof:'NOT_A_PROOF',semanticAnalysis:'NOT_IMPLEMENTED',executed:false,customerRunStatus:'NOT_EXECUTED'},
+  coverage:{truncated:false,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED'}
+ };
+ const report={
+  schemaVersion:2,challenge,revisionSha256,inputVerified:true,sourcePath:path,sourceSha256,
+  inventoryDigest:inventoryDigest(path),toolchainVerified:true,runtimeSha256:flowManifest.runtimeSha256,
+  workerExitCode:0,timedOut:false,truncated:false,cleanupVerified:true,childUid:1000,childGid:1000,
+  stdoutBase64:Buffer.from(JSON.stringify(worker)).toString('base64'),stderrBase64:''
+ };
+ const encoded=Buffer.from(JSON.stringify(report)).toString('base64');
+ const options={challenge,revisionSha256,sourcePath:path,sourceSha256,sourceBytes:source.length,toolchainManifest:flowManifest};
+ const accepted=parsePythonFlowGuestResult({exitCode:0,cleanupVerified:true,stdout:'TESTLAB_PYTHON_FLOW_RESULT:'+encoded+'\n',stderr:''},options);
+ assert.equal(accepted.flowStatus,'STRUCTURED');
+ assert.notEqual(parsePythonGuestResult({exitCode:0,cleanupVerified:true,stdout:'TESTLAB_PYTHON_FLOW_RESULT:'+encoded+'\n',stderr:''},options).exitCode,0);
+ const followed=JSON.parse(JSON.stringify(worker));
+ followed.dependencies[0].followed=true;
+ const followedReport={...report,stdoutBase64:Buffer.from(JSON.stringify(followed)).toString('base64')};
+ assert.match(parsePythonFlowGuestResult({exitCode:0,cleanupVerified:true,stdout:'TESTLAB_PYTHON_FLOW_RESULT:'+Buffer.from(JSON.stringify(followedReport)).toString('base64')+'\n',stderr:''},options).error,/provenance/);
 });
 
 test('stages a fixed read-only payload and binds the logical path to the VM receipt',async t=>{

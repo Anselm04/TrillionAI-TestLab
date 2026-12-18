@@ -113,6 +113,11 @@ export function createPythonBoundedFlowAdapter({
       diagnostics: parsed.diagnostics,
       assurance: parsed.assurance,
       coverage: parsed.coverage,
+      runtime: {
+        implementation: runtime.implementation, version: runtime.version, uid: runtime.uid, gid: runtime.gid,
+        executableSha256: runtime.executableSha256, librarySha256: runtime.librarySha256,
+        runtimeSha256: runtime.runtimeSha256,
+      },
     };
   };
 }
