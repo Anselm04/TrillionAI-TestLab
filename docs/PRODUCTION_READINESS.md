@@ -152,7 +152,7 @@ HTTPS addresses registered for the product. These are public configuration;
 never embed service-role keys or confidential credentials. Invalid account
 configuration displays an unavailable screen, without falling back to a shared
 operator token. The shared Identity Flutter package is pinned to commit
-`206d945c7661fbe1bfaf584b63ba89b3e8ce7a67`.
+`3c5e2525f841e54b057749475ef64093b96afa59`.
 
 Identity owns registration, email verification, sign-in, password recovery,
 TOTP verification and session rotation. The product clears its dashboard state

@@ -13,7 +13,7 @@ dependencies:
   trillionai_identity:
     git:
       url: https://github.com/Anselm04/TrillionAI-Identity.git
-      ref: 206d945c7661fbe1bfaf584b63ba89b3e8ce7a67
+      ref: 3c5e2525f841e54b057749475ef64093b96afa59
       path: flutter
 dev_dependencies:
   flutter_test:

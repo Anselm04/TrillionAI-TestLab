@@ -2,6 +2,14 @@
 
 Track engineering completion, local and simulated qualification, and live production acceptance independently. Store the tested revision, fixture or run, and any gaps with each decision. Reopen completed engineering for demonstrated defects or regressions. Production acceptance occurs through the final ecosystem qualification.
 
+## Generation 1.0 integration batch
+
+- The Flutter package uses the verified Identity Generation 1.0 repair at [`3c5e2525`](https://github.com/Anselm04/TrillionAI-Identity/commit/3c5e2525f841e54b057749475ef64093b96afa59). The platform workflow compiles the Identity-enabled web path with synthetic configuration. Configured provider lifecycle, native callbacks and managed grants remain under [TL-ID-GRANTS](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md#tl-id-grants--managed-product-access).
+- The HTTP comparison rechecks independently verified results for distinct revisions bound to the same registered fixture contract. The Go parser identifies bounded physical ranges for submitted type diagnostics. These are evidence for the registered HTTP fixtures and Go diagnostic adapter.
+- The signed provider-credit comparison, shared verification snapshot, strict lifecycle dates and tenant-authority binding were already incorporated on main as `f83e60c`, `82cc9eb`, `6ef4b30` and `89ade78`, respectively. The open copies match those patches.
+- The remaining source scope and qualification gates stay in this register, the [language requirements](UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md), the [formal verification roadmap](DEFERRED_FORMAL_VERIFICATION_ENGINE.md) and the [production acceptance record](PRODUCTION_READINESS.md). Current fixture evidence covers specific capabilities. A completion decision still needs mapped evidence for each applicable requirement and approved topology evidence where required.
+
+
 | Existing scope | Engineering completion | Local and simulated qualification | Live production acceptance |
 |---|---|---|---|
 | Stage 2 — secure submission intake | Completed and merged in [PR #127](https://github.com/Anselm04/TrillionAI-TestLab/pull/127). | Use the existing immutable submission, VM and independent reviewer evidence recorded in the repository. | Pending under the [production acceptance gates](PRODUCTION_READINESS.md). |
