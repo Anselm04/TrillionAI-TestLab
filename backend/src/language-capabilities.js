@@ -66,6 +66,7 @@ const typescriptReturnRevision = '46378c940f24210bf3042a252524b67ac32c0014';
 const typescriptNumericLiteralRevision = '61eaa9a5d1e8208b49782ddda6bacf4e13a0fe81';
 const typescriptFieldRevision = '46eb966df7ca5fdc14ed8db45523db0b0475e481';
 const pythonRevision = 'bbb2688f0fc462fadd0eea339bdd3d3fa62e4301';
+const goSyntaxRevision = '821c33cdc6f53b6dbe664437da9dc102ed90bbdf';
 
 const bindingProfiles = new Map([
   ['typescript', {
@@ -398,6 +399,42 @@ const submittedTypeCheckProfiles = new Map([
           workflow: '.github/workflows/ci.yml',
           job: 'backend-tests',
           fixtures: ['backend/test/typescript-submitted-typecheck.test.js'],
+        },
+      },
+    ],
+  }],
+  ['go', {
+    qualification: 'FIXTURE_QUALIFIED',
+    runStatus: 'NOT_EXECUTED',
+    scope: 'SUBMITTED_SET',
+    limitations: [
+      'Submitted module files only',
+      'Imports outside the submitted module stay unresolved',
+      'Build selection stays NOT_EVALUATED',
+      'Source is not executed',
+      'Not catalog semantic analysis',
+      'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+      'Backend job only; not a QEMU guest run',
+    ],
+    profiles: [
+      {
+        id: 'go-1.27.5-submitted-types',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Go 1.27.5'],
+        limitations: [
+          'Positive and negative cross-package fixtures only',
+          'Not a QEMU guest run and not catalog semantic analysis',
+        ],
+        evidence: {
+          revision: goSyntaxRevision,
+          runId: '50224154888',
+          workflow: '.github/workflows/ci.yml',
+          job: 'go-syntax-parser',
+          fixtures: [
+            'backend/tools/go-syntax/submitted_types_test.go',
+            'backend/test/go-parser-imports-e2e.mjs',
+          ],
         },
       },
     ],
@@ -795,6 +832,40 @@ const parsingProfiles = new Map([
           fixtures: [
             'backend/test/python-ast-vm-e2e.mjs',
             'backend/test/vm-python-ast-runner.test.js',
+          ],
+        },
+      },
+    ],
+  }],
+  ['go', {
+    qualification: 'FIXTURE_QUALIFIED',
+    runStatus: 'NOT_EXECUTED',
+    capabilities: ['DECLARATIONS', 'IMPORTS'],
+    limitations: [
+      'Go 1.27.5 standard-library parser, single-file syntax only',
+      'Submitted source is parsed as data and is not executed',
+      'This profile is not name resolution, type checking or semantic analysis',
+      'Submitted type checking is a separate profile',
+      'Recorded evidence is the CI job, not a QEMU guest run',
+    ],
+    profiles: [
+      {
+        id: 'go-1.27.5-standard-parser',
+        qualification: 'FIXTURE_QUALIFIED',
+        platform: 'ubuntu-24.04',
+        toolchains: ['Go 1.27.5'],
+        limitations: [
+          'Physical source positions only; line directives are not trusted',
+          'Not a QEMU guest run and not catalog semantic analysis',
+        ],
+        evidence: {
+          revision: goSyntaxRevision,
+          runId: '50224154888',
+          workflow: '.github/workflows/ci.yml',
+          job: 'go-syntax-parser',
+          fixtures: [
+            'backend/tools/go-syntax/main_test.go',
+            'backend/test/go-parser-imports-e2e.mjs',
           ],
         },
       },
