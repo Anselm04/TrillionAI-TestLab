@@ -90,3 +90,37 @@ test('mid-index and manifest resource refusal preserve checkpoints and resume',a
   assert.deepEqual(f.seen,['abcd','efgh','ijkl']);
  }finally{c.close();}
 });
+
+test('indexes reviewed grammar boundaries under a durable coordinator policy', async t => {
+ const f = await fixture(t);
+ const grammarEvidence = {
+  policySha256: hash('reviewed-grammar-policy'),
+  async resolve({entry, revisionSha256: revision}) {
+   return {
+    parserEvidence: {
+     schemaVersion: 1, revisionSha256: revision, sourcePath: entry.path, sourceSha256: entry.sha256,
+     language: 'javascript', languageVersion: 'fixture', analyzerSha256: hash('analyzer'), grammarSha256: hash('grammar'),
+     topLevelNodes: [{nodeId: 'first-node', kind: 'statement', startByte: 0, endByte: 3, startLine: 1, endLine: 1}],
+    },
+    async verifyParserEvidence({parserEvidenceSha256}) {
+     return {accepted: true, parserEvidenceSha256, reviewerId: 'grammar-reviewer', reviewerDefinitionSha256: hash('reviewer')};
+    },
+   };
+  },
+ };
+ const options = {...f.options, grammarEvidence};
+ let coordinator = new HcieCoordinator(f.path, options);
+ try {
+  assert.equal((await coordinator.step(f.deps)).status, 'PROGRESS');
+  const chunks = f.deps.chunks.page({path: 'a'}).entries;
+  assert.equal(chunks[0].partitionMode, 'AST_BOUNDARY');
+  assert.equal(chunks[0].endByte, 3);
+  assert.throws(() => new HcieCoordinator(f.path, f.options), /policy mismatch/);
+  coordinator.close();
+  coordinator = new HcieCoordinator(f.path, options);
+  const report = await finish(coordinator, f.deps);
+  assert.equal(report.analyzed, chunks.length);
+  assert.equal(report.analysisComplete, false);
+  assert.deepEqual(f.seen, ['abc', 'defg', 'hijk', 'l']);
+ } finally { coordinator.close(); }
+});
