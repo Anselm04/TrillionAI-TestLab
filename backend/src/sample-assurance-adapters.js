@@ -5,7 +5,7 @@ import {isAbsolute} from 'node:path';
 import {canonicalGoSample, canonicalGoSyntaxReport, goSyntaxRequest} from './go-sample-assurance.js';
 import {createPythonAstAdapter} from './python-ast-adapter.js';
 import {createPythonBoundedFlowAdapter} from './python-bounded-flow-adapter.js';
-import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, createPythonLexicalVmExecutor, createPythonScopeVmExecutor, createPythonStraightVmExecutor, createPythonVmExecutor} from './vm-python-ast-runner.js';
+import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, createPythonLexicalVmExecutor, createPythonScopeVmExecutor, createPythonStraightVmExecutor, createPythonVmExecutor, straightUsesOk} from './vm-python-ast-runner.js';
 import {derivePythonExceptionSuccessors} from './python-exception-successors.js';
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 import {typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
@@ -785,9 +785,9 @@ async function pinnedGuestStdout(execute, workerPath, body) {
   }
 }
 
-function pythonGuestRequest(bound) {
+function pythonGuestRequest(bound, schemaVersion = 1) {
   return {
-    schemaVersion: 1, path: bound.path, revisionSha256: bound.revisionSha256,
+    schemaVersion, path: bound.path, revisionSha256: bound.revisionSha256,
     sourceSha256: bound.sourceSha256, sourceBase64: Buffer.from(bound.source).toString('base64')
   };
 }
@@ -1073,54 +1073,48 @@ export function pythonLexicalSampleAdapter(options = {}) {
   };
 }
 
-const straightClasses = new Set(['UNIQUE_REACHING_DEFINITION', 'LOCAL_BEFORE_DEFINITION', 'OUTSIDE_SCOPE_UNRESOLVED']);
 const straightReasons = {
-  UNMODELED_SCOPE: 'OUTSIDE_STRAIGHT_LINE_SUBSET',
   FAILED: ['INVALID_PYTHON_SCOPE_OR_SYNTAX', 'COMPILER_LIMIT_OR_ERROR'],
   TRUNCATED: 'OUTPUT_BUDGET_EXCEEDED'
 };
 
-function canonicalPythonStraight(report, bound, manifest) {
+function canonicalPythonStraight(report, bound, manifest, schemaVersion) {
   try {
     const status = report?.status;
     if (!['CLASSIFIED', 'UNMODELED_SCOPE', 'FAILED', 'TRUNCATED'].includes(status)) return null;
-    const reaching = status === 'CLASSIFIED' ? 'BOUNDED_STRAIGHT_LINE_ONLY' : 'NOT_DECIDED';
-    if (report.schemaVersion !== 1 || report.executed !== false || report.implementationLinked !== false ||
+    const structured = schemaVersion === 2;
+    const scope = structured ? 'STRUCTURED_LOCAL_DEFINITIONS' : 'STRAIGHT_LINE_LOCAL_DEFINITIONS';
+    const reaching = status === 'CLASSIFIED'
+      ? (structured ? 'BOUNDED_SYNTACTIC_CONTROL_FLOW' : 'BOUNDED_STRAIGHT_LINE_ONLY') : 'NOT_DECIDED';
+    if (report.schemaVersion !== schemaVersion || report.executed !== false || report.implementationLinked !== false ||
         report.proof !== 'NOT_A_PROOF' || report.semanticAnalysis !== 'NOT_IMPLEMENTED' ||
-        report.reachingDefinitions !== reaching || report.scope !== 'STRAIGHT_LINE_LOCAL_DEFINITIONS' ||
+        report.reachingDefinitions !== reaching || report.scope !== scope ||
         report.languageVersion !== '3.12.8' || report.analyzerSha256 !== manifest.straightLineAnalyzerSha256 ||
         report.sourceSha256 !== bound.sourceSha256 || report.revisionSha256 !== bound.revisionSha256 ||
         report.sourcePath !== bound.path || report.sourceBytes !== bound.source.length) return null;
     const runtime = report.runtime;
     if (runtime?.implementation !== 'CPython' || runtime.version !== '3.12.8' || runtime.uid !== 1000 || runtime.gid !== 1000) return null;
-    if (!Array.isArray(report.uses) || report.uses.length > 1024) return null;
+    if (!straightUsesOk(report.uses, status, schemaVersion)) return null;
     if (status === 'CLASSIFIED' && report.reason !== undefined) return null;
-    if (status !== 'CLASSIFIED' && (report.uses.length !== 0 ||
-        !(Array.isArray(straightReasons[status]) ? straightReasons[status].includes(report.reason) : report.reason === straightReasons[status]))) return null;
-    if (status === 'UNMODELED_SCOPE' && report.detail !== undefined && (typeof report.detail !== 'string' || report.detail.length > 300)) return null;
-    const uses = report.uses.map(item => {
-      if (typeof item?.name !== 'string' || !item.name || item.name.length > 512 || !Number.isSafeInteger(item.line) || item.line < 1 ||
-          !Number.isSafeInteger(item.column) || item.column < 0 || typeof item.scopeName !== 'string' || !item.scopeName ||
-          item.scopeName.length > 512 || !Number.isSafeInteger(item.scopeLine) || item.scopeLine < 1 ||
-          !straightClasses.has(item.classification)) return null;
-      let definition = null;
-      if (item.classification === 'UNIQUE_REACHING_DEFINITION') {
-        const source = item.definition;
-        if (!source || (source.kind !== 'PARAMETER' && source.kind !== 'ASSIGNMENT') ||
-            !Number.isSafeInteger(source.line) || source.line < 1 || !Number.isSafeInteger(source.column) || source.column < 0) return null;
-        definition = {kind: source.kind, line: source.line, column: source.column};
-      } else if (item.definition !== null) return null;
-      return {
-        name: item.name, line: item.line, column: item.column, scopeName: item.scopeName, scopeLine: item.scopeLine,
-        classification: item.classification, definition
-      };
-    });
-    if (uses.some(item => !item)) return null;
+    if (status === 'UNMODELED_SCOPE' &&
+        (report.reason !== (structured ? 'OUTSIDE_STRUCTURED_SUBSET' : 'OUTSIDE_STRAIGHT_LINE_SUBSET') ||
+         (report.detail !== undefined && (typeof report.detail !== 'string' || report.detail.length > 300)))) return null;
+    if (status === 'FAILED' && !straightReasons.FAILED.includes(report.reason)) return null;
+    if (status === 'TRUNCATED' && report.reason !== straightReasons.TRUNCATED) return null;
+    const canonicalDefinition = ({kind, line, column}) => ({kind, line, column});
+    const uses = report.uses.map(item => ({
+      name: item.name, line: item.line, column: item.column, scopeName: item.scopeName, scopeLine: item.scopeLine,
+      classification: item.classification,
+      ...(structured
+        ? {definitions: item.definitions.map(canonicalDefinition), mayBeUnbound: item.mayBeUnbound}
+        : {definition: item.definition === null ? null : canonicalDefinition(item.definition)})
+    }));
     return {
-      schemaVersion: 1, status, executed: false, implementationLinked: false, proof: 'NOT_A_PROOF',
-      semanticAnalysis: 'NOT_IMPLEMENTED', reachingDefinitions: reaching, scope: 'STRAIGHT_LINE_LOCAL_DEFINITIONS',
+      schemaVersion, status, executed: false, implementationLinked: false, proof: 'NOT_A_PROOF',
+      semanticAnalysis: 'NOT_IMPLEMENTED', reachingDefinitions: reaching, scope,
       classification: {
-        syntaxParsing: 'NOT_A_SYNTAX_CERTIFICATE', straightLineDefinitions: status, reachingDefinitions: reaching,
+        syntaxParsing: 'NOT_A_SYNTAX_CERTIFICATE',
+        [structured ? 'syntacticControlFlow' : 'straightLineDefinitions']: status, reachingDefinitions: reaching,
         typeChecking: 'NOT_PERFORMED', semanticAnalysis: 'NOT_IMPLEMENTED', runtimeVerification: 'NOT_PERFORMED',
         formalVerification: 'NOT_PERFORMED', sourceExecuted: false
       },
@@ -1136,6 +1130,8 @@ function canonicalPythonStraight(report, bound, manifest) {
 }
 
 export function pythonStraightSampleAdapter(options = {}) {
+  const schemaVersion = options.schemaVersion === 2 ? 2 : 1;
+  const structured = schemaVersion === 2;
   const manifest = pythonSampleToolchain(options.approvedToolchain, 'straightLineAnalyzerSha256');
   const execute = typeof options.execute === 'function' ? options.execute : createPythonStraightVmExecutor({
     toolchainManifest: options.toolchainManifest, toolchainTrust: options.toolchainTrust,
@@ -1144,8 +1140,9 @@ export function pythonStraightSampleAdapter(options = {}) {
     project: 'testlab-python-straight', acceleration: options.acceleration ?? 'tcg', timeoutMs: 120000
   });
   return {
-    id: 'isolated-python-3.12.8-straight-line',
-    language: 'python', mode: 'single-file-straight-line-definitions', toolchain: 'CPython 3.12.8',
+    id: structured ? 'isolated-python-3.12.8-syntactic-control-flow' : 'isolated-python-3.12.8-straight-line',
+    language: 'python', mode: structured ? 'single-file-syntactic-control-flow' : 'single-file-straight-line-definitions',
+    toolchain: 'CPython 3.12.8',
     executionEnvironment: 'QEMU_PYTHON_STRAIGHT_V1',
     passingStatuses: Object.freeze(['CLASSIFIED']),
     bind(sample) {
@@ -1156,12 +1153,12 @@ export function pythonStraightSampleAdapter(options = {}) {
       new TextDecoder('utf-8', {fatal: true}).decode(bytes);
       return {path: sample.path, revisionSha256: sample.revisionSha256, sourceSha256: digest(bytes), source: bytes};
     },
-    canonicalize: (report, bound) => canonicalPythonStraight(report, bound, manifest),
+    canonicalize: (report, bound) => canonicalPythonStraight(report, bound, manifest, schemaVersion),
     async observe(bound) {
-      const {parsed, reportId} = await pinnedGuestStdout(execute, '/testlab/backend/tools/python-straight-line-definitions.py', pythonGuestRequest(bound));
+      const {parsed, reportId} = await pinnedGuestStdout(execute, '/testlab/backend/tools/python-straight-line-definitions.py', pythonGuestRequest(bound, schemaVersion));
       if (parsed?.analyzerSha256 !== manifest.straightLineAnalyzerSha256 || parsed.reachingDefinitions === 'DECIDED' ||
           parsed.semanticAnalysis !== 'NOT_IMPLEMENTED' || parsed.executed !== false || parsed.proof !== 'NOT_A_PROOF' ||
-          parsed.implementationLinked !== false || parsed.schemaVersion !== 1) {
+          parsed.implementationLinked !== false || parsed.schemaVersion !== schemaVersion) {
         throw Error('Python straight-line evidence does not match the approved toolchain and source');
       }
       return {...parsed, executionReportId: reportId};
@@ -1180,5 +1177,6 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'python-same-scope') return pythonScopeSampleAdapter(pythonGuestAdapterOptions(options));
   if (id === 'python-lexical-scopes') return pythonLexicalSampleAdapter(pythonGuestAdapterOptions(options));
   if (id === 'python-straight-line') return pythonStraightSampleAdapter(pythonGuestAdapterOptions(options));
+  if (id === 'python-syntactic-control-flow') return pythonStraightSampleAdapter({...pythonGuestAdapterOptions(options), schemaVersion: 2});
   throw Error('Unregistered sample adapter');
 }

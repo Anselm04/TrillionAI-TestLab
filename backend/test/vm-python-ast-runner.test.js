@@ -227,6 +227,19 @@ test('accepts exception and same-scope guest evidence only on their own markers'
  assert.equal(parsePythonStraightGuestResult(sealed('TESTLAB_PYTHON_STRAIGHT_RESULT:',straightWorker,straightManifest),straightOptions).flowStatus,'CLASSIFIED');
  const fullAnalysis={...straightWorker,reachingDefinitions:'DECIDED'};
  assert.match(parsePythonStraightGuestResult(sealed('TESTLAB_PYTHON_STRAIGHT_RESULT:',fullAnalysis,straightManifest),straightOptions).error,/provenance/);
+ const {definition,...use}=straightWorker.uses[0];
+ const structuredWorker={...straightWorker,schemaVersion:2,scope:'STRUCTURED_LOCAL_DEFINITIONS',
+  reachingDefinitions:'BOUNDED_SYNTACTIC_CONTROL_FLOW',uses:[{...use,mayBeUnbound:false,
+   definitions:[{...definition,kind:'LOOP_TARGET'}]}]};
+ const receipt=sealed('TESTLAB_PYTHON_STRAIGHT_RESULT:',structuredWorker,straightManifest);
+ const structuredOptions={...straightOptions,schemaVersion:2};
+ assert.equal(parsePythonStraightGuestResult(receipt,structuredOptions).flowStatus,'CLASSIFIED');
+ assert.match(parsePythonStraightGuestResult(receipt,straightOptions).error,/provenance/);
+ assert.match(parsePythonStraightGuestResult(
+  sealed('TESTLAB_PYTHON_STRAIGHT_RESULT:',straightWorker,straightManifest),structuredOptions).error,/provenance/);
+ const inconsistent={...structuredWorker,uses:[{...structuredWorker.uses[0],mayBeUnbound:true}]};
+ assert.match(parsePythonStraightGuestResult(
+  sealed('TESTLAB_PYTHON_STRAIGHT_RESULT:',inconsistent,straightManifest),structuredOptions).error,/provenance/);
 });
 
 test('stages a fixed read-only payload and binds the logical path to the VM receipt',async t=>{

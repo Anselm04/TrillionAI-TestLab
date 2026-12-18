@@ -252,6 +252,9 @@ def main():
     if (manifest.get("version") != 2 or manifest.get("revisionSha256") != revision or
             not isinstance(manifest.get("entries"), list) or len(manifest["entries"]) != 1):
         raise ValueError("MANIFEST_SCOPE")
+    worker_schema = manifest.get("workerSchemaVersion", 1)
+    if type(worker_schema) is not int or (worker_schema != 1 and (profile != "straight-line" or worker_schema != 2)):
+        raise ValueError("WORKER_SCHEMA_INVALID")
     entry = manifest["entries"][0]
     if (not path_ok(entry.get("path")) or not isinstance(entry.get("bytes"), int) or
             entry["bytes"] < 0 or entry["bytes"] > MAX_SOURCE_BYTES or
@@ -279,7 +282,7 @@ def main():
         raise ValueError("TOOLCHAIN_DIGEST_MISMATCH")
 
     request = {
-        "schemaVersion": 1, "path": entry["path"],
+        "schemaVersion": worker_schema, "path": entry["path"],
         "revisionSha256": revision, "sourceSha256": entry["sha256"],
         "sourceBase64": base64.b64encode(source).decode("ascii")
     }
