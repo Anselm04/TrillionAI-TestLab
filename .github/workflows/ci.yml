@@ -300,6 +300,12 @@ jobs:
         run: node backend/test/go-parser-imports-e2e.mjs "$RUNNER_TEMP/testlab-go-syntax"
       - name: Register one immutable Go sample, review it independently and sign the internal decision
         run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test backend/test/go-sample-assurance.test.js
+      - name: Isolate sample worker and reviewer on distinct accounts
+        run: |
+          npm ci --ignore-scripts --prefix backend
+          chmod -R a+rX backend/node_modules backend/src backend/package.json
+          chmod a+rx "$RUNNER_TEMP/testlab-go-syntax"
+          sudo env PATH="$PATH" TESTLAB_SEPARATED_SAMPLE_E2E=1 TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" "$(command -v node)" --test backend/test/isolated-sample-assurance.test.js
       - name: Compare two clean Go builds and verify signed artifact bindings
         run: |
           export TESTLAB_REPRO_GO="$(realpath "$(command -v go)")"
