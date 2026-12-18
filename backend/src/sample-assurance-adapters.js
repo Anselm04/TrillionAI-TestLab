@@ -32,15 +32,55 @@ export function goSyntaxSampleAdapter({binary} = {}) {
     passingStatuses: Object.freeze(['PARSED']),
     bind: canonicalGoSample,
     canonicalize: canonicalGoSyntaxReport,
+    observe: async bound => observeGoSyntax(worker, [], bound)
+  };
+}
+
+function observeGoSyntax(worker, args, bound) {
+  const output = spawnSync(worker, args, {
+    input: JSON.stringify(goSyntaxRequest(bound)),
+    encoding: 'utf8', timeout: 5000, maxBuffer: 512 * 1024,
+    env: {PATH: '/usr/bin:/bin', LANG: 'C.UTF-8'}, shell: false
+  });
+  if (output.error || output.status !== 0 || !output.stdout) throw Error('Go syntax worker failed');
+  return JSON.parse(output.stdout);
+}
+
+function goSyntacticFlowSampleAdapter(options) {
+  const parser = goSyntaxSampleAdapter(options);
+  const worker = pinnedBinary(options?.binary);
+  const statuses = ['RECORDED', 'UNMODELED', 'TRUNCATED', 'SYNTAX_ERROR'];
+  const evidence = (bound, status, flowSha256) => ({
+    schemaVersion: 1, status, scope: 'SINGLE_FILE_NAMED_FUNCTION_STATEMENT_SUCCESSORS',
+    sourcePath: bound.path, sourceSha256: bound.sourceSha256, revisionSha256: bound.revisionSha256,
+    flowSha256, executed: false, toolchain: parser.toolchain, semanticAnalysis: 'NOT_IMPLEMENTED',
+    reachability: 'NOT_DECIDED', dataFlow: 'NOT_IMPLEMENTED', proof: 'NOT_A_PROOF',
+  });
+  return {
+    id: 'isolated-go-1.27.5-syntactic-control-flow',
+    language: 'go', mode: 'single-file-syntactic-control-flow', toolchain: parser.toolchain,
+    passingStatuses: Object.freeze(['RECORDED']),
+    bind: parser.bind,
+    canonicalize(report, bound) {
+      if (!statuses.includes(report?.status) ||
+          (report.status === 'SYNTAX_ERROR'
+            ? report.flowSha256 !== null
+            : typeof report.flowSha256 !== 'string' || !sha256.test(report.flowSha256))) return null;
+      const canonical = evidence(bound, report.status, report.flowSha256);
+      return JSON.stringify(canonical) === JSON.stringify(report) ? canonical : null;
+    },
     async observe(bound) {
-      const output = spawnSync(worker, [], {
-        input: JSON.stringify(goSyntaxRequest(bound)),
-        encoding: 'utf8', timeout: 5000, maxBuffer: 512 * 1024,
-        env: {PATH: '/usr/bin:/bin', LANG: 'C.UTF-8'}, shell: false
-      });
-      if (output.error || output.status !== 0 || !output.stdout) throw Error('Go syntax worker failed');
-      return JSON.parse(output.stdout);
-    }
+      const {flow, ...syntax} = observeGoSyntax(worker, ['--control-flow'], bound);
+      if (!parser.canonicalize(syntax, bound)) throw Error('Go syntax evidence did not match the submitted file');
+      if (syntax.status === 'FAILED') return evidence(bound, 'SYNTAX_ERROR', null);
+      if (!['RECORDED', 'UNMODELED', 'TRUNCATED'].includes(flow?.status) ||
+          !Array.isArray(flow.nodes) || !Array.isArray(flow.edges) || !Array.isArray(flow.regions) ||
+          flow.nodes.length > 400 || flow.edges.length > 800 || flow.regions.length > 400 ||
+          (flow.status !== 'RECORDED' && (flow.nodes.length || flow.edges.length || flow.regions.length))) {
+        throw Error('Invalid Go control-flow evidence');
+      }
+      return evidence(bound, flow.status, digest(JSON.stringify(flow)));
+    },
   };
 }
 
@@ -1314,6 +1354,7 @@ export function pythonStraightSampleAdapter(options = {}) {
 
 export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
+  if (id === 'go-syntactic-control-flow') return goSyntacticFlowSampleAdapter(options);
   if (id === 'go-submitted-bindings') return goSubmittedBindingsSampleAdapter(options);
   if (id === 'go-submitted-dependencies') return goSubmittedDependenciesSampleAdapter(options);
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);

@@ -46,19 +46,20 @@ type declaration struct {
 }
 
 type report struct {
-	SchemaVersion int           `json:"schemaVersion"`
-	Status        string        `json:"status"`
-	Reason        string        `json:"reason,omitempty"`
-	Language      string        `json:"language"`
-	Toolchain     string        `json:"toolchain"`
-	Path          string        `json:"sourcePath,omitempty"`
-	Revision      string        `json:"revisionSha256,omitempty"`
-	Digest        string        `json:"sourceSha256,omitempty"`
-	Bytes         int           `json:"sourceBytes"`
-	Package       string        `json:"packageName,omitempty"`
-	Declarations  []declaration `json:"declarations"`
-	Imports       []string      `json:"imports"`
-	Executed      bool          `json:"executed"`
+	SchemaVersion int            `json:"schemaVersion"`
+	Status        string         `json:"status"`
+	Reason        string         `json:"reason,omitempty"`
+	Language      string         `json:"language"`
+	Toolchain     string         `json:"toolchain"`
+	Path          string         `json:"sourcePath,omitempty"`
+	Revision      string         `json:"revisionSha256,omitempty"`
+	Digest        string         `json:"sourceSha256,omitempty"`
+	Bytes         int            `json:"sourceBytes"`
+	Package       string         `json:"packageName,omitempty"`
+	Declarations  []declaration  `json:"declarations"`
+	Imports       []string       `json:"imports"`
+	Executed      bool           `json:"executed"`
+	Flow          *syntacticFlow `json:"flow,omitempty"`
 }
 
 func blank() report {
@@ -84,6 +85,10 @@ func validPath(path string) bool {
 }
 
 func analyze(input request) report {
+	return analyzeWithFlow(input, false)
+}
+
+func analyzeWithFlow(input request, flow bool) report {
 	result := blank()
 	sum := sha256.Sum256(input.Source)
 	if input.SchemaVersion != 1 || !validPath(input.Path) || !digestPattern.MatchString(input.Revision) ||
@@ -132,10 +137,17 @@ func analyze(input request) report {
 			result.Imports = append(result.Imports, path)
 		}
 	}
+	if flow {
+		result.Flow = buildSyntacticFlow(file, positions)
+	}
 	return result
 }
 
 func run(reader io.Reader) report {
+	return runWithFlow(reader, false)
+}
+
+func runWithFlow(reader io.Reader, flow bool) report {
 	result := blank()
 	if runtime.Version() != toolchain {
 		result.Status, result.Reason = "BLOCKED", "TOOLCHAIN_VERSION_MISMATCH"
@@ -153,7 +165,7 @@ func run(reader io.Reader) report {
 		result.Status, result.Reason = "BLOCKED", "INVALID_SOURCE_REQUEST"
 		return result
 	}
-	return analyze(input)
+	return analyzeWithFlow(input, flow)
 }
 
 func emit(result report) []byte {
@@ -162,6 +174,7 @@ func emit(result report) []byte {
 		return data
 	}
 	result.Status, result.Reason = "TRUNCATED", "OUTPUT_BUDGET_EXCEEDED"
+	result.Flow = nil
 	result.Declarations, result.Imports, result.Package = []declaration{}, []string{}, ""
 	data, _ = json.Marshal(result)
 	return data
@@ -176,6 +189,6 @@ func main() {
 		_ = json.NewEncoder(os.Stdout).Encode(runSubmittedTypes(os.Stdin))
 		return
 	}
-	result := run(os.Stdin)
+	result := runWithFlow(os.Stdin, len(os.Args) == 2 && os.Args[1] == "--control-flow")
 	_, _ = os.Stdout.Write(append(emit(result), '\n'))
 }

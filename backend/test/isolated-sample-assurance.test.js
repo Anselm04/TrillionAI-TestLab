@@ -609,6 +609,12 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
         ...graphSample, path: 'submitted-go-dependencies.json'
       }, {reportStatus: status, observationStatus: status === 'RECORDED' ? 'PASSED' : 'FAILED'});
     }
+    const flowId = 'go-syntactic-control-flow';
+    const flow = sampleAssuranceAdapter(flowId, {binary: goBinary});
+    await runAdapter(flow, flowId, {binary: goBinary}, {
+      path: 'flow.go', revisionSha256: digest('go-branch-flow'),
+      source: Buffer.from('package sample\nfunc f(flag bool) int { if flag { return 1 }; return 2 }\n')
+    }, {reportStatus: 'RECORDED'});
     const bindingId = 'go-submitted-bindings';
     const bindings = sampleAssuranceAdapter(bindingId, {binary: goBinary});
     const bindingSample = submittedTypeSample('go-cross-package-binding', {
