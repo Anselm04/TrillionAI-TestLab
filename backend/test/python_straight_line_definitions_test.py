@@ -69,14 +69,20 @@ class StructuredControlFlowTests(unittest.TestCase):
         self.assertEqual(result["reachingDefinitions"], "BOUNDED_SYNTACTIC_CONTROL_FLOW")
         self.assertEqual(result["schemaVersion"], 2)
         self.assertEqual(result["scope"], "STRUCTURED_LOCAL_DEFINITIONS")
-        # y has two possible definitions
-        y_uses = [u for u in result["uses"] if u["name"] == "y"]
-        self.assertTrue(any(u["classification"] == "UNIQUE_REACHING_DEFINITION" for u in y_uses) or len(y_uses) > 0)
+        [use] = [u for u in result["uses"] if u["name"] == "y"]
+        self.assertEqual(use["classification"], "MULTIPLE_REACHING_DEFINITIONS")
+        self.assertFalse(use["mayBeUnbound"])
+        self.assertEqual([definition["line"] for definition in use["definitions"]], [3, 5])
 
-    def test_while_and_for_loop_targets(self):
+    def test_for_loop_target_and_zero_iterations(self):
         result = run_loads("def f(items):\n    for x in items:\n        y = x\n    return y\n", schemaVersion=2)
         self.assertEqual(result["status"], "CLASSIFIED", result)
         self.assertEqual(result["reachingDefinitions"], "BOUNDED_SYNTACTIC_CONTROL_FLOW")
+
+        loop_use, later_use = result["uses"][1:]
+        self.assertEqual(loop_use["definitions"], [{"kind": "LOOP_TARGET", "line": 2, "column": 8}])
+        self.assertEqual(later_use["classification"], "POSSIBLY_UNBOUND_LOCAL")
+        self.assertTrue(later_use["mayBeUnbound"])
 
     def test_unsupported_still_clears(self):
         result = run_loads("def f(x):\n    with open(x) as f:\n        pass\n", schemaVersion=2)

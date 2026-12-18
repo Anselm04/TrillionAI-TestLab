@@ -56,11 +56,11 @@ async function privateDirectory(path){
  const info=await lstat(path);
  if(!info.isDirectory()||info.isSymbolicLink()||info.uid!==process.getuid()||(info.mode&0o077)!==0||await realpath(path)!==path)throw Error('Private directory ownership or mode invalid');
 }
-function canonicalRequest(input){
+function canonicalRequest(input,profile){
  if(!Buffer.isBuffer(input)||input.length>12*1024*1024)throw Error('Python VM request limit');
  let request;
  try{request=JSON.parse(input.toString('utf8'));}catch{throw Error('Invalid Python VM request');}
- if(request?.schemaVersion!==1||!relativePath(request.path)||!sha.test(request.revisionSha256??'')||
+ if((request?.schemaVersion!==1&&(profile!=='straight-line'||request?.schemaVersion!==2))||!relativePath(request.path)||!sha.test(request.revisionSha256??'')||
     !sha.test(request.sourceSha256??'')||typeof request.sourceBase64!=='string')throw Error('Invalid Python VM source scope');
  const source=Buffer.from(request.sourceBase64,'base64');
  if(source.toString('base64')!==request.sourceBase64||source.length>MAX_SOURCE_BYTES||hash(source)!==request.sourceSha256)throw Error('Python VM source digest or size mismatch');
@@ -306,20 +306,36 @@ export function parsePythonLexicalGuestResult(processResult,context={}){
 }
 
 const straightStatuses=new Set(['CLASSIFIED','UNMODELED_SCOPE','FAILED','TRUNCATED']);
-const straightClasses=new Set(['UNIQUE_REACHING_DEFINITION','LOCAL_BEFORE_DEFINITION','OUTSIDE_SCOPE_UNRESOLVED']);
-function straightUsesOk(uses,status){
+function straightDefinitionOk(definition,structured){
+ return definition&&(definition.kind==='PARAMETER'||definition.kind==='ASSIGNMENT'||(structured&&definition.kind==='LOOP_TARGET'))&&
+  Number.isSafeInteger(definition.line)&&definition.line>0&&Number.isSafeInteger(definition.column)&&definition.column>=0;
+}
+function structuredUseOk(item){
+ const {definitions,mayBeUnbound}=item;
+ if(!Array.isArray(definitions)||!definitions.every(definition=>straightDefinitionOk(definition,true)))return false;
+ for(let index=1;index<definitions.length;index++){
+  const previous=definitions[index-1],current=definitions[index];
+  if(previous.line>current.line||(previous.line===current.line&&previous.column>=current.column))return false;
+ }
+ switch(item.classification){
+  case 'OUTSIDE_SCOPE_UNRESOLVED':return definitions.length===0&&mayBeUnbound===null;
+  case 'LOCAL_BEFORE_DEFINITION':return definitions.length===0&&mayBeUnbound===true;
+  case 'POSSIBLY_UNBOUND_LOCAL':return definitions.length>0&&mayBeUnbound===true;
+  case 'UNIQUE_REACHING_DEFINITION':return definitions.length===1&&mayBeUnbound===false;
+  case 'MULTIPLE_REACHING_DEFINITIONS':return definitions.length>1&&mayBeUnbound===false;
+  default:return false;
+ }
+}
+export function straightUsesOk(uses,status,schemaVersion){
  if(!Array.isArray(uses)||uses.length>1024)return false;
  if(status!=='CLASSIFIED'&&uses.length!==0)return false;
  return uses.every(item=>{
   if(typeof item?.name!=='string'||!item.name||item.name.length>512||!Number.isSafeInteger(item.line)||item.line<1||
      !Number.isSafeInteger(item.column)||item.column<0||typeof item.scopeName!=='string'||!item.scopeName||item.scopeName.length>512||
-     !Number.isSafeInteger(item.scopeLine)||item.scopeLine<1||!straightClasses.has(item.classification))return false;
-  if(item.classification==='UNIQUE_REACHING_DEFINITION'){
-   const definition=item.definition;
-   return definition&&(definition.kind==='PARAMETER'||definition.kind==='ASSIGNMENT')&&
-    Number.isSafeInteger(definition.line)&&definition.line>0&&Number.isSafeInteger(definition.column)&&definition.column>=0;
-  }
-  return item.definition===null;
+     !Number.isSafeInteger(item.scopeLine)||item.scopeLine<1)return false;
+  if(schemaVersion===2)return structuredUseOk(item);
+  if(item.classification==='UNIQUE_REACHING_DEFINITION')return straightDefinitionOk(item.definition,false);
+  return (item.classification==='LOCAL_BEFORE_DEFINITION'||item.classification==='OUTSIDE_SCOPE_UNRESOLVED')&&item.definition===null;
  });
 }
 export function parsePythonStraightGuestResult(processResult,context={}){
@@ -327,15 +343,19 @@ export function parsePythonStraightGuestResult(processResult,context={}){
   const opened=guestEnvelope(processResult,context,'TESTLAB_PYTHON_STRAIGHT_RESULT:','straightLineAnalyzerSha256');
   if(opened.blocked)return opened.value;
   const {parsed}=opened;
-  const reaching=parsed.status==='CLASSIFIED'?'BOUNDED_STRAIGHT_LINE_ONLY':'NOT_DECIDED';
-  if(parsed.schemaVersion!==1||!straightStatuses.has(parsed.status)||parsed.executed!==false||
+  const schemaVersion=context.schemaVersion??1;
+  const structured=schemaVersion===2;
+  const scope=structured?'STRUCTURED_LOCAL_DEFINITIONS':'STRAIGHT_LINE_LOCAL_DEFINITIONS';
+  const reaching=parsed.status==='CLASSIFIED'
+   ?(structured?'BOUNDED_SYNTACTIC_CONTROL_FLOW':'BOUNDED_STRAIGHT_LINE_ONLY'):'NOT_DECIDED';
+  if(parsed.schemaVersion!==schemaVersion||!straightStatuses.has(parsed.status)||parsed.executed!==false||
      parsed.implementationLinked!==false||parsed.proof!=='NOT_A_PROOF'||parsed.semanticAnalysis!=='NOT_IMPLEMENTED'||
-     parsed.reachingDefinitions!==reaching||parsed.scope!=='STRAIGHT_LINE_LOCAL_DEFINITIONS'||
+     parsed.reachingDefinitions!==reaching||parsed.scope!==scope||
      parsed.analyzerSha256!==context.toolchainManifest.straightLineAnalyzerSha256||
      parsed.sourcePath!==context.sourcePath||parsed.sourceSha256!==context.sourceSha256||parsed.sourceBytes!==context.sourceBytes||
      parsed.revisionSha256!==context.revisionSha256||parsed.languageVersion!=='3.12.8'||
      parsed.runtime?.implementation!=='CPython'||parsed.runtime?.version!=='3.12.8'||
-     parsed.runtime?.uid!==1000||parsed.runtime?.gid!==1000||!straightUsesOk(parsed.uses,parsed.status)){
+     parsed.runtime?.uid!==1000||parsed.runtime?.gid!==1000||!straightUsesOk(parsed.uses,parsed.status,schemaVersion)){
    throw Error('Python straight-line output provenance mismatch');
   }
   const success=guestSuccess(opened,parsed.status);
@@ -360,7 +380,7 @@ export async function executeVmPythonAst({
     (PROFILE_HASH[profile]&&!sha.test(toolchainManifest[PROFILE_HASH[profile]]??''))||
     !['tcg','kvm'].includes(acceleration)||!Number.isSafeInteger(timeoutMs)||timeoutMs<1000||timeoutMs>180000||
     typeof project!=='string'||!project.trim()||project.length>128)throw Error('Unprivileged Linux x64 Python VM and pinned toolchain required');
- const {source,request:validated}=canonicalRequest(request);
+ const {source,request:validated}=canonicalRequest(request,profile);
  toolchainManifest=Object.freeze({...toolchainManifest});
  await privateDirectory(workspaceRoot);
  await privateDirectory(reportRoot);
@@ -386,6 +406,7 @@ export async function executeVmPythonAst({
   const entry={path:validated.path,sha256:validated.sourceSha256,bytes:source.length};
   const manifest={
    version:2,revisionSha256:validated.revisionSha256,inventoryDigest,
+   ...(validated.schemaVersion===2?{workerSchemaVersion:2}:{}),
    entries:[entry],
    toolchain:{pythonVersion:toolchainManifest.pythonVersion,analyzerSha256:toolchainManifest.analyzerSha256,
     grammarSha256:toolchainManifest.grammarSha256,runtimeSha256:toolchainManifest.runtimeSha256,
@@ -407,7 +428,7 @@ export async function executeVmPythonAst({
   const vmStarted=performance.now();
   raw=await runner('/usr/bin/qemu-system-x86_64',args,{timeoutMs,outputLimit:1024*1024,signal});
   guestMilliseconds=Math.max(1,Math.ceil(performance.now()-vmStarted));
-  const guestContext={challenge,revisionSha256:validated.revisionSha256,
+  const guestContext={challenge,schemaVersion:validated.schemaVersion,revisionSha256:validated.revisionSha256,
    sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceBytes:source.length,toolchainManifest};
   const parseGuest=profile==='bounded-flow'?parsePythonFlowGuestResult
    :profile==='exception-flow'?parsePythonExceptionGuestResult

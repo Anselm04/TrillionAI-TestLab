@@ -1356,6 +1356,36 @@ test('Python guest straight-line accounts independently record one assignment an
   assert.equal(broken.report.reason, 'INVALID_PYTHON_SCOPE_OR_SYNTAX');
 });
 
+test('Python guest straight analyzer independently reviews schema 2 syntactic control flow', {
+  skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1' || !process.env.TESTLAB_PYTHON_KERNEL ||
+    !process.env.TESTLAB_PYTHON_INITRD || !process.env.TESTLAB_PYTHON_TOOLCHAIN_MANIFEST,
+  timeout: 600000
+}, async t => {
+  const result = await runSeparatedPythonGuest(t, {
+    adapterId: 'python-syntactic-control-flow', approvalId: 'python-structured-ci-fixture', environment: 'QEMU_PYTHON_STRAIGHT_V1'
+  });
+  const source = 'def f(flag, items):\n    if flag:\n        y = 1\n    else:\n        y = 2\n    for x in items:\n        z = x\n    return y\n';
+  const recorded = await result.run(source, 'python-structured-branches', 'PASSED');
+  assert.equal(recorded.report.schemaVersion, 2);
+  assert.equal(recorded.report.scope, 'STRUCTURED_LOCAL_DEFINITIONS');
+  assert.equal(recorded.report.reachingDefinitions, 'BOUNDED_SYNTACTIC_CONTROL_FLOW');
+  assert.equal(recorded.report.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(recorded.report.proof, 'NOT_A_PROOF');
+  assert.equal(recorded.report.implementationLinked, false);
+  const loop = recorded.report.uses.find(use => use.name === 'x');
+  assert.equal(loop.classification, 'UNIQUE_REACHING_DEFINITION');
+  assert.deepEqual(loop.definitions, [{kind: 'LOOP_TARGET', line: 6, column: 8}]);
+  const joined = recorded.report.uses.find(use => use.name === 'y');
+  assert.equal(joined.classification, 'MULTIPLE_REACHING_DEFINITIONS');
+  assert.equal(joined.mayBeUnbound, false);
+  assert.deepEqual(joined.definitions.map(definition => definition.line), [3, 5]);
+  const unsupported = await result.run('def f(x):\n    y = x\n    y = call()\n', 'python-structured-call', 'FAILED');
+  assert.equal(unsupported.report.status, 'UNMODELED_SCOPE');
+  assert.equal(unsupported.report.reason, 'OUTSIDE_STRUCTURED_SUBSET');
+  assert.equal(unsupported.report.reachingDefinitions, 'NOT_DECIDED');
+  assert.deepEqual(unsupported.report.uses, []);
+});
+
 async function runSeparatedPythonGuest(t, {adapterId, approvalId, environment}) {
   assert.equal(process.getuid(), 0);
   const kernel = process.env.TESTLAB_PYTHON_KERNEL;
@@ -1411,7 +1441,8 @@ async function runSeparatedPythonGuest(t, {adapterId, approvalId, environment}) 
     'python-exception-syntax': pythonExceptionSampleAdapter,
     'python-same-scope': pythonScopeSampleAdapter,
     'python-lexical-scopes': pythonLexicalSampleAdapter,
-    'python-straight-line': pythonStraightSampleAdapter
+    'python-straight-line': pythonStraightSampleAdapter,
+    'python-syntactic-control-flow': options => pythonStraightSampleAdapter({...options, schemaVersion: 2})
   };
   const coordinator = coordinators[adapterId]({approvedToolchain: manifest, execute: async () => { throw Error('coordinator must not execute the Python guest'); }});
   async function config(directory, uid, body) {
