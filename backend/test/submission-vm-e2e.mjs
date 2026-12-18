@@ -15,6 +15,7 @@ import {reviewNodeReport} from '../src/node-execution-review.js';
 import {DurableExecution} from '../src/durable-execution.js';
 import {ApiResources} from '../src/api-resources.js';
 import {createExecutionApi} from '../src/execution-api.js';
+import {createReviewedNodeTraceVerifier, createTraceabilityPlan, evaluateTraceability} from '../src/requirement-traceability.js';
 
 const root=await mkdtemp(join(tmpdir(),'submission-vm-e2e-'));
 let admission;
@@ -28,11 +29,24 @@ try{
  const worker=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519');
  admission=new SubmissionAdmission(join(root,'admission.sqlite'));
  const checkCapacity=async()=>true;
- for(const [verdict,expected] of [['pass','PASSED'],['fail','FAILED']]){
-  const payload=Buffer.from("const test=require('node:test'),assert=require('node:assert/strict');test('customer fixture',()=>{assert.equal(1,"+(verdict==='pass'?'1':'2')+");});");
-  const entries=[{path:'fixture.test.js',type:'file',bytes:payload.length,sha256:createHash('sha256').update(payload).digest('hex')}];
+ for(const [verdict,expected] of [['pass','PASSED'],['fail','FAILED'],['mixed-pass','PASSED'],['mixed-fail','FAILED']]){
+  const mixed=verdict.startsWith('mixed-');
+  const payloads=new Map(mixed ? [
+   ['fixture.test.mjs',Buffer.from(`import test from 'node:test'; import assert from 'node:assert/strict';
+    import {value} from './lib/entry.mts';
+    test('mixed module boundary',()=>assert.equal(value(2), 3));`)],
+   ['lib/entry.mts',Buffer.from(`import {increment} from './value.mjs';
+    export function value(input: number): number {return increment(input);}`)],
+   ['lib/value.mjs',Buffer.from(`export function increment(input) {return input + ${expected==='PASSED'?1:2};}`)],
+  ] : [
+   ['fixture.test.js',Buffer.from(`const test=require('node:test'),assert=require('node:assert/strict');
+    test('customer fixture',()=>assert.equal(1,${expected==='PASSED'?1:2}));`)],
+  ]);
+  const entries=Array.from(payloads,([path,payload])=>({
+   path,type:'file',bytes:payload.length,sha256:createHash('sha256').update(payload).digest('hex')
+  }));
   const tenantId='tenant-'+verdict;
-  const row=await admitAndStageSubmission({admission,root:dirs.intake,tenantId,entries,readChunks:async function*(){yield payload;}});
+  const row=await admitAndStageSubmission({admission,root:dirs.intake,tenantId,entries,readChunks:async function*(path){yield payloads.get(path);}});
   const options={admission,tenantId,submissionId:row.id,intakeRoot:dirs.intake,scratchRoot:dirs.scratch,guestPolicy:guest,checkCapacity};
   const workerApproval=await provisionSubmissionProject({...options,workspaceRoot:dirs.worker});
   const reviewerApproval=await provisionSubmissionProject({...options,workspaceRoot:dirs.reviewer});
@@ -65,6 +79,26 @@ try{
    assert.equal(observed.status,expected);
    assert.equal(await runtime.verifyStored(observed,completed),true);
    bundle=await runtime.readBundle(job.runId);
+   if(mixed){
+    const environmentId='qemu-node-v1',testId='mixed-module-boundary';
+    const binding={testId,environmentId,profileId:job.profileId,revisionSha256:job.revisionSha256,definitionSha256:job.definitionSha256};
+    const plan=createTraceabilityPlan({revisionSha256:job.revisionSha256,
+     requirements:[{id:'LANG-49',title:'Mixed JavaScript and TypeScript module interface'}],
+     tests:[{id:testId,environmentId,definitionSha256:job.definitionSha256,requirementIds:['LANG-49']}],
+    });
+    const traceObservation={...binding,evidenceId:observed.evidenceId,status:observed.status,evidence:observed};
+    const verifyObservation=createReviewedNodeTraceVerifier({bindings:[binding],runtime});
+    const trace=await evaluateTraceability({plan,observations:[traceObservation],verifyObservation});
+    assert.equal(trace.requirements[0].status,expected);
+    const forged={...traceObservation,evidence:{...observed,reportSha256:'0'.repeat(64)}};
+    const rejected=await evaluateTraceability({plan,observations:[forged],verifyObservation});
+    assert.equal(rejected.requirements[0].status,'UNVERIFIED');
+    for(const receipt of [bundle.report,bundle.independent]){
+     const output=Buffer.from(receipt.evidence.stdoutBase64,'base64').toString('utf8');
+     const outcome=expected==='PASSED'?'ok':'not ok';
+     assert.match(output,new RegExp(`^${outcome} 1 - mixed module boundary$`,'m'));
+    }
+   }
   }finally{await api?.stop();journal.close();resources.close();}
   assert.notEqual(bundle.report.id,bundle.independent.id);
   assert.equal(bundle.review.body.decision,'EVIDENCE_ACCEPTED');
