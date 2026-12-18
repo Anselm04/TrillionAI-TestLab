@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resolveParsedGoImports, resolveSubmittedGoImports as resolve} from '../src/go-submitted-imports.js';
+import {resolveParsedGoImports, resolveSubmittedGoImports as resolve, summarizeParsedGoDependencies} from '../src/go-submitted-imports.js';
 
 const revision = 'd'.repeat(64);
 const file = (path, packageName, imports, packagePath) => ({
@@ -123,4 +123,27 @@ test('binds Go worker reports to the expected files before resolving imports', (
       /does not match/);
   }
   assert.throws(() => resolveParsedGoImports({...input, reports: [reports[0], reports[0]]}), /does not match/);
+});
+
+
+test('groups cycles from digest-bound Go parser reports and leaves external coverage open', () => {
+  const modulePath = 'example.com/app';
+  const fixture = [
+    ['a/a.go', 'a', ['example.com/app/b', 'fmt']],
+    ['a/other.go', 'a', ['example.com/app/b']],
+    ['b/b.go', 'b', ['example.com/app/a']],
+    ['c/c.go', 'c', ['example.com/app/c']],
+  ];
+  const files = fixture.map(([path], index) => ({path, sourceSha256: String(index).repeat(64)}));
+  const reports = files.map(({path, sourceSha256}, index) => ({
+    sourcePath: path, sourceSha256, revisionSha256: revision, schemaVersion: 1,
+    language: 'go', toolchain: 'go1.27.5', status: 'PARSED', executed: false,
+    packageName: fixture[index][1], imports: fixture[index][2],
+  }));
+  const result = summarizeParsedGoDependencies({modulePath, revisionSha256: revision, files, reports});
+  assert.equal(result.executed, false);
+  assert.equal(result.graph.status, 'CYCLE_OBSERVED');
+  assert.equal(result.graph.completeWithinDeclaredScope, false);
+  assert.deepEqual(result.graph.cycles, [['example.com/app/a', 'example.com/app/b'], ['example.com/app/c']]);
+  assert.equal(result.graph.edges.length, 3);
 });

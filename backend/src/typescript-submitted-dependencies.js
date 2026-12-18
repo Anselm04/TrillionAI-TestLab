@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import {cyclicDependencyGroups} from './dependency-cycles.js';
+import {describeDependencyGraph} from './dependency-cycles.js';
 import {hasTypeScriptSyntax} from './javascript-grammar.js';
 
 const extensions = new Set(['.ts', '.mts', '.cts']);
@@ -101,9 +101,7 @@ function dependencyGraph(files, unresolved) {
   return {
     scope: 'SUBMITTED_STATIC_MODULE_DECLARATIONS',
     status: unresolved ? 'PARTIAL' : 'RECORDED',
-    nodes,
-    edges: nodes.flatMap(from => [...neighbors.get(from)].sort().map(to => ({from, to}))),
-    cycles: cyclicDependencyGroups(neighbors),
+    ...describeDependencyGraph(neighbors),
   };
 }
 

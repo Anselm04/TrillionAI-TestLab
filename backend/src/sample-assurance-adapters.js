@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {isAbsolute} from 'node:path';
 import {canonicalGoSample, canonicalGoSyntaxReport, goSyntaxRequest} from './go-sample-assurance.js';
+import {summarizeParsedGoDependencies} from './go-submitted-imports.js';
 import {createPythonAstAdapter} from './python-ast-adapter.js';
 import {createPythonBoundedFlowAdapter} from './python-bounded-flow-adapter.js';
 import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, createPythonLexicalVmExecutor, createPythonScopeVmExecutor, createPythonStraightVmExecutor, createPythonVmExecutor, straightUsesOk} from './vm-python-ast-runner.js';
@@ -213,6 +214,19 @@ function canonicalSubmittedTypeReport(report, bound) {
   }
 }
 
+function bindSubmittedGoManifest(sample, path) {
+  if (sample?.path !== path || typeof sample.revisionSha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(sample.revisionSha256) || !(sample.source instanceof Uint8Array) ||
+      sample.source.length < 2 || sample.source.length > 1024 * 1024) {
+    throw Error('Invalid submitted Go type manifest');
+  }
+  const manifest = submittedTypeManifest(Buffer.from(sample.source));
+  return Object.freeze({
+    path, revisionSha256: sample.revisionSha256,
+    sourceSha256: digest(manifest.canonical), source: manifest.canonical
+  });
+}
+
 export function goSubmittedTypesSampleAdapter({binary} = {}) {
   const worker = pinnedBinary(binary);
   return {
@@ -221,18 +235,7 @@ export function goSubmittedTypesSampleAdapter({binary} = {}) {
     mode: 'submitted-module-types',
     toolchain: 'go1.27.5',
     passingStatuses: Object.freeze(['CHECKED']),
-    bind(sample) {
-      if (sample?.path !== 'submitted-types.json' || typeof sample.revisionSha256 !== 'string' ||
-          !/^[a-f0-9]{64}$/.test(sample.revisionSha256) || !(sample.source instanceof Uint8Array) ||
-          sample.source.length < 2 || sample.source.length > 1024 * 1024) {
-        throw Error('Invalid submitted Go type manifest');
-      }
-      const manifest = submittedTypeManifest(Buffer.from(sample.source));
-      return Object.freeze({
-        path: 'submitted-types.json', revisionSha256: sample.revisionSha256,
-        sourceSha256: digest(manifest.canonical), source: manifest.canonical
-      });
-    },
+    bind: sample => bindSubmittedGoManifest(sample, 'submitted-types.json'),
     canonicalize: canonicalSubmittedTypeReport,
     async observe(bound) {
       const manifest = submittedTypeManifest(Buffer.from(bound.source));
@@ -246,6 +249,47 @@ export function goSubmittedTypesSampleAdapter({binary} = {}) {
       if (output.error || output.status !== 0 || !output.stdout) throw Error('Go submitted-type worker failed');
       return JSON.parse(output.stdout);
     }
+  };
+}
+
+function goSubmittedDependenciesSampleAdapter(options) {
+  const parser = goSyntaxSampleAdapter(options);
+  const report = (bound, status, graphSha256) => ({
+    schemaVersion: 1, status, scope: 'SUBMITTED_PACKAGE_IMPORT_DECLARATIONS',
+    sourceSha256: bound.sourceSha256, revisionSha256: bound.revisionSha256,
+    graphSha256, executed: false, toolchain: parser.toolchain,
+    buildSelection: 'NOT_EVALUATED', semanticAnalysis: 'NOT_IMPLEMENTED', proof: 'NOT_A_PROOF',
+  });
+  return {
+    id: 'isolated-go-1.27.5-submitted-dependencies',
+    language: 'go',
+    mode: 'submitted-package-dependencies',
+    toolchain: parser.toolchain,
+    passingStatuses: Object.freeze(['RECORDED']),
+    bind: sample => bindSubmittedGoManifest(sample, 'submitted-go-dependencies.json'),
+    canonicalize(candidate, bound) {
+      if (!['RECORDED', 'PARTIAL', 'CYCLE_OBSERVED', 'SYNTAX_ERROR'].includes(candidate?.status) ||
+          (candidate.status === 'SYNTAX_ERROR'
+            ? candidate.graphSha256 !== null
+            : typeof candidate.graphSha256 !== 'string' || !sha256.test(candidate.graphSha256))) return null;
+      const canonical = report(bound, candidate.status, candidate.graphSha256);
+      return JSON.stringify(canonical) === JSON.stringify(candidate) ? canonical : null;
+    },
+    async observe(bound) {
+      const {modulePath, files} = submittedTypeManifest(bound.source);
+      const reports = [];
+      for (const file of files) {
+        const input = parser.bind({
+          path: file.path, revisionSha256: bound.revisionSha256, source: Buffer.from(file.sourceBase64, 'base64'),
+        });
+        const parsed = parser.canonicalize(await parser.observe(input), input);
+        if (!parsed) throw Error('Go parser evidence did not match the submitted file');
+        reports.push(parsed);
+      }
+      if (reports.some(parsed => parsed.status === 'FAILED')) return report(bound, 'SYNTAX_ERROR', null);
+      const analysis = summarizeParsedGoDependencies({modulePath, revisionSha256: bound.revisionSha256, files, reports});
+      return report(bound, analysis.graph.status, digest(JSON.stringify(analysis)));
+    },
   };
 }
 
@@ -1216,6 +1260,7 @@ export function pythonStraightSampleAdapter(options = {}) {
 
 export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
+  if (id === 'go-submitted-dependencies') return goSubmittedDependenciesSampleAdapter(options);
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
   if (id === 'javascript-syntax') return scriptSyntaxSampleAdapter(true);
   if (id === 'typescript-syntax') return typeScriptSyntaxSampleAdapter();
