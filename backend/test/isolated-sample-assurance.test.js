@@ -134,7 +134,7 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
     try {
       const queued = journal.submit({profileId: adapter.id, revisionSha256: input.revisionSha256});
       const completed = await journal.runNext({expectedRunId: queued.runId, checkCapacity: async () => true});
-      assert.equal(completed.state, 'VERIFIED', adapter.id);
+      assert.equal(completed.state, 'VERIFIED', runtime.lastRoleError()?.message ?? JSON.stringify(completed));
       assert.equal(completed.result.observation.status, 'PASSED');
       assert.equal(completed.productionReady, false);
       const bundle = await runtime.readBundle(queued.runId);

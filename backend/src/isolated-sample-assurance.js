@@ -198,6 +198,8 @@ function runRole({binary, args, uid, cwd, env, input, signal, timeoutMs}) {
     const chunks = [];
     let size = 0;
     let settled = false;
+    const errChunks = [];
+    let errSize = 0;
     const finish = (error, value) => {
       if (settled) return;
       settled = true;
@@ -215,12 +217,16 @@ function runRole({binary, args, uid, cwd, env, input, signal, timeoutMs}) {
       if (size > roleOutputLimit) { kill(); finish(Error('Sample role output exceeded')); return; }
       chunks.push(chunk);
     });
+    child.stderr.on('data', chunk => {
+      if (errSize < 2000) { errChunks.push(chunk); errSize += chunk.length; }
+    });
     child.on('error', error => finish(error));
     child.on('close', code => {
       if (settled) return;
-      if (code !== 0) return finish(Error('Sample role failed'));
+      const detail = Buffer.concat(errChunks).toString('utf8').slice(0, 500);
+      if (code !== 0) return finish(Error('Sample role failed' + (detail ? ': ' + detail : '')));
       try { finish(null, JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
-      catch { finish(Error('Sample role returned invalid evidence')); }
+      catch { finish(Error('Sample role returned invalid evidence' + (detail ? ': ' + detail : ''))); }
     });
     child.stdin.on('error', () => {});
     child.stdin.end(input);
@@ -279,11 +285,17 @@ export async function createIsolatedSampleRuntime({
     throw Error('Private sample bundle directory required');
   }
   const roleEnv = config => ({PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', TESTLAB_SAMPLE_ASSURANCE_CONFIG: config});
+  let lastRoleError = null;
   async function invoke(role, config, directory, input, roleSignal) {
-    return runRole({
-      binary: nodeBinary, args: [role === 'worker' ? workerMain : reviewerMain], uid: roles[role + 'Uid'],
-      cwd: directory, env: roleEnv(config), input, signal: roleSignal, timeoutMs: 15000
-    });
+    try {
+      return await runRole({
+        binary: nodeBinary, args: [role === 'worker' ? workerMain : reviewerMain], uid: roles[role + 'Uid'],
+        cwd: directory, env: roleEnv(config), input, signal: roleSignal, timeoutMs: 15000
+      });
+    } catch (error) {
+      lastRoleError = error;
+      throw error;
+    }
   }
   async function verifyStored(observation, expected, bundle) {
     try {
@@ -353,6 +365,7 @@ export async function createIsolatedSampleRuntime({
       }
     }],
     verifyStored,
-    readBundle: id => readBundle(bundleRoot, id)
+    readBundle: id => readBundle(bundleRoot, id),
+    lastRoleError: () => lastRoleError
   };
 }
