@@ -10,7 +10,7 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {
   attestSample, createIsolatedSampleRuntime, reviewSample, sampleDefinition, verifySampleDecision
 } from '../src/isolated-sample-assurance.js';
-import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, sampleAssuranceAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
+import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, sampleAssuranceAdapter, typeScriptSubmittedTypesSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const workerKeys = generateKeyPairSync('ed25519');
@@ -152,6 +152,73 @@ test('submitted Go types stay unexecuted and are refused when the report is alte
   assert.equal(adapter.canonicalize(digested, bound), null);
 });
 
+function submittedTypeScriptSample(revisionLabel, files, bindings) {
+  return {
+    path: 'submitted-typescript.json',
+    revisionSha256: digest(revisionLabel),
+    source: Buffer.from(JSON.stringify({
+      schemaVersion: 1,
+      files: Object.entries(files).map(([path, source]) => ({path, source})),
+      ...(bindings ? {bindings} : {})
+    }))
+  };
+}
+
+test('submitted TypeScript types stay inside the set and are not semantic analysis', async () => {
+  const adapter = typeScriptSubmittedTypesSampleAdapter();
+  assert.equal(sampleAssuranceAdapter('typescript-submitted-types').id, adapter.id);
+  const library = 'export function read(value: number): number { return value; }\n';
+  const checkedInput = submittedTypeScriptSample('isolated-typescript-types-checked', {
+    'src/app.ts': 'import { read } from "./lib";\nexport const value: number = read(1);\n',
+    'src/lib.ts': library
+  });
+  const {bound, definitionSha256} = sampleDefinition(adapter, checkedInput);
+  const report = adapter.canonicalize(await adapter.observe(bound), bound);
+  assert.equal(report.status, 'CHECKED');
+  assert.equal(report.executed, false);
+  assert.equal(report.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(report.coverage.catalogSemanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(report.coverage.hostFilesystem, 'NOT_READ');
+  const expected = {runId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', profileId: adapter.id, definitionSha256, revisionSha256: bound.revisionSha256};
+  const attestation = attestSample({
+    adapter, sample: bound, report, expected, workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const reviewed = await reviewSample({
+    adapter, sample: bound, report, attestation, expected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => adapter.observe(bound)
+  });
+  assert.equal(reviewed.decision.body.decision, 'ACCEPTED');
+  assert.equal(reviewed.decision.body.observationStatus, 'CHECKED');
+  assert.equal(reviewed.decision.body.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(reviewed.decision.body.certification, 'NOT_CERTIFICATION');
+  assert.equal(reviewed.decision.body.productionReady, false);
+  assert.equal(reviewed.decision.body.deploymentAuthorized, false);
+  const failedBound = sampleDefinition(adapter, submittedTypeScriptSample('isolated-typescript-types-error', {
+    'src/app.ts': 'import { read } from "./lib";\nexport const value: number = read("no");\n',
+    'src/lib.ts': library
+  })).bound;
+  const failed = adapter.canonicalize(await adapter.observe(failedBound), failedBound);
+  assert.equal(failed.status, 'FAILED');
+  assert.ok(failed.diagnostics.some(item => item.code === 2345 && item.path === 'src/app.ts'));
+  const promoted = structuredClone(failed);
+  promoted.status = 'CHECKED';
+  promoted.typeStatus = 'CHECKED';
+  assert.equal(adapter.canonicalize(promoted, failedBound), null);
+  const boundSpecifier = sampleDefinition(adapter, submittedTypeScriptSample('isolated-typescript-types-bound', {
+    'src/app.ts': 'import { read } from "pkg";\nexport const value: number = read(1);\n',
+    'src/lib.ts': library
+  }, {pkg: 'src/lib.ts'})).bound;
+  assert.equal(adapter.canonicalize(await adapter.observe(boundSpecifier), boundSpecifier).status, 'CHECKED');
+  const mixed = sampleDefinition(adapter, submittedTypeScriptSample('isolated-typescript-types-jsx', {
+    'src/ok.ts': 'export const value: number = 1;\n',
+    'src/view.tsx': 'export const view = 1;\n'
+  })).bound;
+  const unresolved = adapter.canonicalize(await adapter.observe(mixed), mixed);
+  assert.equal(unresolved.status, 'UNRESOLVED_REMAINS');
+  assert.equal(unresolved.coverage.jsx, 'UNSUPPORTED');
+});
+
 test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 60000}, async t => {
   assert.equal(process.getuid(), 0);
   const root = await mkdtemp(join(tmpdir(), 'isolated-sample-'));
@@ -227,6 +294,16 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
     path: 'sample.ts', revisionSha256: digest('typescript-sample'),
     source: Buffer.from('export const answer: number = 1;\n')
   });
+  const typedTypeScript = typeScriptSubmittedTypesSampleAdapter();
+  const typeScriptLibrary = 'export function read(value: number): number { return value; }\n';
+  await runAdapter(typedTypeScript, 'typescript-submitted-types', {}, submittedTypeScriptSample('isolated-typescript-types-checked', {
+    'src/app.ts': 'import { read } from "./lib";\nexport const value: number = read(1);\n',
+    'src/lib.ts': typeScriptLibrary
+  }), {reportStatus: 'CHECKED'});
+  await runAdapter(typedTypeScript, 'typescript-submitted-types', {}, submittedTypeScriptSample('isolated-typescript-types-error', {
+    'src/app.ts': 'import { read } from "./lib";\nexport const value: number = read("no");\n',
+    'src/lib.ts': typeScriptLibrary
+  }), {observationStatus: 'FAILED', reportStatus: 'FAILED'});
   const goBinary = process.env.TESTLAB_GO_SYNTAX;
   if (goBinary) {
     await runAdapter(goSyntaxSampleAdapter({binary: goBinary}), 'go-syntax', {binary: goBinary}, sample);
