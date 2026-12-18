@@ -1,8 +1,16 @@
 import ts from 'typescript';
 import {resolveSubmittedSpecifier} from './typescript-submitted-dependencies.js';
 import {PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
-const extensions = new Set(['.ts', '.mts', '.cts']);
-const extensionKind = new Map([['.ts', ts.Extension.Ts], ['.mts', ts.Extension.Mts], ['.cts', ts.Extension.Cts]]);
+const extensionKind = new Map([
+  ['.ts', ts.Extension.Ts], ['.mts', ts.Extension.Mts], ['.cts', ts.Extension.Cts],
+  ['.js', ts.Extension.Js], ['.mjs', ts.Extension.Mjs], ['.cjs', ts.Extension.Cjs],
+]);
+const jsExtensions = new Set(['.js', '.mjs', '.cjs']);
+
+export function submittedTypeExtension(path, includeJavaScript) {
+  const extension = path.slice(path.lastIndexOf('.'));
+  return extensionKind.has(extension) && (includeJavaScript || !jsExtensions.has(extension)) ? extension : null;
+}
 const relativePath = path => typeof path === 'string' && path.length > 0 && path.length <= 4096 &&
   !path.startsWith('/') && !path.includes('\\') && !/[\x00-\x1f\x7f]/.test(path) &&
   path.split('/').every(part => part && part !== '.' && part !== '..');
@@ -14,6 +22,14 @@ const relativePath = path => typeof path === 'string' && path.length > 0 && path
  * This does not execute source and it is not catalog semantic analysis.
  */
 export function typeCheckSubmittedTypeScript(files, bindings) {
+  return typeCheckSubmittedFiles(files, bindings, false);
+}
+
+export function typeCheckSubmittedJavaScriptAndTypeScript(files, bindings) {
+  return typeCheckSubmittedFiles(files, bindings, true);
+}
+
+function typeCheckSubmittedFiles(files, bindings, includeJavaScript) {
   if (!Array.isArray(files) || files.length < 1 || files.length > 32) throw Error('Invalid submitted TypeScript set');
   const byPath = new Map();
   let total = 0;
@@ -31,18 +47,20 @@ export function typeCheckSubmittedTypeScript(files, bindings) {
   const unsupported = [];
   const accepted = new Map();
   for (const [path, source] of byPath) {
-    const extension = path.slice(path.lastIndexOf('.'));
-    if (!extensions.has(extension)) unsupported.push(path);
+    if (!submittedTypeExtension(path, includeJavaScript)) unsupported.push(path);
     else accepted.set(path, source);
   }
   if (!accepted.size) {
-    return report('UNSUPPORTED', [...byPath.keys()].sort().map(path => ({path, status: 'UNSUPPORTED'})), [], 0, total);
+    return report('UNSUPPORTED', [...byPath.keys()].sort().map(path => ({path, status: 'UNSUPPORTED'})), [], 0, total, 0, includeJavaScript);
   }
   const reads = [];
   const host = {
     getSourceFile: (fileName, languageVersion) => {
       const source = accepted.get(fileName);
-      return source === undefined ? undefined : ts.createSourceFile(fileName, source, languageVersion, false, ts.ScriptKind.TS);
+      if (source === undefined) return undefined;
+      const extension = submittedTypeExtension(fileName, includeJavaScript);
+      const scriptKind = jsExtensions.has(extension) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+      return ts.createSourceFile(fileName, source, languageVersion, false, scriptKind);
     },
     getDefaultLibFileName: () => 'lib.d.ts',
     writeFile: () => { throw Error('TypeScript emit is disabled'); },
@@ -63,7 +81,7 @@ export function typeCheckSubmittedTypeScript(files, bindings) {
     getEnvironmentVariable: () => undefined,
     resolveTypeReferenceDirectives: names => names.map(() => undefined),
     resolveModuleNames: (moduleNames, containingFile) => moduleNames.map(specifier => {
-      const resolved = resolveSubmittedSpecifier(containingFile, specifier, accepted, bound);
+      const resolved = resolveSubmittedSpecifier(containingFile, specifier, accepted, bound, includeJavaScript);
       if (!resolved) return undefined;
       const extension = resolved.slice(resolved.lastIndexOf('.'));
       return {resolvedFileName: resolved, extension: extensionKind.get(extension), isExternalLibraryImport: false};
@@ -72,6 +90,7 @@ export function typeCheckSubmittedTypeScript(files, bindings) {
   const roots = [...accepted.keys()].sort();
   const program = ts.createProgram(roots, {
     noEmit: true,
+    ...(includeJavaScript ? {allowJs: true, checkJs: true} : {}),
     noLib: true,
     strict: true,
     types: [],
@@ -85,6 +104,16 @@ export function typeCheckSubmittedTypeScript(files, bindings) {
   if ([...seen].some(fileName => !accepted.has(fileName))) throw Error('TypeScript type check loaded a file outside the submitted set');
   const allDiagnostics = ts.getPreEmitDiagnostics(program);
   const relevant = allDiagnostics.filter(diagnostic => diagnostic.code !== 2318);
+  const omittedLibTypes = allDiagnostics.length - relevant.length;
+  if (includeJavaScript) {
+    for (const file of program.getSourceFiles()) {
+      const directive = file.checkJsDirective?.enabled === false ? file.checkJsDirective : file.commentDirectives?.[0]?.range;
+      if (directive) {
+        relevant.push({file, code: 90001, start: directive.pos, length: directive.end - directive.pos,
+          messageText: 'Type-check suppression directives are outside this assurance profile'});
+      }
+    }
+  }
   const failed = new Set(relevant.flatMap(diagnostic => diagnostic.file ? [diagnostic.file.fileName] : []));
   const diagnostics = relevant
     .sort((left, right) => String(left.file?.fileName ?? null).localeCompare(String(right.file?.fileName ?? null)) ||
@@ -97,16 +126,15 @@ export function typeCheckSubmittedTypeScript(files, bindings) {
       start: diagnostic.start ?? 0,
       length: diagnostic.length ?? 0,
     }));
-  const omittedLibTypes = allDiagnostics.length - relevant.length;
   const filesOut = [
     ...roots.map(path => ({path, status: failed.has(path) ? 'FAILED' : 'CHECKED'})),
     ...unsupported.sort().map(path => ({path, status: 'UNSUPPORTED'})),
   ];
   const typeStatus = relevant.length ? 'FAILED' : unsupported.length ? 'UNRESOLVED_REMAINS' : 'CHECKED';
-  return report(typeStatus, filesOut, diagnostics, omittedLibTypes, total, relevant.length - diagnostics.length);
+  return report(typeStatus, filesOut, diagnostics, omittedLibTypes, total, relevant.length - diagnostics.length, includeJavaScript);
 }
 
-function report(typeStatus, files, diagnostics, omittedLibTypes, sourceBytes, omittedDiagnostics = 0) {
+function report(typeStatus, files, diagnostics, omittedLibTypes, sourceBytes, omittedDiagnostics, includeJavaScript) {
   return {
     schemaVersion: 1,
     status: typeStatus,
@@ -116,7 +144,7 @@ function report(typeStatus, files, diagnostics, omittedLibTypes, sourceBytes, om
     files,
     diagnostics,
     sourceBytes,
-    language: 'typescript',
+    language: includeJavaScript ? 'javascript-typescript' : 'typescript',
     languageVersion: `typescript@${PINNED_TYPESCRIPT_VERSION}`,
     compiler: {
       name: 'typescript',
@@ -125,7 +153,7 @@ function report(typeStatus, files, diagnostics, omittedLibTypes, sourceBytes, om
     },
     coverage: {
       scope: 'SUBMITTED_SET',
-      typeChecking: 'SUBMITTED_SET_NO_LIB',
+      typeChecking: includeJavaScript ? 'SUBMITTED_SET_CHECK_JS_NO_LIB' : 'SUBMITTED_SET_NO_LIB',
       moduleResolution: 'SUBMITTED_RELATIVE_OR_CALLER_BOUND',
       hostFilesystem: 'NOT_READ',
       omittedLibTypes,

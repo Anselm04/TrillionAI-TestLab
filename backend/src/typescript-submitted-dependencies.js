@@ -397,14 +397,14 @@ function edgeResolved(item) {
   });
 }
 
-export function resolveSubmittedSpecifier(from, specifier, present, bindings) {
-  const relative = resolveRelative(from, specifier, present);
+export function resolveSubmittedSpecifier(from, specifier, present, bindings, includeJavaScript = false) {
+  const relative = resolveRelative(from, specifier, present, includeJavaScript);
   if (relative) return relative;
   const bound = bindings.get(specifier);
   return bound && present.has(bound) ? bound : null;
 }
 
-function resolveRelative(from, specifier, present) {
+function resolveRelative(from, specifier, present, includeJavaScript) {
   if (!specifier.startsWith('./') && !specifier.startsWith('../')) return null;
   if (specifier.includes('\\') || specifier.includes('\0')) return null;
   const directory = from.includes('/') ? from.slice(0, from.lastIndexOf('/')) : '';
@@ -427,6 +427,7 @@ function resolveRelative(from, specifier, present) {
     candidates.push(...substitutions.map(suffix => basename + suffix));
   } else if (!extensions.has(extension)) {
     candidates.push(`${normalized}.ts`, `${normalized}.mts`, `${normalized}.cts`, `${normalized}/index.ts`);
+    if (includeJavaScript) candidates.push(`${normalized}.js`, `${normalized}.mjs`, `${normalized}.cjs`, `${normalized}/index.js`);
   }
   return candidates.find(candidate => present.has(candidate)) ?? null;
 }
