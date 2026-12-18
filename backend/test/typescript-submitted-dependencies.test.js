@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {catalogLanguageCapabilities} from '../src/language-capabilities.js';
-import {resolveSubmittedTypeScriptDependencies} from '../src/typescript-submitted-dependencies.js';
+import {resolveSubmittedJavaScriptAndTypeScriptDependencies, resolveSubmittedTypeScriptDependencies} from '../src/typescript-submitted-dependencies.js';
 
 const library = [
   'export function read(value: number): number { return value; }',
@@ -159,4 +159,45 @@ test('resolves a type import and rejects paths that escape the submitted set', (
   assert.equal(tsx.coverage.jsx, 'UNSUPPORTED');
   assert.equal(tsx.executed, false);
   assert.throws(() => resolveSubmittedTypeScriptDependencies([{path: '../escape.ts', source: 'export const value = 1;\n'}]));
+});
+
+
+test('resolves static mixed-language imports and caller-bound re-exports, and records cycles', () => {
+  const result = resolveSubmittedJavaScriptAndTypeScriptDependencies([
+    {path: 'src/main.ts', source: 'import {value} from "./relay.js"; import "./main"; export const x = value;'},
+    {path: 'src/relay.js', source: 'export {value} from "bound";'},
+    {path: 'src/leaf.mjs', source: 'import "./relay.js"; export const value = 1;'},
+  ], {bound: 'src/leaf.mjs'});
+  assert.equal(result.status, 'RESOLVED');
+  assert.equal(result.executed, false);
+  assert.equal(result.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(result.files[0].imports[0].names[0].originPath, 'src/leaf.mjs');
+  assert.deepEqual(result.graph, {
+    scope: 'SUBMITTED_STATIC_MODULE_DECLARATIONS',
+    status: 'RECORDED',
+    nodes: ['src/leaf.mjs', 'src/main.ts', 'src/relay.js'],
+    edges: [
+      {from: 'src/leaf.mjs', to: 'src/relay.js'},
+      {from: 'src/main.ts', to: 'src/main.ts'},
+      {from: 'src/main.ts', to: 'src/relay.js'},
+      {from: 'src/relay.js', to: 'src/leaf.mjs'},
+    ],
+    cycles: [['src/leaf.mjs', 'src/relay.js'], ['src/main.ts']],
+  });
+});
+
+test('keeps ambiguous star exports, dynamic imports and CommonJS outside resolved mixed evidence', () => {
+  const result = resolveSubmittedJavaScriptAndTypeScriptDependencies([
+    {path: 'entry.ts', source: 'import {value} from "./relay"; import("./missing.js");'},
+    {path: 'relay.js', source: 'export * from "./a.js"; export * from "./b";'},
+    {path: 'a.js', source: 'export const value = 1;'},
+    {path: 'b.ts', source: 'export const value = 2;'},
+    {path: 'legacy.cjs', source: 'module.exports = 1;'},
+  ]);
+  assert.equal(result.status, 'UNRESOLVED_REMAINS');
+  assert.equal(result.graph.status, 'PARTIAL');
+  assert.deepEqual(result.graph.cycles, []);
+  assert.equal(result.files[0].imports[0].names[0].status, 'AMBIGUOUS_EXPORT');
+  assert.deepEqual(result.files[0].unmodeled, ['DYNAMIC_IMPORT']);
+  assert.equal(result.files.at(-1).status, 'UNSUPPORTED');
 });

@@ -76,7 +76,7 @@ function result(path, source, parseStatus, diagnostics, nodes = [], symbols = []
   };
 }
 
-function hasTypeScriptSyntax(sourceFile) {
+export function hasTypeScriptSyntax(sourceFile) {
   let found = false;
   function visit(node) {
     if (found) return;
