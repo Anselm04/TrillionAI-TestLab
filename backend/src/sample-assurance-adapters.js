@@ -1,7 +1,10 @@
-import {createHash} from 'node:crypto';
+import {createHash, createPublicKey} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {isAbsolute} from 'node:path';
 import {canonicalGoSample, canonicalGoSyntaxReport, goSyntaxRequest} from './go-sample-assurance.js';
+import {createPythonAstAdapter} from './python-ast-adapter.js';
+import {createPythonVmExecutor} from './vm-python-ast-runner.js';
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 import {typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
 
@@ -374,10 +377,257 @@ export function typeScriptSubmittedTypesSampleAdapter() {
   };
 }
 
+const sha256 = /^[a-f0-9]{64}$/;
+const pythonCapabilities = ['AST', 'SYMBOLS', 'REFERENCES', 'IMPORTS'];
+
+function absoluteGuestPath(value) {
+  if (typeof value !== 'string' || !isAbsolute(value) || value.includes('\0') || value.split('/').includes('..')) {
+    throw Error('Pinned Python guest path required');
+  }
+  return value;
+}
+
+function pythonRelativePath(path) {
+  return typeof path === 'string' && path.length > 0 && path.length <= 4096 && path.endsWith('.py') &&
+    !path.startsWith('/') && !path.includes('\\') && !/[\x00-\x1f\x7f]/.test(path) &&
+    path.split('/').every(part => part && part !== '.' && part !== '..');
+}
+
+function pythonLocation(node, sourceLength) {
+  const {startByte, endByte, startLine, endLine} = node ?? {};
+  if (![startByte, endByte, startLine, endLine].every(Number.isSafeInteger)) return null;
+  if (startByte < 0 || endByte <= startByte || endByte > sourceLength || startLine < 1 || endLine < startLine) return null;
+  return {startByte, endByte, startLine, endLine};
+}
+
+function pythonDiagnostic(item) {
+  const codes = ['SYNTAX_ERROR', 'UNSUPPORTED_ENCODING', 'PARSER_LIMIT_OR_ERROR', 'ANALYSIS_BUDGET_REACHED', 'OUTPUT_LIMIT'];
+  if (!item || !codes.includes(item.code) || typeof item.message !== 'string' || item.message.length < 1 || item.message.length > 512) return null;
+  const diagnostic = {code: item.code, message: item.message};
+  if (item.code === 'SYNTAX_ERROR') {
+    for (const key of ['line', 'column', 'endLine', 'endColumn']) {
+      if (item[key] !== null && item[key] !== undefined && !Number.isSafeInteger(item[key])) return null;
+      diagnostic[key] = item[key] ?? null;
+    }
+  } else if (item.code === 'UNSUPPORTED_ENCODING') {
+    if (!Number.isSafeInteger(item.byteOffset) || item.byteOffset < 0) return null;
+    diagnostic.byteOffset = item.byteOffset;
+  }
+  return diagnostic;
+}
+
+function canonicalPythonParse(report, bound, toolchain) {
+  try {
+    const path = bound.path;
+    const sourceLength = bound.source.length;
+    const status = report?.parseStatus;
+    if (!report || !['PARSED', 'PARTIAL', 'FAILED', 'UNSUPPORTED'].includes(status) ||
+        (report.status !== undefined && report.status !== status) ||
+        (report.executed !== undefined && report.executed !== false) ||
+        (report.semanticAnalysis !== undefined && report.semanticAnalysis !== 'NOT_IMPLEMENTED') ||
+        report.sourceSha256 !== bound.sourceSha256 || report.sourceBytes !== sourceLength) return null;
+    const file = report.sourceFile;
+    const toolchainReport = file?.toolchain;
+    if (file?.path !== path || file.sourceSha256 !== bound.sourceSha256 || file.bytes !== sourceLength ||
+        file.language !== 'python' || file.languageVersion !== '3.12.8' || file.parseStatus !== status ||
+        !Array.isArray(file.frameworks) || file.frameworks.length !== 0 ||
+        toolchainReport?.analyzerId !== 'testlab-python-ast' || toolchainReport.analyzerVersion !== '0.1.0' ||
+        toolchainReport.grammarId !== 'cpython-peg-python' || toolchainReport.grammarVersion !== '3.12.8' ||
+        toolchainReport.analyzerSha256 !== toolchain.analyzerSha256 ||
+        toolchainReport.grammarSha256 !== toolchain.grammarSha256 ||
+        toolchainReport.runtimeSha256 !== toolchain.runtimeSha256) return null;
+    const runtime = report.runtime;
+    if (runtime?.implementation !== 'CPython' || runtime.version !== '3.12.8' || runtime.uid !== 1000 || runtime.gid !== 1000 ||
+        runtime.runtimeSha256 !== toolchain.runtimeSha256 || !sha256.test(runtime.executableSha256 ?? '') ||
+        (runtime.librarySha256 !== null && !sha256.test(runtime.librarySha256 ?? ''))) return null;
+    if (report.classification && (report.classification.syntaxParsing !== status ||
+        report.classification.typeChecking !== 'NOT_PERFORMED' ||
+        report.classification.semanticAnalysis !== 'NOT_IMPLEMENTED' ||
+        report.classification.runtimeVerification !== 'NOT_PERFORMED' ||
+        report.classification.formalVerification !== 'NOT_PERFORMED' ||
+        report.classification.sourceExecuted !== false)) return null;
+    const rawNodes = Array.isArray(report.topLevelNodes) ? report.topLevelNodes
+      : Array.isArray(report.parserEvidence?.topLevelNodes) ? report.parserEvidence.topLevelNodes : [];
+    if (rawNodes.length > 200000) return null;
+    let previousEnd = 0;
+    const topLevelNodes = [];
+    for (const node of rawNodes) {
+      const location = pythonLocation(node, sourceLength);
+      if (!location || !sha256.test(node.nodeId ?? '') || typeof node.kind !== 'string' || !node.kind || node.kind.length > 64 ||
+          location.startByte < previousEnd) return null;
+      previousEnd = location.endByte;
+      topLevelNodes.push({nodeId: node.nodeId, kind: node.kind, ...location});
+    }
+    if (!Array.isArray(report.symbols) || report.symbols.length > 100000) return null;
+    const symbols = [];
+    for (const symbol of report.symbols) {
+      const location = pythonLocation(symbol, sourceLength);
+      if (!location || !['function', 'class', 'variable', 'parameter'].includes(symbol.kind) ||
+          typeof symbol.name !== 'string' || !symbol.name || symbol.name.length > 512 ||
+          !sha256.test(symbol.symbolId ?? '') || symbol.path !== path || symbol.sourceSha256 !== bound.sourceSha256 ||
+          (symbol.scopeId !== null && !sha256.test(symbol.scopeId ?? '')) || typeof symbol.exported !== 'boolean' ||
+          symbol.visibilityBasis !== 'PYTHON_PUBLIC_NAME_CONVENTION') return null;
+      symbols.push({
+        symbolId: symbol.symbolId, name: symbol.name, kind: symbol.kind, path, sourceSha256: bound.sourceSha256,
+        ...location, scopeId: symbol.scopeId, exported: symbol.exported, visibilityBasis: symbol.visibilityBasis
+      });
+    }
+    if (!Array.isArray(report.references) || report.references.length > 200000) return null;
+    const references = [];
+    for (const reference of report.references) {
+      const location = pythonLocation(reference, sourceLength);
+      if (!location || reference.kind !== 'NAME_READ' || reference.resolution !== 'UNRESOLVED' ||
+          reference.unresolvedReason !== 'PYTHON_LEXICAL_AND_DYNAMIC_BINDING_ANALYSIS_NOT_QUALIFIED' ||
+          !Array.isArray(reference.targetSymbolIds) || reference.targetSymbolIds.length !== 0 ||
+          typeof reference.name !== 'string' || !reference.name || !sha256.test(reference.referenceId ?? '') ||
+          reference.path !== path || reference.sourceSha256 !== bound.sourceSha256) return null;
+      references.push({
+        referenceId: reference.referenceId, name: reference.name, kind: 'NAME_READ', path,
+        sourceSha256: bound.sourceSha256, ...location, resolution: 'UNRESOLVED', targetSymbolIds: [],
+        unresolvedReason: reference.unresolvedReason
+      });
+    }
+    if (!Array.isArray(report.dependencies) || report.dependencies.length > 50000) return null;
+    const dependencies = [];
+    for (const dependency of report.dependencies) {
+      const location = pythonLocation(dependency, sourceLength);
+      if (!location || dependency.kind !== 'PYTHON_IMPORT' || dependency.status !== 'UNRESOLVED' || dependency.toPath !== null ||
+          dependency.unresolvedReason !== 'PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED' ||
+          dependency.fromPath !== path || typeof dependency.requested !== 'string' || !dependency.requested ||
+          !sha256.test(dependency.dependencyId ?? '')) return null;
+      const copied = {
+        dependencyId: dependency.dependencyId, fromPath: path, toPath: null, kind: 'PYTHON_IMPORT', status: 'UNRESOLVED',
+        requested: dependency.requested, unresolvedReason: dependency.unresolvedReason, ...location
+      };
+      if (dependency.importedMembers !== undefined) {
+        if (!Array.isArray(dependency.importedMembers) || dependency.importedMembers.length > 4096) return null;
+        copied.importedMembers = dependency.importedMembers.map(member => {
+          if (typeof member?.name !== 'string' || !member.name || member.name.length > 512 ||
+              (member.alias !== null && (typeof member.alias !== 'string' || !member.alias || member.alias.length > 512))) {
+            throw Error('Invalid Python import member');
+          }
+          return {name: member.name, alias: member.alias};
+        });
+      }
+      dependencies.push(copied);
+    }
+    if (!Array.isArray(report.completedCapabilities) || report.completedCapabilities.length > pythonCapabilities.length ||
+        new Set(report.completedCapabilities).size !== report.completedCapabilities.length ||
+        report.completedCapabilities.some(item => !pythonCapabilities.includes(item))) return null;
+    if (!Array.isArray(report.diagnostics) || report.diagnostics.length > 20) return null;
+    const diagnostics = report.diagnostics.map(pythonDiagnostic);
+    if (diagnostics.some(item => !item)) return null;
+    const coverage = report.coverage;
+    if (!coverage || typeof coverage.truncated !== 'boolean' ||
+        !['astNodesVisited', 'topLevelNodes', 'symbols', 'references', 'dependencies'].every(key =>
+          Number.isSafeInteger(coverage[key]) && coverage[key] >= 0)) return null;
+    const parsedClean = status === 'PARSED' && coverage.truncated === false;
+    if (parsedClean && (diagnostics.length !== 0 || report.parserEvidence == null)) return null;
+    if (!parsedClean && report.parserEvidence !== null) return null;
+    if (report.parserEvidence) {
+      const evidence = report.parserEvidence;
+      if (evidence.schemaVersion !== 1 || evidence.revisionSha256 !== bound.revisionSha256 || evidence.sourcePath !== path ||
+          evidence.sourceSha256 !== bound.sourceSha256 || evidence.language !== 'python' || evidence.languageVersion !== '3.12.8' ||
+          evidence.analyzerSha256 !== toolchain.analyzerSha256 || evidence.grammarSha256 !== toolchain.grammarSha256 ||
+          evidence.runtimeSha256 !== toolchain.runtimeSha256 ||
+          JSON.stringify(evidence.topLevelNodes) !== JSON.stringify(topLevelNodes)) return null;
+    }
+    return {
+      schemaVersion: 1, status, parseStatus: status, executed: false, semanticAnalysis: 'NOT_IMPLEMENTED',
+      classification: {
+        syntaxParsing: status, typeChecking: 'NOT_PERFORMED', semanticAnalysis: 'NOT_IMPLEMENTED',
+        runtimeVerification: 'NOT_PERFORMED', formalVerification: 'NOT_PERFORMED', sourceExecuted: false
+      },
+      sourcePath: path, sourceSha256: bound.sourceSha256, sourceBytes: sourceLength,
+      sourceFile: {
+        path, sourceSha256: bound.sourceSha256, bytes: sourceLength, language: 'python', languageVersion: '3.12.8',
+        frameworks: [], parseStatus: status,
+        toolchain: {
+          analyzerId: 'testlab-python-ast', analyzerVersion: '0.1.0', analyzerSha256: toolchain.analyzerSha256,
+          runtimeSha256: toolchain.runtimeSha256, grammarId: 'cpython-peg-python', grammarVersion: '3.12.8',
+          grammarSha256: toolchain.grammarSha256
+        }
+      },
+      parserEvidence: parsedClean ? {
+        schemaVersion: 1, revisionSha256: bound.revisionSha256, sourcePath: path, sourceSha256: bound.sourceSha256,
+        language: 'python', languageVersion: '3.12.8', analyzerSha256: toolchain.analyzerSha256,
+        runtimeSha256: toolchain.runtimeSha256, grammarSha256: toolchain.grammarSha256, topLevelNodes
+      } : null,
+      topLevelNodes, symbols, references, dependencies, completedCapabilities: [...report.completedCapabilities], diagnostics,
+      coverage: {
+        astNodesVisited: coverage.astNodesVisited, topLevelNodes: coverage.topLevelNodes, symbols: coverage.symbols,
+        references: coverage.references, dependencies: coverage.dependencies, truncated: coverage.truncated
+      },
+      runtime: {
+        implementation: 'CPython', version: '3.12.8', uid: 1000, gid: 1000,
+        executableSha256: runtime.executableSha256, librarySha256: runtime.librarySha256,
+        runtimeSha256: toolchain.runtimeSha256
+      }
+    };
+  } catch {
+    return null;
+  }
+}
+
+function pythonGuestAdapterOptions(options) {
+  const manifest = JSON.parse(readFileSync(absoluteGuestPath(options?.manifestPath), 'utf8'));
+  return {
+    approvedToolchain: manifest,
+    kernel: absoluteGuestPath(options.kernel),
+    initrd: absoluteGuestPath(options.initrd),
+    toolchainManifest: manifest,
+    toolchainApproval: JSON.parse(readFileSync(absoluteGuestPath(options.approvalPath), 'utf8')),
+    toolchainTrust: {publicKey: createPublicKey(readFileSync(absoluteGuestPath(options.trustPublicKeyPath)))},
+    workspaceRoot: absoluteGuestPath(options.workspaceRoot),
+    reportRoot: absoluteGuestPath(options.reportRoot),
+    acceleration: options.acceleration ?? 'tcg'
+  };
+}
+
+export function pythonAstSampleAdapter(options = {}) {
+  const approvedToolchain = options.approvedToolchain;
+  if (!approvedToolchain || approvedToolchain.pythonVersion !== '3.12.8' ||
+      ![approvedToolchain.analyzerSha256, approvedToolchain.grammarSha256, approvedToolchain.runtimeSha256].every(value => sha256.test(value ?? ''))) {
+    throw Error('Pinned Python sample toolchain required');
+  }
+  const execute = typeof options.execute === 'function' ? options.execute : createPythonVmExecutor({
+    toolchainManifest: options.toolchainManifest, toolchainTrust: options.toolchainTrust,
+    toolchainApproval: options.toolchainApproval, kernel: options.kernel, initrd: options.initrd,
+    workspaceRoot: options.workspaceRoot, reportRoot: options.reportRoot,
+    project: 'testlab-python-sample', acceleration: options.acceleration ?? 'tcg', timeoutMs: 120000
+  });
+  const parse = createPythonAstAdapter({
+    execute, workerPath: '/testlab/backend/tools/python-ast-worker.py', approvedToolchain
+  });
+  return {
+    id: 'isolated-python-3.12.8-ast',
+    language: 'python',
+    mode: 'single-file-syntax',
+    toolchain: 'CPython 3.12.8',
+    executionEnvironment: 'QEMU_PYTHON_AST_V1',
+    passingStatuses: Object.freeze(['PARSED']),
+    bind(sample) {
+      const source = sample?.source;
+      if (!pythonRelativePath(sample?.path) || typeof sample?.revisionSha256 !== 'string' || !sha256.test(sample.revisionSha256) ||
+          !(source instanceof Uint8Array) || source.length < 1 || source.length > 1024 * 1024) {
+        throw Error('Invalid immutable Python sample');
+      }
+      const bytes = Buffer.from(source);
+      new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+      return {path: sample.path, revisionSha256: sample.revisionSha256, sourceSha256: digest(bytes), source: bytes};
+    },
+    canonicalize: (report, bound) => canonicalPythonParse(report, bound, approvedToolchain),
+    observe(bound) {
+      return parse({path: bound.path, sourceBytes: bound.source, revisionSha256: bound.revisionSha256});
+    }
+  };
+}
+
 export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
   if (id === 'typescript-syntax') return typeScriptSyntaxSampleAdapter();
   if (id === 'typescript-submitted-types') return typeScriptSubmittedTypesSampleAdapter();
+  if (id === 'python-ast') return pythonAstSampleAdapter(pythonGuestAdapterOptions(options));
   throw Error('Unregistered sample adapter');
 }

@@ -57,10 +57,16 @@ export function createBrowserAccessibilityProfile({
  // Each factory opens a clean page in an operator-isolated browser and
  // returns its trusted revision/environment binding and private CDP session.
  async function snapshot(scope,signal,openSession) {
+  // Cold start previously consumed the 20 second observation budget before
+  // the first accessibility command. Startup has its own bound. The journey
+  // budget still starts only after the session exists.
+  const startup=AbortSignal.timeout(45000);
+  const starting=signal?AbortSignal.any([signal,startup]):startup;
+  starting.throwIfAborted();
+  const session=await openSession({...scope,fixtureSha256},starting);
   const deadline=AbortSignal.timeout(20000);
   const stop=signal?AbortSignal.any([signal,deadline]):deadline;
   stop.throwIfAborted();
-  const session=await openSession({...scope,fixtureSha256},stop);
   try {
    if (session?.revisionSha256!==scope.revisionSha256||session.environmentId!==scope.environmentId||
        typeof session.send!=='function'||typeof session.close!=='function') throw Error('Browser fixture binding mismatch');
