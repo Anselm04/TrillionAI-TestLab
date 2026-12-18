@@ -10,7 +10,7 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {
   attestSample, createIsolatedSampleRuntime, reviewSample, sampleDefinition, verifySampleAttestation, verifySampleDecision
 } from '../src/isolated-sample-assurance.js';
-import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, pythonAstSampleAdapter, sampleAssuranceAdapter, typeScriptSubmittedTypesSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
+import {goSubmittedTypesSampleAdapter, goSyntaxSampleAdapter, pythonAstSampleAdapter, pythonBoundedFlowSampleAdapter, sampleAssuranceAdapter, typeScriptSubmittedTypesSampleAdapter, typeScriptSyntaxSampleAdapter} from '../src/sample-assurance-adapters.js';
 import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -333,6 +333,129 @@ test('Python guest evidence stays a parse and rejects toolchain, cleanup and rev
   await assert.rejects(dirty.observe(sampleDefinition(dirty, input).bound), /cleanup was not verified/);
 });
 
+test('Python bounded-flow guest evidence is not semantic analysis and rejects conflicts', async () => {
+  const toolchain = {
+    pythonVersion: '3.12.8', analyzerSha256: 'a'.repeat(64), grammarSha256: 'b'.repeat(64),
+    runtimeSha256: 'c'.repeat(64), flowAnalyzerSha256: '9'.repeat(64)
+  };
+  const text = 'x = 1\n';
+  const bytes = Buffer.from(text);
+  const assurance = {
+    wholeSystem: 'NOT_ASSURED', proof: 'NOT_A_PROOF', semanticAnalysis: 'NOT_IMPLEMENTED', scope: 'SINGLE_FILE',
+    imports: 'NOT_FOLLOWED', exceptions: 'NOT_MODELED', concurrency: 'NOT_MODELED', reachability: 'NOT_DECIDED',
+    order: 'SYNTACTIC_LINE_ORDER_NOT_PATH_SENSITIVE', executed: false, customerRunStatus: 'NOT_EXECUTED'
+  };
+  const guest = (status, extra = {}) => ({
+    schemaVersion: 1, status, sourcePath: 'src/example.py', sourceSha256: digest(bytes), sourceBytes: bytes.length,
+    revisionSha256: digest('python-flow-sample'), language: 'python', languageVersion: '3.12.8',
+    executed: false, semanticAnalysis: 'NOT_IMPLEMENTED',
+    analyzer: {
+      analyzerId: 'testlab-python-bounded-flow', analyzerVersion: '0.1.0', analyzerSha256: toolchain.flowAnalyzerSha256,
+      grammarId: 'cpython-ast', grammarVersion: '3.12.8', runtimeSha256: toolchain.runtimeSha256
+    },
+    runtime: {
+      implementation: 'CPython', version: '3.12.8', uid: 1000, gid: 1000, runtimeSha256: toolchain.runtimeSha256,
+      executableSha256: 'e'.repeat(64), librarySha256: 'f'.repeat(64)
+    },
+    functions: [], mutations: [], properties: [], calls: [], flows: [], recursion: [],
+    dependencies: [], diagnostics: status === 'FAILED' ? [{code: 'SYNTAX_ERROR', message: 'invalid syntax', line: 1, column: 1}] : [],
+    assurance, coverage: {
+      astNodesVisited: status === 'STRUCTURED' ? 3 : 0, truncated: false, semanticAnalysis: 'NOT_IMPLEMENTED',
+      proof: 'NOT_A_PROOF', wholeSystem: 'NOT_ASSURED', reachability: 'NOT_DECIDED'
+    },
+    ...extra
+  });
+  const replies = [guest('STRUCTURED'), guest('FAILED')];
+  const adapter = pythonBoundedFlowSampleAdapter({
+    approvedToolchain: toolchain,
+    async execute(request) {
+      assert.equal(request.command, '/usr/local/bin/python3');
+      assert.deepEqual(request.args, ['-I', '-S', '-B', '/testlab/backend/tools/python-bounded-flow.py']);
+      assert.equal(request.network, 'none');
+      assert.equal(request.noSecrets, true);
+      return {exitCode: 0, stdout: JSON.stringify(replies.shift() ?? guest('STRUCTURED')), stderr: '', cleanupVerified: true, timedOut: false, truncated: false};
+    }
+  });
+  const input = {path: 'src/example.py', revisionSha256: digest('python-flow-sample'), source: bytes};
+  const {bound, definitionSha256} = sampleDefinition(adapter, input);
+  const structured = adapter.canonicalize(await adapter.observe(bound), bound);
+  assert.equal(structured.status, 'STRUCTURED');
+  assert.equal(structured.classification.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(structured.classification.typeChecking, 'NOT_PERFORMED');
+  assert.equal(structured.classification.formalVerification, 'NOT_PERFORMED');
+  assert.equal(structured.classification.syntaxParsing, 'NOT_A_SYNTAX_CERTIFICATE');
+  assert.equal(structured.flowEvidence.dependencies.length, 0);
+  assert.equal(structured.runtime.uid, 1000);
+  const expected = {runId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', profileId: adapter.id, definitionSha256, revisionSha256: bound.revisionSha256};
+  const attestation = attestSample({
+    adapter, sample: bound, report: structured, expected, workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const disagreed = await reviewSample({
+    adapter, sample: bound, report: structured, attestation, expected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => adapter.observe(bound)
+  });
+  assert.equal(disagreed.decision.body.decision, 'BLOCKED');
+  assert.equal(disagreed.decision.body.observationStatus, 'INCONSISTENT');
+  assert.equal(disagreed.decision.body.qemuGuest, true);
+  assert.equal(disagreed.decision.body.executionEnvironment, 'QEMU_PYTHON_FLOW_V1');
+  assert.equal(disagreed.decision.body.certification, 'NOT_CERTIFICATION');
+  assert.equal(disagreed.decision.body.semanticAnalysis, 'NOT_IMPLEMENTED');
+  const agreedAdapter = pythonBoundedFlowSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(guest('FAILED')), stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  const failedBound = sampleDefinition(agreedAdapter, input).bound;
+  const failed = agreedAdapter.canonicalize(await agreedAdapter.observe(failedBound), failedBound);
+  assert.equal(failed.status, 'FAILED');
+  assert.equal(failed.flowEvidence, null);
+  assert.equal(failed.diagnostics[0].code, 'SYNTAX_ERROR');
+  const failedExpected = {...expected, definitionSha256: sampleDefinition(agreedAdapter, input).definitionSha256};
+  const failedAttestation = attestSample({
+    adapter: agreedAdapter, sample: failedBound, report: failed, expected: failedExpected,
+    workerPrivateKey: workerKeys.privateKey, workerUid: identities.workerUid
+  });
+  const agreed = await reviewSample({
+    adapter: agreedAdapter, sample: failedBound, report: failed, attestation: failedAttestation, expected: failedExpected,
+    workerPublicKey: workerKeys.publicKey, reviewerPrivateKey: reviewerKeys.privateKey, identities,
+    rerun: () => agreedAdapter.observe(failedBound)
+  });
+  assert.equal(agreed.decision.body.decision, 'ACCEPTED');
+  assert.equal(agreed.decision.body.observationStatus, 'FAILED');
+  const tampered = structuredClone(failed);
+  tampered.diagnostics[0].line = 9;
+  assert.equal(verifySampleAttestation({
+    attestation: failedAttestation, report: tampered, expected: failedExpected, sample: failedBound, adapter: agreedAdapter,
+    workerPublicKey: workerKeys.publicKey, workerUid: identities.workerUid
+  }), false);
+  const mismatch = pythonBoundedFlowSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({
+      exitCode: 0, stdout: JSON.stringify(guest('STRUCTURED', {analyzer: {...guest('STRUCTURED').analyzer, analyzerSha256: 'd'.repeat(64)}})),
+      stderr: '', cleanupVerified: true, timedOut: false, truncated: false
+    })
+  });
+  await assert.rejects(mismatch.observe(sampleDefinition(mismatch, input).bound), /approved toolchain/);
+  const guestFailure = pythonBoundedFlowSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: null, error: 'SPAWN_FAILED', stdout: '', stderr: '', cleanupVerified: true, timedOut: false, truncated: false})
+  });
+  await assert.rejects(guestFailure.observe(sampleDefinition(guestFailure, input).bound), /not verified/);
+  const dirty = pythonBoundedFlowSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({exitCode: 0, stdout: JSON.stringify(guest('STRUCTURED')), stderr: '', cleanupVerified: false, timedOut: false, truncated: false})
+  });
+  await assert.rejects(dirty.observe(sampleDefinition(dirty, input).bound), /cleanup was not verified/);
+  const followed = pythonBoundedFlowSampleAdapter({
+    approvedToolchain: toolchain,
+    execute: async () => ({
+      exitCode: 0, stdout: JSON.stringify(guest('STRUCTURED', {dependencies: [{requested: 'math', followed: true}]})),
+      stderr: '', cleanupVerified: true, timedOut: false, truncated: false
+    })
+  });
+  assert.equal(followed.canonicalize(await followed.observe(sampleDefinition(followed, input).bound), sampleDefinition(followed, input).bound), null);
+});
+
 test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 60000}, async t => {
   assert.equal(process.getuid(), 0);
   const root = await mkdtemp(join(tmpdir(), 'isolated-sample-'));
@@ -613,5 +736,118 @@ test('Python guest accounts independently parse one file and agree on a syntax e
     runId, profileId: adapter.id, definitionSha256: parsed.observation.definitionSha256,
     revisionSha256: parsed.observation.revisionSha256
   }), false);
+});
+
+test('Python guest flow accounts independently observe one file and agree on a syntax error', {
+  skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1' || !process.env.TESTLAB_PYTHON_KERNEL ||
+    !process.env.TESTLAB_PYTHON_INITRD || !process.env.TESTLAB_PYTHON_TOOLCHAIN_MANIFEST,
+  timeout: 600000
+}, async t => {
+  assert.equal(process.getuid(), 0);
+  const kernel = process.env.TESTLAB_PYTHON_KERNEL;
+  const initrd = process.env.TESTLAB_PYTHON_INITRD;
+  const manifestPath = process.env.TESTLAB_PYTHON_TOOLCHAIN_MANIFEST;
+  await chmod(kernel, 0o444);
+  await chmod(initrd, 0o444);
+  await chmod(manifestPath, 0o444);
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  assert.match(manifest.flowAnalyzerSha256 ?? '', /^[a-f0-9]{64}$/);
+  const approvalKeys = generateKeyPairSync('ed25519');
+  const now = Date.now();
+  const approval = signPythonToolchainApproval({
+    manifest, privateKey: approvalKeys.privateKey, approvalId: 'python-flow-sample-ci-fixture',
+    notBefore: now - 1000, notAfter: now + 30 * 60 * 1000
+  });
+  const root = await mkdtemp(join(tmpdir(), 'isolated-python-flow-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  await chmod(root, 0o755);
+  const workerDir = join(root, 'worker');
+  const reviewerDir = join(root, 'reviewer');
+  const bundleRoot = join(root, 'bundles');
+  await mkdir(workerDir, {mode: 0o700});
+  await mkdir(reviewerDir, {mode: 0o700});
+  await chown(workerDir, identities.workerUid, identities.workerUid);
+  await chown(reviewerDir, identities.reviewerUid, identities.reviewerUid);
+  async function owned(directory, name, uid) {
+    const path = join(directory, name);
+    await mkdir(path, {mode: 0o700});
+    await chown(path, uid, uid);
+    return path;
+  }
+  const workerWorkspace = await owned(workerDir, 'workspace', identities.workerUid);
+  const workerReports = await owned(workerDir, 'reports', identities.workerUid);
+  const reviewerWorkspace = await owned(reviewerDir, 'workspace', identities.reviewerUid);
+  const reviewerReports = await owned(reviewerDir, 'reports', identities.reviewerUid);
+  async function keyFile(directory, name, key, uid, mode) {
+    const path = join(directory, name);
+    await writeFile(path, key.export({type: key.type === 'private' ? 'pkcs8' : 'spki', format: 'pem'}), {mode});
+    await chown(path, uid, uid);
+    return path;
+  }
+  const workerPrivate = await keyFile(workerDir, 'worker.pem', workerKeys.privateKey, identities.workerUid, 0o600);
+  const workerPublic = await keyFile(root, 'worker.pub', workerKeys.publicKey, 0, 0o644);
+  const reviewerPrivate = await keyFile(reviewerDir, 'reviewer.pem', reviewerKeys.privateKey, identities.reviewerUid, 0o600);
+  const trustPublic = await keyFile(root, 'toolchain.pub', approvalKeys.publicKey, 0, 0o644);
+  const approvalPath = join(root, 'approval.json');
+  await writeFile(approvalPath, JSON.stringify(approval), {mode: 0o444});
+  const adapter = pythonBoundedFlowSampleAdapter({
+    approvedToolchain: manifest,
+    execute: async () => { throw Error('coordinator must not execute the Python guest'); }
+  });
+  async function config(directory, uid, body) {
+    const path = join(directory, 'config.json');
+    await writeFile(path, JSON.stringify(body), {mode: 0o600});
+    await chown(path, uid, uid);
+    return path;
+  }
+  const workerKeyId = digestOfKey(workerKeys.publicKey);
+  const reviewerKeyId = digestOfKey(reviewerKeys.publicKey);
+  async function runGuest(text, revisionLabel, observationStatus) {
+    const input = {path: 'src/example.py', revisionSha256: digest(revisionLabel), source: Buffer.from(text)};
+    const adapterOptions = {
+      kernel, initrd, manifestPath, approvalPath, trustPublicKeyPath: trustPublic, acceleration: 'tcg'
+    };
+    const workerConfig = await config(workerDir, identities.workerUid, {
+      ...identities, adapter: 'python-bounded-flow', workerPrivateKey: workerPrivate, workerKeyId,
+      adapterOptions: {...adapterOptions, workspaceRoot: workerWorkspace, reportRoot: workerReports}
+    });
+    const reviewerConfig = await config(reviewerDir, identities.reviewerUid, {
+      ...identities, adapter: 'python-bounded-flow', workerPublicKey: workerPublic, reviewerPrivateKey: reviewerPrivate,
+      workerKeyId, reviewerKeyId,
+      adapterOptions: {...adapterOptions, workspaceRoot: reviewerWorkspace, reportRoot: reviewerReports}
+    });
+    const runtime = await createIsolatedSampleRuntime({
+      adapter, sample: input, identities, workerPublicKey: workerKeys.publicKey, reviewerPublicKey: reviewerKeys.publicKey,
+      workerConfig, reviewerConfig, workerDirectory: workerDir, reviewerDirectory: reviewerDir, bundleRoot,
+      roleTimeoutMs: 180000
+    });
+    const journal = new DurableExecution(join(root, 'flow-' + observationStatus + '.sqlite'), {profiles: runtime.profiles});
+    try {
+      const queued = journal.submit({profileId: adapter.id, revisionSha256: input.revisionSha256});
+      const completed = await journal.runNext({expectedRunId: queued.runId, checkCapacity: async () => true});
+      assert.equal(completed.state, 'VERIFIED', runtime.lastRoleError()?.message ?? JSON.stringify(completed));
+      assert.equal(completed.result.observation.status, observationStatus);
+      const bundle = await runtime.readBundle(queued.runId);
+      assert.equal(bundle.decision.body.decision, 'ACCEPTED');
+      assert.equal(bundle.decision.body.executionEnvironment, 'QEMU_PYTHON_FLOW_V1');
+      assert.equal(bundle.decision.body.qemuGuest, true);
+      assert.equal(bundle.decision.body.certification, 'NOT_CERTIFICATION');
+      assert.equal(bundle.decision.body.semanticAnalysis, 'NOT_IMPLEMENTED');
+      assert.equal(bundle.decision.body.productionReady, false);
+      assert.equal(bundle.report.classification.boundedFlow, bundle.report.status);
+      assert.equal(bundle.report.classification.semanticAnalysis, 'NOT_IMPLEMENTED');
+      assert.equal(bundle.report.classification.formalVerification, 'NOT_PERFORMED');
+      assert.equal(bundle.report.runtime.uid, 1000);
+      assert.equal(bundle.report.runtime.gid, 1000);
+      return bundle;
+    } finally { journal.close(); }
+  }
+  const structured = await runGuest('x = 1\n', 'python-flow-structured', 'PASSED');
+  assert.equal(structured.report.status, 'STRUCTURED');
+  assert.equal(structured.report.flowEvidence.dependencies.every(item => item.followed === false), true);
+  const broken = await runGuest('def\n', 'python-flow-syntax', 'FAILED');
+  assert.equal(broken.report.status, 'FAILED');
+  assert.equal(broken.report.flowEvidence, null);
+  assert.equal(broken.report.diagnostics[0].code, 'SYNTAX_ERROR');
 });
 

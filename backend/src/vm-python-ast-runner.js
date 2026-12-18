@@ -19,6 +19,7 @@ const MAX_SOURCE_BYTES=8*1024*1024;
 const MAX_WORKER_OUTPUT=384*1024;
 const MAX_WORKER_ERROR=16*1024;
 const WORKER_GUEST_PATH='/testlab/backend/tools/python-ast-worker.py';
+const FLOW_WORKER_GUEST_PATH='/testlab/backend/tools/python-bounded-flow.py';
 const PYTHON_COMMAND='/usr/local/bin/python3';
 
 async function protectedFileDigest(path,maxBytes){
@@ -48,13 +49,15 @@ function canonicalRequest(input){
 function sourceInventoryDigest(revisionSha256,path,sha256,bytes){
  return hash('testlab-python-source-v2\n'+revisionSha256+'\n'+JSON.stringify({path,sha256,bytes})+'\n');
 }
-export function pythonGuestArguments({kernel,initrd,payload,challenge,revisionSha256,acceleration='tcg'}={}){
- if(![kernel,initrd,payload].every(absPath)||!sha.test(challenge??'')||!sha.test(revisionSha256??'')||!['kvm','tcg'].includes(acceleration))throw Error('Invalid Python guest execution policy');
+export function pythonGuestArguments({kernel,initrd,payload,challenge,revisionSha256,acceleration='tcg',profile='ast'}={}){
+ if(![kernel,initrd,payload].every(absPath)||!sha.test(challenge??'')||!sha.test(revisionSha256??'')||!['kvm','tcg'].includes(acceleration)||
+    (profile!=='ast'&&profile!=='bounded-flow'))throw Error('Invalid Python guest execution policy');
+ const selector=profile==='bounded-flow'?' testlab_profile=bounded-flow':'';
  return ['-no-user-config','-nodefaults','-machine','q35,accel='+acceleration,'-cpu',acceleration==='kvm'?'host':'max',
   '-m','512','-smp','1','-display','none','-monitor','none','-serial','stdio','-nic','none','-no-reboot',
   '-sandbox','on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny',
   '-kernel',kernel,'-initrd',initrd,
-  '-append','rdinit=/init console=ttyS0,115200 quiet loglevel=3 panic=-1 oops=panic testlab_challenge='+challenge+' testlab_revision='+revisionSha256,
+  '-append','rdinit=/init console=ttyS0,115200 quiet loglevel=3 panic=-1 oops=panic testlab_challenge='+challenge+' testlab_revision='+revisionSha256+selector,
   '-drive','file='+payload+',format=raw,if=virtio,readonly=on'];
 }
 function decodeBase64(value,maxBytes){
@@ -105,16 +108,63 @@ export function parsePythonGuestResult(processResult,{challenge,revisionSha256,s
  }catch(error){return blocked('PYTHON_GUEST_RESULT_UNVERIFIED:'+String(error.message).slice(0,180));}
 }
 
+const flowStatuses=new Set(['STRUCTURED','UNRESOLVED_REMAINS','FAILED','TRUNCATED']);
+export function parsePythonFlowGuestResult(processResult,{challenge,revisionSha256,sourcePath,sourceSha256,sourceBytes,toolchainManifest}={}){
+ const blocked=(error,cleanup=processResult?.cleanupVerified===true)=>({exitCode:null,error,stdout:'',stderr:'',cleanupVerified:cleanup,timedOut:processResult?.timedOut===true,truncated:processResult?.truncated===true});
+ if(!sha.test(challenge??'')||!sha.test(revisionSha256??'')||!relativePath(sourcePath)||!sha.test(sourceSha256??'')||
+    !Number.isSafeInteger(sourceBytes)||sourceBytes<0||sourceBytes>MAX_SOURCE_BYTES||!sha.test(toolchainManifest?.flowAnalyzerSha256??''))return blocked('GUEST_CONTEXT_REQUIRED');
+ if(processResult?.cleanupVerified!==true||processResult.error||processResult.truncated||processResult.timedOut||processResult.exitCode!==0)return blocked('GUEST_PROCESS_OR_CLEANUP_UNCONFIRMED');
+ try{
+  if(typeof processResult.stdout!=='string'||Buffer.byteLength(processResult.stdout)>1024*1024)throw Error('Invalid guest serial stream');
+  const lines=processResult.stdout.split(/\r?\n/).filter(line=>line.startsWith('TESTLAB_PYTHON_FLOW_RESULT:'));
+  if(lines.length!==1)throw Error('Missing or duplicated Python flow result');
+  const reportBytes=decodeBase64(lines[0].slice('TESTLAB_PYTHON_FLOW_RESULT:'.length),768*1024);
+  const report=JSON.parse(reportBytes.toString('utf8'));
+  if(report.schemaVersion!==2||report.challenge!==challenge||report.revisionSha256!==revisionSha256||
+     report.inputVerified!==true||report.toolchainVerified!==true||report.sourcePath!==sourcePath||
+     report.sourceSha256!==sourceSha256||report.runtimeSha256!==toolchainManifest.runtimeSha256||
+     report.inventoryDigest!==sourceInventoryDigest(revisionSha256,sourcePath,sourceSha256,sourceBytes)||
+     report.childUid!==1000||report.childGid!==1000||report.cleanupVerified!==true||
+     report.timedOut!==false||report.truncated!==false||report.workerExitCode!==0)throw Error('Python guest context or cleanup mismatch');
+  const stdout=decodeBase64(report.stdoutBase64,MAX_WORKER_OUTPUT);
+  const stderr=decodeBase64(report.stderrBase64,MAX_WORKER_ERROR);
+  const parsed=JSON.parse(stdout.toString('utf8'));
+  if(parsed.schemaVersion!==1||!flowStatuses.has(parsed.status)||parsed.executed!==false||parsed.semanticAnalysis!=='NOT_IMPLEMENTED'||
+     parsed.sourcePath!==sourcePath||parsed.sourceSha256!==sourceSha256||parsed.sourceBytes!==sourceBytes||
+     parsed.revisionSha256!==revisionSha256||parsed.language!=='python'||parsed.languageVersion!=='3.12.8'||
+     parsed.analyzer?.analyzerId!=='testlab-python-bounded-flow'||parsed.analyzer?.analyzerVersion!=='0.1.0'||
+     parsed.analyzer?.analyzerSha256!==toolchainManifest.flowAnalyzerSha256||
+     parsed.analyzer?.grammarId!=='cpython-ast'||parsed.analyzer?.grammarVersion!=='3.12.8'||
+     parsed.analyzer?.runtimeSha256!==toolchainManifest.runtimeSha256||
+     parsed.runtime?.implementation!=='CPython'||parsed.runtime?.version!=='3.12.8'||parsed.runtime?.runtimeSha256!==toolchainManifest.runtimeSha256||
+     parsed.runtime?.uid!==1000||parsed.runtime?.gid!==1000||
+     parsed.assurance?.wholeSystem!=='NOT_ASSURED'||parsed.assurance?.proof!=='NOT_A_PROOF'||
+     parsed.assurance?.semanticAnalysis!=='NOT_IMPLEMENTED'||parsed.assurance?.executed!==false||
+     parsed.assurance?.customerRunStatus!=='NOT_EXECUTED'||
+     parsed.coverage?.semanticAnalysis!=='NOT_IMPLEMENTED'||parsed.coverage?.proof!=='NOT_A_PROOF'||
+     parsed.coverage?.wholeSystem!=='NOT_ASSURED'||typeof parsed.coverage?.truncated!=='boolean'||
+     !Array.isArray(parsed.functions)||parsed.functions.length>2000||!Array.isArray(parsed.mutations)||parsed.mutations.length>8000||
+     !Array.isArray(parsed.properties)||parsed.properties.length>8000||!Array.isArray(parsed.calls)||parsed.calls.length>8000||
+     !Array.isArray(parsed.flows)||parsed.flows.length>8000||!Array.isArray(parsed.recursion)||parsed.recursion.length>2000||
+     !Array.isArray(parsed.dependencies)||parsed.dependencies.length>50000||!Array.isArray(parsed.diagnostics)||parsed.diagnostics.length>20||
+     parsed.dependencies.some(item=>item?.followed!==false))throw Error('Python flow output provenance mismatch');
+  return {exitCode:0,stdout:stdout.toString('utf8'),stderr:stderr.toString('utf8'),
+   cleanupVerified:true,timedOut:false,truncated:false,flowStatus:parsed.status,
+   stdoutBase64:report.stdoutBase64,stderrBase64:report.stderrBase64,serialStdout:processResult.stdout};
+ }catch(error){return blocked('PYTHON_GUEST_RESULT_UNVERIFIED:'+String(error.message).slice(0,180));}
+}
+
 export async function executeVmPythonAst({
  request,toolchainManifest,kernel,initrd,workspaceRoot,reportRoot,project='python-ast-analysis',
  acceleration='tcg',signal,runner=runGuestProcess,isoRunner=runGuestProcess,
- checkCapacity=async()=>true,timeoutMs=120000
+ checkCapacity=async()=>true,timeoutMs=120000,profile='ast'
 }={}){
- if(process.platform!=='linux'||process.arch!=='x64'||typeof process.getuid!=='function'||process.getuid()===0||
+ if((profile!=='ast'&&profile!=='bounded-flow')||process.platform!=='linux'||process.arch!=='x64'||typeof process.getuid!=='function'||process.getuid()===0||
     !toolchainManifest||toolchainManifest.schemaVersion!==1||toolchainManifest.pythonVersion!=='3.12.8'||
     !sha.test(toolchainManifest.analyzerSha256??'')||!sha.test(toolchainManifest.grammarSha256??'')||
     !sha.test(toolchainManifest.runtimeSha256??'')||!sha.test(toolchainManifest.kernelSha256??'')||
     !sha.test(toolchainManifest.initrdSha256??'')||!/^python@sha256:[a-f0-9]{64}$/.test(toolchainManifest.baseImage??'')||
+    (profile==='bounded-flow'&&!sha.test(toolchainManifest.flowAnalyzerSha256??''))||
     !['tcg','kvm'].includes(acceleration)||!Number.isSafeInteger(timeoutMs)||timeoutMs<1000||timeoutMs>180000||
     typeof project!=='string'||!project.trim()||project.length>128)throw Error('Unprivileged Linux x64 Python VM and pinned toolchain required');
  const {source,request:validated}=canonicalRequest(request);
@@ -145,7 +195,8 @@ export async function executeVmPythonAst({
    version:2,revisionSha256:validated.revisionSha256,inventoryDigest,
    entries:[entry],
    toolchain:{pythonVersion:toolchainManifest.pythonVersion,analyzerSha256:toolchainManifest.analyzerSha256,
-    grammarSha256:toolchainManifest.grammarSha256,runtimeSha256:toolchainManifest.runtimeSha256}
+    grammarSha256:toolchainManifest.grammarSha256,runtimeSha256:toolchainManifest.runtimeSha256,
+    ...(profile==='bounded-flow'?{flowAnalyzerSha256:toolchainManifest.flowAnalyzerSha256}:{})}
   };
   const manifestPath=join(temporary,'manifest.json');
   const manifestHandle=await open(manifestPath,'wx',0o400);
@@ -159,12 +210,13 @@ export async function executeVmPythonAst({
   if(!payloadInfo.isFile()||(payloadInfo.mode&0o222)!==0||payloadInfo.size<1||payloadInfo.size>16*1024*1024)throw Error('Python VM ISO size limit');
   payloadSha256=await protectedFileDigest(payload,16*1024*1024);
   if(signal?.aborted||await checkCapacity()!==true)throw Error('Python VM execution paused');
-  const args=pythonGuestArguments({kernel,initrd,payload,challenge,revisionSha256:validated.revisionSha256,acceleration});
+  const args=pythonGuestArguments({kernel,initrd,payload,challenge,revisionSha256:validated.revisionSha256,acceleration,profile});
   const vmStarted=performance.now();
   raw=await runner('/usr/bin/qemu-system-x86_64',args,{timeoutMs,outputLimit:1024*1024,signal});
   guestMilliseconds=Math.max(1,Math.ceil(performance.now()-vmStarted));
-  runnerResult=parsePythonGuestResult(raw,{challenge,revisionSha256:validated.revisionSha256,
-   sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceBytes:source.length,toolchainManifest});
+  const guestContext={challenge,revisionSha256:validated.revisionSha256,
+   sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceBytes:source.length,toolchainManifest};
+  runnerResult=profile==='bounded-flow'?parsePythonFlowGuestResult(raw,guestContext):parsePythonGuestResult(raw,guestContext);
  }catch(error){
   runnerResult={exitCode:null,error:String(error.message).slice(0,256),stdout:'',stderr:'',cleanupVerified:raw?.cleanupVerified===true,timedOut:false,truncated:false};
  }finally{
@@ -176,9 +228,10 @@ export async function executeVmPythonAst({
  runnerResult.cleanupVerified=runnerResult.cleanupVerified===true&&tempCleanupVerified;
  if(!tempCleanupVerified)runnerResult.error='PYTHON_VM_TEMPORARY_INPUT_CLEANUP_UNCONFIRMED';
  const parsedOutput=runnerResult.stdout?JSON.parse(runnerResult.stdout):null;
+ const workerPath=profile==='bounded-flow'?FLOW_WORKER_GUEST_PATH:WORKER_GUEST_PATH;
  const observation=makeObservation({
-  checkId:'python-ast-worker',
-  command:PYTHON_COMMAND+' -I -S -B '+WORKER_GUEST_PATH,
+  checkId:profile==='bounded-flow'?'python-bounded-flow-worker':'python-ast-worker',
+  command:PYTHON_COMMAND+' -I -S -B '+workerPath,
   runnerResult:{...runnerResult,output:(runnerResult.stdout??'')+(runnerResult.stderr??'')},
   environment:{engine:'qemu-python-ast-v1',kernelSha256:kernelDigest,initrdSha256:initrdDigest,
    baseImage:toolchainManifest.baseImage,pythonVersion:toolchainManifest.pythonVersion,
@@ -189,11 +242,14 @@ export async function executeVmPythonAst({
  });
  const finishedAt=new Date().toISOString();
  const report=sealReport({
-  schemaVersion:1,id,project,profile:'python-ast-parse',sourceRevision:validated.revisionSha256,
+  schemaVersion:1,id,project,profile:profile==='bounded-flow'?'python-bounded-flow':'python-ast-parse',sourceRevision:validated.revisionSha256,
   sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceInventorySha256:inventoryDigest,
-  startedAt,finishedAt,status:observation.status,parseStatus:parsedOutput?.parseStatus??null,
-  checks:[{name:'CPython 3.12.8 isolated parser process',status:observation.status,exitCode:observation.exitCode}],
-  scope:'One immutable source file parsed as data in an unprivileged isolated VM; not a semantic correctness certificate',
+  startedAt,finishedAt,status:observation.status,parseStatus:profile==='ast'?parsedOutput?.parseStatus??null:null,
+  ...(profile==='bounded-flow'?{flowStatus:runnerResult.flowStatus??null}:{}),
+  checks:[{name:profile==='bounded-flow'?'CPython 3.12.8 isolated bounded-flow process':'CPython 3.12.8 isolated parser process',status:observation.status,exitCode:observation.exitCode}],
+  scope:profile==='bounded-flow'
+   ?'One immutable source file analyzed as data for bounded flow in an unprivileged isolated VM; not semantic analysis, proof, or whole-system assurance'
+   :'One immutable source file parsed as data in an unprivileged isolated VM; not a semantic correctness certificate',
   execution:{engine:'qemu-python-ast-v1',kernelSha256:kernelDigest,initrdSha256:initrdDigest,payloadSha256,
    baseImage:toolchainManifest.baseImage,network:'disabled',sourceReadOnly:true,childUid:1000,childGid:1000,
    memoryMiB:256,cpuSeconds:10,workerTimeoutMs:15000,guestMilliseconds,
@@ -204,7 +260,7 @@ export async function executeVmPythonAst({
   observations:[observation],productionReady:false
  });
  await persistReport(reportRoot,report);
- return {...runnerResult,reportId:id,parseStatus:parsedOutput?.parseStatus??null};
+ return {...runnerResult,reportId:id,parseStatus:profile==='ast'?parsedOutput?.parseStatus??null:null,flowStatus:runnerResult.flowStatus??null};
 }
 
 export function createPythonVmExecutor(options={}){
@@ -227,5 +283,28 @@ export function createPythonVmExecutor(options={}){
    return {exitCode:null,error:'PYTHON_VM_EXECUTION_POLICY_MISMATCH',stdout:'',stderr:'',cleanupVerified:false};
   }
   return executeVmPythonAst({...options,request:optionsFromAdapter.input,signal:optionsFromAdapter.signal,toolchainManifest:pinnedToolchain});
+ };
+}
+
+export function createPythonBoundedFlowVmExecutor(options={}){
+ const {toolchainManifest,toolchainTrust,toolchainApproval,workerPath=FLOW_WORKER_GUEST_PATH}=options;
+ if(workerPath!==FLOW_WORKER_GUEST_PATH)throw Error('Python worker path is pinned by the guest image');
+ const pinnedToolchain=toolchainManifest?Object.freeze({...toolchainManifest}):null;
+ const authorize=toolchainTrust===undefined?null:createPythonToolchainTrust(toolchainTrust);
+ const approval=toolchainApproval===undefined?null:structuredClone(toolchainApproval);
+ if((authorize!==null||approval!==null)&&authorize?.(pinnedToolchain,approval)!==true)
+  throw Error('Python VM toolchain approval required');
+ return async function execute(optionsFromAdapter={}){
+  if(authorize&&authorize(pinnedToolchain,approval)!==true)
+   return {exitCode:null,error:'PYTHON_TOOLCHAIN_APPROVAL_INVALID',stdout:'',stderr:'',cleanupVerified:false};
+  if(optionsFromAdapter.command!==PYTHON_COMMAND||
+     JSON.stringify(optionsFromAdapter.args)!==JSON.stringify(['-I','-S','-B',FLOW_WORKER_GUEST_PATH])||
+     !Buffer.isBuffer(optionsFromAdapter.input)||optionsFromAdapter.network!=='none'||
+     optionsFromAdapter.memoryMiB!==256||optionsFromAdapter.cpuSeconds!==10||
+     optionsFromAdapter.readOnlySource!==true||optionsFromAdapter.noSecrets!==true||
+     optionsFromAdapter.timeoutMs!==15000||optionsFromAdapter.outputLimit!==MAX_WORKER_OUTPUT){
+   return {exitCode:null,error:'PYTHON_VM_EXECUTION_POLICY_MISMATCH',stdout:'',stderr:'',cleanupVerified:false};
+  }
+  return executeVmPythonAst({...options,profile:'bounded-flow',project:options.project??'testlab-python-flow',request:optionsFromAdapter.input,signal:optionsFromAdapter.signal,toolchainManifest:pinnedToolchain});
  };
 }

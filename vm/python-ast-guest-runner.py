@@ -18,6 +18,7 @@ MAX_SOURCE_BYTES = 8 * 1024 * 1024
 MAX_WORKER_OUTPUT = 384 * 1024
 MAX_WORKER_ERROR = 16 * 1024
 WORKER_PATH = "/testlab/backend/tools/python-ast-worker.py"
+FLOW_PATH = "/testlab/backend/tools/python-bounded-flow.py"
 GRAMMAR_PATH = "/testlab/backend/grammars/python/3.12.8/python.gram"
 
 
@@ -156,9 +157,13 @@ def kill_and_reap(process):
         return True
 
 
-def worker_run(request_bytes):
+def result_prefix():
+    return "TESTLAB_PYTHON_FLOW_RESULT:" if argument("testlab_profile=") == "bounded-flow" else "TESTLAB_PYTHON_AST_RESULT:"
+
+
+def worker_run(request_bytes, worker_path):
     process = subprocess.Popen(
-        [sys.executable, "-I", "-S", "-B", WORKER_PATH],
+        [sys.executable, "-I", "-S", "-B", worker_path],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         cwd="/tmp",
         env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp",
@@ -214,6 +219,10 @@ def main():
         raise ValueError("GUEST_SCOPE_INVALID")
     if platform.python_version() != "3.12.8":
         raise ValueError("GUEST_PYTHON_VERSION")
+    profile = argument("testlab_profile=") or "ast"
+    if profile not in ("ast", "bounded-flow"):
+        raise ValueError("GUEST_PROFILE_INVALID")
+    worker_path = WORKER_PATH if profile == "ast" else FLOW_PATH
     if not os.path.ismount("/inputs") or not os.path.isdir("/testlab"):
         raise ValueError("GUEST_MOUNTS_MISSING")
     with open("/proc/mounts", "r", encoding="utf-8") as stream:
@@ -252,7 +261,8 @@ def main():
     if (expected.get("pythonVersion") != "3.12.8" or
             expected.get("analyzerSha256") != analyzer_sha or
             expected.get("grammarSha256") != grammar_sha or
-            expected.get("runtimeSha256") != runtime["runtimeSha256"]):
+            expected.get("runtimeSha256") != runtime["runtimeSha256"] or
+            (profile == "bounded-flow" and expected.get("flowAnalyzerSha256") != file_digest(FLOW_PATH))):
         raise ValueError("TOOLCHAIN_DIGEST_MISMATCH")
 
     request = {
@@ -260,7 +270,7 @@ def main():
         "revisionSha256": revision, "sourceSha256": entry["sha256"],
         "sourceBase64": base64.b64encode(source).decode("ascii")
     }
-    worker = worker_run(json.dumps(request, separators=(",", ":")).encode("utf-8"))
+    worker = worker_run(json.dumps(request, separators=(",", ":")).encode("utf-8"), worker_path)
     report = {
         "schemaVersion": 2, "challenge": challenge, "revisionSha256": revision,
         "inputVerified": True, "sourcePath": entry["path"], "sourceSha256": entry["sha256"],
@@ -273,7 +283,7 @@ def main():
         "stderrBase64": base64.b64encode(worker["stderr"]).decode("ascii")
     }
     encoded = base64.b64encode(json.dumps(report, separators=(",", ":")).encode("utf-8")).decode("ascii")
-    print("TESTLAB_PYTHON_AST_RESULT:" + encoded, flush=True)
+    print(result_prefix() + encoded, flush=True)
     return 0 if worker["exitCode"] == 0 and not worker["timedOut"] and not worker["truncated"] and worker["cleanupVerified"] else 1
 
 
@@ -288,5 +298,5 @@ if __name__ == "__main__":
             "cleanupVerified": str(error) != "CLEANUP_UNVERIFIED", "timedOut": False, "truncated": False
         }
         encoded = base64.b64encode(json.dumps(failure, separators=(",", ":")).encode("utf-8")).decode("ascii")
-        print("TESTLAB_PYTHON_AST_RESULT:" + encoded, flush=True)
+        print(result_prefix() + encoded, flush=True)
         raise SystemExit(1)

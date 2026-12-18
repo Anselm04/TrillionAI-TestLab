@@ -13,10 +13,17 @@ function manifestBody(manifest) {
       manifestFields.some(field => typeof manifest[field] !== 'string' || !sha.test(manifest[field]))) {
     throw Error('Pinned Python VM manifest required');
   }
-  return {
+  const body = {
     schemaVersion: 1, pythonVersion: manifest.pythonVersion, baseImage: manifest.baseImage,
     ...Object.fromEntries(manifestFields.map(name => [name, manifest[name]]))
   };
+  if (Object.hasOwn(manifest, 'flowAnalyzerSha256')) {
+    if (typeof manifest.flowAnalyzerSha256 !== 'string' || !sha.test(manifest.flowAnalyzerSha256)) {
+      throw Error('Pinned Python VM manifest required');
+    }
+    body.flowAnalyzerSha256 = manifest.flowAnalyzerSha256;
+  }
+  return body;
 }
 
 function approvalBody(manifest, {approvalId, notBefore, notAfter} = {}, publicKey) {
