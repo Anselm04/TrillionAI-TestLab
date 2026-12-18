@@ -5,7 +5,8 @@ import {isAbsolute} from 'node:path';
 import {canonicalGoSample, canonicalGoSyntaxReport, goSyntaxRequest} from './go-sample-assurance.js';
 import {createPythonAstAdapter} from './python-ast-adapter.js';
 import {createPythonBoundedFlowAdapter} from './python-bounded-flow-adapter.js';
-import {createPythonBoundedFlowVmExecutor, createPythonVmExecutor} from './vm-python-ast-runner.js';
+import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, createPythonScopeVmExecutor, createPythonVmExecutor} from './vm-python-ast-runner.js';
+import {derivePythonExceptionSuccessors} from './python-exception-successors.js';
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 import {typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
 
@@ -764,6 +765,225 @@ export function pythonBoundedFlowSampleAdapter(options = {}) {
   };
 }
 
+const exceptionCodes = new Set(['SYNTAX_ERROR', 'UNSUPPORTED_ENCODING', 'PARSER_LIMIT_OR_ERROR', 'OUTPUT_LIMIT', 'TRUNCATED']);
+const scopeClasses = new Set(['BOUND_TO_PARAMETER', 'REACHING_DEFINITION_NOT_DECIDED', 'OUTSIDE_SCOPE_UNRESOLVED']);
+
+async function pinnedGuestStdout(execute, workerPath, body) {
+  const result = await execute({
+    command: '/usr/local/bin/python3', args: ['-I', '-S', '-B', workerPath],
+    input: Buffer.from(JSON.stringify(body)), timeoutMs: 15000, outputLimit: 384 * 1024,
+    network: 'none', memoryMiB: 256, cpuSeconds: 10, readOnlySource: true, noSecrets: true
+  });
+  if (result?.cleanupVerified !== true || result.exitCode !== 0 || result.error || result.timedOut === true ||
+      result.truncated === true || typeof result.stdout !== 'string' || Buffer.byteLength(result.stdout) > 384 * 1024) {
+    throw Error('Isolated Python guest execution or cleanup was not verified');
+  }
+  try {
+    return {parsed: JSON.parse(result.stdout), reportId: result.reportId ?? null};
+  } catch {
+    throw Error('Python guest worker returned invalid JSON');
+  }
+}
+
+function pythonGuestRequest(bound) {
+  return {
+    schemaVersion: 1, path: bound.path, revisionSha256: bound.revisionSha256,
+    sourceSha256: bound.sourceSha256, sourceBase64: Buffer.from(bound.source).toString('base64')
+  };
+}
+
+function canonicalPythonException(report, bound, manifest) {
+  try {
+    const status = report?.status;
+    if (!['STRUCTURED', 'UNRESOLVED_REMAINS', 'FAILED', 'TRUNCATED'].includes(status)) return null;
+    if (report.executed !== false || report.semanticAnalysis !== 'NOT_IMPLEMENTED' || report.language !== 'python' ||
+        report.languageVersion !== '3.12.8' || report.sourceSha256 !== bound.sourceSha256 ||
+        report.revisionSha256 !== bound.revisionSha256 || report.sourcePath !== bound.path) return null;
+    const analyzer = report.analyzer;
+    const runtime = report.runtime;
+    if (analyzer?.analyzerId !== 'testlab-python-exception-flow' || analyzer.analyzerVersion !== '0.1.0' ||
+        analyzer.analyzerSha256 !== manifest.exceptionAnalyzerSha256 || analyzer.grammarId !== 'cpython-ast' ||
+        analyzer.runtimeSha256 !== manifest.runtimeSha256 ||
+        runtime?.implementation !== 'CPython' || runtime.version !== '3.12.8' || runtime.uid !== 1000 || runtime.gid !== 1000 ||
+        runtime.runtimeSha256 !== manifest.runtimeSha256 ||
+        !sha256.test(runtime.executableSha256 ?? '') || (runtime.librarySha256 !== null && !sha256.test(runtime.librarySha256 ?? ''))) return null;
+    const assurance = report.assurance;
+    const coverage = report.coverage;
+    if (assurance?.wholeSystem !== 'NOT_ASSURED' || assurance.proof !== 'NOT_A_PROOF' || assurance.semanticAnalysis !== 'NOT_IMPLEMENTED' ||
+        assurance.reachability !== 'NOT_DECIDED' || assurance.executed !== false || assurance.customerRunStatus !== 'NOT_EXECUTED' ||
+        assurance.scope !== 'SINGLE_FILE' || coverage?.exceptions !== 'SYNTACTIC_HANDLER_NAMES' ||
+        coverage.nameOverlap !== 'NOT_A_CATCH_DECISION' || coverage.reachability !== 'NOT_DECIDED' ||
+        coverage.semanticAnalysis !== 'NOT_IMPLEMENTED' || coverage.proof !== 'NOT_A_PROOF' || coverage.wholeSystem !== 'NOT_ASSURED' ||
+        typeof coverage.truncated !== 'boolean' || !Number.isSafeInteger(coverage.astNodesVisited) || coverage.astNodesVisited < 0) return null;
+    if (!Array.isArray(report.tries) || report.tries.length > 8000 || !Array.isArray(report.unhandledRaises) ||
+        report.unhandledRaises.length > 8000 || !Array.isArray(report.diagnostics) || report.diagnostics.length > 20) return null;
+    const diagnostics = report.diagnostics.map(item => {
+      if (!exceptionCodes.has(item?.code) || typeof item.message !== 'string' || item.message.length > 512) return null;
+      return {code: item.code, message: item.message, ...(item.line === undefined ? {} : {line: item.line}),
+        ...(item.column === undefined ? {} : {column: item.column})};
+    });
+    if (diagnostics.some(item => !item)) return null;
+    const settled = status === 'STRUCTURED' || status === 'UNRESOLVED_REMAINS';
+    if (status === 'STRUCTURED' && (coverage.truncated || diagnostics.length || report.tries.length || report.unhandledRaises.length)) return null;
+    if (status === 'UNRESOLVED_REMAINS' && (coverage.truncated || (!report.tries.length && !report.unhandledRaises.length))) return null;
+    if (status === 'FAILED' && diagnostics.length < 1) return null;
+    if (status === 'TRUNCATED' && coverage.truncated !== true) return null;
+    let successors = null;
+    if (settled) {
+      successors = derivePythonExceptionSuccessors(report, {
+        sourceSha256: bound.sourceSha256, revisionSha256: bound.revisionSha256, analyzerSha256: manifest.exceptionAnalyzerSha256
+      });
+      if (successors?.reachability !== 'NOT_DECIDED' || successors.executed !== false) return null;
+    }
+    return {
+      schemaVersion: 1, status, executed: false, semanticAnalysis: 'NOT_IMPLEMENTED',
+      classification: {
+        syntaxParsing: 'NOT_A_SYNTAX_CERTIFICATE', exceptionSyntax: status, catchDecision: 'NOT_MADE',
+        reachability: 'NOT_DECIDED', typeChecking: 'NOT_PERFORMED', semanticAnalysis: 'NOT_IMPLEMENTED',
+        runtimeVerification: 'NOT_PERFORMED', formalVerification: 'NOT_PERFORMED', sourceExecuted: false
+      },
+      sourcePath: bound.path, sourceSha256: bound.sourceSha256, sourceBytes: bound.source.length,
+      revisionSha256: bound.revisionSha256, language: 'python', languageVersion: '3.12.8',
+      analyzer: {
+        analyzerId: analyzer.analyzerId, analyzerVersion: analyzer.analyzerVersion, analyzerSha256: analyzer.analyzerSha256,
+        grammarId: analyzer.grammarId, grammarVersion: '3.12.8', runtimeSha256: analyzer.runtimeSha256
+      },
+      runtime: {
+        implementation: 'CPython', version: '3.12.8', uid: 1000, gid: 1000,
+        executableSha256: runtime.executableSha256, librarySha256: runtime.librarySha256, runtimeSha256: runtime.runtimeSha256
+      },
+      tries: report.tries, unhandledRaises: report.unhandledRaises, diagnostics, successors,
+      assurance: {
+        wholeSystem: 'NOT_ASSURED', proof: 'NOT_A_PROOF', semanticAnalysis: 'NOT_IMPLEMENTED', scope: 'SINGLE_FILE',
+        reachability: 'NOT_DECIDED', executed: false, customerRunStatus: 'NOT_EXECUTED'
+      },
+      coverage: {
+        astNodesVisited: coverage.astNodesVisited, truncated: coverage.truncated, exceptions: 'SYNTACTIC_HANDLER_NAMES',
+        reachability: 'NOT_DECIDED', nameOverlap: 'NOT_A_CATCH_DECISION', semanticAnalysis: 'NOT_IMPLEMENTED',
+        proof: 'NOT_A_PROOF', wholeSystem: 'NOT_ASSURED'
+      }
+    };
+  } catch {
+    return null;
+  }
+}
+
+function canonicalPythonScope(report, bound, manifest) {
+  try {
+    const status = report?.status;
+    if (!['CLASSIFIED', 'UNMODELED_SCOPE', 'FAILED', 'TRUNCATED'].includes(status)) return null;
+    if (report.executed !== false || report.semanticAnalysis !== 'NOT_IMPLEMENTED' || report.reachingDefinitions !== 'NOT_DECIDED' ||
+        report.scope !== 'SAME_SCOPE_NAME_LOADS' || report.languageVersion !== '3.12.8' ||
+        report.analyzerSha256 !== manifest.sameScopeAnalyzerSha256 || report.sourceSha256 !== bound.sourceSha256 ||
+        report.revisionSha256 !== bound.revisionSha256 || report.sourcePath !== bound.path || report.sourceBytes !== bound.source.length) return null;
+    const runtime = report.runtime;
+    if (runtime?.implementation !== 'CPython' || runtime.version !== '3.12.8' || runtime.uid !== 1000 || runtime.gid !== 1000) return null;
+    if (!Array.isArray(report.uses) || report.uses.length > 1024) return null;
+    const uses = report.uses.map(item => {
+      if (typeof item?.name !== 'string' || !item.name || item.name.length > 512 || !Number.isSafeInteger(item.line) || item.line < 1 ||
+          typeof item.scopeName !== 'string' || !item.scopeName || item.scopeName.length > 512 ||
+          !Number.isSafeInteger(item.scopeLine) || item.scopeLine < 1 || !scopeClasses.has(item.classification)) return null;
+      return {name: item.name, line: item.line, scopeName: item.scopeName, scopeLine: item.scopeLine, classification: item.classification};
+    });
+    if (uses.some(item => !item)) return null;
+    if (status !== 'CLASSIFIED' && uses.length !== 0) return null;
+    const reasons = {UNMODELED_SCOPE: 'LAMBDA_COMPREHENSION_OR_SCOPE_MISMATCH', FAILED: ['INVALID_PYTHON_SCOPE_OR_SYNTAX', 'COMPILER_LIMIT_OR_ERROR'], TRUNCATED: 'OUTPUT_BUDGET_EXCEEDED'};
+    if (status === 'CLASSIFIED' && report.reason !== undefined) return null;
+    if (status !== 'CLASSIFIED' && !(Array.isArray(reasons[status]) ? reasons[status].includes(report.reason) : report.reason === reasons[status])) return null;
+    if (status === 'UNMODELED_SCOPE' && report.detail !== undefined && (typeof report.detail !== 'string' || report.detail.length > 300)) return null;
+    return {
+      schemaVersion: 1, status, executed: false, semanticAnalysis: 'NOT_IMPLEMENTED', reachingDefinitions: 'NOT_DECIDED',
+      scope: 'SAME_SCOPE_NAME_LOADS',
+      classification: {
+        syntaxParsing: 'NOT_A_SYNTAX_CERTIFICATE', sameScopeLoads: status, reachingDefinitions: 'NOT_DECIDED',
+        typeChecking: 'NOT_PERFORMED', semanticAnalysis: 'NOT_IMPLEMENTED', runtimeVerification: 'NOT_PERFORMED',
+        formalVerification: 'NOT_PERFORMED', sourceExecuted: false
+      },
+      sourcePath: bound.path, sourceSha256: bound.sourceSha256, sourceBytes: bound.source.length,
+      revisionSha256: bound.revisionSha256, languageVersion: '3.12.8', analyzerSha256: manifest.sameScopeAnalyzerSha256,
+      ...(status === 'CLASSIFIED' ? {} : {reason: report.reason}),
+      ...(status === 'UNMODELED_SCOPE' && report.detail !== undefined ? {detail: report.detail} : {}),
+      uses,
+      runtime: {implementation: 'CPython', version: '3.12.8', uid: 1000, gid: 1000}
+    };
+  } catch {
+    return null;
+  }
+}
+
+function pythonSampleToolchain(manifest, hashField) {
+  if (!manifest || manifest.pythonVersion !== '3.12.8' ||
+      ![manifest.analyzerSha256, manifest.grammarSha256, manifest.runtimeSha256, manifest[hashField]].every(value => sha256.test(value ?? ''))) {
+    throw Error('Pinned Python sample toolchain required');
+  }
+  return manifest;
+}
+
+export function pythonExceptionSampleAdapter(options = {}) {
+  const manifest = pythonSampleToolchain(options.approvedToolchain, 'exceptionAnalyzerSha256');
+  const execute = typeof options.execute === 'function' ? options.execute : createPythonExceptionVmExecutor({
+    toolchainManifest: options.toolchainManifest, toolchainTrust: options.toolchainTrust,
+    toolchainApproval: options.toolchainApproval, kernel: options.kernel, initrd: options.initrd,
+    workspaceRoot: options.workspaceRoot, reportRoot: options.reportRoot,
+    project: 'testlab-python-exception', acceleration: options.acceleration ?? 'tcg', timeoutMs: 120000
+  });
+  return {
+    id: 'isolated-python-3.12.8-exception-syntax',
+    language: 'python', mode: 'single-file-exception-syntax', toolchain: 'CPython 3.12.8',
+    executionEnvironment: 'QEMU_PYTHON_EXCEPTION_V1',
+    passingStatuses: Object.freeze(['STRUCTURED', 'UNRESOLVED_REMAINS']),
+    bind(sample) {
+      const source = sample?.source;
+      if (!pythonRelativePath(sample?.path) || typeof sample?.revisionSha256 !== 'string' || !sha256.test(sample.revisionSha256) ||
+          !(source instanceof Uint8Array) || source.length < 1 || source.length > 1024 * 1024) throw Error('Invalid immutable Python sample');
+      const bytes = Buffer.from(source);
+      new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+      return {path: sample.path, revisionSha256: sample.revisionSha256, sourceSha256: digest(bytes), source: bytes};
+    },
+    canonicalize: (report, bound) => canonicalPythonException(report, bound, manifest),
+    async observe(bound) {
+      const {parsed, reportId} = await pinnedGuestStdout(execute, '/testlab/backend/tools/python-exception-flow.py', pythonGuestRequest(bound));
+      if (parsed?.analyzer?.analyzerSha256 !== manifest.exceptionAnalyzerSha256 || parsed.runtime?.runtimeSha256 !== manifest.runtimeSha256) {
+        throw Error('Python exception evidence does not match the approved toolchain and source');
+      }
+      return {...parsed, executionReportId: reportId};
+    }
+  };
+}
+
+export function pythonScopeSampleAdapter(options = {}) {
+  const manifest = pythonSampleToolchain(options.approvedToolchain, 'sameScopeAnalyzerSha256');
+  const execute = typeof options.execute === 'function' ? options.execute : createPythonScopeVmExecutor({
+    toolchainManifest: options.toolchainManifest, toolchainTrust: options.toolchainTrust,
+    toolchainApproval: options.toolchainApproval, kernel: options.kernel, initrd: options.initrd,
+    workspaceRoot: options.workspaceRoot, reportRoot: options.reportRoot,
+    project: 'testlab-python-scope', acceleration: options.acceleration ?? 'tcg', timeoutMs: 120000
+  });
+  return {
+    id: 'isolated-python-3.12.8-same-scope',
+    language: 'python', mode: 'single-file-same-scope-loads', toolchain: 'CPython 3.12.8',
+    executionEnvironment: 'QEMU_PYTHON_SCOPE_V1',
+    passingStatuses: Object.freeze(['CLASSIFIED']),
+    bind(sample) {
+      const source = sample?.source;
+      if (!pythonRelativePath(sample?.path) || typeof sample?.revisionSha256 !== 'string' || !sha256.test(sample.revisionSha256) ||
+          !(source instanceof Uint8Array) || source.length < 1 || source.length > 1024 * 1024) throw Error('Invalid immutable Python sample');
+      const bytes = Buffer.from(source);
+      new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+      return {path: sample.path, revisionSha256: sample.revisionSha256, sourceSha256: digest(bytes), source: bytes};
+    },
+    canonicalize: (report, bound) => canonicalPythonScope(report, bound, manifest),
+    async observe(bound) {
+      const {parsed, reportId} = await pinnedGuestStdout(execute, '/testlab/backend/tools/python-same-scope-loads.py', pythonGuestRequest(bound));
+      if (parsed?.analyzerSha256 !== manifest.sameScopeAnalyzerSha256 || parsed.reachingDefinitions !== 'NOT_DECIDED' ||
+          parsed.semanticAnalysis !== 'NOT_IMPLEMENTED' || parsed.executed !== false) {
+        throw Error('Python same-scope evidence does not match the approved toolchain and source');
+      }
+      return {...parsed, executionReportId: reportId};
+    }
+  };
+}
+
 export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
@@ -771,5 +991,7 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'typescript-submitted-types') return typeScriptSubmittedTypesSampleAdapter();
   if (id === 'python-ast') return pythonAstSampleAdapter(pythonGuestAdapterOptions(options));
   if (id === 'python-bounded-flow') return pythonBoundedFlowSampleAdapter(pythonGuestAdapterOptions(options));
+  if (id === 'python-exception-syntax') return pythonExceptionSampleAdapter(pythonGuestAdapterOptions(options));
+  if (id === 'python-same-scope') return pythonScopeSampleAdapter(pythonGuestAdapterOptions(options));
   throw Error('Unregistered sample adapter');
 }
