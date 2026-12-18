@@ -1,8 +1,10 @@
 import {integrateLiteralConditions} from './typescript-literal-integration.js';
 import {summarizeSubmittedCalls} from './typescript-submitted-calls.js';
 import {summarizeSubmittedSymbols} from './typescript-submitted-symbols.js';
-import {resolveSubmittedTypeScriptDependencies} from './typescript-submitted-dependencies.js';
-import {typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
+import {resolveSubmittedJavaScriptAndTypeScriptDependencies, resolveSubmittedTypeScriptDependencies} from './typescript-submitted-dependencies.js';
+import {resolveSubmittedJavaScriptAndTypeScriptBindings, typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
+
+import {summarizeSyntacticDataFlow} from './typescript-syntactic-dataflow.js';
 
 const extensions = new Set(['.ts', '.mts', '.cts']);
 
@@ -56,6 +58,47 @@ export function summarizeSubmittedProgram(files, bindings) {
       semanticAnalysis: 'NOT_IMPLEMENTED',
       catalogSemanticAnalysis: 'NOT_IMPLEMENTED',
       jsx: 'UNSUPPORTED',
+    },
+  };
+}
+
+
+/** Observations from one bounded mixed-language set of submitted source files. */
+export function summarizeSubmittedJavaScriptAndTypeScriptProgram(files, bindings) {
+  const dependencies = resolveSubmittedJavaScriptAndTypeScriptDependencies(files, bindings);
+  const symbols = resolveSubmittedJavaScriptAndTypeScriptBindings(files, bindings);
+  const sources = new Map(files.map(file => [file.path, file.source]));
+  const flow = dependencies.files.map(file => {
+    if (file.status !== 'PARSED') return {path: file.path, status: 'NOT_APPLICABLE', definitions: 0, reads: 0};
+    const observation = summarizeSyntacticDataFlow(sources.get(file.path), file.path, {includeJavaScript: true});
+    return {
+      path: file.path,
+      status: observation.status,
+      definitions: observation.definitions.length,
+      reads: observation.reads.length,
+      dataFlow: observation.coverage.dataFlow,
+    };
+  });
+  const bounded = dependencies.status === 'RESOLVED' && symbols.status === 'RECORDED' &&
+    flow.every(observation => observation.status === 'STRUCTURED');
+  return {
+    schemaVersion: 1,
+    status: bounded ? 'BOUNDED' : 'UNRESOLVED_REMAINS',
+    executed: false,
+    implementationLinked: false,
+    semanticAnalysis: 'NOT_IMPLEMENTED',
+    proof: 'NOT_A_PROOF',
+    wholeSystem: 'NOT_ASSURED',
+    dependencies,
+    symbols,
+    flow,
+    coverage: {
+      scope: 'SUBMITTED_SET',
+      crossModuleTypes: 'SUBMITTED_SET_CHECK_JS_NO_LIB',
+      dataFlow: 'SYNTACTIC_INTRA_FILE_ONLY',
+      crossModuleDataFlow: 'NOT_IMPLEMENTED',
+      runtimeVerification: 'NOT_PERFORMED',
+      formalVerification: 'NOT_PERFORMED',
     },
   };
 }

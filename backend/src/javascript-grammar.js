@@ -103,12 +103,17 @@ function collect(sourceFile) {
   const symbols = [];
   const dependencies = [];
   let overflow = false;
+  let jsx = false;
   function pushDependency(entry) {
     dependencies.push(entry);
     if (dependencies.length > 500) overflow = true;
   }
   function visit(node) {
-    if (overflow) return;
+    if (overflow || jsx) return;
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node) || ts.isJsxSelfClosingElement(node)) {
+      jsx = true;
+      return;
+    }
     if (ts.isImportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       pushDependency({specifier: node.moduleSpecifier.text, kind: 'import'});
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
@@ -122,6 +127,7 @@ function collect(sourceFile) {
     ts.forEachChild(node, visit);
   }
   visit(sourceFile);
+  if (jsx) return {status: 'UNSUPPORTED', diagnostics: [{severity: 'info', message: 'JSX is unsupported'}]};
   if (overflow) return {status: 'FAILED', diagnostics: [{severity: 'error', message: 'Import budget exceeded'}]};
   for (const statement of sourceFile.statements) {
     const extracted = statementSymbols(statement);
