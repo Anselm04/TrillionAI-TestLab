@@ -194,6 +194,10 @@ Owner activated 2026-12-08. [Universal Programming Language Semantic Intelligenc
 
 Extended assurance LANG-26–LANG-50 is owner-approved and mandatory wherever applicable: binary/source correspondence, reproducible builds, specifications and independent oracles, differential/fuzz testing, abstract interpretation, proof composition, temporal/numerical/embedded verification, trusted toolchains, runtime monitoring, simulation, adapter governance, calibration, privacy, interoperability and whole-system assurance. Reconcile overlapping requirements, record explicit applicability and independent evidence; no duplicate engineering or universal correctness claims.
 
+## Reviewed account retention request evidence
+
+The protected retention and binding CLIs now support a collector and reviewer signing inventories of matching inactive restorations. The operator enrolls separate Ed25519 public keys for the roles. The binding command independently rescans the exact bytes, verifies both role-specific signatures and attaches the review digest to the active request in the same transaction as its inventory binding. The CLI regression covers a prior binding, exact retry, changed inventory evidence, switched roles, duplicate keys and a withdrawn request replaced by another. The reviewed record preserves the tenant custody and financial retention dispositions, identifies omitted stores and leaves deletion authorization unset. Operational signer custody and evidence-backed erasure remain open under the account lifecycle requirements.
+
 ## Owner-locked consolidated engineering reconciliation (2026-12-08)
 
 Mandatory before TestLab engineering closure. This register is the authoritative tracking entry point for ALL original engineering requirements and subsequent owner-approved additions. LANG-01–50 and FV-01–06 supplement, never replace, the original scope. FV-07 remains later ecosystem qualification. Preserve the existing product boundary and completed work.

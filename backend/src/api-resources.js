@@ -35,14 +35,17 @@ export class ApiResources {
     request_id TEXT PRIMARY KEY, tenant TEXT NOT NULL, subject TEXT NOT NULL,
     inventory_sha256 TEXT NOT NULL, summary TEXT NOT NULL, bound INTEGER NOT NULL,
     deletion_authorized INTEGER NOT NULL CHECK(deletion_authorized=0),
-    erasure_executed INTEGER NOT NULL CHECK(erasure_executed=0));`);
+    erasure_executed INTEGER NOT NULL CHECK(erasure_executed=0));
+   CREATE TABLE IF NOT EXISTS api_account_deletion_inventory_reviews(
+     request_id TEXT PRIMARY KEY REFERENCES api_account_deletion_bindings(request_id),
+     digest TEXT NOT NULL);`);
  }
  getAccountDeletion(principal) { return this.#accountDeletion.latest(principal); }
  requestAccountDeletion(principal, requestId) {
   return this.#transaction(()=>this.#accountDeletion.request(principal,requestId));
  }
  cancelAccountDeletion(principal, requestId) { return this.#accountDeletion.cancel(principal,requestId); }
- recordDeletionInventoryBinding(principal, {requestId, inventorySha256, summary}={}) {
+ recordDeletionInventoryBinding(principal, {requestId, inventorySha256, summary, reviewSha256}={}) {
   return this.#transaction(()=>{
    const request=this.#accountDeletion.latest(principal);
    if(!request||request.status!=='REQUESTED'||request.id!==requestId)throw Error('Open deletion request required');
@@ -50,13 +53,19 @@ export class ApiResources {
    const encoded=JSON.stringify(summary);
    if(Buffer.byteLength(encoded)>8192)throw Error('Inactive retention inventory required');
    const existing=this.#db.prepare('SELECT inventory_sha256,summary,bound FROM api_account_deletion_bindings WHERE request_id=? AND tenant=? AND subject=?').get(requestId,principal.tenantId,principal.userId);
-   if(existing){
-    if(existing.inventory_sha256!==inventorySha256)throw Error('Deletion request is already bound to another inventory');
-    return {requestId,inventorySha256,summary:JSON.parse(existing.summary),boundAt:existing.bound,deletionAuthorized:false,erasureExecuted:false};
+   if(existing&&existing.inventory_sha256!==inventorySha256)throw Error('Deletion request is already bound to another inventory');
+   const boundAt=existing?.bound??Date.now();
+   if(!existing)this.#db.prepare('INSERT INTO api_account_deletion_bindings VALUES (?,?,?,?,?,?,0,0)')
+    .run(requestId,principal.tenantId,principal.userId,inventorySha256,encoded,boundAt);
+   if(reviewSha256!==undefined){
+    if(typeof reviewSha256!=='string'||!sha.test(reviewSha256))throw Error('Invalid retention review digest');
+    this.#db.prepare('INSERT OR IGNORE INTO api_account_deletion_inventory_reviews VALUES (?,?)')
+     .run(requestId,reviewSha256);
    }
-   const bound=Date.now();
-   this.#db.prepare('INSERT INTO api_account_deletion_bindings VALUES (?,?,?,?,?,?,0,0)').run(requestId,principal.tenantId,principal.userId,inventorySha256,encoded,bound);
-   return {requestId,inventorySha256,summary:JSON.parse(encoded),boundAt:bound,deletionAuthorized:false,erasureExecuted:false};
+   const review=this.#db.prepare('SELECT digest FROM api_account_deletion_inventory_reviews WHERE request_id=?').get(requestId);
+   if(reviewSha256!==undefined&&review?.digest!==reviewSha256)throw Error('Retention inventory already has another review');
+   return {requestId,inventorySha256,summary:JSON.parse(existing?.summary??encoded),boundAt,
+    ...(review?{reviewSha256:review.digest}:{}),deletionAuthorized:false,erasureExecuted:false};
   });
  }
  configureExecutionCredits(enabled) {
