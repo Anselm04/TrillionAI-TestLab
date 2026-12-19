@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {setTimeout as pause} from 'node:timers/promises';
 
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha = /^[0-9a-f]{64}$/;
@@ -151,18 +152,63 @@ function findings(report) {
   return report.observations.map(({checkId, status, issues}) => ({checkId, status, issues}));
 }
 
+function registerPerformance(config, checks) {
+  if (!config || typeof config !== 'object' || Array.isArray(config) || checks.length !== 1 ||
+      Object.keys(config).sort().join(',') !== 'concurrency,intervalMs,maxP95Ms,rounds') {
+    throw Error('Performance requires one registered HTTP route');
+  }
+  const {rounds, concurrency, intervalMs, maxP95Ms} = config;
+  if (![rounds, concurrency, intervalMs, maxP95Ms].every(Number.isSafeInteger) ||
+      rounds < 2 || rounds > 10 || concurrency < 1 || concurrency > 4 ||
+      intervalMs < 25 || intervalMs > 500 || maxP95Ms < 1 || maxP95Ms > 5000) {
+    throw Error('Invalid bounded HTTP performance registration');
+  }
+  return {rounds, concurrency, intervalMs, maxP95Ms};
+}
+
+function performanceFindings(check, sample, maxP95Ms) {
+  const issues = [];
+  if (sample.contractFailures > 0) issues.push({rule: 'SAMPLED_CONTRACT_FAILURE', count: sample.contractFailures});
+  if (sample.p95Ms > maxP95Ms) issues.push({rule: 'P95_BUDGET_EXCEEDED', maxP95Ms});
+  return [{checkId: check.id, status: null, issues}];
+}
+
+async function samplePerformance(origin, check, config, signal, fixture) {
+  const durations = [];
+  let contractFailures = 0;
+  for (let round = 0; round < config.rounds; round++) {
+    if (round > 0) await pause(config.intervalMs, undefined, {signal});
+    const results = await Promise.allSettled(Array.from({length: config.concurrency}, async () => {
+      const start = performance.now();
+      const result = await inspect(origin, check, signal, fixture);
+      return {milliseconds: performance.now() - start, failed: result.issues.length > 0};
+    }));
+    // Each in-flight read must finish or abort before closing the fixture.
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason;
+      durations.push(result.value.milliseconds);
+      if (result.value.failed) contractFailures++;
+    }
+  }
+  durations.sort((a, b) => a - b);
+  return {samples: durations.length, contractFailures, p95Ms: durations[Math.ceil(durations.length * 0.95) - 1]};
+}
+
 // Registers only operator-approved read-only routes on local isolated fixtures.
 // The two factories independently bind a running fixture to the pinned input.
 export function createHttpContractProfile({
-  profileId, environmentId, revisionSha256, fixtureSha256, checks, openFixture, openReviewer, checkCapacity
+  profileId, environmentId, revisionSha256, fixtureSha256, checks, openFixture, openReviewer, checkCapacity,
+  performance: requestedPerformance
 } = {}) {
   if (![profileId, environmentId].every(value => valid(value, id)) ||
       ![revisionSha256, fixtureSha256].every(value => valid(value, sha)) ||
       [openFixture, openReviewer, checkCapacity].some(callback => typeof callback !== 'function') ||
       openFixture === openReviewer) throw Error('Separate registered HTTP contract fixtures required');
   const config = register(checks);
-  const contractSha256 = hash({version: 1, environmentId, checks: config});
-  const definitionSha256 = hash({version: 1, profileId, environmentId, revisionSha256, fixtureSha256, checks: config});
+  const performanceConfig = requestedPerformance === undefined ? undefined : registerPerformance(requestedPerformance, config);
+  const options = performanceConfig ? {performance: performanceConfig} : {};
+  const contractSha256 = hash({version: 1, environmentId, checks: config, ...options});
+  const definitionSha256 = hash({version: 1, profileId, environmentId, revisionSha256, fixtureSha256, checks: config, ...options});
   const bound = context => context?.profileId === profileId && valid(context.runId, id) &&
     context.revisionSha256 === revisionSha256 && context.definitionSha256 === definitionSha256;
   const status = report => report.observations.some(item => item.issues.length) ? 'FAILED' : 'PASSED';
@@ -180,6 +226,12 @@ export function createHttpContractProfile({
         throw Error('HTTP contract fixture binding mismatch');
       }
       const origin = localOrigin(fixture.origin);
+      if (performanceConfig) {
+        const sample = await samplePerformance(origin, config[0], performanceConfig, signal, fixture);
+        signal.throwIfAborted();
+        return {environmentId, fixtureSha256, performance: sample,
+          observations: performanceFindings(config[0], sample, performanceConfig.maxP95Ms)};
+      }
       const observations = [];
       for (const check of config) observations.push(await inspect(origin, check, signal, fixture));
       signal.throwIfAborted();
@@ -205,6 +257,14 @@ export function createHttpContractProfile({
             observation.report?.environmentId !== environmentId || observation.report.fixtureSha256 !== fixtureSha256 ||
             observation.evidenceId !== hash({runId: context.runId, report: observation.report}) ||
             observation.status !== status(observation.report)) return false;
+        if (performanceConfig) {
+          const sample = observation.report.performance;
+          if (sample?.samples !== performanceConfig.rounds * performanceConfig.concurrency ||
+              !Number.isSafeInteger(sample.contractFailures) || sample.contractFailures < 0 ||
+              sample.contractFailures > sample.samples || !Number.isFinite(sample.p95Ms) || sample.p95Ms < 0 ||
+              hash(performanceFindings(config[0], sample, performanceConfig.maxP95Ms)) !==
+              hash(findings(observation.report))) return false;
+        }
         const review = await collect(context, signal, openReviewer);
         return status(review) === observation.status && hash(findings(review)) === hash(findings(observation.report));
       } catch {
