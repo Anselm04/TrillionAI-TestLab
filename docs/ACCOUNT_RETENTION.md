@@ -13,3 +13,11 @@ The inventory does not issue a deletion authorization. Physical object manifests
 The companion binding command, `node scripts/testlab-deletion-binding.mjs CONFIG`, associates the inventory digest with a pending request. Its private configuration uses the same fields and adds `requestDatabase`, the absolute path to the existing request database. This database must be owner-private and outside submitted sources. Use separate restored inventory stores because the binding command writes to the request database.
 
 Supply the pending request's ID as the second argument when reviewing a specific request. If that request was withdrawn and replaced, the command rejects the binding. The request is checked again when the inventory is recorded.
+
+## Attach a reviewed inventory
+
+The collector and reviewer each run the retention command on their own protected copy of the same inactive stores. In each private configuration, add an `attestation` object with `role` (`collector` or `reviewer`), the exact pending `requestId` and that role's enrolled Ed25519 `privateKeyPem`. The command signs the request identity, tenant, subject and exact inventory digest. Retain each receipt in the protected review location with its enrolled public key.
+
+To attach the receipts, add a `review` object to the binding command's private configuration with the two complete receipts (`collector` and `reviewer`) and the separately enrolled `collectorPublicKeyPem` and `reviewerPublicKeyPem`. The binding command rescans its inactive stores, verifies both role signatures and checks that the same request is still pending before atomically recording the review digest. An exact retry returns the same record. Replaced requests, changed inventories, exchanged roles, and duplicate signing keys are rejected.
+
+The review preserves the inventory's explicit omissions. Its record binds reviewed retention evidence to a pending request. Physical custody, legal disposition and erasure execution remain separate.
