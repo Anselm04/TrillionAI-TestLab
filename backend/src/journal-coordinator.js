@@ -10,7 +10,7 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
  const canonical=createTraceabilityPlan(plan);
  if(canonical.planSha256!==plan.planSha256||!Array.isArray(bindings)||bindings.length>500||
  typeof verifyObservation!=='function'||typeof checkCapacity!=='function'||
- (cycleId!==undefined&&(typeof cycleId!=='string'||!id.test(cycleId)||typeof journal?.findPlanRun!=='function'))||
+ (cycleId!==undefined&&(typeof cycleId!=='string'||!id.test(cycleId)||!['findPlanRun','verifyStoredObservation'].every(k=>typeof journal?.[k]==='function')))||
  !['submit','get','runNext'].every(k=>typeof journal?.[k]==='function'))throw Error('Invalid journal coordinator configuration');
  const profiles=new Map();
  for(const b of bindings){
@@ -22,6 +22,7 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
  const scopeDigest=createHash('sha256').update(JSON.stringify({
   plan:canonical.planSha256,profiles:[...profiles].sort()
  })).digest('hex');
+ const resumedRuns=new Set();
  const adapters=canonical.tests.filter(t=>profiles.has(t.id)).map(t=>{
   const profileId=profiles.get(t.id);
   const planCycle=cycleId===undefined?undefined:{cycleId,scopeDigest,testId:t.id};
@@ -37,14 +38,19 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
     if(signal?.aborted)return undefined;
     const job=journal.findPlanRun(planCycle);
     if(!job||job.state==='QUEUED'||job.state==='RUNNING')return undefined;
-    return verified(job);
+    const observation=verified(job);
+    resumedRuns.add(job.runId);
+    return observation;
    }:undefined,
    async execute(){
     if(signal?.aborted)throw Error('Cancelled');
     const job=journal.submit({profileId,revisionSha256,expectedDefinitionSha256:t.definitionSha256,
      ...(planCycle?{planCycle}:{})});
     if(job.definitionSha256!==t.definitionSha256)throw Error('Profile definition mismatch');
-    if(job.state==='QUEUED')await journal.runNext({checkCapacity,signal,expectedRunId:job.runId});
+    if(job.state==='QUEUED'){
+     const result=await journal.runNext({checkCapacity,signal,expectedRunId:job.runId});
+     if(result?.state!=='VERIFIED')resumedRuns.add(job.runId);
+    }else resumedRuns.add(job.runId);
     if(signal?.aborted)throw Error('Cancelled');
     return verified(journal.get(job.runId));
    }
@@ -52,7 +58,11 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
  });
  const available=async()=>!signal?.aborted&&await checkCapacity()===true&&!signal?.aborted;
  return coordinateSeniorTests({plan:canonical,adapters,checkCapacity:available,maxTests,
-  verifyObservation:cycleId===undefined?verifyObservation:async (...args)=>
-   await available()&&await verifyObservation(...args)===true&&!signal?.aborted
+  verifyObservation:async (observation,...args)=>{
+   if(signal?.aborted||(cycleId!==undefined&&!await available()))return false;
+   if(cycleId!==undefined&&resumedRuns.has(observation.runId)&&
+      !await journal.verifyStoredObservation({runId:observation.runId,observation,signal}))return false;
+   return !signal?.aborted&&await verifyObservation(observation,...args)===true&&!signal?.aborted;
+  }
  });
 }
