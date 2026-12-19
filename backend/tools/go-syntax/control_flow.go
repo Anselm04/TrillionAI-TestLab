@@ -158,6 +158,16 @@ func (b *flowBuilder) statement(node ast.Stmt, next int, targets flowTargets) in
 		id := b.add("STATEMENT", stmt)
 		b.edge(id, next, "NEXT")
 		return id
+	case *ast.DeferStmt:
+		// Only the lexical successor is modeled.
+		id := b.add("DEFER", stmt)
+		b.edge(id, next, "NEXT")
+		return id
+	case *ast.GoStmt:
+		// The new goroutine is outside this function's lexical graph.
+		id := b.add("GO", stmt)
+		b.edge(id, next, "NEXT")
+		return id
 	case *ast.ReturnStmt:
 		id := b.add("RETURN", stmt)
 		b.edge(id, targets.exit, "RETURN")
