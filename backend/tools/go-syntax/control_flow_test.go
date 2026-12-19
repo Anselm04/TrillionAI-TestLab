@@ -112,10 +112,8 @@ func TestLabelNamesCanRepeatInSeparateFunctions(t *testing.T) {
 
 func TestSyntacticFlowClearsDuplicateAndNonLoopLabels(t *testing.T) {
 	for _, source := range []string{
-		"package sample\nfunc first() { return }; func second() { defer first() }",
 		"package sample\nfunc f(v any) { switch v.(type) { case int: fallthrough; default: } }",
 		"package sample\nfunc f() { goto End; End: return }",
-		"package sample\nfunc f() { go f() }",
 		"package sample\nfunc f() { A: for { break A }; A: for { break A } }",
 		"package sample\nfunc f(n int) int { S: switch n { default: continue S }; return 0 }",
 		"package sample\nfunc f() { L: f() }",
@@ -125,5 +123,24 @@ func TestSyntacticFlowClearsDuplicateAndNonLoopLabels(t *testing.T) {
 		if report.Flow == nil || report.Flow.Status != "UNMODELED" || len(report.Flow.Nodes) != 0 || len(report.Flow.Edges) != 0 || len(report.Flow.Regions) != 0 {
 			t.Fatalf("unsupported statement retained flow evidence for %q: %+v", source, report.Flow)
 		}
+	}
+}
+
+func TestSyntacticFlowRecordsDeferAndGo(t *testing.T) {
+	kinds, flow := flowKinds(t, "package sample\nfunc f() { defer f(); go f() }")
+	if kinds["NEXT"] != 2 || len(flow.Nodes) < 3 || len(flow.Regions) != 1 {
+		t.Fatalf("expected defer and go as NEXT edges: %+v nodes=%d", kinds, len(flow.Nodes))
+	}
+	deferNodes, goNodes := 0, 0
+	for _, node := range flow.Nodes {
+		if node.Kind == "DEFER" {
+			deferNodes++
+		}
+		if node.Kind == "GO" {
+			goNodes++
+		}
+	}
+	if deferNodes != 1 || goNodes != 1 {
+		t.Fatalf("missing DEFER or GO node: %+v", flow.Nodes)
 	}
 }
