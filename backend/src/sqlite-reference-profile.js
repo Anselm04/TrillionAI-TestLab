@@ -14,13 +14,31 @@ function register(references) {
   }
   const seen = new Set();
   return Array.from(references, reference => {
-    const {checkId, table, column, parentTable, parentColumn} = reference ?? {};
+    const {checkId, table, column, parentTable, parentColumn, columns, parentColumns} = reference ?? {};
     if (!valid(checkId, id) || seen.has(checkId) ||
-        ![table, column, parentTable, parentColumn].every(name => valid(name, identifier))) {
+        ![table, parentTable].every(name => valid(name, identifier))) {
       throw Error('Invalid SQLite reference');
     }
     seen.add(checkId);
-    return {checkId, table, column, parentTable, parentColumn};
+    if (columns === undefined && parentColumns === undefined) {
+      if (![column, parentColumn].every(name => valid(name, identifier))) {
+        throw Error('Invalid SQLite reference');
+      }
+      return {checkId, table, column, parentTable, parentColumn};
+    }
+    if (column !== undefined || parentColumn !== undefined ||
+        !Array.isArray(columns) || !Array.isArray(parentColumns) ||
+        columns.length < 2 || columns.length > 8 || parentColumns.length !== columns.length) {
+      throw Error('Invalid composite SQLite reference');
+    }
+    const pairs = [Array.from(columns), Array.from(parentColumns)];
+    for (const names of pairs) {
+      if (!names.every(name => valid(name, identifier)) ||
+          new Set(names.map(name => name.toLowerCase())).size !== names.length) {
+        throw Error('Invalid composite SQLite reference columns');
+      }
+    }
+    return {checkId, table, columns: pairs[0], parentTable, parentColumns: pairs[1]};
   });
 }
 
@@ -29,17 +47,27 @@ function inspect(database, references) {
     SELECT 1 FROM sqlite_schema AS schema, pragma_table_info(schema.name) AS columns
     WHERE schema.type = 'table' AND schema.name = ? COLLATE NOCASE AND columns.name = ? COLLATE NOCASE`);
   const declared = database.prepare(`
-    SELECT id FROM pragma_foreign_key_list(?)
-    GROUP BY id HAVING COUNT(*) = 1 AND "from" = ? COLLATE NOCASE
-      AND "table" = ? COLLATE NOCASE AND "to" = ? COLLATE NOCASE
-    ORDER BY id`);
+    SELECT id, seq, "from" AS child, "to" AS parent FROM pragma_foreign_key_list(?)
+    WHERE "table" = ? COLLATE NOCASE ORDER BY id, seq`);
   const violation = database.prepare('SELECT 1 FROM pragma_foreign_key_check(?) WHERE fkid = ? LIMIT 1');
-  return references.map(({checkId, table, column, parentTable, parentColumn}) => {
-    const keys = declared.all(table, column, parentTable, parentColumn);
+  return references.map(reference => {
+    const {checkId, table, parentTable} = reference;
+    const columns = reference.columns ?? [reference.column];
+    const parentColumns = reference.parentColumns ?? [reference.parentColumn];
+    const declarations = new Map();
+    for (const row of declared.iterate(table, parentTable)) {
+      if (!declarations.has(row.id)) declarations.set(row.id, []);
+      declarations.get(row.id).push(row);
+    }
+    const keys = [...declarations].filter(([, rows]) =>
+      rows.length === columns.length && rows.every((row, index) =>
+        row.seq === index && valid(row.child, identifier) && valid(row.parent, identifier) &&
+        row.child.toLowerCase() === columns[index].toLowerCase() &&
+        row.parent.toLowerCase() === parentColumns[index].toLowerCase()));
     const issues = [];
     if (!keys.length) issues.push('REFERENCE_NOT_DECLARED');
-    else if (!parent.get(parentTable, parentColumn)) issues.push('REFERENCE_TARGET_MISSING');
-    else if (keys.some(key => violation.get(table, key.id))) issues.push('REFERENCE_VIOLATION');
+    else if (parentColumns.some(column => !parent.get(parentTable, column))) issues.push('REFERENCE_TARGET_MISSING');
+    else if (keys.some(([key]) => violation.get(table, key))) issues.push('REFERENCE_VIOLATION');
     return {checkId, issues};
   });
 }

@@ -74,6 +74,25 @@ export class DurableExecution {
   const integrity=r.result===null?r.digest===null:hash(r.result)===r.digest;
   return {runId:r.id,profileId:r.profile,definitionSha256:r.definition,revisionSha256:r.revision,state:integrity?r.state:'BLOCKED',result:integrity&&r.result?JSON.parse(r.result):null,integrity,productionReady:false,deploymentAuthorized:false};
  }
+ // Recheck the exact stored observation with the current registered reviewer.
+ async verifyStoredObservation({runId, observation, signal} = {}) {
+  try {
+   const job = this.get(runId);
+   const profile = this.#profiles.get(job?.profileId);
+   if (signal?.aborted || job?.state !== 'VERIFIED' || job.integrity !== true ||
+       profile?.definitionSha256 !== job.definitionSha256 || !job.result?.observation ||
+       JSON.stringify(job.result.observation) !== JSON.stringify(observation)) return false;
+   const {profileId, definitionSha256, revisionSha256} = job;
+   const context = {runId, profileId, definitionSha256, revisionSha256};
+   if (await profile.verify(structuredClone(observation), context, signal) !== true || signal?.aborted) return false;
+   const current = this.get(runId);
+   return current?.state === 'VERIFIED' && current.integrity === true &&
+    current.profileId === profileId && current.definitionSha256 === definitionSha256 &&
+    current.revisionSha256 === revisionSha256 && JSON.stringify(current.result) === JSON.stringify(job.result);
+  } catch {
+   return false;
+  }
+ }
  // Bounded cursor scan. Use one journal per trusted project.
  historyPage({after=0,limit=100}={}){
   if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(limit)||limit<1||limit>500)throw Error('Invalid history page');

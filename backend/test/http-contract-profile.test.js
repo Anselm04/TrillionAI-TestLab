@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {chmod, mkdir, mkdtemp, rm} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {DurableExecution} from '../src/durable-execution.js';
 import {compareReviewedHttpRevisions, createHttpContractProfile} from '../src/http-contract-profile.js';
 import {coordinateJournalTests} from '../src/journal-coordinator.js';
 import {createTraceabilityPlan} from '../src/requirement-traceability.js';
+import {createSqliteReferenceProfile} from '../src/sqlite-reference-profile.js';
 
 const scope = {profileId: 'service-contracts', revisionSha256: 'a'.repeat(64),
   fixtureSha256: 'b'.repeat(64), environmentId: 'offline-api-fixture'};
@@ -291,4 +293,93 @@ test('registered access cases use fixture-local credentials and distinguish 401,
     {rule: 'STATUS_MISMATCH', expected: 403, observed: 200}
   ]);
   assert.equal((await execute(t, fixture('collector-bearer'), {}, checks)).state, 'BLOCKED');
+});
+
+test('a mixed HTTP and SQLite requirements cycle rechecks stored composite-key findings', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'testlab-data-cycle-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const workspaceRoot = join(root, 'source');
+  await mkdir(workspaceRoot, {mode: 0o700});
+  const databaseScope = {...scope, profileId: 'tenant-data', environmentId: 'offline-sqlite-fixture'};
+  const references = [{checkId: 'entry-owner', table: 'entries', columns: ['tenant_id', 'owner_id'],
+    parentTable: 'accounts', parentColumns: ['tenant_id', 'id']}];
+  let variant = 'valid';
+  let databaseCollections = 0;
+  let databaseReviews = 0;
+  async function fixture(role, result) {
+    const path = join(root, role + '.sqlite');
+    const database = new DatabaseSync(path, {enableForeignKeyConstraints: false});
+    try {
+      database.exec(`
+        CREATE TABLE accounts(tenant_id TEXT, id TEXT, PRIMARY KEY (tenant_id, id));
+        INSERT INTO accounts VALUES ('tenant-a', 'shared-owner'), ('tenant-b', 'other-owner');
+        CREATE TABLE entries(tenant_id TEXT, owner_id TEXT,
+          FOREIGN KEY (tenant_id, owner_id) REFERENCES accounts(${result === 'reversed' ? 'id, tenant_id' : 'tenant_id, id'}));
+      `);
+      database.prepare('INSERT INTO entries VALUES (?, ?)').run(
+        result === 'orphan' ? 'tenant-b' : 'tenant-a', 'shared-owner');
+    } finally {
+      database.close();
+    }
+    await chmod(path, 0o600);
+    return {...databaseScope, path, close: () => rm(path, {force: true})};
+  }
+  const sqlite = createSqliteReferenceProfile({...databaseScope, workspaceRoot, references,
+    checkCapacity: () => true,
+    openFixture() {
+      databaseCollections++;
+      return fixture('collector', variant);
+    },
+    openReviewer() {
+      databaseReviews++;
+      return fixture('reviewer', variant);
+    }
+  });
+  const http = createHttpContractProfile({...scope, checks: contracts,
+    checkCapacity: () => true, openFixture: () => listen(t), openReviewer: () => listen(t)});
+  const bindings = [[scope, http], [databaseScope, sqlite]].map(([binding, profile]) => ({
+    testId: profile.id, profileId: profile.id, environmentId: binding.environmentId,
+    definitionSha256: profile.definitionSha256
+  }));
+  const plan = createTraceabilityPlan({revisionSha256: scope.revisionSha256,
+    requirements: [{id: 'tenant-data-contract', title: 'Service response and tenant-scoped owner reference'}],
+    tests: bindings.map(({testId, ...binding}) => ({
+      ...binding, id: testId, requirementIds: ['tenant-data-contract']
+    }))
+  });
+  const journalPath = join(root, 'cycle.sqlite');
+  const reopen = () => new DurableExecution(journalPath, {profiles: [http, sqlite]});
+  let journal = reopen();
+  const run = (cycleId, maxTests = 2) => coordinateJournalTests({plan, journal, bindings, cycleId,
+    maxTests, checkCapacity: () => true, verifyObservation: () => true});
+  try {
+    assert.equal((await run('data-cycle', 1)).status, 'INCOMPLETE');
+    journal.close();
+    journal = reopen();
+    const completed = await run('data-cycle');
+    assert.equal(completed.status, 'DECLARED_REQUIREMENTS_VERIFIED');
+    assert.equal(completed.attempts, 1);
+    assert.equal(databaseCollections, 1);
+    assert.equal(databaseReviews, 1);
+
+    variant = 'orphan';
+    const disagreed = await run('data-cycle');
+    assert.equal(disagreed.status, 'INCOMPLETE');
+    assert.equal(disagreed.coverage.tests.find(item => item.testId === sqlite.id).status, 'UNVERIFIED');
+    assert.equal(disagreed.attempts, 0);
+    assert.equal(databaseCollections, 1);
+    assert.equal(databaseReviews, 2);
+    assert.equal(journal.historyPage().entries.length, 2);
+
+    for (const [result, issue] of [['orphan', 'REFERENCE_VIOLATION'], ['reversed', 'REFERENCE_NOT_DECLARED']]) {
+      variant = result;
+      const failed = await run('data-' + result);
+      assert.equal(failed.coverage.requirements[0].status, 'FAILED');
+      const stored = journal.historyPage().entries.at(-1).result.observation;
+      assert.deepEqual(stored.report.findings, [{checkId: 'entry-owner', issues: [issue]}]);
+      assert.doesNotMatch(JSON.stringify(stored), /shared-owner|tenant-a|tenant-b/);
+    }
+  } finally {
+    journal.close();
+  }
 });
