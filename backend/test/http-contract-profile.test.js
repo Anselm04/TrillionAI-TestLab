@@ -383,3 +383,55 @@ test('a mixed HTTP and SQLite requirements cycle rechecks stored composite-key f
     journal.close();
   }
 });
+
+test('bounded concurrent loopback samples verify performance budgets and block reviewer disagreement', async t => {
+  const performance = {rounds: 2, concurrency: 2, intervalMs: 25, maxP95Ms: 1000};
+  const checks = [contracts[0]];
+  const peaks = [];
+  async function open(latencyMs) {
+    let active = 0;
+    let peak = 0;
+    let requests = 0;
+    const server = createServer((request, response) => {
+      requests++;
+      peak = Math.max(peak, ++active);
+      setTimeout(() => {
+        active--;
+        response.writeHead(200, {'content-type': 'application/json'}).end('{"ready":true}');
+      }, latencyMs);
+    });
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const close = () => new Promise(resolve => server.close(resolve));
+    t.after(() => server.listening ? close() : undefined);
+    return {...scope, origin: 'http://127.0.0.1:' + server.address().port, async close() {
+      await close();
+      peaks.push({peak, requests});
+    }};
+  }
+  const register = (collected, reviewed, options = performance) => createHttpContractProfile({
+    ...scope, checks, performance: options, checkCapacity: () => true,
+    openFixture: () => open(collected), openReviewer: () => open(reviewed)
+  });
+  assert.throws(() => register(10, 10, {...performance, concurrency: 5}), /Invalid bounded/);
+
+  const passing = await runProfile(register(60, 60), scope);
+  assert.equal(passing.state, 'VERIFIED');
+  assert.equal(passing.result.observation.status, 'PASSED');
+  assert.equal(passing.result.observation.report.performance.samples, 4);
+  assert.ok(passing.result.observation.report.performance.p95Ms <= 1000);
+  assert.deepEqual(peaks, [{peak: 2, requests: 4}, {peak: 2, requests: 4}]);
+
+  const slow = await runProfile(register(1200, 1200), scope);
+  assert.equal(slow.state, 'VERIFIED');
+  assert.equal(slow.result.observation.status, 'FAILED');
+  assert.deepEqual(slow.result.observation.report.observations[0].issues,
+    [{rule: 'P95_BUDGET_EXCEEDED', maxP95Ms: 1000}]);
+  assert.ok(slow.result.observation.report.performance.p95Ms > 1000);
+
+  const disagreement = await runProfile(register(60, 1200), scope);
+  assert.equal(disagreement.state, 'BLOCKED');
+  assert.equal(disagreement.result.observation, undefined);
+});
