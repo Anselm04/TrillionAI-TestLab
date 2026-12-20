@@ -100,6 +100,28 @@ export function resolveSubmittedPythonImports({files, revisionSha256, sourceRoot
   };
 }
 
+function declaredTargets(imports, rootDepth) {
+  const targets = new Set();
+  for (const edge of imports) {
+    if (edge.toPath === null) continue;
+    targets.add(edge.toPath);
+    const parts = edge.toPath.split('/');
+    for (let depth = rootDepth + 1; depth < parts.length; depth++) {
+      targets.add(parts.slice(0, depth).join('/') + '/__init__.py');
+    }
+  }
+  return targets;
+}
+
+export function submittedPythonDependencyRows(resolution) {
+  const rootDepth = resolution.sourceRoot ? resolution.sourceRoot.split('/').length : 0;
+  return resolution.files.map(file => ({
+    path: file.path,
+    dependencies: [...declaredTargets(file.imports, rootDepth)].sort(),
+    complete: file.parseStatus === 'PARSED' && file.imports.every(edge => edge.toPath !== null),
+  }));
+}
+
 // Trace parser-declared imports only. A matching package contributes its
 // submitted parent initializers, even if the importing file names only a leaf.
 export function traceSubmittedPythonDependencies(input = {}) {
@@ -127,17 +149,9 @@ export function traceSubmittedPythonDependencies(input = {}) {
     }
   }
   include(entryPath);
-  const rootDepth = resolution.sourceRoot ? resolution.sourceRoot.split('/').length : 0;
+  const neighbors = new Map(submittedPythonDependencyRows(resolution).map(file => [file.path, file.dependencies]));
   for (const path of paths) {
-    for (const edge of byPath.get(path).imports) {
-      if (edge.toPath === null) continue;
-      include(edge.toPath);
-      const parts = edge.toPath.split('/');
-      // The direct resolver already verified each of these regular packages.
-      for (let depth = rootDepth + 1; depth < parts.length; depth++) {
-        include(parts.slice(0, depth).join('/') + '/__init__.py');
-      }
-    }
+    for (const target of neighbors.get(path)) include(target);
   }
   for (const path of paths.sort()) {
     const {imports} = byPath.get(path);

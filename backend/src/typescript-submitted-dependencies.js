@@ -65,7 +65,7 @@ function resolveDependencies(files, bindings, includeJavaScript) {
   const resolve = (path, specifier) => resolveSubmittedSpecifier(path, specifier, present, bound, includeJavaScript);
   const resolveExport = includeJavaScript ? resolve : (path, specifier) => resolveRelative(path, specifier, present);
   const filesOut = parsed.map(file => fileReport(file, present, resolve, resolveExport, includeJavaScript));
-  const unresolved = filesOut.some(file => file.status !== 'PARSED' || file.unmodeled?.length || file.imports.some(item => !edgeResolved(item)));
+  const unresolved = filesOut.some(file => !resolvedSubmittedScriptFile(file));
   return {
     schemaVersion: 1,
     status: unresolved ? 'UNRESOLVED_REMAINS' : 'RESOLVED',
@@ -455,6 +455,10 @@ function followResult(found, typeOnly) {
   if (typeOnly) return {status: 'TYPE_EXPORTED', originPath: found.originPath, originName: found.originName};
   if (found.status === 'TYPE_EXPORTED') return {status: 'NOT_EXPORTED', originPath: null, originName: null};
   return {status: 'RE_EXPORTED', originPath: found.originPath, originName: found.originName};
+}
+
+export function resolvedSubmittedScriptFile(file) {
+  return file.status === 'PARSED' && !file.unmodeled?.length && file.imports.every(edgeResolved);
 }
 
 function edgeResolved(item) {
