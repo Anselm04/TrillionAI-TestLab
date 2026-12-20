@@ -116,6 +116,26 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
  return {
   get busy(){return active;},
   get paused(){return resources.hasUnconfirmedExecution();},
+  // Report only actual registered runtime profiles visible to this principal.
+  // Enrollment is not a run, an entitlement, or a promise of available capacity.
+  catalog(principal){
+   requirePermission(principal,'runs:read');
+   const registered=new Map((runtime.profiles??[]).map(p=>[p.id,p]));
+   const visible=[];
+   for(const profile of projects.values()){
+    try{authorizeProfile(principal,profile,'runs:read');}
+    catch(error){if(error instanceof AccessError&&error.status===403)continue;throw error;}
+    const actual=registered.get(profile.id);
+    if(!actual||typeof actual.execute!=='function'||typeof actual.verify!=='function'||
+       !/^[a-f0-9]{64}$/.test(actual.definitionSha256??'')||
+       !/^[a-f0-9]{64}$/.test(profile.revisionSha256??''))continue;
+    visible.push({project:profile.project,profileId:profile.id,revisionSha256:profile.revisionSha256,
+     definitionSha256:actual.definitionSha256,environmentId:'qemu-node-v1',runStatus:'NOT_EXECUTED'});
+   }
+   return {schemaVersion:1,scope:'REGISTERED_REVIEWED_NODE_PROFILES',
+    profiles:visible.sort((a,b)=>a.project.localeCompare(b.project)),
+    productionReady:false,deploymentAuthorized:false};
+  },
   async submit(principal,project,requestId){
    requirePermission(principal,'runs:submit',project);
    const profile=projects.get(project);if(!profile)throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
