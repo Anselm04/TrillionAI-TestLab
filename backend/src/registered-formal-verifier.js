@@ -7,8 +7,7 @@ export function createRegisteredFormalVerifier(solver, implementation) {
     case 'z3':
       return createFormalVerifier(solver, implementation);
     case 'tlc':
-      if (implementation !== undefined) throw Error('Implementation projection unavailable for TLC');
-      return createTlcFormalVerifier(solver);
+      return createTlcFormalVerifier(solver, implementation);
     default:
       throw Error('Unknown registered formal verifier');
   }

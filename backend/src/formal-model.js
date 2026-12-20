@@ -138,8 +138,8 @@ export function checkReachability(model, {observeTransition} = {}) {
         const enabled = evaluate(action.when, state);
         const successor = enabled ? action.updates.reduce((mask, update, i) =>
           mask | (Number(evaluate(update, state)) << i), 0) : state;
-        if (observeTransition) {
-          observeTransition({trace: trace(state), action: action.id, enabled, state: project(successor)});
+        if (observeTransition?.({trace: trace(state), action: action.id, enabled, state: project(successor)}) === false) {
+          return {status: 'OBSERVATION_LIMIT'};
         }
         if (!enabled) continue;
         if (reached.has(successor)) continue;

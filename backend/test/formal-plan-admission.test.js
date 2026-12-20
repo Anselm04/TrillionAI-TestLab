@@ -48,9 +48,12 @@ function witness(path, trace, action) {
   }
   try {
     for (const step of trace.slice(1)) assert.equal(apply(step.action), true, step.action);
+    const state = () => ({
+      ...accepted, duplicate: journal.historyPage().entries.length > Object.values(accepted).filter(Boolean).length,
+    });
+    const before = state();
     const enabled = apply(action);
-    const rows = journal.historyPage().entries.length;
-    return {enabled, state: {...accepted, duplicate: rows > Object.values(accepted).filter(Boolean).length}};
+    return {before, enabled, state: state()};
   } finally {
     journal.close();
   }
@@ -65,7 +68,7 @@ test('all reachable plan admission states match committed SQLite transition witn
   assert.deepEqual(result, {status: 'FIXED_POINT', states: 5});
   assert.equal(edges.length, result.states * model.actions.length);
   for (const [index, {trace, action, enabled, state}] of edges.entries()) {
-    assert.deepEqual(witness(join(root, index + '.sqlite'), trace, action), {enabled, state},
+    assert.deepEqual(witness(join(root, index + '.sqlite'), trace, action), {before: trace.at(-1).state, enabled, state},
       trace.map(step => step.action).concat(action).join('/'));
   }
   for (const [mutation, action] of [['duplicate', 'submitFirst'], ['scope', 'submitAlternate']]) {
@@ -78,10 +81,33 @@ test('all reachable plan admission states match committed SQLite transition witn
 });
 
 test('pinned Z3 agrees on plan admission and detects both negative controls',
-  {skip: !process.env.TESTLAB_Z3_LIBRARY}, async () => {
-    const verifier = createRegisteredFormalVerifier({kind: 'z3', library: process.env.TESTLAB_Z3_LIBRARY,
-      librarySha256: process.env.TESTLAB_Z3_SHA256, version: process.env.TESTLAB_Z3_VERSION});
-    const good = await verifier.evaluate(executionPlanAdmissionModel(revision));
+  {skip: !process.env.TESTLAB_Z3_LIBRARY}, async t => {
+    const config = {kind: 'z3', library: process.env.TESTLAB_Z3_LIBRARY,
+      librarySha256: process.env.TESTLAB_Z3_SHA256, version: process.env.TESTLAB_Z3_VERSION};
+    const root = await mkdtemp(join(tmpdir(), 'testlab-plan-projection-'));
+    t.after(() => rm(root, {recursive: true, force: true}));
+    const definitionSha256 = createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex');
+    const projection = role => {
+      let counter = 0;
+      return {id: 'plan-admission-sqlite', definitionSha256, maxTransitions: 20,
+        observe: ({revisionSha256, trace, action}) => {
+          assert.equal(revisionSha256, revision);
+          return witness(join(root, role + '-' + counter++ + '.sqlite'), trace, action);
+        }};
+    };
+    const verifier = createRegisteredFormalVerifier(config);
+    const worker = createRegisteredFormalVerifier(config, projection('worker'));
+    const reviewer = createRegisteredFormalVerifier(config, projection('reviewer'));
+    const model = executionPlanAdmissionModel(revision);
+    const good = await worker.evaluate(model);
+    assert.equal(good.implementation?.transitionsChecked, 20);
+    assert.equal(good.implementation.projectionSha256, definitionSha256);
+    assert.match(good.implementation.witnessesSha256, /^[a-f0-9]{64}$/);
+    assert.equal(await reviewer.verify(model, good), true);
+    const limited = createRegisteredFormalVerifier(config, {...projection('limited'), maxTransitions: 19});
+    assert.equal((await limited.evaluate(model)).reason, 'IMPLEMENTATION_WITNESS_COVERAGE_LIMIT');
+    const altered = {...good, implementation: {...good.implementation, projectionSha256: 'f'.repeat(64)}};
+    assert.equal(await reviewer.verify(model, altered), false);
     assert.equal(good.status, 'PROVEN_WITHIN_STATED_ASSUMPTIONS', JSON.stringify(good));
     for (const mutation of ['duplicate', 'scope']) {
       const bad = await verifier.evaluate(executionPlanAdmissionModel(revision, mutation));
