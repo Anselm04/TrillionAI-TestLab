@@ -1,5 +1,10 @@
 # Engineering execution checkpoint
 
+## Whole-system journal composition
+
+- The workflow entry point is `runWholeSystemAssurance` in `backend/src/whole-system-assurance.js`. The operator supplies the registered trace plan, component mappings, project-scoped journal and capacity gate. Run `node --test backend/test/whole-system-workflow.test.js` for the HTTP and SQLite fixture. The backend CI Z3 step runs the additional signed formal evidence case with the pinned system library.
+- The fixture admits distinct faulty and corrected submissions. It reopens the journal after a one-test budget, reuses reviewed evidence on that cycle, compares the corrected HTTP contract against the earlier finding, and leaves concurrent-writer coverage unresolved. The VM qualification fixture also dispatches the mixed JavaScript and TypeScript module check from the whole-system runner using independent QEMU worker and reviewer guests. Language-informed selection and independently reviewed static profiles remain open integration work. Production qualification remains tracked separately.
+
 ## 2026-12-20 qualification
 
 - [PR #323](https://github.com/Anselm04/TrillionAI-TestLab/pull/323) merged at `6c45accc94a02f2788e6d40838d5d18669673161`. Its head `378db74ddcc0c61d0c78ab51cc88a10ad8828fc9` passed [CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50619979926) and [VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50619979936). [Main CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50620580133) and [main VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50620580145) succeeded on that merge. One registered read-only loopback route can be sampled in bounded concurrent rounds. The separate reviewer repeats the workload and must reproduce the p95 and contract findings. Sustained soak and production capacity remain open. This is not an owner product release.

@@ -5,6 +5,7 @@ import {randomUUID,createPublicKey} from 'node:crypto';
 import {executeVmNodeRun} from './vm-node-runner.js';
 import {attestNodeReport,nodeProfileDefinition,nodeEvidenceDigest,verifyNodeReview,verifyNodeAttestation,nodeKeyId} from './node-execution-review.js';
 const runId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const traceId=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const limit=1024*1024;
 async function writeBundle(root,id,value){
  const data=JSON.stringify(value);if(Buffer.byteLength(data)>limit)throw Error('Node review bundle limit');
@@ -23,6 +24,13 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
  const remote=dispatchWorker!==undefined||remotePublicKey!==undefined;
  if(remote&&(typeof dispatchWorker!=='function'||remotePublicKey?.type!=='public'||workerPrivateKey!==undefined))throw Error('Exclusive remote worker configuration required');
  if(!Array.isArray(profiles)||!profiles.length||profiles.length>500||![workspaceRoot,snapshotRoot,reportRoot,bundleRoot].every(x=>typeof x==='string'&&isAbsolute(x))||(!remote&&workerPrivateKey?.type!=='private')||reviewerPublicKey?.type!=='public'||typeof review!=='function'||typeof checkCapacity!=='function')throw Error('Protected VM runtime configuration required');
+ profiles=structuredClone(profiles);
+ const traceByProfile=new Map();
+ for(const profile of profiles){
+  if(profile?.traceTestId===undefined)continue;
+  if(typeof profile.traceTestId!=='string'||!traceId.test(profile.traceTestId))throw Error('Invalid VM trace test identity');
+  traceByProfile.set(profile.id,{testId:profile.traceTestId,environmentId:'qemu-node-v1'});
+ }
  const workerPublicKey=remote?remotePublicKey:createPublicKey(workerPrivateKey);const seen=new Set();
  if(nodeKeyId(workerPublicKey)===nodeKeyId(reviewerPublicKey))throw Error('Independent authorities required');
  for(const root of [snapshotRoot,reportRoot,bundleRoot]){
@@ -33,6 +41,8 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
  for(let i=0;i<roots.length;i++)for(let j=i+1;j<roots.length;j++)for(const [a,b] of [[roots[i],roots[j]],[roots[j],roots[i]]]){const rel=relative(a,b);if(!rel||(!isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+sep)))throw Error('Separate source and worker state roots required');}
  async function verifyStored(observation,expected,bundle){
   try{
+   const trace=traceByProfile.get(expected.profileId);
+   if(trace&&(observation.testId!==trace.testId||observation.environmentId!==trace.environmentId))return false;
    const b=bundle??await readBundle(bundleRoot,expected.runId);
    return observation.runId===expected.runId&&observation.profileId===expected.profileId&&observation.definitionSha256===expected.definitionSha256&&observation.revisionSha256===expected.revisionSha256&&observation.evidenceId===expected.runId&&observation.reportSha256===nodeEvidenceDigest(b.report)&&observation.attestationSha256===nodeEvidenceDigest(b.attestation)&&observation.status===b.report.status&&b.review?.body.decision==='EVIDENCE_ACCEPTED'&&verifyNodeReview({...b,expected,profile:profiles.find(p=>p.id===expected.profileId),workerPublicKey,reviewerPublicKey});
   }catch{return false;}
@@ -53,7 +63,7 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
   if(!verifyNodeAttestation({report,attestation,expected,profile,workerPublicKey}))return null;
   const reviewed=await review({expected,report,attestation},signal);
   const bundle={report,attestation,...reviewed};
-  const observation={...expected,evidenceId:expected.runId,status:report.status,
+  const observation={...expected,...traceByProfile.get(expected.profileId),evidenceId:expected.runId,status:report.status,
    reportSha256:nodeEvidenceDigest(report),attestationSha256:nodeEvidenceDigest(attestation)};
   if(signal?.aborted||!await verifyStored(observation,expected,bundle))return null;
   await writeBundle(bundleRoot,expected.runId,bundle);
@@ -77,7 +87,7 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
     }
     signal?.throwIfAborted();
     await writeBundle(bundleRoot,expected.runId,{report,attestation});
-    return {...expected,evidenceId:expected.runId,status:report.status,reportSha256:nodeEvidenceDigest(report),attestationSha256:nodeEvidenceDigest(attestation)};
+    return {...expected,...traceByProfile.get(profile.id),evidenceId:expected.runId,status:report.status,reportSha256:nodeEvidenceDigest(report),attestationSha256:nodeEvidenceDigest(attestation)};
    },
    async verify(observation,expected,signal){
     if(signal?.aborted)return false;

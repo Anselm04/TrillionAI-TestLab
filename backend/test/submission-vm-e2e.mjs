@@ -16,7 +16,7 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {ApiResources} from '../src/api-resources.js';
 import {createExecutionApi} from '../src/execution-api.js';
 import {createReviewedNodeTraceVerifier, createTraceabilityPlan, evaluateTraceability} from '../src/requirement-traceability.js';
-import {assessWholeSystemReviewedRuntime} from '../src/whole-system-assurance.js';
+import {assessWholeSystemReviewedRuntime, runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 
 const root=await mkdtemp(join(tmpdir(),'submission-vm-e2e-'));
 let admission;
@@ -54,7 +54,9 @@ try{
   const assembled=assembleSubmissionProfiles({workerApproval,reviewerApproval,workerGuest:guest,reviewerGuest:guest});
   const dispatchWorker=createNodeWorkerExecution({profiles:[assembled.workerProfile],workerPrivateKey:worker.privateKey,execute:(profile,signal)=>executeVmNodeRun({...profile,workspaceRoot:dirs.worker,snapshotRoot:dirs.wsnap,reportRoot:dirs.wreport,checkCapacity,signal})});
   const review=(request,signal)=>reviewNodeReport({...request,profile:assembled.reviewerProfile,workerPublicKey:worker.publicKey,reviewerPrivateKey:reviewer.privateKey,signal,rerun:(_,s)=>executeVmNodeRun({...assembled.reviewerProfile,workspaceRoot:dirs.reviewer,snapshotRoot:dirs.rsnap,reportRoot:dirs.rreport,checkCapacity,signal:s})});
-  const runtime=await createNodeProfileRuntime({profiles:[assembled.controllerProfile],workspaceRoot:dirs.controller,snapshotRoot:dirs.csnap,reportRoot:dirs.creport,bundleRoot:dirs.bundle,workerPublicKey:worker.publicKey,reviewerPublicKey:reviewer.publicKey,dispatchWorker,review,checkCapacity});
+  const testId='mixed-module-boundary';
+  const controllerProfile=mixed?{...assembled.controllerProfile,traceTestId:testId}:assembled.controllerProfile;
+  const runtime=await createNodeProfileRuntime({profiles:[controllerProfile],workspaceRoot:dirs.controller,snapshotRoot:dirs.csnap,reportRoot:dirs.creport,bundleRoot:dirs.bundle,workerPublicKey:worker.publicKey,reviewerPublicKey:reviewer.publicKey,dispatchWorker,review,checkCapacity});
   const runId=randomUUID(),resolveApprovedProfile=async()=>assembled.approval;
   await assert.rejects(resolveSubmissionExecution({admission,tenantId:'other',submissionId:row.id,runId,resolveApprovedProfile}),/Verified submission required/);
   const context=await resolveSubmissionExecution({admission,tenantId,submissionId:row.id,runId,resolveApprovedProfile});
@@ -81,7 +83,7 @@ try{
    assert.equal(await runtime.verifyStored(observed,completed),true);
    bundle=await runtime.readBundle(job.runId);
    if(mixed){
-    const environmentId='qemu-node-v1',testId='mixed-module-boundary';
+    const environmentId='qemu-node-v1';
     const componentId='mixed-node-fixture';
     const binding={testId,componentId,environmentId,profileId:job.profileId,revisionSha256:job.revisionSha256,definitionSha256:job.definitionSha256};
     const plan=createTraceabilityPlan({revisionSha256:job.revisionSha256,
@@ -111,6 +113,19 @@ try{
     const mismatched={...system,components:[{...system.components[0],evidenceSha256:'0'.repeat(64)}]};
     const unlinked=await assessWholeSystemReviewedRuntime(mismatched,{plan,bindings:[binding],runtime});
     assert.equal(unlinked.propertyTrace.properties[0].reviewedRuntime.status,'UNVERIFIED');
+    const assuranceJournal=new DurableExecution(join(root,verdict+'-assurance.sqlite'),{profiles:runtime.profiles});
+    try{
+     const integrated=await runWholeSystemAssurance(system,{plan,bindings:[binding],journal:assuranceJournal,
+      cycleId:'reviewed-mixed-fixture',checkCapacity});
+     assert.equal(integrated.execution.attempts,1);
+     const [check]=integrated.propertyTrace.properties[0].reviewedRuntime.tests;
+     assert.equal(check.status,expected);
+     assert.notEqual(check.evidence.runId,job.runId);
+     const journalRun=assuranceJournal.get(check.evidence.runId);
+     assert.equal(await runtime.verifyStored(journalRun.result.observation,journalRun),true);
+     const wrongTest={...journalRun.result.observation,testId:'unregistered-test'};
+     assert.equal(await runtime.verifyStored(wrongTest,journalRun),false);
+    }finally{assuranceJournal.close();}
     for(const receipt of [bundle.report,bundle.independent]){
      const output=Buffer.from(receipt.evidence.stdoutBase64,'base64').toString('utf8');
      const outcome=expected==='PASSED'?'ok':'not ok';

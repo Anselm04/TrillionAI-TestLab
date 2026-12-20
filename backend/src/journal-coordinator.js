@@ -6,10 +6,11 @@ const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 // The journal and registry are trusted local supervisor dependencies.
 // Each registered profile must independently verify its execution evidence.
 // This bridge does not accept executable commands from submitted plans.
-export async function coordinateJournalTests({plan,journal,bindings,verifyObservation,checkCapacity,signal,maxTests=30,cycleId}={}){
+export async function coordinateJournalTests({plan,journal,bindings,verifyObservation,checkCapacity,signal,maxTests=30,cycleId,scopeContextSha256}={}){
  const canonical=createTraceabilityPlan(plan);
  if(canonical.planSha256!==plan.planSha256||!Array.isArray(bindings)||bindings.length>500||
  typeof verifyObservation!=='function'||typeof checkCapacity!=='function'||
+ (scopeContextSha256!==undefined&&(typeof scopeContextSha256!=='string'||!(/^[a-f0-9]{64}$/).test(scopeContextSha256)))||
  (cycleId!==undefined&&(typeof cycleId!=='string'||!id.test(cycleId)||!['findPlanRun','verifyStoredObservation'].every(k=>typeof journal?.[k]==='function')))||
  !['submit','get','runNext'].every(k=>typeof journal?.[k]==='function'))throw Error('Invalid journal coordinator configuration');
  const profiles=new Map();
@@ -20,7 +21,8 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
  }
  const revisionSha256=canonical.revisionSha256;
  const scopeDigest=createHash('sha256').update(JSON.stringify({
-  plan:canonical.planSha256,profiles:[...profiles].sort()
+  plan:canonical.planSha256,profiles:[...profiles].sort(),
+  ...(scopeContextSha256===undefined?{}:{context:scopeContextSha256})
  })).digest('hex');
  const resumedRuns=new Set();
  const adapters=canonical.tests.filter(t=>profiles.has(t.id)).map(t=>{
