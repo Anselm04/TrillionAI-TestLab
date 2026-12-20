@@ -46,6 +46,41 @@ function observeGoSyntax(worker, args, bound) {
   return JSON.parse(output.stdout);
 }
 
+const goFlowEdgeKinds = new Set(['NEXT', 'RETURN', 'TRUE', 'FALSE', 'CONTINUE', 'BREAK', 'FALLTHROUGH', 'CASE', 'DEFAULT', 'LITERAL']);
+
+function validRecordedGoFlow(flow) {
+  const nodes = new Map();
+  for (let index = 0; index < flow.nodes.length; index += 1) {
+    const node = flow.nodes[index];
+    if (!node || node.id !== index + 1 || typeof node.kind !== 'string' ||
+        !Number.isSafeInteger(node.startByte) || !Number.isSafeInteger(node.endByte) ||
+        node.startByte < 0 || node.endByte < node.startByte) return false;
+    nodes.set(node.id, node);
+  }
+  const entries = new Set();
+  const listedDefers = new Set();
+  for (const region of flow.regions) {
+    if (!region || typeof region.name !== 'string' || !Number.isSafeInteger(region.startByte) ||
+        region.startByte < 0 || !nodes.has(region.entry) || !nodes.has(region.exit)) return false;
+    entries.add(region.entry);
+    if (region.defers === undefined) continue;
+    if (!Array.isArray(region.defers)) return false;
+    for (const id of region.defers) {
+      const node = nodes.get(id);
+      if (!node || node.kind !== 'DEFER' || listedDefers.has(id)) return false;
+      listedDefers.add(id);
+    }
+  }
+  for (const node of nodes.values()) {
+    if (node.kind === 'DEFER' && !listedDefers.has(node.id)) return false;
+  }
+  for (const edge of flow.edges) {
+    if (!edge || !nodes.has(edge.from) || !nodes.has(edge.to) || !goFlowEdgeKinds.has(edge.kind)) return false;
+    if (edge.kind === 'LITERAL' && !entries.has(edge.to)) return false;
+  }
+  return true;
+}
+
 function goSyntacticFlowSampleAdapter(options) {
   const parser = goSyntaxSampleAdapter(options);
   const worker = pinnedBinary(options?.binary);
@@ -76,7 +111,8 @@ function goSyntacticFlowSampleAdapter(options) {
       if (!['RECORDED', 'UNMODELED', 'TRUNCATED'].includes(flow?.status) ||
           !Array.isArray(flow.nodes) || !Array.isArray(flow.edges) || !Array.isArray(flow.regions) ||
           flow.nodes.length > 400 || flow.edges.length > 800 || flow.regions.length > 400 ||
-          (flow.status !== 'RECORDED' && (flow.nodes.length || flow.edges.length || flow.regions.length))) {
+          (flow.status !== 'RECORDED' && (flow.nodes.length || flow.edges.length || flow.regions.length)) ||
+          (flow.status === 'RECORDED' && !validRecordedGoFlow(flow))) {
         throw Error('Invalid Go control-flow evidence');
       }
       return evidence(bound, flow.status, digest(JSON.stringify(flow)));

@@ -25,6 +25,9 @@ type flowRegion struct {
 	StartByte int    `json:"startByte"`
 	Entry     int    `json:"entry"`
 	Exit      int    `json:"exit"`
+	// Defers lists DEFER statement nodes in this region in LIFO source order.
+	// It is a lexical inventory, not a trace of which calls run.
+	Defers []int `json:"defers,omitempty"`
 }
 
 type syntacticFlow struct {
@@ -46,28 +49,13 @@ func buildSyntacticFlow(file *ast.File, positions *token.FileSet) *syntacticFlow
 		if !ok {
 			continue
 		}
-		if fn.Body == nil {
+		if fn.Body == nil || fn.Name == nil {
 			return emptyFlow("UNMODELED")
 		}
-		// Function literals need their own regions. Rather than silently omit
-		// their bodies, refuse a file containing them.
-		ast.Inspect(fn.Body, func(node ast.Node) bool {
-			if _, literal := node.(*ast.FuncLit); literal {
-				flow.Status = "UNMODELED"
-			}
-			return flow.Status == "RECORDED"
-		})
+		builder.buildBody(fn.Name.Name, fn, fn.Body)
 		if flow.Status != "RECORDED" {
 			return emptyFlow(flow.Status)
 		}
-		clear(builder.definedLabels)
-		exit := builder.add("EXIT", fn.Body)
-		entry := builder.sequence(fn.Body.List, exit, flowTargets{exit: exit})
-		if flow.Status != "RECORDED" {
-			return emptyFlow(flow.Status)
-		}
-		flow.Regions = append(flow.Regions, flowRegion{Name: fn.Name.Name,
-			StartByte: positions.PositionFor(fn.Pos(), false).Offset, Entry: entry, Exit: exit})
 	}
 	return flow
 }
@@ -85,6 +73,7 @@ type flowBuilder struct {
 	flow          *syntacticFlow
 	positions     *token.FileSet
 	definedLabels map[string]struct{}
+	deferStack    [][]int
 }
 
 func (b *flowBuilder) add(kind string, node ast.Node) int {
@@ -106,7 +95,7 @@ func (b *flowBuilder) add(kind string, node ast.Node) int {
 }
 
 func (b *flowBuilder) edge(from, to int, kind string) {
-	if b.flow.Status == "RECORDED" {
+	if b.flow.Status == "RECORDED" && from != 0 && to != 0 {
 		b.flow.Edges = append(b.flow.Edges, flowEdge{From: from, To: to, Kind: kind})
 	}
 }
@@ -139,6 +128,64 @@ func (b *flowBuilder) bindLabels(base flowTargets, names []string, target labelT
 	return base
 }
 
+// buildBody records one named function or one function literal. Nested literals
+// become separate regions. Their bodies are not successors of the enclosing
+// statement; a LITERAL edge only records where the literal expression appears.
+func (b *flowBuilder) buildBody(name string, node ast.Node, body *ast.BlockStmt) int {
+	if b.flow.Status != "RECORDED" {
+		return 0
+	}
+	if body == nil || node == nil {
+		b.flow.Status = "UNMODELED"
+		return 0
+	}
+	savedLabels := b.definedLabels
+	b.definedLabels = map[string]struct{}{}
+	b.deferStack = append(b.deferStack, nil)
+	defer func() {
+		b.definedLabels = savedLabels
+		b.deferStack = b.deferStack[:len(b.deferStack)-1]
+	}()
+	exit := b.add("EXIT", body)
+	entry := b.sequence(body.List, exit, flowTargets{exit: exit})
+	if b.flow.Status != "RECORDED" {
+		return 0
+	}
+	// Statements are visited last to first, so append order is already LIFO source order.
+	recorded := append([]int(nil), b.deferStack[len(b.deferStack)-1]...)
+	region := flowRegion{Name: name, StartByte: b.positions.PositionFor(node.Pos(), false).Offset, Entry: entry, Exit: exit}
+	if len(recorded) > 0 {
+		region.Defers = recorded
+	}
+	b.flow.Regions = append(b.flow.Regions, region)
+	return entry
+}
+
+// literals records function-literal regions contained in expression nodes.
+// It does not walk into a literal body; that body is its own region.
+func (b *flowBuilder) literals(from int, nodes ...ast.Node) {
+	if from == 0 || b.flow.Status != "RECORDED" {
+		return
+	}
+	for _, node := range nodes {
+		if node == nil || b.flow.Status != "RECORDED" {
+			continue
+		}
+		ast.Inspect(node, func(current ast.Node) bool {
+			if b.flow.Status != "RECORDED" {
+				return false
+			}
+			literal, ok := current.(*ast.FuncLit)
+			if !ok {
+				return true
+			}
+			entry := b.buildBody("func", literal, literal.Body)
+			b.edge(from, entry, "LITERAL")
+			return false
+		})
+	}
+}
+
 func (b *flowBuilder) sequence(list []ast.Stmt, next int, targets flowTargets) int {
 	for i := len(list) - 1; i >= 0 && b.flow.Status == "RECORDED"; i-- {
 		next = b.statement(list[i], next, targets)
@@ -157,20 +204,37 @@ func (b *flowBuilder) statement(node ast.Stmt, next int, targets flowTargets) in
 	case *ast.AssignStmt, *ast.DeclStmt, *ast.ExprStmt, *ast.IncDecStmt, *ast.SendStmt:
 		id := b.add("STATEMENT", stmt)
 		b.edge(id, next, "NEXT")
+		b.literals(id, stmt)
 		return id
 	case *ast.DeferStmt:
-		// Only the lexical successor is modeled.
+		// NEXT is the lexical successor. The region defer list is LIFO source
+		// order and is not a decision about which deferred calls execute.
 		id := b.add("DEFER", stmt)
 		b.edge(id, next, "NEXT")
+		if b.flow.Status == "RECORDED" {
+			if len(b.deferStack) == 0 {
+				b.flow.Status = "UNMODELED"
+				return 0
+			}
+			top := len(b.deferStack) - 1
+			b.deferStack[top] = append(b.deferStack[top], id)
+			b.literals(id, stmt.Call)
+		}
 		return id
 	case *ast.GoStmt:
 		// The new goroutine is outside this function's lexical graph.
 		id := b.add("GO", stmt)
 		b.edge(id, next, "NEXT")
+		b.literals(id, stmt.Call)
 		return id
 	case *ast.ReturnStmt:
 		id := b.add("RETURN", stmt)
 		b.edge(id, targets.exit, "RETURN")
+		results := make([]ast.Node, len(stmt.Results))
+		for index, result := range stmt.Results {
+			results[index] = result
+		}
+		b.literals(id, results...)
 		return id
 	case *ast.IfStmt:
 		return b.ifStmt(stmt, next, targets)
@@ -227,6 +291,7 @@ func (b *flowBuilder) labeled(stmt *ast.LabeledStmt, next int, targets flowTarge
 
 func (b *flowBuilder) ifStmt(stmt *ast.IfStmt, next int, targets flowTargets) int {
 	id := b.add("BRANCH", stmt.Cond)
+	b.literals(id, stmt.Cond)
 	nested := b.nested(targets)
 	then := b.sequence(stmt.Body.List, next, nested)
 	otherwise := b.statement(stmt.Else, next, nested)
@@ -241,6 +306,9 @@ func (b *flowBuilder) forStmt(stmt *ast.ForStmt, next int, targets flowTargets, 
 		marker = stmt.Cond
 	}
 	id := b.add("LOOP", marker)
+	if stmt.Cond != nil {
+		b.literals(id, stmt.Cond)
+	}
 	post := b.statement(stmt.Post, id, b.nested(targets))
 	bodyTargets := flowTargets{exit: targets.exit, breakTo: next, continueTo: post, labels: targets.labels}
 	bodyTargets = b.bindLabels(bodyTargets, names, labelTarget{breakTo: next, continueTo: post})
@@ -258,6 +326,7 @@ func (b *flowBuilder) rangeStmt(stmt *ast.RangeStmt, next int, targets flowTarge
 		return 0
 	}
 	id := b.add("LOOP", stmt.X)
+	b.literals(id, stmt.X, stmt.Key, stmt.Value)
 	bodyTargets := b.bindLabels(flowTargets{exit: targets.exit, breakTo: next, continueTo: id, labels: targets.labels},
 		names, labelTarget{breakTo: next, continueTo: id})
 	body := b.sequence(stmt.Body.List, id, bodyTargets)
@@ -272,11 +341,15 @@ func (b *flowBuilder) switchStmt(stmt *ast.SwitchStmt, next int, targets flowTar
 		marker = stmt.Tag
 	}
 	id := b.conditionalCases(marker, stmt.Body, next, targets, names, true)
+	if stmt.Tag != nil {
+		b.literals(id, stmt.Tag)
+	}
 	return b.statement(stmt.Init, id, b.nested(targets))
 }
 
 func (b *flowBuilder) typeSwitchStmt(stmt *ast.TypeSwitchStmt, next int, targets flowTargets, names []string) int {
 	id := b.conditionalCases(stmt.Assign, stmt.Body, next, targets, names, false)
+	b.literals(id, stmt.Assign)
 	return b.statement(stmt.Init, id, b.nested(targets))
 }
 
@@ -338,6 +411,12 @@ func (b *flowBuilder) conditionalCases(marker ast.Node, body *ast.BlockStmt, aft
 		if clause.List == nil {
 			kind = "DEFAULT"
 			hasDefault = true
+		} else {
+			expressions := make([]ast.Node, len(clause.List))
+			for index, expression := range clause.List {
+				expressions[index] = expression
+			}
+			b.literals(id, expressions...)
 		}
 		inner := flowTargets{exit: labeled.exit, breakTo: after, continueTo: labeled.continueTo, labels: labeled.labels}
 		if allowFallthrough {
