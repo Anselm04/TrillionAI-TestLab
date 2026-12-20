@@ -212,6 +212,20 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  assert.equal((await request('/device-farm')).status,403);
  assert.equal((await request('/capabilities',weak)).status,403);
  assert.equal((await request('/capabilities',weakEnrolled)).status,403);
+ assert.equal((await request('/capabilities/reviewed',weak)).status,403);
+ assert.equal((await request('/capabilities/reviewed','forged')).status,401);
+ const reviewedCatalog=await request('/capabilities/reviewed');
+ assert.equal(reviewedCatalog.status,vm?200:503);
+ if(vm){
+  const catalog=await reviewedCatalog.json();
+  assert.equal(catalog.scope,'REGISTERED_REVIEWED_NODE_PROFILES');
+  assert.equal(catalog.productionReady,false);
+  assert.deepEqual(catalog.profiles.map(p=>p.project).sort(),(separated?['approved',submissionProject]:['approved']).sort());
+  assert.ok(catalog.profiles.every(p=>p.runStatus==='NOT_EXECUTED'&&/^[a-f0-9]{64}$/.test(p.definitionSha256)));
+  const foreign=await request('/capabilities/reviewed',tokenB);
+  assert.equal(foreign.status,200);
+  assert.deepEqual((await foreign.json()).profiles.map(p=>p.project),['approved']);
+ }
  const before=providerRequests;
  assert.equal((await request('/capabilities',token({...claims,sub:a,aud:'other'}))).status,401);
  assert.equal(providerRequests,before,'Wrong audience must not reach the provider');

@@ -161,6 +161,11 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
       supportsAccountDeletionRequests:accountRequests&&!principal.local&&principal.aal2===true&&principal.permissions.includes('account:erasure'),
       supportsFormalResults:Boolean(formalCatalog)});
   }
+  if(req.url==='/capabilities/reviewed'&&req.method==='GET'){
+   requirePermission(principal,'runs:read');
+   if(!executionApi)return send(res,503,{error:'DURABLE_EXECUTION_NOT_CONFIGURED'});
+   return send(res,200,executionApi.catalog(principal));
+  }
   if(req.url==='/account/deletion-request'&&['GET','POST'].includes(req.method)){
    requireAccountDeletionAccess(principal);
    if(!accountRequests)return send(res,503,{error:'ACCOUNT_REQUESTS_NOT_CONFIGURED'});

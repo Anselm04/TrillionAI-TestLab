@@ -309,3 +309,25 @@ test('durable admission refuses mismatched authority tenants before binding or r
  assert.equal(resources.bindExecution({...admission,authority:a}),jobId);
  assert.deepEqual(resources.executionAuthority(jobId),{userId:a.userId,tenantId:a.tenantId,aal2:true});
 });
+
+test('reviewed capability reporting exposes only registered runtime profiles with tenant and project read grants',async t=>{
+ const {journal,resources}=await fixture(t);
+ const enroll=(id,project,tenantId)=>({id,project,tenantId,revisionSha256:'a'.repeat(64),privatePath:'/protected/fixture'});
+ const entries=[enroll('suite','fixture'),enroll('submission-private','private','tenant-a'),
+  enroll('other','other'),enroll('missing','missing')];
+ const runtime={profiles:entries.slice(0,3).map(p=>({id:p.id,definitionSha256:'b'.repeat(64),
+  execute:async()=>{throw Error('catalog must not execute');},verify:async()=>true}))};
+ const api=createExecutionApi({journal,resources,runtime,profiles:entries,checkCapacity:async()=>true,schedule:()=>{}});
+ const a={...principal('tenant-a'),projects:['fixture','private','missing']};
+ const b={...a,tenantId:'tenant-b'};
+ const catalog=api.catalog(a);
+ assert.deepEqual(catalog.profiles.map(p=>p.project),['fixture','private']);
+ assert.deepEqual(api.catalog(b).profiles.map(p=>p.project),['fixture']);
+ assert.deepEqual(api.catalog({...a,projects:[]}).profiles,[]);
+ assert.throws(()=>api.catalog({...a,permissions:['runs:submit']}),/ACCESS_DENIED/);
+ assert.ok(catalog.profiles.every(p=>p.runStatus==='NOT_EXECUTED'&&!Object.hasOwn(p,'privatePath')&&!Object.hasOwn(p,'tenantId')));
+ assert.equal(catalog.productionReady,false);
+ assert.equal(catalog.deploymentAuthorized,false);
+ assert.deepEqual(journal.historyPage().entries,[]);
+ await api.stop();
+});
