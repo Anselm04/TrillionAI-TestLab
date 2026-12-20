@@ -11,7 +11,7 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {createFormalEvidenceReviewer, createFormalEvidenceWorker} from '../src/formal-evidence.js';
 import {formalDigest} from '../src/formal-model.js';
 import {openFormalResultsCatalog} from '../src/formal-results-catalog.js';
-import {compareReviewedHttpRevisions, createHttpContractProfile} from '../src/http-contract-profile.js';
+import {createHttpContractProfile} from '../src/http-contract-profile.js';
 import {identifySourceLanguage} from '../src/language-intelligence.js';
 import {createRegisteredFormalVerifier} from '../src/registered-formal-verifier.js';
 import {createTraceabilityPlan} from '../src/requirement-traceability.js';
@@ -20,6 +20,7 @@ import {createSqliteReferenceProfile} from '../src/sqlite-reference-profile.js';
 import {SubmissionAdmission} from '../src/submission-admission.js';
 import {admitAndStageSubmission} from '../src/submission-intake.js';
 import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
+import {compareWholeSystemRetest} from '../src/whole-system-retest.js';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const principal = {tenantId: 'fixture-tenant', projects: ['fixture'], permissions: ['runs:read']};
@@ -177,7 +178,7 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
       {id: 'concurrent-writers', title: 'Concurrent writes preserve owner references'}],
     tests: bindings.map(binding => ({...binding, id: binding.testId, requirementIds: [requirementId]})),
   });
-  return {http, httpCollections, formal, input, bindings, plan,
+  return {http, sqlite, httpCollections, formal, input, bindings, plan,
     reopen: () => new DurableExecution(join(root, 'execution.sqlite'), {profiles: [http, sqlite]}),
     disagree: () => { disagree = true; }};
 }
@@ -215,7 +216,7 @@ async function demonstrate(t, withFormal) {
     assert.equal(original.httpCollections.length, 1);
     assert.ok(propertyOf(report).reviewedRuntime.tests.every(item => /^[a-f0-9]{64}$/.test(item.evidence.evidenceSha256)));
     if (withFormal) assert.equal(propertyOf(report).components[1].status, 'MODEL_COUNTEREXAMPLE');
-    before = journal.get(propertyOf(report).reviewedRuntime.tests[0].evidence.runId);
+    before = report;
   } finally {
     journal.close();
   }
@@ -223,6 +224,7 @@ async function demonstrate(t, withFormal) {
   const corrected = await fixtureCycle(root, workspaceRoot, admission, true, withFormal);
   assert.notEqual(original.plan.revisionSha256, corrected.plan.revisionSha256);
   journal = corrected.reopen();
+  const originalJournal = original.reopen();
   try {
     const stale = await run(corrected, journal, 'original');
     assert.equal(stale.execution.attempts, 0);
@@ -239,11 +241,30 @@ async function demonstrate(t, withFormal) {
     const rejected = await run(changedScope, journal, 'corrected');
     assert.equal(rejected.execution.attempts, 0);
     assert.equal(propertyOf(rejected).evidenceStatus, 'UNRESOLVED');
-    const after = journal.get(property.reviewedRuntime.tests[0].evidence.runId);
-    const comparison = await compareReviewedHttpRevisions({
-      before: {profile: original.http, record: before}, after: {profile: corrected.http, record: after},
+    const compare = (candidate, checkCapacity = capacity) => compareWholeSystemRetest({
+      before: {report: before, journal: originalJournal}, after: {report: candidate, journal}, checkCapacity,
+      bindings: [
+        {kind: 'http', testId: 'api', beforeProfile: original.http, afterProfile: corrected.http},
+        {kind: 'sqlite', testId: 'storage', beforeProfile: original.sqlite, afterProfile: corrected.sqlite},
+      ],
     });
-    assert.deepEqual(comparison.checks, [{checkId: 'owner', status: 'OBSERVED_FAILURE_CLEARED'}]);
+    const comparison = await compare(report);
+    const result = comparison.properties.find(property => property.id === requirementId);
+    assert.equal(result.status, 'REVIEWED_COMPARISON');
+    assert.deepEqual(result.checks.map(check => check.checks), [
+      [{checkId: 'owner', status: 'OBSERVED_FAILURE_CLEARED'}],
+      [{checkId: 'owner-reference', status: 'OBSERVED_FAILURE_CLEARED'}],
+    ]);
+    assert.equal(comparison.properties.find(property => property.id === 'concurrent-writers').status, 'UNRESOLVED');
+    const swapped = structuredClone(report);
+    const [first, second] = propertyOf(swapped).reviewedRuntime.tests;
+    first.evidence = second.evidence;
+    const swappedResult = (await compare(swapped)).properties.find(property => property.id === requirementId);
+    assert.equal(swappedResult.status, 'UNRESOLVED');
+    assert.equal(swappedResult.checks[0].status, 'UNVERIFIED_EVIDENCE');
+    const pausedComparison = (await compare(report, () => false)).properties.find(property => property.id === requirementId);
+    assert.equal(pausedComparison.status, 'UNRESOLVED');
+    assert.equal(pausedComparison.checks[0].status, 'CAPACITY_OR_CANCELLATION');
     if (withFormal) {
       assert.equal(property.components[1].status, 'MODEL_EVIDENCE_REVIEWED');
       const unavailable = await run(corrected, journal, 'corrected', {formalEvidence: undefined});
@@ -263,7 +284,11 @@ async function demonstrate(t, withFormal) {
     assert.equal(disagreement.execution.coverage.tests[0].status, 'UNVERIFIED');
     assert.equal(propertyOf(disagreement).reviewedRuntime.tests[0].evidence, null);
     assert.equal(propertyOf(disagreement).evidenceStatus, 'UNRESOLVED');
+    const disputedComparison = (await compare(report)).properties.find(property => property.id === requirementId);
+    assert.equal(disputedComparison.status, 'UNRESOLVED');
+    assert.equal(disputedComparison.checks[0].status, 'UNVERIFIED_EVIDENCE');
   } finally {
+    originalJournal.close();
     journal.close();
   }
 }
