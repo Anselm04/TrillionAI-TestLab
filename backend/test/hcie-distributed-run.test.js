@@ -95,7 +95,7 @@ test('whole-system journal independently verifies distributed repository coverag
   const {config:reviewer}=await fixture(t, {runId:'review-'+scenario});
   const profileId='repository-coverage',environmentId='hcie-loopback',componentId='source-inventory';
   const profile=createHcieCoverageProfile({profileId,environmentId,collector,reviewer,checkCapacity:()=>true,
-   maxSteps:40,driveWorker:({origin,role})=>work(origin,firstWorker,({bytes})=>({
+   maxSteps:40,driveWorker:({origin,role})=>work(origin,role==='reviewer'?nextWorker:firstWorker,({bytes})=>({
     status:'ANALYZED',
     summary:scenario==='incomplete'||(scenario==='disagreement'&&bytes.toString()===(role==='reviewer'?'thrd':'one '))
      ?'incorrect':bytes.toString(),

@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {stat} from 'node:fs/promises';
 import {createHcieDistributedRun} from './hcie-distributed-run.js';
 import {HcieReductionStore} from './hcie-reduction-store.js';
 
@@ -103,6 +104,9 @@ export function createHcieCoverageProfile({
         const stored = await recheck(registered[0], observation.report, limited);
         if (stored.outcomeSha256 !== observation.report.outcomeSha256) return false;
         const reviewed = await collect(registered[1], 'reviewer', limited);
+        const [collectorStore, reviewerStore] = await Promise.all(registered.map(configuration =>
+          stat(configuration.options.reductionPath, {bigint: true})));
+        if (collectorStore.dev === reviewerStore.dev && collectorStore.ino === reviewerStore.ino) return false;
         const keys = ['inventoryDigest', 'expectedTaskDigest', 'expectedCount', 'analyzed', 'incomplete',
           'sourceCoverageComplete', 'status', 'outcomeSha256'];
         return !limited.aborted && keys.every(key => reviewed[key] === observation.report[key]);
