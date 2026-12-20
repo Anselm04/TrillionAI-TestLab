@@ -24,7 +24,7 @@ export function createReviewerService({challenges,review,schedulerToken,workerTo
   active++;
   try{
    const body=await readBody(req);
-   const result=route==='/challenge'?challenges.issue({deviceId:body.deviceId,buildSha256:body.buildSha256,flowSha256:body.flowSha256}):await review({challengeId:body.challengeId,attestation:body.attestation,manifest:body.manifest});
+   const result=route==='/challenge'?challenges.issue({deviceId:body.deviceId,buildSha256:body.buildSha256,flowSha256:body.flowSha256,...(body.challengeId===undefined?{}:{challengeId:body.challengeId})}):await review({challengeId:body.challengeId,attestation:body.attestation,manifest:body.manifest});
    reply(res,200,result);
   }catch{if(!res.destroyed)reply(res,400,{error:'REQUEST_REJECTED'});}
   finally{active--;}

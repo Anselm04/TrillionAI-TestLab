@@ -1,3 +1,4 @@
+import { coordinateJournalTests } from './journal-coordinator.js';
 import { createTraceabilityPlan } from './requirement-traceability.js';
 
 // Proposed initial functional journey based on the stated product scope. This is a checklist, not an
@@ -32,4 +33,21 @@ export function appForgeQualificationTemplate(){
 // test mappings can turn the checklist into a traceability plan.
 export function createAppForgeQualificationPlan({revisionSha256,tests=[]}={}){
  return createTraceabilityPlan({revisionSha256,requirements,tests});
+}
+
+// Test bindings and the project journal are registered by the operator against
+// the admitted AppForge revision. Unmapped requirements remain untested.
+export async function runAppForgeQualification({
+ plan, bindings, journal, cycleId, checkCapacity, verifyObservation, signal, maxTests,
+} = {}){
+ if(typeof cycleId!=='string'||!cycleId)throw Error('AppForge qualification cycle required');
+ const approved=createAppForgeQualificationPlan(plan);
+ if(approved.planSha256!==plan?.planSha256)throw Error('AppForge qualification plan mismatch');
+ const execution=await coordinateJournalTests({
+  plan:approved,bindings,journal,cycleId,checkCapacity,verifyObservation,signal,maxTests,
+ });
+ return {
+  schemaVersion:1,product:'AppForge',revisionSha256:approved.revisionSha256,
+  execution,productionReady:false,deploymentAuthorized:false,
+ };
 }

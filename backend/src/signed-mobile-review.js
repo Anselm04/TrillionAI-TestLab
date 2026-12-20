@@ -18,12 +18,19 @@ export async function attestMobileRun({report,store,privateKey}){
  const body=payload({...m,manifestSha256:hash(m),journeyStatus:report.status,workerKeyId:keyId(privateKey)});
  return {body,signature:sign(null,Buffer.from(JSON.stringify(body)),privateKey).toString('base64')};
 }
+export function verifyMobileAttestation({attestation,workerPublicKey}){
+ try{
+  const body=payload(attestation.body);
+  return JSON.stringify(body)===JSON.stringify(attestation.body)&&keyId(workerPublicKey)===body.workerKeyId&&
+   verify(null,Buffer.from(JSON.stringify(body)),workerPublicKey,Buffer.from(attestation.signature,'base64'));
+ }catch{return false;}
+}
 export async function reviewMobileRun({attestation,manifest,store,workerPublicKey,reviewerPrivateKey,expected}){
  attestation=structuredClone(attestation);
  manifest=structuredClone(manifest);
  expected=structuredClone(expected);
- const body=payload(attestation.body);
- if(JSON.stringify(body)!==JSON.stringify(attestation.body)||keyId(workerPublicKey)!==body.workerKeyId||!verify(null,Buffer.from(JSON.stringify(body)),workerPublicKey,Buffer.from(attestation.signature,'base64')))throw new Error('Invalid worker signature');
+ if(!verifyMobileAttestation({attestation,workerPublicKey}))throw new Error('Invalid worker signature');
+ const body=attestation.body;
  const reviewerKeyId=keyId(reviewerPrivateKey);
  if(reviewerKeyId===body.workerKeyId)throw new Error('Independent key required');
  if(!expected||expected.runId!==body.runId||expected.deviceId!==body.deviceId||expected.buildSha256!==body.buildSha256||expected.flowSha256!==body.flowSha256)throw new Error('Unexpected run context');
