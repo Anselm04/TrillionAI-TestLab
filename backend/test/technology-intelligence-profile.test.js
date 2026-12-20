@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {test} from 'node:test';
+import {DurableExecution} from '../src/durable-execution.js';
+import {createTraceabilityPlan} from '../src/requirement-traceability.js';
+import {createTechnologyIntelligenceProfile} from '../src/technology-intelligence-profile.js';
+import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
+
+const hash = value => createHash('sha256').update(value).digest('hex');
+const environmentId = 'disposable-fixture';
+const revisionSha256 = hash('candidate fixture');
+const baselineSha256 = hash('baseline fixture');
+const inputs = new Map([['a', -1], ['b', 4]]);
+const baseline = value => Math.max(0, value);
+const candidate = value => value < 0 ? 0 : value;
+const defective = value => value;
+const verify = value => Number.isInteger(value) && value >= 0;
+
+const experiments = [
+  {
+    requirementId: 'TI-01', baselineSha256,
+    fixtures: [{id: 'a', required: true, expected: 0}, {id: 'b', required: true, expected: 4}],
+    execute: (caseIds, mode) => ({
+      baseline: Object.fromEntries(caseIds.map(id => [id, baseline(inputs.get(id))])),
+      candidate: Object.fromEntries(caseIds.filter(id => mode !== 'missing' || id !== 'a')
+        .map(id => [id, (mode === 'defect' ? defective : candidate)(inputs.get(id))])),
+    }),
+  },
+  {
+    requirementId: 'TI-02',
+    fixtures: [{id: 'a', expectation: 'DETECTABLE'}, {id: 'b', expectation: 'EQUIVALENT'}],
+    execute: (caseIds, mode) => caseIds.map(id => {
+      const variant = id === 'a' ? defective : candidate;
+      const values = mode === 'defect' ? [4] : [...inputs.values()];
+      const detects = values.some(value => baseline(value) !== variant(value));
+      return {id, outcome: mode === 'missing' ? 'TIMEOUT' : detects ? 'FAILED' : 'PASSED'};
+    }),
+  },
+  {
+    requirementId: 'TI-03',
+    fixtures: [{id: 'a', expected: 'REJECT'}, {id: 'b', expected: 'ACCEPT'}],
+    execute: (caseIds, mode) => caseIds.map(id => ({
+      id, actual: mode === 'missing' ? 'INFRASTRUCTURE_ERROR' :
+        mode === 'defect' || verify(inputs.get(id)) ? 'ACCEPT' : 'REJECT',
+    })),
+  },
+];
+
+test('whole-system journal executes blinded TI-01, TI-02 and TI-03 fixtures with independent reproduction', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'testlab-ti-profile-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  let mode = 'correct';
+  let reviewerMode;
+  let receiptReplay = false;
+  const calls = [];
+  const profiles = experiments.map(({execute, ...experiment}) => {
+    const runner = role => async ({caseIds, ...scope}) => {
+      assert.deepEqual(caseIds, ['a', 'b']);
+      assert.equal(scope.fixtures, undefined);
+      assert.equal(scope.definitionSha256, undefined);
+      calls.push({role, runId: scope.runId});
+      return {
+        ...scope,
+        runId: role === 'review' && receiptReplay ? 'foreign-run' : scope.runId,
+        evidenceId: hash(role + scope.runId),
+        observations: execute(caseIds, role === 'review' ? reviewerMode ?? mode : mode),
+      };
+    };
+    return createTechnologyIntelligenceProfile({
+      ...experiment, profileId: experiment.requirementId, testId: experiment.requirementId, environmentId,
+      revisionSha256, fixtureSha256: hash(experiment.requirementId),
+      collectorId: 'collector', reviewerId: 'reviewer', collect: runner('collect'), reproduce: runner('review'),
+    });
+  });
+  const bindings = profiles.map(profile => ({
+    profileId: profile.id, testId: profile.id, componentId: profile.id, environmentId,
+    definitionSha256: profile.definitionSha256,
+  }));
+  const plan = createTraceabilityPlan({
+    revisionSha256, requirements: profiles.map(({id}) => ({id, title: id})),
+    tests: bindings.map(binding => ({...binding, id: binding.testId, requirementIds: [binding.testId]})),
+  });
+  const input = {
+    catalogSemanticAnalysis: 'NOT_IMPLEMENTED',
+    components: profiles.map(({id}) => ({
+      id, revisionSha256, semanticAnalysis: 'NOT_IMPLEMENTED', proof: 'NOT_A_PROOF',
+      wholeSystem: 'NOT_ASSURED', runStatus: 'NOT_EXECUTED',
+    })),
+    propertyManifest: {revisionSha256, properties: profiles.map(({id}) => ({id, componentIds: [id], assumptions: []}))},
+  };
+  const path = join(root, 'qualification.sqlite');
+  let journal = new DurableExecution(path, {profiles});
+  const run = (cycleId, checkCapacity = () => true) =>
+    runWholeSystemAssurance(input, {cycleId, journal, plan, bindings, checkCapacity});
+  const statuses = report => report.propertyTrace.properties.map(property => property.evidenceStatus);
+  try {
+    const paused = await run('controls', () => false);
+    assert.equal(paused.execution.attempts, 0);
+    assert.equal(calls.length, 0);
+    const controls = await run('controls');
+    assert.deepEqual(statuses(controls), Array(3).fill('DECLARED_CHECKS_REVIEWED'));
+    assert.equal(calls.filter(call => call.role === 'collect').length, 3);
+    assert.equal(calls.filter(call => call.role === 'review').length, 3);
+    journal.close();
+    journal = new DurableExecution(path, {profiles});
+    assert.equal((await run('controls')).execution.attempts, 0);
+    assert.equal(calls.filter(call => call.role === 'collect').length, 3);
+    assert.equal(calls.filter(call => call.role === 'review').length, 6);
+
+    mode = 'defect';
+    const findings = await run('findings');
+    assert.deepEqual(statuses(findings), Array(3).fill('REVIEWED_FINDING'));
+    assert.equal(findings.wholeSystem, 'NOT_ASSURED');
+    mode = 'missing';
+    assert.equal((await run('incomplete')).unresolvedRequirements.length, 3);
+    mode = 'correct';
+    reviewerMode = 'defect';
+    assert.equal((await run('disagreement')).unresolvedRequirements.length, 3);
+    reviewerMode = undefined;
+    receiptReplay = true;
+    assert.equal((await run('replay')).unresolvedRequirements.length, 3);
+  } finally {
+    journal.close();
+  }
+});
