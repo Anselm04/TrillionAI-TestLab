@@ -38,9 +38,15 @@ export function createAppForgeQualificationPlan({revisionSha256,tests=[]}={}){
 // Test bindings and the project journal are registered by the operator against
 // the admitted AppForge revision. Unmapped requirements remain untested.
 export async function runAppForgeQualification({
- plan, bindings, journal, cycleId, checkCapacity, verifyObservation, signal, maxTests,
+ plan, bindings, registry, journal, cycleId, checkCapacity, verifyObservation, signal, maxTests,
 } = {}){
  if(typeof cycleId!=='string'||!cycleId)throw Error('AppForge qualification cycle required');
+ // Registry enrollment selects only the fixed owner-approved checklist;
+ // explicit caller plans cannot override the registered mappings.
+ if(registry!==undefined){
+  if(plan!==undefined||bindings!==undefined||typeof registry?.plan!=='function')throw Error('Ambiguous AppForge qualification plan');
+  ({plan,bindings}=registry.plan(requirements));
+ }
  const approved=createAppForgeQualificationPlan(plan);
  if(approved.planSha256!==plan?.planSha256)throw Error('AppForge qualification plan mismatch');
  const execution=await coordinateJournalTests({

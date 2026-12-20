@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {DurableExecution} from '../src/durable-execution.js';
-import {createTraceabilityPlan} from '../src/requirement-traceability.js';
+import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
 import {createTechnologyIntelligenceProfile} from '../src/technology-intelligence-profile.js';
 import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 
@@ -75,14 +75,11 @@ test('whole-system journal executes blinded TI-01, TI-02 and TI-03 fixtures with
       collectorId: 'collector', reviewerId: 'reviewer', collect: runner('collect'), reproduce: runner('review'),
     });
   });
-  const bindings = profiles.map(profile => ({
-    profileId: profile.id, testId: profile.id, componentId: profile.id, environmentId,
-    definitionSha256: profile.definitionSha256,
-  }));
-  const plan = createTraceabilityPlan({
-    revisionSha256, requirements: profiles.map(({id}) => ({id, title: id})),
-    tests: bindings.map(binding => ({...binding, id: binding.testId, requirementIds: [binding.testId]})),
-  });
+  const requirements = profiles.map(({id}) => ({id, title: id}));
+  const registry = createReviewedCapabilityRegistry({revisionSha256, registrations: profiles.map(profile => ({
+    profile, testId: profile.id, componentId: profile.id, environmentId,
+    domain: 'testing-quality', revisionSha256, requirementIds: [profile.id],
+  }))});
   const input = {
     catalogSemanticAnalysis: 'NOT_IMPLEMENTED',
     components: profiles.map(({id}) => ({
@@ -92,9 +89,9 @@ test('whole-system journal executes blinded TI-01, TI-02 and TI-03 fixtures with
     propertyManifest: {revisionSha256, properties: profiles.map(({id}) => ({id, componentIds: [id], assumptions: []}))},
   };
   const path = join(root, 'qualification.sqlite');
-  let journal = new DurableExecution(path, {profiles});
+  let journal = new DurableExecution(path, {profiles: registry.profiles});
   const run = (cycleId, checkCapacity = () => true) =>
-    runWholeSystemAssurance(input, {cycleId, journal, plan, bindings, checkCapacity});
+    runWholeSystemAssurance(input, {cycleId, journal, registry, requirements, checkCapacity});
   const statuses = report => report.propertyTrace.properties.map(property => property.evidenceStatus);
   try {
     const paused = await run('controls', () => false);
@@ -105,7 +102,7 @@ test('whole-system journal executes blinded TI-01, TI-02 and TI-03 fixtures with
     assert.equal(calls.filter(call => call.role === 'collect').length, 3);
     assert.equal(calls.filter(call => call.role === 'review').length, 3);
     journal.close();
-    journal = new DurableExecution(path, {profiles});
+    journal = new DurableExecution(path, {profiles: registry.profiles});
     assert.equal((await run('controls')).execution.attempts, 0);
     assert.equal(calls.filter(call => call.role === 'collect').length, 3);
     assert.equal(calls.filter(call => call.role === 'review').length, 6);

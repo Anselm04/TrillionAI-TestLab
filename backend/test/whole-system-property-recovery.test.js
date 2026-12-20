@@ -13,7 +13,7 @@ import {checkProperty, generateBoundaryInteger} from '../src/property-testing.js
 import {createRecoverySupplyProfile} from '../src/recovery-supply-profiles.js';
 import {verifySupplyChain} from '../src/supply-chain-verification.js';
 import {verifyIncrementHistory} from '../src/transaction-integrity.js';
-import {createTraceabilityPlan} from '../src/requirement-traceability.js';
+import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
 import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 import {compareWholeSystemRetest} from '../src/whole-system-retest.js';
 
@@ -200,22 +200,20 @@ function cycle(root, revisionSha256, defect, partial = false) {
     catalogSemanticAnalysis: 'NOT_IMPLEMENTED', propertyManifest,
     components: ['bounds', 'controls', 'restart', 'counter', 'supply', 'capacity'].map(id => component(id, revisionSha256)),
   };
-  const bindings = registered.map(profile => ({
-    testId: profile.id, profileId: profile.id, componentId: profile.id,
+  const domains = {bounds: 'testing-quality', restart: 'resilience', controls: 'accessibility',
+    counter: 'concurrency', supply: 'supply-chain'};
+  const requirements = [
+    {id: requirementId, title: 'Bounded property, recovery, accessibility, transaction and supply-chain checks'},
+    {id: 'fleet-capacity', title: 'Fleet capacity remains separately qualified'},
+  ];
+  const registry = createReviewedCapabilityRegistry({revisionSha256, registrations: registered.map(profile => ({
+    profile, testId: profile.id, componentId: profile.id, domain: domains[profile.id], revisionSha256,
     environmentId: profile.id === 'restart' ? 'isolated' : profile.id === 'controls' ? 'browser' : 'local',
-    definitionSha256: profile.definitionSha256,
-  }));
-  const plan = createTraceabilityPlan({
-    revisionSha256,
-    requirements: [
-      {id: requirementId, title: 'Bounded property, recovery, accessibility, transaction and supply-chain checks'},
-      {id: 'fleet-capacity', title: 'Fleet capacity remains separately qualified'},
-    ],
-    tests: bindings.map(binding => ({...binding, id: binding.testId, requirementIds: [requirementId]})),
-  });
+    requirementIds: [requirementId],
+  }))});
   return {
-    ...profiles, control, input, bindings, plan,
-    open: () => new DurableExecution(database, {profiles: registered}),
+    ...profiles, control, input, registry, requirements,
+    open: () => new DurableExecution(database, {profiles: registry.profiles}),
   };
 }
 
@@ -237,7 +235,7 @@ test('whole-system cycle retests five kinds of independently reviewed findings',
 
   const propertyOf = report => report.propertyTrace.properties.find(property => property.id === requirementId);
   const run = (fixture, journal, cycleId, overrides) => runWholeSystemAssurance(fixture.input, {
-    journal, cycleId, plan: fixture.plan, bindings: fixture.bindings, checkCapacity: capacity, ...overrides,
+    journal, cycleId, registry: fixture.registry, requirements: fixture.requirements, checkCapacity: capacity, ...overrides,
   });
   let journal = original.open();
   let before;
