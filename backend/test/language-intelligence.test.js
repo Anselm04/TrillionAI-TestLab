@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {identifySourceLanguage,listLanguageCatalog} from '../src/language-intelligence.js';
 
 test('catalog covers the locked initial programming, markup, configuration and hardware families',()=>{
   const ids=new Set(listLanguageCatalog().map(x=>x.id));
   for(const id of ['c','cpp','rust','assembly','zig','ada','javascript','typescript','dart','html','css','webassembly','go','java','kotlin','csharp','scala','php','ruby','python','julia','r','matlab','shell','powershell','swift','objective-c','haskell','elixir','erlang','ocaml','fsharp','clojure','sql','graphql','terraform','yaml','dockerfile','protobuf','solidity','vyper','lua','fortran','cobol','verilog','vhdl','systemverilog']) assert.ok(ids.has(id),id);
+});
+
+test('the committed mandatory LANG-01–LANG-50 register retains every unique requirement',()=>{
+  const register=readFileSync(new URL('../../docs/UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md',import.meta.url),'utf8');
+  const rows=[...register.matchAll(/^\| (LANG-\d{2}) \| ([^|]+) \| ([^|]+) \|/gm)];
+  const expected=Array.from({length:50},(_,index)=>'LANG-'+String(index+1).padStart(2,'0'));
+  assert.deepEqual(rows.map(row=>row[1]).sort(),expected);
+  assert.ok(rows.every(row=>row[2].trim().length>0&&row[3].trim().length>0));
 });
 
 test('identifies unambiguous source extensions without claiming semantic analysis',()=>{
