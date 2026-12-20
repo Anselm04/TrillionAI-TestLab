@@ -1,0 +1,273 @@
+import assert from 'node:assert/strict';
+import {createHash, generateKeyPairSync, randomUUID} from 'node:crypto';
+import {chmod, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {pathToFileURL} from 'node:url';
+import {DurableExecution} from '../src/durable-execution.js';
+import {createFormalEvidenceReviewer, createFormalEvidenceWorker} from '../src/formal-evidence.js';
+import {formalDigest} from '../src/formal-model.js';
+import {openFormalResultsCatalog} from '../src/formal-results-catalog.js';
+import {compareReviewedHttpRevisions, createHttpContractProfile} from '../src/http-contract-profile.js';
+import {identifySourceLanguage} from '../src/language-intelligence.js';
+import {createRegisteredFormalVerifier} from '../src/registered-formal-verifier.js';
+import {createTraceabilityPlan} from '../src/requirement-traceability.js';
+import {openSourceLinkedModels} from '../src/source-linked-formal-model.js';
+import {createSqliteReferenceProfile} from '../src/sqlite-reference-profile.js';
+import {SubmissionAdmission} from '../src/submission-admission.js';
+import {admitAndStageSubmission} from '../src/submission-intake.js';
+import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
+
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const principal = {tenantId: 'fixture-tenant', projects: ['fixture'], permissions: ['runs:read']};
+const requirementId = 'tenant-owner-visible';
+const capacity = () => true;
+const ownerQuery = 'SELECT a.id FROM entries e JOIN accounts a ON e.tenant_id = a.tenant_id AND e.owner_id = a.id';
+const solver = {library: process.env.TESTLAB_Z3_LIBRARY, librarySha256: process.env.TESTLAB_Z3_SHA256,
+  version: process.env.TESTLAB_Z3_VERSION};
+
+async function registerFormal(root, workspaceRoot, submission, observeInsert) {
+  const {revisionSha256} = submission;
+  const model = {
+    version: 1, id: 'owner-insert-projection', revisionSha256, requirements: [requirementId],
+    variables: ['inserted', 'ownerExists'], steps: 1, initial: ['and', ['not', 'inserted'], ['not', 'ownerExists']],
+    actions: [{id: 'insert', when: ['not', 'inserted'], set: {inserted: true, ownerExists: await observeInsert()}}],
+    invariant: ['implies', 'inserted', 'ownerExists'],
+  };
+  const scope = {runId: randomUUID(), tenantId: submission.tenantId, solverSha256: solver.librarySha256};
+  const workerKey = generateKeyPairSync('ed25519');
+  const reviewerKey = generateKeyPairSync('ed25519');
+  const worker = createFormalEvidenceWorker({database: join(root, 'formal-worker.db'),
+    verifier: createRegisteredFormalVerifier(solver), privateKey: workerKey.privateKey});
+  const reviewer = createFormalEvidenceReviewer({database: join(root, 'formal-reviewer.db'),
+    verifier: createRegisteredFormalVerifier(solver), workerPublicKey: workerKey.publicKey, privateKey: reviewerKey.privateKey});
+  const links = openSourceLinkedModels(join(root, 'links.db'));
+  const source = {kind: 'submission', tenantId: submission.tenantId, recordId: submission.id, revisionSha256};
+  let bundle;
+  try {
+    links.link(model, source);
+    const observation = await worker.produce({model, scope});
+    bundle = await reviewer.review({model, scope, observation});
+    assert.equal(links.assess(model, source, observation.report).evidenceCurrent, true);
+  } finally {
+    links.close();
+    reviewer.close();
+    worker.close();
+  }
+  const save = async (name, content) => {
+    const path = join(root, scope.runId + '-' + name);
+    await writeFile(path, content, {mode: 0o600});
+    return path;
+  };
+  const [evidenceFile, workerPublicKey, reviewerPublicKey] = await Promise.all([
+    save('evidence.json', JSON.stringify(bundle)),
+    save('worker.pem', workerKey.publicKey.export({type: 'spki', format: 'pem'})),
+    save('reviewer.pem', reviewerKey.publicKey.export({type: 'spki', format: 'pem'})),
+  ]);
+  const path = await save('catalog.json', JSON.stringify({version: 1,
+    entries: [{scope, project: 'fixture', model, evidenceFile, workerPublicKey, reviewerPublicKey}]}));
+  return {
+    formalEvidence: {catalog: await openFormalResultsCatalog({path, workspaceRoot}), principal},
+    formalRunId: scope.runId, formalEvidenceSha256: formalDigest(bundle), evidenceFile,
+  };
+}
+
+async function fixtureCycle(root, workspaceRoot, admission, corrected, withFormal) {
+  const files = {
+    'service.mjs': Buffer.from('export function payload(db) { return { owner: db.prepare(' +
+      JSON.stringify(ownerQuery) + ').get()?.id ?? null }; }'),
+    'storage.sql': Buffer.from(`
+      CREATE TABLE accounts(tenant_id TEXT, id TEXT, PRIMARY KEY (tenant_id, id));
+      CREATE TABLE entries(tenant_id TEXT, owner_id TEXT,
+        FOREIGN KEY (tenant_id, owner_id) REFERENCES accounts(tenant_id, id));
+      INSERT INTO accounts VALUES ('tenant-a', 'owner');
+      INSERT INTO entries VALUES ('${corrected ? 'tenant-a' : 'tenant-b'}', 'owner');
+    `),
+  };
+  const entries = Object.entries(files).map(([path, bytes]) =>
+    ({path, bytes: bytes.length, sha256: hash(bytes), type: 'file'}));
+  const submission = await admitAndStageSubmission({admission, root: workspaceRoot, tenantId: principal.tenantId,
+    entries, readChunks: path => [files[path]], checkCapacity: capacity});
+  assert.equal(submission.state, 'STAGED');
+  assert.equal(admission.get('other-tenant', submission.id), null);
+  const bytes = async path => {
+    const result = await readFile(join(workspaceRoot, submission.stagedId, 'source', path));
+    assert.equal(hash(result), entries.find(entry => entry.path === path).sha256);
+    return result;
+  };
+  const language = identifySourceLanguage({path: 'service.mjs', bytes: await bytes('service.mjs')});
+  assert.equal(language.status, 'IDENTIFIED');
+  const {payload} = await import(pathToFileURL(join(workspaceRoot, submission.stagedId, 'source', 'service.mjs')));
+  const {revisionSha256} = submission;
+  const scope = {revisionSha256, fixtureSha256: revisionSha256};
+  let disagree = false;
+  const httpCollections = [];
+  async function createDatabase(path) {
+    const database = new DatabaseSync(path, {enableForeignKeyConstraints: false});
+    try {
+      database.exec((await bytes('storage.sql')).toString());
+      return database;
+    } catch (error) {
+      database.close();
+      throw error;
+    }
+  }
+  const openHttp = async (role, binding) => {
+    const database = await createDatabase(':memory:');
+    if (role === 'collector') httpCollections.push(binding.revisionSha256);
+    if (role === 'reviewer' && disagree) {
+      database.exec("UPDATE entries SET tenant_id = 'tenant-b'");
+    }
+    const server = createServer((request, response) => response.writeHead(200, {
+      'content-type': 'application/json',
+    }).end(JSON.stringify(payload(database))));
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    return {...binding, origin: 'http://127.0.0.1:' + server.address().port,
+      close: () => new Promise(resolve => server.close(() => { database.close(); resolve(); }))};
+  };
+  const httpScope = {...scope, profileId: 'api', environmentId: 'loopback-http'};
+  const sqliteScope = {...scope, profileId: 'storage', environmentId: 'inactive-sqlite'};
+  const http = createHttpContractProfile({...httpScope, checkCapacity: capacity,
+    checks: [{id: 'owner', route: '/owner', status: 200, fields: [{name: 'owner', type: 'string', equals: 'owner'}]}],
+    openFixture: () => openHttp('collector', httpScope), openReviewer: () => openHttp('reviewer', httpScope)});
+  async function openSqlite() {
+    const path = join(root, randomUUID() + '.sqlite');
+    const database = await createDatabase(path);
+    database.close();
+    await chmod(path, 0o600);
+    return {...sqliteScope, path, close: () => rm(path, {force: true})};
+  }
+  const sqlite = createSqliteReferenceProfile({...sqliteScope, workspaceRoot, checkCapacity: capacity,
+    references: [{checkId: 'owner-reference', table: 'entries', columns: ['tenant_id', 'owner_id'],
+      parentTable: 'accounts', parentColumns: ['tenant_id', 'id']}],
+    openFixture: () => openSqlite(), openReviewer: () => openSqlite()});
+  const formal = withFormal ? await registerFormal(root, workspaceRoot, submission, async () => {
+    const database = await createDatabase(':memory:');
+    try {
+      return database.prepare('PRAGMA foreign_key_check').all().length === 0;
+    } finally {
+      database.close();
+    }
+  }) : {};
+  const propertyManifest = {revisionSha256, properties: [
+    {id: requirementId, componentIds: ['api', 'storage'], formalComponentIds: withFormal ? ['storage'] : [],
+      assumptions: ['One seeded owner and one inserted entry']},
+    {id: 'concurrent-writers', componentIds: ['storage'], formalComponentIds: [], assumptions: []},
+  ]};
+  const input = {catalogSemanticAnalysis: 'NOT_IMPLEMENTED', propertyManifest,
+    components: propertyManifest.properties[0].componentIds.map(id => ({
+      id, revisionSha256, semanticAnalysis: 'NOT_IMPLEMENTED', proof: 'NOT_A_PROOF',
+      wholeSystem: 'NOT_ASSURED', runStatus: 'NOT_EXECUTED',
+      ...(id === 'storage' && withFormal ? {
+        formalRunId: formal.formalRunId, formalEvidenceSha256: formal.formalEvidenceSha256,
+      } : {}),
+    }))};
+  const bindings = [[http, httpScope], [sqlite, sqliteScope]].map(([profile, binding]) => ({
+    testId: profile.id, profileId: profile.id, componentId: profile.id, environmentId: binding.environmentId,
+    definitionSha256: profile.definitionSha256,
+  }));
+  const plan = createTraceabilityPlan({revisionSha256,
+    requirements: [{id: requirementId, title: 'Entry resolves its tenant-scoped owner'},
+      {id: 'concurrent-writers', title: 'Concurrent writes preserve owner references'}],
+    tests: bindings.map(binding => ({...binding, id: binding.testId, requirementIds: [requirementId]})),
+  });
+  return {http, httpCollections, formal, input, bindings, plan,
+    reopen: () => new DurableExecution(join(root, 'execution.sqlite'), {profiles: [http, sqlite]}),
+    disagree: () => { disagree = true; }};
+}
+
+async function demonstrate(t, withFormal) {
+  const root = await mkdtemp(join(tmpdir(), 'testlab-assurance-'));
+  const workspaceRoot = join(root, 'submissions');
+  await mkdir(workspaceRoot, {mode: 0o700});
+  const admission = new SubmissionAdmission(join(root, 'intake.sqlite'));
+  t.after(async () => {
+    admission.close();
+    await rm(root, {recursive: true, force: true});
+  });
+  const original = await fixtureCycle(root, workspaceRoot, admission, false, withFormal);
+  const propertyOf = report => report.propertyTrace.properties.find(property => property.id === requirementId);
+  const run = (fixture, journal, cycleId, overrides) => runWholeSystemAssurance(fixture.input, {
+    journal, cycleId, plan: fixture.plan, bindings: fixture.bindings,
+    formalEvidence: fixture.formal.formalEvidence, checkCapacity: capacity, ...overrides,
+  });
+  let journal = original.reopen();
+  let before;
+  try {
+    const paused = await run(original, journal, 'original', {checkCapacity: () => false});
+    assert.equal(paused.execution.attempts, 0);
+    assert.equal(journal.historyPage().entries.length, 0);
+    const partial = await run(original, journal, 'original', {maxTests: 1});
+    assert.equal(partial.execution.attempts, 1);
+    assert.deepEqual(partial.execution.coverage.tests.map(item => item.status), ['FAILED', 'NOT_EXECUTED']);
+    journal.close();
+    journal = original.reopen();
+    const report = await run(original, journal, 'original');
+    assert.equal(report.execution.attempts, 1);
+    assert.deepEqual(report.execution.coverage.tests.map(item => item.status), ['FAILED', 'FAILED']);
+    assert.equal(propertyOf(report).evidenceStatus, 'REVIEWED_FINDING');
+    assert.equal(original.httpCollections.length, 1);
+    assert.ok(propertyOf(report).reviewedRuntime.tests.every(item => /^[a-f0-9]{64}$/.test(item.evidence.evidenceSha256)));
+    if (withFormal) assert.equal(propertyOf(report).components[1].status, 'MODEL_COUNTEREXAMPLE');
+    before = journal.get(propertyOf(report).reviewedRuntime.tests[0].evidence.runId);
+  } finally {
+    journal.close();
+  }
+
+  const corrected = await fixtureCycle(root, workspaceRoot, admission, true, withFormal);
+  assert.notEqual(original.plan.revisionSha256, corrected.plan.revisionSha256);
+  journal = corrected.reopen();
+  try {
+    const stale = await run(corrected, journal, 'original');
+    assert.equal(stale.execution.attempts, 0);
+    assert.equal(propertyOf(stale).reviewedRuntime.status, 'NOT_TESTED');
+    assert.equal(journal.historyPage().entries.length, 2);
+    const report = await run(corrected, journal, 'corrected');
+    const property = propertyOf(report);
+    assert.equal(property.evidenceStatus, 'DECLARED_CHECKS_REVIEWED');
+    assert.deepEqual(report.unresolvedRequirements, [{id: 'concurrent-writers', status: 'UNRESOLVED'}]);
+    assert.equal(report.wholeSystem, 'NOT_ASSURED');
+    assert.equal(report.productionReady, false);
+    const changedScope = {...corrected, input: structuredClone(corrected.input)};
+    changedScope.input.propertyManifest.properties[0].assumptions.push('Different scope');
+    const rejected = await run(changedScope, journal, 'corrected');
+    assert.equal(rejected.execution.attempts, 0);
+    assert.equal(propertyOf(rejected).evidenceStatus, 'UNRESOLVED');
+    const after = journal.get(property.reviewedRuntime.tests[0].evidence.runId);
+    const comparison = await compareReviewedHttpRevisions({
+      before: {profile: original.http, record: before}, after: {profile: corrected.http, record: after},
+    });
+    assert.deepEqual(comparison.checks, [{checkId: 'owner', status: 'OBSERVED_FAILURE_CLEARED'}]);
+    if (withFormal) {
+      assert.equal(property.components[1].status, 'MODEL_EVIDENCE_REVIEWED');
+      const unavailable = await run(corrected, journal, 'corrected', {formalEvidence: undefined});
+      assert.equal(propertyOf(unavailable).evidenceStatus, 'UNRESOLVED');
+      const wrongTenant = await run(corrected, journal, 'corrected', {formalEvidence: {
+        ...corrected.formal.formalEvidence, principal: {...principal, tenantId: 'other-tenant'},
+      }});
+      assert.equal(propertyOf(wrongTenant).evidenceStatus, 'UNRESOLVED');
+      await writeFile(corrected.formal.evidenceFile, '{}');
+      const tampered = await run(corrected, journal, 'corrected');
+      assert.equal(propertyOf(tampered).components[1].status, 'FORMAL_RESULT_UNAVAILABLE');
+      assert.equal(propertyOf(tampered).evidenceStatus, 'UNRESOLVED');
+    }
+    corrected.disagree();
+    const disagreement = await run(corrected, journal, 'corrected');
+    assert.equal(disagreement.execution.attempts, 0);
+    assert.equal(disagreement.execution.coverage.tests[0].status, 'UNVERIFIED');
+    assert.equal(propertyOf(disagreement).reviewedRuntime.tests[0].evidence, null);
+    assert.equal(propertyOf(disagreement).evidenceStatus, 'UNRESOLVED');
+  } finally {
+    journal.close();
+  }
+}
+
+test('whole-system cycle registers and retests an independently reviewed HTTP and SQLite fixture', t => demonstrate(t, false));
+test('whole-system cycle composes protected formal and runtime evidence on each revision',
+  {skip: !solver.library}, t => demonstrate(t, true));

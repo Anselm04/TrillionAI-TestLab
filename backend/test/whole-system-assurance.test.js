@@ -152,7 +152,7 @@ test('matches a formal model and separate runtime receipts to the same property 
       observation.reportSha256 === runtimeDigests[tests.findIndex(test => test.id === expected.runId)]},
     formalEvidence: {catalog: {get: async () => ({
       runId: 'model-run', evidenceSha256: formalDigest, revisionSha256, requirementIds: [id],
-      review: 'INDEPENDENTLY_REPRODUCED', status: 'PROVEN_FOR_FINITE_MODEL',
+      review: 'INDEPENDENTLY_REPRODUCED', status: 'PROVEN_WITHIN_STATED_ASSUMPTIONS',
     })}},
   };
   const report = await assessWholeSystemReviewedRuntime(input, options);

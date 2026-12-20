@@ -1,6 +1,8 @@
+import {createHash} from 'node:crypto';
+import {coordinateJournalTests} from './journal-coordinator.js';
 import { technologyIntelligenceRequirements } from './technology-intelligence-evidence.js';
 import { mathematicalAssuranceGaps } from './mathematical-toolchain-gate.js';
-import { createReviewedNodeTraceVerifier, evaluateTraceability } from './requirement-traceability.js';
+import { createReviewedNodeTraceVerifier, createTraceabilityPlan, evaluateTraceability } from './requirement-traceability.js';
 
 const componentLimit = 100;
 const validDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -136,7 +138,8 @@ export async function assessWholeSystemFormalEvidence(input, {catalog, principal
       if (!receipt) {
         link.status = 'FORMAL_RESULT_UNAVAILABLE';
       } else if (receipt.runId !== runId || receipt.evidenceSha256 !== link.evidenceSha256 ||
-          receipt.revisionSha256 !== trace.revisionSha256 || !receipt.requirementIds.includes(property.id)) {
+          receipt.revisionSha256 !== trace.revisionSha256 || !Array.isArray(receipt.requirementIds) ||
+          !receipt.requirementIds.includes(property.id)) {
         link.status = 'FORMAL_BINDING_MISMATCH';
       } else {
         link.formalStatus = receipt.status;
@@ -144,12 +147,112 @@ export async function assessWholeSystemFormalEvidence(input, {catalog, principal
         link.bound = receipt.bound;
         if (receipt.review !== 'INDEPENDENTLY_REPRODUCED') link.status = 'FORMAL_INCONCLUSIVE';
         else if (receipt.status === 'DISPROVEN_WITH_COUNTEREXAMPLE') link.status = 'MODEL_COUNTEREXAMPLE';
-        else link.status = 'MODEL_EVIDENCE_REVIEWED';
+        else if (['PROVEN_WITHIN_STATED_ASSUMPTIONS', 'BOUNDED_VERIFICATION_PASSED'].includes(receipt.status)) {
+          link.status = 'MODEL_EVIDENCE_REVIEWED';
+        } else link.status = 'FORMAL_INCONCLUSIVE';
       }
     }
   }
   if (results.size) trace.independentVerification = 'FORMAL_CATALOG_CHECKED';
   return report;
+}
+
+// Trusted operator workflow. The journal is scoped to the admitted project,
+// and the plan and component mappings come from the registered test policy.
+export async function runWholeSystemAssurance(input, {
+  plan, bindings, journal, cycleId, checkCapacity, signal, maxTests, formalEvidence,
+} = {}) {
+  const submitted = structuredClone(input);
+  const approvedPlan = createTraceabilityPlan(plan);
+  const approvedBindings = structuredClone(bindings);
+  const assessment = assessWholeSystem(submitted);
+  const trace = assessment.propertyTrace;
+  if (!validId(cycleId) || plan.planSha256 !== approvedPlan.planSha256 ||
+      trace?.revisionSha256 !== approvedPlan.revisionSha256 || !Array.isArray(approvedBindings) ||
+      approvedBindings.length > 500) {
+    throw Error('Invalid whole-system execution plan');
+  }
+
+  const properties = new Map(trace.properties.map(property => [property.id, property]));
+  const components = new Map(submitted.components.map(component => [component.id, component]));
+  const tests = new Map(approvedPlan.tests.map(test => [test.id, test]));
+  const formalByProperty = new Map();
+  for (const property of submitted.propertyManifest.properties) {
+    const formalIds = property.formalComponentIds ?? property.componentIds.filter(id =>
+      components.get(id)?.formalRunId !== undefined || components.get(id)?.formalEvidenceSha256 !== undefined);
+    if (!Array.isArray(formalIds) || formalIds.length > property.componentIds.length ||
+        new Set(formalIds).size !== formalIds.length || !Array.from(formalIds).every(id => property.componentIds.includes(id))) {
+      throw Error('Formal component is outside the registered property scope');
+    }
+    formalByProperty.set(property.id, [...formalIds].sort());
+  }
+  if (approvedPlan.requirements.length !== properties.size ||
+      approvedPlan.requirements.some(requirement => !properties.has(requirement.id))) {
+    throw Error('Traceability requirements must match the whole-system property manifest');
+  }
+  const componentByTest = new Map();
+  for (const binding of approvedBindings) {
+    const test = tests.get(binding?.testId);
+    const component = components.get(binding?.componentId);
+    if (!test || !component || componentByTest.has(test.id) || component.revisionSha256 !== trace.revisionSha256 ||
+        !test.requirementIds.every(id => properties.get(id).components.some(link => link.id === component.id))) {
+      throw Error('Test binding is outside the registered property scope');
+    }
+    componentByTest.set(test.id, component.id);
+  }
+  // Resolve formal references before dispatch so authorization errors cannot
+  // leave an unexpectedly executed cycle. Runtime verification comes from the
+  // journal, including fresh review of reused observations.
+  const report = formalEvidence === undefined
+    ? assessment
+    : await assessWholeSystemFormalEvidence(submitted, formalEvidence);
+  const evidenceByTest = new Map();
+  const scopeContextSha256 = createHash('sha256').update(JSON.stringify({
+    properties: trace.properties.map(property => ({
+      id: property.id, assumptions: property.assumptions, components: property.components.map(link => link.id),
+      formalComponents: formalByProperty.get(property.id),
+    })),
+    componentByTest: [...componentByTest].sort(),
+  })).digest('hex');
+  const execution = await coordinateJournalTests({
+    plan: approvedPlan, bindings: approvedBindings, journal, cycleId, scopeContextSha256, checkCapacity, signal, maxTests,
+    verifyObservation(observation) {
+      evidenceByTest.set(observation.testId, {
+        runId: observation.runId,
+        evidenceId: observation.evidenceId,
+        evidenceSha256: createHash('sha256').update(JSON.stringify(observation)).digest('hex'),
+      });
+      return true;
+    },
+  });
+
+  const unresolvedRequirements = [];
+  for (const property of report.propertyTrace.properties) {
+    const requirement = execution.coverage.requirements.find(item => item.id === property.id);
+    const runtimeTests = requirement.checks.map(check => ({
+      ...check,
+      componentId: componentByTest.get(check.testId) ?? null,
+      evidence: check.evidenceId ? evidenceByTest.get(check.testId) : null,
+    }));
+    const covered = new Set(runtimeTests.filter(test => test.status === 'PASSED').map(test => test.componentId));
+    const unresolvedComponents = property.components.filter(link => !covered.has(link.id)).map(link => link.id);
+    const formalLinks = property.components.filter(link => formalByProperty.get(property.id).includes(link.id));
+    const formalComplete = formalLinks.every(link => link.status === 'MODEL_EVIDENCE_REVIEWED');
+    const modelCounterexample = formalLinks.some(link => link.status === 'MODEL_COUNTEREXAMPLE');
+    property.reviewedRuntime = {status: requirement.status, tests: runtimeTests, unresolvedComponents};
+    property.evidenceStatus = requirement.status === 'FAILED' || modelCounterexample ? 'REVIEWED_FINDING'
+      : requirement.status === 'PASSED' && unresolvedComponents.length === 0 && formalComplete
+        ? 'DECLARED_CHECKS_REVIEWED' : 'UNRESOLVED';
+    if (property.evidenceStatus !== 'DECLARED_CHECKS_REVIEWED') {
+      unresolvedRequirements.push({id: property.id, status: property.evidenceStatus});
+    }
+  }
+  return {
+    ...report,
+    propertyTrace: {...report.propertyTrace, runtimePlanSha256: approvedPlan.planSha256},
+    execution,
+    unresolvedRequirements,
+  };
 }
 
 
