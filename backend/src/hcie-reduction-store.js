@@ -88,5 +88,31 @@ export class HcieReductionStore {
   });
  }
  getNode(id){if(!valid(id))throw Error('Invalid node identity');const r=this.#db.prepare('SELECT * FROM reduce_nodes WHERE id=?').get(id);return r?this.#decode(r):null;}
+ async verifyCoverage(rootId,{checkCapacity,signal,maxNodes=2000}={}){
+  const meta=this.#meta();
+  if(!valid(rootId)||meta.root!==rootId||!meta.sealed||!integer(maxNodes,1,20000)||
+     typeof checkCapacity!=='function')throw Error('Sealed reduction root required');
+  const pending=[rootId],seen=new Set(),taskHash=createHash('sha256');
+  const outcomes=createHash('sha256');
+  let analyzed=0,incomplete=0;
+  while(pending.length){
+   if(signal?.aborted||seen.size>=maxNodes||await checkCapacity()!==true||signal?.aborted)throw Error('Coverage review paused');
+   const nodeId=pending.pop();
+   if(seen.has(nodeId))throw Error('Repeated reduction node');
+   seen.add(nodeId);
+   const node=this.getNode(nodeId);
+   if(node?.kind==='GROUP'&&Array.isArray(node.children)&&node.children.length>0&&node.children.length<=this.#fanout){
+    pending.push(...[...node.children].reverse());
+   }else if(node?.kind==='LEAF'&&valid(node.taskId)&&['ANALYZED','INCOMPLETE'].includes(node.status)){
+    taskHash.update(node.taskId+'\n');
+    outcomes.update(JSON.stringify([node.taskId,node.status,node.summary])+'\n');
+    if(node.status==='ANALYZED')analyzed++;else incomplete++;
+   }else throw Error('Invalid reduction node');
+  }
+  const root=this.getNode(rootId);
+  if(!root||root.analyzed!==analyzed||root.incomplete!==incomplete||analyzed+incomplete!==this.#expectedCount||
+     taskHash.digest('hex')!==this.#expectedDigest)throw Error('Reduction task coverage mismatch');
+  return {analyzed,incomplete,outcomeSha256:outcomes.digest('hex')};
+ }
  close(){this.#db.close();}
 }
