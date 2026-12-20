@@ -3,6 +3,7 @@ import {mkdtemp, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {isAbsolute, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {isDeepStrictEqual} from 'node:util';
 import {runGuestProcess} from './guest-sandbox.js';
 import {buildBoundedQuery, checkReachability, formalDigest, normalizeFormalModel} from './formal-model.js';
 
@@ -17,11 +18,18 @@ const methods = Object.freeze({
 
 // Only the registered model compiler can reach the solver bridge. The
 // bridge receives no customer paths, bytecode, SMT-LIB or process settings.
-export function createFormalVerifier({library, librarySha256, version} = {}) {
+export function createFormalVerifier({library, librarySha256, version} = {}, implementation) {
   if (typeof library !== 'string' || !isAbsolute(library) ||
       typeof librarySha256 !== 'string' || !sha.test(librarySha256) ||
       typeof version !== 'string' || !versionPattern.test(version)) {
     throw Error('Pinned Z3 library configuration required');
+  }
+  const projection = implementation && {...implementation};
+  if (implementation !== undefined && (!projection || typeof projection.id !== 'string' ||
+      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/.test(projection.id) ||
+      !Number.isSafeInteger(projection.maxTransitions) || projection.maxTransitions < 1 ||
+      projection.maxTransitions > 64 || typeof projection.observe !== 'function')) {
+    throw Error('Bounded registered implementation projection required');
   }
   const tool = Object.freeze({name: 'Z3', version, librarySha256});
 
@@ -67,8 +75,37 @@ export function createFormalVerifier({library, librarySha256, version} = {}) {
       return {...certificate, status, reason, ...evidence};
     }
     if (signal?.aborted) return result('NOT_EVALUATED', 'CANCELLED_BEFORE_EVALUATION');
-    const checked = checkReachability(model);
+    const transitions = [];
+    const checked = checkReachability(model, projection ? {
+      observeTransition(transition) {
+        if (transitions.length <= projection.maxTransitions) transitions.push(transition);
+      },
+    } : undefined);
     if (checked.status === 'VACUOUS_INITIAL_STATE') return result('INCONCLUSIVE', checked.status);
+    if (projection) {
+      if (!transitions.length || transitions.length > projection.maxTransitions) {
+        return result('INCONCLUSIVE', 'IMPLEMENTATION_WITNESS_COVERAGE_LIMIT');
+      }
+      for (const {trace, action, enabled, state} of transitions) {
+        if (signal?.aborted) return result('INCONCLUSIVE', 'CANCELLED_DURING_EVALUATION');
+        let observed;
+        try {
+          observed = await projection.observe({
+            revisionSha256: model.revisionSha256, trace: structuredClone(trace), action, signal,
+          });
+        } catch {
+          return result('INCONCLUSIVE', 'IMPLEMENTATION_WITNESS_UNAVAILABLE');
+        }
+        if (!isDeepStrictEqual(observed, {before: trace.at(-1).state, enabled, state})) {
+          return result('INCONCLUSIVE', 'IMPLEMENTATION_TRANSITION_MISMATCH');
+        }
+      }
+      certificate.implementation = {
+        status: 'MATCHED_BOUNDED_TRANSITION_WITNESSES', projectionId: projection.id,
+        transitionsChecked: transitions.length, scope: 'REACHABLE_MODEL_TRANSITIONS_INSPECTED',
+      };
+      certificate.assumptions.push('Concrete transition evidence is scoped to the registered projection and inspected model traces.');
+    }
     const solver = await solve(query, signal).catch(() => 'unavailable');
     if (solver === 'cancelled') return result('INCONCLUSIVE', 'CANCELLED_DURING_EVALUATION');
     if (solver === 'timeout') return result('TIMED_OUT', 'SOLVER_DEADLINE');
