@@ -1,0 +1,112 @@
+import {createHash} from 'node:crypto';
+import {createHcieDistributedRun} from './hcie-distributed-run.js';
+import {HcieReductionStore} from './hcie-reduction-store.js';
+
+const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const sha = /^[a-f0-9]{64}$/;
+const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+export function createHcieCoverageProfile({
+  profileId, environmentId, collector, reviewer, driveWorker, checkCapacity, maxSteps = 1000, timeoutMs = 30000,
+} = {}) {
+  const scope = collector?.options;
+  const sameScope = ['tenantId', 'revisionSha256', 'policySha256', 'expectedInventoryDigest', 'expectedFileCount',
+    'maxTasks', 'maxSourceBytes', 'maxChunkBytes', 'fanout'];
+  if (![profileId, environmentId].every(value => typeof value === 'string' && id.test(value)) ||
+      !scope || !sameScope.every(key => scope[key] === reviewer?.options?.[key]) ||
+      ![scope.revisionSha256, scope.policySha256, scope.expectedInventoryDigest].every(value => sha.test(value ?? '')) ||
+      typeof collector.coordinatorPath !== 'string' || typeof reviewer?.coordinatorPath !== 'string' ||
+      typeof scope.reductionPath !== 'string' || typeof reviewer.options.reductionPath !== 'string' ||
+      collector.coordinatorPath === reviewer.coordinatorPath || scope.reductionPath === reviewer.options.reductionPath ||
+      collector.runId === reviewer.runId || collector.queue === reviewer.queue || collector.chunks === reviewer.chunks ||
+      typeof driveWorker !== 'function' || typeof checkCapacity !== 'function' ||
+      !Number.isSafeInteger(scope.maxTasks) || scope.maxTasks < 1 || scope.maxTasks > 1000 ||
+      !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 10000 ||
+      !Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 120000) {
+    throw Error('Separate bounded HCIE coverage registrations required');
+  }
+  const policy = Object.fromEntries(sameScope.map(key => [key, scope[key]]));
+  const registered = [collector, reviewer].map(configuration => ({
+    ...configuration, options: {...configuration.options},
+  }));
+  const definitionSha256 = hash({kind: 'hcie-coverage', version: 1, profileId, environmentId, ...policy, maxSteps, timeoutMs});
+  const contextMatches = context => context?.profileId === profileId && id.test(context.runId ?? '') &&
+    context.revisionSha256 === policy.revisionSha256 && context.definitionSha256 === definitionSha256;
+  const allowed = async signal => !signal?.aborted && await checkCapacity() === true && !signal?.aborted;
+  const statusOf = report => report.incomplete ? 'FAILED' : 'PASSED';
+  const deadline = signal => {
+    const limit = AbortSignal.timeout(timeoutMs);
+    return signal ? AbortSignal.any([signal, limit]) : limit;
+  };
+
+  async function recheck(configuration, report, signal) {
+    if (report?.revisionSha256 !== policy.revisionSha256 || report.policySha256 !== policy.policySha256 ||
+        report.inventoryDigest !== policy.expectedInventoryDigest || report.fileCount !== policy.expectedFileCount ||
+        !Number.isSafeInteger(report.expectedCount) || report.expectedCount < 0 || report.expectedCount > policy.maxTasks) {
+      throw Error('HCIE coverage revision or policy mismatch');
+    }
+    if (report.status !== 'REDUCED' || !report.mapCoverageComplete || !report.sourceCoverageComplete || !report.expectedCount) {
+      throw Error('HCIE coverage is incomplete');
+    }
+    const reduction = new HcieReductionStore(configuration.options.reductionPath, {
+      ...report, fanout: policy.fanout,
+    });
+    try {
+      const counts = await reduction.verifyCoverage(report.rootId, {checkCapacity, signal, maxNodes: 4096});
+      if (counts.analyzed !== report.analyzed || counts.incomplete !== report.incomplete) {
+        throw Error('HCIE coverage summary disagrees with reduction');
+      }
+      return counts;
+    } finally { reduction.close(); }
+  }
+
+  async function collect(configuration, role, signal) {
+    const run = createHcieDistributedRun({...configuration, checkCapacity});
+    try {
+      const {port} = await run.service.listen();
+      for (let attempt = 0; attempt < maxSteps; attempt++) {
+        if (!await allowed(signal)) throw Error('HCIE fixture capacity unavailable');
+        const state = run.status();
+        if (state.phase === 'DONE') break;
+        if (['ANALYZE', 'REDUCE'].includes(state.phase)) {
+          await driveWorker({role, origin: 'http://127.0.0.1:' + port, signal});
+        }
+        await run.step({signal});
+      }
+      const state = run.status();
+      if (state.phase !== 'DONE' || !await allowed(signal)) throw Error('HCIE coverage budget exhausted');
+      const report = state.report;
+      const {outcomeSha256} = await recheck(configuration, report, signal);
+      return {...report, outcomeSha256};
+    } finally {
+      run.service.server.closeAllConnections();
+      if (run.service.server.listening) await new Promise(resolve => run.service.server.close(resolve));
+      run.close();
+    }
+  }
+
+  return Object.freeze({
+    id: profileId, definitionSha256,
+    async execute(context, signal) {
+      if (!contextMatches(context)) throw Error('Unregistered HCIE coverage run');
+      const report = await collect(registered[0], 'collector', deadline(signal));
+      return {...context, testId: profileId, environmentId, status: statusOf(report),
+        evidenceId: hash({runId: context.runId, report}), report};
+    },
+    async verify(observation, context, signal) {
+      try {
+        if (!contextMatches(context) || !contextMatches(observation) || observation.runId !== context.runId ||
+            observation.testId !== profileId || observation.environmentId !== environmentId ||
+            observation.evidenceId !== hash({runId: context.runId, report: observation.report}) ||
+            observation.status !== statusOf(observation.report)) return false;
+        const limited = deadline(signal);
+        const stored = await recheck(registered[0], observation.report, limited);
+        if (stored.outcomeSha256 !== observation.report.outcomeSha256) return false;
+        const reviewed = await collect(registered[1], 'reviewer', limited);
+        const keys = ['inventoryDigest', 'expectedTaskDigest', 'expectedCount', 'analyzed', 'incomplete',
+          'sourceCoverageComplete', 'status', 'outcomeSha256'];
+        return !limited.aborted && keys.every(key => reviewed[key] === observation.report[key]);
+      } catch { return false; }
+    },
+  });
+}

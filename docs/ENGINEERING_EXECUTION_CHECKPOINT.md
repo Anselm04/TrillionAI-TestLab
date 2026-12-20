@@ -2,6 +2,8 @@
 
 ## Whole-system journal composition
 
+- The distributed HCIE coverage profile drives the existing supervised loopback worker and its independent review run through the same requirements journal. Its fixture exercises complete coverage, reproduced incompleteness, equal-count disagreement with different incomplete chunks, and a modified reduction leaf on resume. Keep private network and fleet capacity qualification under the existing HCIE acceptance gates.
+
 - The VM qualification fixture now exercises interruption after the worker commits a signed result. Resume uses the same cycle and run ID, reviews the retained receipt and consumes no additional worker dispatch. The execution API and the operator workflow share the recovery step and retain separate accounting paths.
 
 - The Z3-enabled fixture now uses the pinned model checker to enumerate bounded transition witnesses and validates each against a separately opened SQLite instance executing the exact staged schema and insert bytes. Incorrect projections and exhausted witness budgets return inconclusive. The formal catalog and whole-system report retain the independently reproduced projection identity and witness count.

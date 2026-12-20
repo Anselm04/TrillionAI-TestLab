@@ -14,19 +14,23 @@ import {HcieInventoryStore} from '../src/hcie-inventory-store.js';
 import {HcieMapQueue} from '../src/hcie-map-queue.js';
 import {HcieRunAdmission} from '../src/hcie-run-admission.js';
 import {HcieSourceStore} from '../src/hcie-source-store.js';
+import {createHcieCoverageProfile} from '../src/hcie-coverage-profile.js';
+import {DurableExecution} from '../src/durable-execution.js';
+import {createTraceabilityPlan} from '../src/requirement-traceability.js';
+import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 
 const revisionSha256 = 'a'.repeat(64);
 const policySha256 = 'b'.repeat(64);
 const firstWorker = {workerId: 'worker-a', token: 'c'.repeat(64)};
 const nextWorker = {workerId: 'worker-b', token: 'd'.repeat(64)};
 
-async function fixture(t, overrides = {}) {
+async function fixture(t, {runId = 'run-one', ...overrides} = {}) {
  const root = await mkdtemp(join(tmpdir(), 'hcie-distributed-'));
  const store = new HcieSourceStore(join(root, 'objects'));
  const inventory = new HcieInventoryStore(join(root, 'inventory.sqlite'), {revisionSha256});
  const chunks = new HcieChunkStore(join(root, 'chunks.sqlite'), {revisionSha256});
  const queuePath = join(root, 'queue.sqlite');
- const queuePolicy = {tenantId: 'test-tenant', runId: 'run-one', revisionSha256, policySha256, maxTasks: 3, maxAttempts: 2};
+ const queuePolicy = {tenantId: 'test-tenant', runId, revisionSha256, policySha256, maxTasks: 3, maxAttempts: 2};
  const queue = new HcieMapQueue(queuePath, queuePolicy);
  const budget = {runs: 1, sourceBytes: 12, tasks: 3, workers: 2};
  const runAdmission = new HcieRunAdmission(join(root, 'budgets.sqlite'), {tenant: budget, global: budget});
@@ -48,7 +52,7 @@ async function fixture(t, overrides = {}) {
  };
  const reviewed = [];
  const config = {
-  runId: 'run-one', coordinatorPath: join(root, 'coordinator.sqlite'), options, inventory, store, chunks, queue,
+  runId, coordinatorPath: join(root, 'coordinator.sqlite'), options, inventory, store, chunks, queue,
   workers: [firstWorker, nextWorker], maxActive: 2, runAdmission, checkCapacity: () => true,
   review({scope, bytes, observation, observationSha256}) {
    reviewed.push(bytes.toString());
@@ -84,6 +88,50 @@ async function until(run, phase) {
  for (let i = 0; i < 40 && run.status().phase !== phase; i++) await run.step();
  assert.equal(run.status().phase, phase);
 }
+
+test('whole-system journal independently verifies distributed repository coverage', async t => {
+ for (const scenario of ['complete', 'incomplete', 'disagreement']) {
+  const {config:collector}=await fixture(t, {runId:'collect-'+scenario});
+  const {config:reviewer}=await fixture(t, {runId:'review-'+scenario});
+  const profileId='repository-coverage',environmentId='hcie-loopback',componentId='source-inventory';
+  const profile=createHcieCoverageProfile({profileId,environmentId,collector,reviewer,checkCapacity:()=>true,
+   maxSteps:40,driveWorker:({origin,role})=>work(origin,firstWorker,({bytes})=>({
+    status:'ANALYZED',
+    summary:scenario==='incomplete'||(scenario==='disagreement'&&bytes.toString()===(role==='reviewer'?'thrd':'one '))
+     ?'incorrect':bytes.toString(),
+   })),
+  });
+  const {definitionSha256}=profile;
+  const plan=createTraceabilityPlan({revisionSha256,requirements:[{id:profileId,title:'All scheduled source chunks independently reviewed'}],
+   tests:[{id:profileId,environmentId,definitionSha256,requirementIds:[profileId]}]});
+  const component={id:componentId,revisionSha256,runStatus:'NOT_EXECUTED',semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED'};
+  const input={catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[component],propertyManifest:{
+   revisionSha256,properties:[{id:profileId,componentIds:[componentId],assumptions:[]}],
+  }};
+  const journal=new DurableExecution(collector.coordinatorPath+'.journal',{profiles:[profile]});
+  try{
+   const execute=()=>runWholeSystemAssurance(input,{journal,plan,cycleId:'coverage',checkCapacity:()=>true,
+    bindings:[{testId:profileId,profileId,environmentId,definitionSha256,componentId}]});
+   const report=await execute();
+   const [property]=report.propertyTrace.properties;
+   assert.equal(property.evidenceStatus, {complete:'DECLARED_CHECKS_REVIEWED',incomplete:'REVIEWED_FINDING',
+    disagreement:'UNRESOLVED'}[scenario]);
+   assert.equal(report.wholeSystem,'NOT_ASSURED');
+   if(scenario==='complete'){
+    const [job]=journal.historyPage().entries;
+    assert.equal(job.result.observation.report.expectedCount,3);
+    assert.equal(job.result.observation.report.testingComplete,false);
+    const reduction=new DatabaseSync(collector.options.reductionPath);
+    try{
+     reduction.prepare("UPDATE reduce_nodes SET body='{}' WHERE level=0 AND position=0").run();
+    }finally{reduction.close();}
+    const stale=await execute();
+    assert.equal(stale.propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
+    assert.equal(stale.execution.attempts,0);
+   }
+  }finally{journal.close();}
+ }
+});
 
 test('remote workers resume durable scheduling and reduce independently reviewed evidence', async t => {
  const {config, queue, queuePath, reviewed} = await fixture(t);

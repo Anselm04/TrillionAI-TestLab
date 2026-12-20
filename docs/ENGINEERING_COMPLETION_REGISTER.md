@@ -48,6 +48,8 @@ A protected optional provider comparison checks all tenant credit events against
 
 ## Stage 3 traceability
 
+The whole-system journal can now execute a registered distributed HCIE coverage test. The collector and reviewer run separate bounded schedules and reductions against the same inventory and policy. The profile traverses each sealed reduction tree, checks the ordered task digest and compares per-task outcome digests. Equal counts with different incomplete tasks are a disagreement. A modified leaf invalidates stored evidence when resuming. This verifies the registered repository-analysis coverage property. Semantic claims, product behavior and intended fleet-scale capacity still require separate evidence.
+
 The [language identification and coverage registry](LANGUAGE_IDENTIFICATION_FOUNDATION.md)
 declares Node.js fixture-qualified test profiles, fixture-qualified CPython
 3.12.8 syntactic parsing, and explicitly unsupported execution and parsing
