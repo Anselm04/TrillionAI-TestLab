@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { reviewMobileRun } from './signed-mobile-review.js';
 const sha=/^[a-f0-9]{64}$/;
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const identifier=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const valid=(v,p)=>typeof v==='string'&&p.test(v);
 
@@ -18,9 +19,9 @@ export class ReviewChallengeStore {
     evidence_run_id TEXT UNIQUE
    );`);
  }
- issue({deviceId,buildSha256,flowSha256,ttlMs=600000}){
-  if(!valid(deviceId,identifier)||!valid(buildSha256,sha)||!valid(flowSha256,sha)||!Number.isSafeInteger(ttlMs)||ttlMs<1000||ttlMs>3600000)throw new Error('Invalid challenge context');
-  const challengeId=randomUUID(),expiresAt=this.#clock()+ttlMs;
+ issue({deviceId,buildSha256,flowSha256,ttlMs=600000,challengeId=randomUUID()}){
+  if(!valid(challengeId,uuid)||!valid(deviceId,identifier)||!valid(buildSha256,sha)||!valid(flowSha256,sha)||!Number.isSafeInteger(ttlMs)||ttlMs<1000||ttlMs>3600000)throw new Error('Invalid challenge context');
+  const expiresAt=this.#clock()+ttlMs;
   this.#db.prepare('INSERT INTO review_challenges(challenge_id,device_id,build_sha,flow_sha,expires_at) VALUES (?,?,?,?,?)').run(challengeId,deviceId,buildSha256,flowSha256,expiresAt);
   return {challengeId,deviceId,buildSha256,flowSha256,expiresAt};
  }

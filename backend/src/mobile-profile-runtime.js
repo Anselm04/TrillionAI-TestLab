@@ -53,12 +53,16 @@ export async function createMobileProfileRuntime({platform,approvedDevices,profi
     if(found.status!=='DISCOVERED')throw Error('Device discovery unavailable');
     return found.devices.filter(d=>approved.has(d.id)).map(d=>({id:d.id,platform,ready:(platform==='android'?d.available===true:d.state==='paired')&&leases.status(platform==='ios'?'ios:'+d.id:d.id)!=='QUARANTINED'}));
    },
-   async execute({profileId,platform:requested,deviceId}){
+   async execute({profileId,platform:requested,deviceId,journalRunId,expectedBuildSha256,expectedFlowSha256},signal){
     const p=configured.get(profileId);
     if(!p||requested!==platform||!approved.has(deviceId))throw Error('Unauthorized profile or device');
+    if((expectedBuildSha256!==undefined&&expectedBuildSha256!==p.buildSha256)||
+       (expectedFlowSha256!==undefined&&expectedFlowSha256!==p.flowSha256))throw Error('Registered mobile definition changed');
+    signal?.throwIfAborted();
     const context={deviceId:platform==='ios'?'ios:'+deviceId:deviceId,buildSha256:p.buildSha256,flowSha256:p.flowSha256};
-    const challenge=await issueChallenge(context);
-    if(!challenge||Object.entries(context).some(([k,v])=>challenge[k]!==v))throw Error('Review challenge mismatch');
+    const challenge=await issueChallenge({...context,...(journalRunId===undefined?{}:{challengeId:journalRunId})});
+    signal?.throwIfAborted();
+    if(!challenge||Object.entries(context).some(([k,v])=>challenge[k]!==v)||(journalRunId!==undefined&&challenge.challengeId!==journalRunId))throw Error('Review challenge mismatch');
     return p.run({deviceId,reviewChallengeId:challenge.challengeId,isolationConfirmed:true});
    },
    close(){leases.close();}
