@@ -43,6 +43,10 @@ template requirements remain `NOT_EXECUTED`.
 [AppForge CI](https://github.com/Anselm04/AppForge./actions/runs/48503353379)
 · [AppForge security CI](https://github.com/Anselm04/AppForge./actions/runs/48503353268)
 
+## Generated artifact evidence
+
+For the exact artifact checks in [AF-SA-13](GEN1_GENERATED_PRODUCT_ASSURANCE.md), the operator can wrap an enrolled workload profile with `createGeneratedArtifactExecutionProfile`. Register the generated file inventory, dependency lockfiles, configuration, schema, final injected inputs, target, toolchain and expected artifact digest before dispatch. The wrapper verifies independently signed build reproduction evidence and requires a separate witness for the artifact the workload actually tested. It rechecks both on journal resume. The offline fixture demonstrates rejection of a substituted build and a separately substituted workload. Remaining property and environment coverage stays in the approved qualification plan.
+
 ## Qualification prerequisites
 
 1. Confirm the [TestLab acceptance gates](PRODUCTION_READINESS.md) for source
