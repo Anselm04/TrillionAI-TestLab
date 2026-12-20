@@ -48,3 +48,21 @@ export function compareReviewedAccessibilityRevisions(options){
  }
  return compareReviewedFixtureRevisions({...options,findings:accessibilityFindings});
 }
+
+const incrementChecks = [
+ 'FINAL_STATE_MISMATCH',
+ 'NON_ATOMIC_INCREMENT',
+ 'REAL_TIME_ORDER_VIOLATION',
+];
+
+export function compareReviewedTransactionRevisions(options){
+ if(options?.before?.profile?.kind!=='transaction'||options?.after?.profile?.kind!=='transaction'){
+  return {schemaVersion:1,status:'CONTRACT_MISMATCH',checks:[],productionReady:false,deploymentAuthorized:false};
+ }
+ return compareReviewedFixtureRevisions({...options,findings(report){
+  const violations=report?.violations;
+  if(!Array.isArray(violations)||violations.some(rule=>!incrementChecks.includes(rule))||
+   report.status!==(violations.length?'VERIFIED_FAILURE':'DECLARED_INCREMENT_MODEL_PASSED'))return null;
+  return incrementChecks.map(rule=>({checkId:rule,issues:violations.includes(rule)?[{rule}]:[]}));
+ }});
+}

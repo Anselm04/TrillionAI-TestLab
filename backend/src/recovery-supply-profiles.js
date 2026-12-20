@@ -6,6 +6,7 @@ const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha=/^[a-f0-9]{64}$/;
 const valid=(v,r)=>typeof v==='string'&&r.test(v);
 const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const supplyChecks=['sbom','vulnerability-scan','build-provenance'];
 function recoveryFindings(report){
  const scenarioId=typeof report?.scenarioId==='string'&&id.test(report.scenarioId)?report.scenarioId:'recovery';
  const violations=Array.isArray(report?.violations)?report.violations:null;
@@ -34,11 +35,13 @@ export function createRecoverySupplyProfile({kind,profileId,testId,environmentId
   const keys=Object.entries(p.keys);
   if(!keys.length||keys.length>100)throw Error('Invalid trust roots');
   const policy={maxAgeMs:p.maxAgeMs,requiredTools:structuredClone(p.requiredTools),keys:Object.fromEntries(keys.sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>{
-   if(!valid(k,id)||!Array.isArray(v.kinds)||!v.kinds.length||v.kinds.some(x=>!['sbom','vulnerability-scan','build-provenance'].includes(x)))throw Error('Invalid signer');
+   if(!valid(k,id)||!Array.isArray(v.kinds)||!v.kinds.length||v.kinds.some(x=>!supplyChecks.includes(x)))throw Error('Invalid signer');
    const key=createPublicKey(v.publicKey);if(key.asymmetricKeyType!=='ed25519')throw Error('Invalid public key');
    return [k,{publicKey:key.export({type:'spki',format:'pem'}),kinds:[...new Set(v.kinds)].sort()}];
   }))};
   definition={artifactSha256,policy};
+  contractSha256=hash({kind,version:1,testId,environmentId,maxAgeMs:policy.maxAgeMs,
+   requiredTools:supplyChecks.map(check=>policy.requiredTools[check]),keys:policy.keys});
   pass='DECLARED_SIGNED_EVIDENCE_VERIFIED';fail='VERIFIED_FINDINGS';
   run=async(c,signal)=>{
    const data=await collect(structuredClone(c),signal);
@@ -49,14 +52,14 @@ export function createRecoverySupplyProfile({kind,profileId,testId,environmentId
  const definitionSha256=hash({kind,version:1,testId,environmentId,fixtureSha256,definition});
  const bound=c=>c?.profileId===profileId&&c.revisionSha256===revisionSha256&&c.definitionSha256===definitionSha256&&valid(c.runId,id);
  const status=r=>r?.status===pass?'PASSED':r?.status===fail?'FAILED':null;
- return Object.freeze({kind,id:profileId,definitionSha256,...(contractSha256?{contractSha256}:{}),async execute(c,signal){
+ return Object.freeze({kind,id:profileId,definitionSha256,contractSha256,async execute(c,signal){
   if(!bound(c)||signal?.aborted||await checkCapacity()!==true||signal?.aborted)throw Error('Execution refused');
   const report=await run(c,signal),observed=status(report);
   if(!observed||signal?.aborted)throw Error('Incomplete engine result');
   return {...c,testId,environmentId,status:observed,report,evidenceId:hash({runId:c.runId,report})};
- },async verify(o,c){
+ },async verify(o,c,signal){
   if(!bound(c)||!bound(o)||o.runId!==c.runId||o.testId!==testId||o.environmentId!==environmentId||!status(o.report)||status(o.report)!==o.status||o.evidenceId!==hash({runId:c.runId,report:o.report}))return false;
-  return await verifyReport(structuredClone(o.report),{...c,testId,environmentId})===true;
+  return !signal?.aborted&&await verifyReport(structuredClone(o.report),{...c,testId,environmentId},signal)===true&&!signal?.aborted;
  }});
 }
 export function compareReviewedRecoveryRevisions(options){
@@ -64,4 +67,21 @@ export function compareReviewedRecoveryRevisions(options){
   return {schemaVersion:1,status:'CONTRACT_MISMATCH',checks:[],productionReady:false,deploymentAuthorized:false};
  }
  return compareReviewedFixtureRevisions({...options,findings:recoveryFindings});
+}
+
+export function compareReviewedSupplyChainRevisions(options){
+ if(options?.before?.profile?.kind!=='supply-chain'||options?.after?.profile?.kind!=='supply-chain'){
+  return {schemaVersion:1,status:'CONTRACT_MISMATCH',checks:[],productionReady:false,deploymentAuthorized:false};
+ }
+ return compareReviewedFixtureRevisions({...options,findings(report){
+  if(!Array.isArray(report?.results)||report.results.length!==supplyChecks.length)return null;
+  const results=new Map(report.results.map(item=>[item.kind,item]));
+  const checks=[];
+  for(const checkId of supplyChecks){
+   const status=results.get(checkId)?.status;
+   if(status!=='SIGNED_EVIDENCE_VERIFIED'&&!(checkId==='vulnerability-scan'&&status==='VERIFIED_FINDINGS'))return null;
+   checks.push({checkId,issues:status==='VERIFIED_FINDINGS'?[{rule:status}]:[]});
+  }
+  return checks;
+ }});
 }

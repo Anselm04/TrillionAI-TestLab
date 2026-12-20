@@ -34,6 +34,7 @@ export async function compareReviewedFixtureRevisions({before, after, signal, fi
   }
   const prior = findings(observations[0].report);
   const current = findings(observations[1].report);
+  if (!prior?.length || !current?.length) return result('UNVERIFIED_EVIDENCE');
   if (prior.length !== current.length || prior.some((item, index) => item.checkId !== current[index].checkId)) {
     return result('CONTRACT_MISMATCH');
   }
