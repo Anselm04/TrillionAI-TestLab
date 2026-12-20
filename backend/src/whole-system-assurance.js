@@ -145,6 +145,9 @@ export async function assessWholeSystemFormalEvidence(input, {catalog, principal
         link.formalStatus = receipt.status;
         link.modelSha256 = receipt.modelSha256;
         link.bound = receipt.bound;
+        if (receipt.review === 'INDEPENDENTLY_REPRODUCED' && receipt.implementation) {
+          link.implementation = receipt.implementation;
+        }
         if (receipt.review !== 'INDEPENDENTLY_REPRODUCED') link.status = 'FORMAL_INCONCLUSIVE';
         else if (receipt.status === 'DISPROVEN_WITH_COUNTEREXAMPLE') link.status = 'MODEL_COUNTEREXAMPLE';
         else if (['PROVEN_WITHIN_STATED_ASSUMPTIONS', 'BOUNDED_VERIFICATION_PASSED'].includes(receipt.status)) {

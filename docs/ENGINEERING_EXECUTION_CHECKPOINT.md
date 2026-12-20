@@ -2,6 +2,8 @@
 
 ## Whole-system journal composition
 
+- The Z3-enabled fixture now uses the pinned model checker to enumerate bounded transition witnesses and validates each against a separately opened SQLite instance executing the exact staged schema and insert bytes. Incorrect projections and exhausted witness budgets return inconclusive. The formal catalog and whole-system report retain the independently reproduced projection identity and witness count.
+
 - `compareWholeSystemRetest` now rechecks original and corrected HTTP and SQLite observations against their registered contract and journal evidence digests. The workflow fixture requires both reviewed findings to clear and exercises a swapped observation, capacity denial and reviewer disagreement. Whole-system retest support for other adapter contracts remains open.
 
 - The workflow entry point is `runWholeSystemAssurance` in `backend/src/whole-system-assurance.js`. The operator supplies the registered trace plan, component mappings, project-scoped journal and capacity gate. Run `node --test backend/test/whole-system-workflow.test.js` for the HTTP and SQLite fixture. The backend CI Z3 step runs the additional signed formal evidence case with the pinned system library.

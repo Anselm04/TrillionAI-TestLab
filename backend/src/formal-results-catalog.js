@@ -51,6 +51,7 @@ export async function openFormalResultsCatalog({path, workspaceRoot} = {}) {
           requirementIds: [...record.registered.requirements],
           bound: {transitions: record.registered.steps, booleanVariables: record.registered.variables.length},
           review, status, assumptions: report.assumptions, tool: report.tool,
+          ...(report.implementation ? {implementation: report.implementation} : {}),
           ...(status === 'DISPROVEN_WITH_COUNTEREXAMPLE' ? {counterexample: report.counterexample} : {})
         };
       } catch {

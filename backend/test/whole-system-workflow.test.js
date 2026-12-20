@@ -30,21 +30,35 @@ const ownerQuery = 'SELECT a.id FROM entries e JOIN accounts a ON e.tenant_id = 
 const solver = {library: process.env.TESTLAB_Z3_LIBRARY, librarySha256: process.env.TESTLAB_Z3_SHA256,
   version: process.env.TESTLAB_Z3_VERSION};
 
-async function registerFormal(root, workspaceRoot, submission, observeInsert) {
+async function registerFormal(root, workspaceRoot, submission, corrected, observe) {
   const {revisionSha256} = submission;
   const model = {
     version: 1, id: 'owner-insert-projection', revisionSha256, requirements: [requirementId],
     variables: ['inserted', 'ownerExists'], steps: 1, initial: ['and', ['not', 'inserted'], ['not', 'ownerExists']],
-    actions: [{id: 'insert', when: ['not', 'inserted'], set: {inserted: true, ownerExists: await observeInsert()}}],
+    actions: [{id: 'insert', when: ['not', 'inserted'], set: {inserted: true, ownerExists: corrected}}],
     invariant: ['implies', 'inserted', 'ownerExists'],
   };
   const scope = {runId: randomUUID(), tenantId: submission.tenantId, solverSha256: solver.librarySha256};
   const workerKey = generateKeyPairSync('ed25519');
   const reviewerKey = generateKeyPairSync('ed25519');
+  const projection = {id: 'fixture-sqlite-insert', maxTransitions: 4, observe};
+  const workerVerifier = createRegisteredFormalVerifier(solver, projection);
+  const mismatched = structuredClone(model);
+  mismatched.actions[0].set.ownerExists = !corrected;
+  const control = await workerVerifier.evaluate(mismatched);
+  assert.equal(control.status, 'INCONCLUSIVE');
+  assert.equal(control.reason, 'IMPLEMENTATION_TRANSITION_MISMATCH');
+  if (corrected) {
+    const limited = createRegisteredFormalVerifier(solver, {...projection, maxTransitions: 1});
+    const incomplete = await limited.evaluate(model);
+    assert.equal(incomplete.status, 'INCONCLUSIVE');
+    assert.equal(incomplete.reason, 'IMPLEMENTATION_WITNESS_COVERAGE_LIMIT');
+  }
   const worker = createFormalEvidenceWorker({database: join(root, 'formal-worker.db'),
-    verifier: createRegisteredFormalVerifier(solver), privateKey: workerKey.privateKey});
+    verifier: workerVerifier, privateKey: workerKey.privateKey});
   const reviewer = createFormalEvidenceReviewer({database: join(root, 'formal-reviewer.db'),
-    verifier: createRegisteredFormalVerifier(solver), workerPublicKey: workerKey.publicKey, privateKey: reviewerKey.privateKey});
+    verifier: createRegisteredFormalVerifier(solver, projection),
+    workerPublicKey: workerKey.publicKey, privateKey: reviewerKey.privateKey});
   const links = openSourceLinkedModels(join(root, 'links.db'));
   const source = {kind: 'submission', tenantId: submission.tenantId, recordId: submission.id, revisionSha256};
   let bundle;
@@ -80,13 +94,13 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
   const files = {
     'service.mjs': Buffer.from('export function payload(db) { return { owner: db.prepare(' +
       JSON.stringify(ownerQuery) + ').get()?.id ?? null }; }'),
-    'storage.sql': Buffer.from(`
+    'schema.sql': Buffer.from(`
       CREATE TABLE accounts(tenant_id TEXT, id TEXT, PRIMARY KEY (tenant_id, id));
       CREATE TABLE entries(tenant_id TEXT, owner_id TEXT,
         FOREIGN KEY (tenant_id, owner_id) REFERENCES accounts(tenant_id, id));
       INSERT INTO accounts VALUES ('tenant-a', 'owner');
-      INSERT INTO entries VALUES ('${corrected ? 'tenant-a' : 'tenant-b'}', 'owner');
     `),
+    'insert.sql': Buffer.from(`INSERT INTO entries VALUES ('${corrected ? 'tenant-a' : 'tenant-b'}', 'owner');`),
   };
   const entries = Object.entries(files).map(([path, bytes]) =>
     ({path, bytes: bytes.length, sha256: hash(bytes), type: 'file'}));
@@ -106,10 +120,11 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
   const scope = {revisionSha256, fixtureSha256: revisionSha256};
   let disagree = false;
   const httpCollections = [];
-  async function createDatabase(path) {
+  async function createDatabase(path, {insert = true} = {}) {
     const database = new DatabaseSync(path, {enableForeignKeyConstraints: false});
     try {
-      database.exec((await bytes('storage.sql')).toString());
+      database.exec((await bytes('schema.sql')).toString());
+      if (insert) database.exec((await bytes('insert.sql')).toString());
       return database;
     } catch (error) {
       database.close();
@@ -148,10 +163,24 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
     references: [{checkId: 'owner-reference', table: 'entries', columns: ['tenant_id', 'owner_id'],
       parentTable: 'accounts', parentColumns: ['tenant_id', 'id']}],
     openFixture: () => openSqlite(), openReviewer: () => openSqlite()});
-  const formal = withFormal ? await registerFormal(root, workspaceRoot, submission, async () => {
-    const database = await createDatabase(':memory:');
+  const formal = withFormal ? await registerFormal(root, workspaceRoot, submission, corrected, async ({trace, action, signal}) => {
+    assert.equal(action, 'insert');
+    const database = await createDatabase(':memory:', {insert: false});
     try {
-      return database.prepare('PRAGMA foreign_key_check').all().length === 0;
+      const insert = async () => {
+        signal?.throwIfAborted();
+        database.exec((await bytes('insert.sql')).toString());
+      };
+      for (const step of trace.slice(1)) {
+        assert.equal(step.action, 'insert');
+        await insert();
+      }
+      const hasEntry = () => database.prepare('SELECT 1 FROM entries LIMIT 1').get() !== undefined;
+      const enabled = !hasEntry();
+      if (enabled) await insert();
+      const inserted = hasEntry();
+      const ownerExists = inserted && database.prepare('PRAGMA foreign_key_check').all().length === 0;
+      return {enabled, state: {inserted, ownerExists}};
     } finally {
       database.close();
     }
@@ -215,7 +244,11 @@ async function demonstrate(t, withFormal) {
     assert.equal(propertyOf(report).evidenceStatus, 'REVIEWED_FINDING');
     assert.equal(original.httpCollections.length, 1);
     assert.ok(propertyOf(report).reviewedRuntime.tests.every(item => /^[a-f0-9]{64}$/.test(item.evidence.evidenceSha256)));
-    if (withFormal) assert.equal(propertyOf(report).components[1].status, 'MODEL_COUNTEREXAMPLE');
+    if (withFormal) {
+      const formal = propertyOf(report).components[1];
+      assert.equal(formal.status, 'MODEL_COUNTEREXAMPLE');
+      assert.equal(formal.implementation.transitionsChecked, 1);
+    }
     before = report;
   } finally {
     journal.close();
@@ -267,6 +300,8 @@ async function demonstrate(t, withFormal) {
     assert.equal(pausedComparison.checks[0].status, 'CAPACITY_OR_CANCELLATION');
     if (withFormal) {
       assert.equal(property.components[1].status, 'MODEL_EVIDENCE_REVIEWED');
+      assert.equal(property.components[1].implementation.status, 'MATCHED_BOUNDED_TRANSITION_WITNESSES');
+      assert.equal(property.components[1].implementation.transitionsChecked, 2);
       const unavailable = await run(corrected, journal, 'corrected', {formalEvidence: undefined});
       assert.equal(propertyOf(unavailable).evidenceStatus, 'UNRESOLVED');
       const wrongTenant = await run(corrected, journal, 'corrected', {formalEvidence: {
