@@ -15,6 +15,11 @@ import {HcieSourceStore} from '../src/hcie-source-store.js';
 import {HcieChunkStore} from '../src/hcie-chunk-store.js';
 import {createReviewedScriptGrammarEvidence} from '../src/reviewed-script-grammar-evidence.js';
 import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
+import {createTraceabilityPlan} from '../src/requirement-traceability.js';
+import {SubmissionAdmission} from '../src/submission-admission.js';
+import {admitAndStageSubmission} from '../src/submission-intake.js';
+import {prepareSubmittedScriptCheck} from '../src/submission-script-check.js';
+import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const workerKeys = generateKeyPairSync('ed25519');
@@ -459,6 +464,42 @@ test('Python bounded-flow guest evidence is not semantic analysis and rejects co
   assert.equal(followed.canonicalize(await followed.observe(sampleDefinition(followed, input).bound), sampleDefinition(followed, input).bound), null);
 });
 
+async function stageScriptComponent(root, textByPath) {
+  const intakeRoot = await mkdtemp(join(root, 'intake-'));
+  const admission = new SubmissionAdmission(join(intakeRoot, 'admission.sqlite'));
+  const files = Object.entries(textByPath).map(([path, text]) => ({path, source: Buffer.from(text)}));
+  const entries = files.map(({path, source}) => ({path, type: 'file', sha256: digest(source), bytes: source.length}));
+  const tenantId = 'script-fixture';
+  try {
+    const row = await admitAndStageSubmission({admission, root: intakeRoot, tenantId, entries,
+      readChunks: path => [files.find(file => file.path === path).source]});
+    return {admission, tenantId, submissionId: row.id, files,
+      componentPaths: files.filter(file => file.path.startsWith('src/')).map(file => file.path),
+      approvedAdapters: ['javascript-typescript-submitted-types', 'typescript-submitted-types']};
+  } catch (error) {
+    admission.close();
+    throw error;
+  }
+}
+
+test('script plan selects only approved analyses for immutable admitted component bytes', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'script-plan-'));
+  const input = await stageScriptComponent(root, {
+    'src/main.ts': 'export const x = 1;',
+    'storage.sql': 'CREATE TABLE values_fixture (value INTEGER);',
+  });
+  t.after(async () => { input.admission.close(); await rm(root, {recursive: true, force: true}); });
+  const selected = prepareSubmittedScriptCheck(input);
+  assert.equal(selected.adapterName, 'typescript-submitted-types');
+  assert.deepEqual(JSON.parse(selected.sample.source).files.map(file => file.path), ['src/main.ts']);
+  assert.equal(prepareSubmittedScriptCheck({...input, approvedAdapters: []}).status, 'NO_APPROVED_ADAPTER');
+  assert.equal(prepareSubmittedScriptCheck({...input, componentPaths: ['storage.sql']}).status, 'UNSUPPORTED_COMPONENT');
+  assert.throws(() => prepareSubmittedScriptCheck({...input, tenantId: 'another-tenant'}), /Staged submission/);
+  const files = structuredClone(input.files);
+  files[0].source[0] ^= 1;
+  assert.throws(() => prepareSubmittedScriptCheck({...input, files}), /integrity mismatch/);
+});
+
 test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 60000}, async t => {
   assert.equal(process.getuid(), 0);
   const root = await mkdtemp(join(tmpdir(), 'isolated-sample-'));
@@ -504,12 +545,37 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
     });
     const runtime = await createIsolatedSampleRuntime({
       adapter, sample: input, identities, workerPublicKey: workerKeys.publicKey, reviewerPublicKey: reviewerKeys.publicKey,
-      workerConfig, reviewerConfig, workerDirectory: workerDir, reviewerDirectory: reviewerDir, bundleRoot
+      workerConfig, reviewerConfig, workerDirectory: workerDir, reviewerDirectory: reviewerDir, bundleRoot,
+      traceTestId: outcome.traceTestId,
     });
     const journal = new DurableExecution(join(root, `${adapter.id}-${observationStatus}.sqlite`), {profiles: runtime.profiles});
     try {
-      const queued = journal.submit({profileId: adapter.id, revisionSha256: input.revisionSha256});
-      const completed = await journal.runNext({expectedRunId: queued.runId, checkCapacity: async () => true});
+      let queued, completed;
+      if (outcome.traceTestId) {
+        const {trace, definitionSha256} = runtime.profiles[0];
+        const componentId = 'script-service';
+        const requirementId = 'typed-component-interface';
+        const {revisionSha256} = input;
+        const plan = createTraceabilityPlan({revisionSha256, requirements: [
+          {id: requirementId, title: 'Submitted module interface type checks'},
+        ], tests: [{id: trace.testId, environmentId: trace.environmentId, definitionSha256, requirementIds: [requirementId]}]});
+        const report = await runWholeSystemAssurance({catalogSemanticAnalysis: 'NOT_IMPLEMENTED', components: [
+          {id: componentId, revisionSha256, semanticAnalysis: 'NOT_IMPLEMENTED',
+            proof: 'NOT_A_PROOF', wholeSystem: 'NOT_ASSURED', runStatus: 'NOT_EXECUTED'},
+        ], propertyManifest: {revisionSha256, properties: [{id: requirementId, componentIds: [componentId], assumptions: []}]}}, {
+          plan, bindings: [{...trace, profileId: adapter.id, definitionSha256, componentId}],
+          cycleId: 'submitted-types', journal, checkCapacity: () => true,
+        });
+        const property = report.propertyTrace.properties[0];
+        assert.equal(property.reviewedRuntime.status, observationStatus,
+          runtime.lastRoleError()?.message ?? JSON.stringify(report.execution.events));
+        assert.equal(property.evidenceStatus, observationStatus === 'PASSED' ? 'DECLARED_CHECKS_REVIEWED' : 'REVIEWED_FINDING');
+        completed = journal.get(property.reviewedRuntime.tests[0].evidence.runId);
+        queued = completed;
+      } else {
+        queued = journal.submit({profileId: adapter.id, revisionSha256: input.revisionSha256});
+        completed = await journal.runNext({expectedRunId: queued.runId, checkCapacity: async () => true});
+      }
       assert.equal(completed.state, 'VERIFIED', runtime.lastRoleError()?.message ?? JSON.stringify(completed));
       assert.equal(completed.result.observation.status, observationStatus);
       assert.equal(completed.productionReady, false);
@@ -573,16 +639,23 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
     'src/lib.ts': typeScriptLibrary
   }), {observationStatus: 'FAILED', reportStatus: 'FAILED'});
   const mixedAdapterId = 'javascript-typescript-submitted-types';
-  const mixedAdapter = sampleAssuranceAdapter(mixedAdapterId);
   const javaScriptLibrary = '/** @param {number} value */\nexport function read(value) { return value; }';
   for (const [argument, expected] of [['1', 'CHECKED'], ['"wrong"', 'FAILED']]) {
-    const mixed = submittedTypeScriptSample(`mixed-js-ts-${expected}`, {
+    const input = await stageScriptComponent(root, {
       'src/app.ts': `import { read } from "./lib.mjs"; export const value = read(${argument});`,
       'src/lib.mjs': javaScriptLibrary,
     });
-    await runAdapter(mixedAdapter, mixedAdapterId, {}, {...mixed, path: 'submitted-javascript-typescript.json'}, {
-      observationStatus: expected === 'CHECKED' ? 'PASSED' : 'FAILED', reportStatus: expected
-    });
+    try {
+      const selected = prepareSubmittedScriptCheck(input);
+      assert.equal(selected.adapterName, mixedAdapterId);
+      assert.deepEqual(selected.languages.map(result => result.language), ['typescript', 'javascript']);
+      await runAdapter(selected.adapter, selected.adapterName, {}, selected.sample, {
+        traceTestId: 'submitted-type-check', observationStatus: expected === 'CHECKED' ? 'PASSED' : 'FAILED',
+        reportStatus: expected,
+      });
+    } finally {
+      input.admission.close();
+    }
   }
   const programId = 'javascript-typescript-submitted-program';
   const mixedProgram = submittedTypeScriptSample('isolated-mixed-program', {
