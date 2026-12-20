@@ -3,7 +3,8 @@
 ## Whole-system journal composition
 
 - The workflow entry point is `runWholeSystemAssurance` in `backend/src/whole-system-assurance.js`. The operator supplies the registered trace plan, component mappings, project-scoped journal and capacity gate. Run `node --test backend/test/whole-system-workflow.test.js` for the HTTP and SQLite fixture. The backend CI Z3 step runs the additional signed formal evidence case with the pinned system library.
-- The fixture admits distinct faulty and corrected submissions. It reopens the journal after a one-test budget, reuses reviewed evidence on that cycle, compares the corrected HTTP contract against the earlier finding, and leaves concurrent-writer coverage unresolved. The VM qualification fixture also dispatches the mixed JavaScript and TypeScript module check from the whole-system runner using independent QEMU worker and reviewer guests. Language-informed selection and independently reviewed static profiles remain open integration work. Production qualification remains tracked separately.
+- The fixture admits distinct faulty and corrected submissions. It reopens the journal after a one-test budget, reuses reviewed evidence on that cycle, compares the corrected HTTP contract against the earlier finding, and leaves concurrent-writer coverage unresolved. The VM qualification fixture also dispatches the mixed JavaScript and TypeScript module check from the whole-system runner using independent QEMU worker and reviewer guests.
+- The submitted script planner selects existing type-check profiles using the verified staged bytes and the approved adapter list. The distinct-account CI fixture executes reviewed passing and failing mixed-module type checks through the same journal. Additional language and environment registrations, broader implementation-to-model correspondence, TI classification-to-execution integration and product-specific qualification remain open.
 
 ## 2026-12-20 qualification
 

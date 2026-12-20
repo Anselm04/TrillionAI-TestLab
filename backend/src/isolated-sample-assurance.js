@@ -284,9 +284,19 @@ async function readBundle(root, id) {
 // public keys and the signed results. It does not certify production.
 export async function createIsolatedSampleRuntime({
   adapter, sample, identities, workerPublicKey, reviewerPublicKey, workerConfig, reviewerConfig,
-  workerDirectory, reviewerDirectory, bundleRoot, nodeBinary = process.execPath, signal, roleTimeoutMs = 15000
+  workerDirectory, reviewerDirectory, bundleRoot, nodeBinary = process.execPath, signal, roleTimeoutMs = 15000,
+  traceTestId,
 } = {}) {
   const active = adapterShape(adapter);
+  if (traceTestId !== undefined && (typeof traceTestId !== 'string' ||
+      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(traceTestId) ||
+      active.mode !== 'submitted-set-types' || !['typescript', 'javascript-typescript'].includes(active.language))) {
+    throw Error('Invalid trace registration for a submitted-set type check');
+  }
+  const trace = traceTestId === undefined ? null : Object.freeze({
+    testId: traceTestId, environmentId: executionEnvironment(active),
+  });
+  const traceEligible = report => !trace || ['CHECKED', 'FAILED'].includes(report?.status);
   if (!Number.isSafeInteger(roleTimeoutMs) || roleTimeoutMs < 1000 || roleTimeoutMs > 180000) {
     throw Error('Invalid sample role timeout');
   }
@@ -321,7 +331,9 @@ export async function createIsolatedSampleRuntime({
     try {
       const stored = bundle ?? await readBundle(bundleRoot, expected.runId);
       const canonical = active.canonicalize(stored.report, bound);
-      return observation?.runId === expected.runId && observation.profileId === active.id &&
+      return traceEligible(canonical) &&
+        (!trace || (observation?.testId === trace.testId && observation.environmentId === trace.environmentId)) &&
+        observation?.runId === expected.runId && observation.profileId === active.id &&
         observation.definitionSha256 === definitionSha256 && observation.revisionSha256 === bound.revisionSha256 &&
         observation.evidenceId === expected.runId && observation.reportSha256 === digest(JSON.stringify(canonical)) &&
         observation.attestationSha256 === digest(JSON.stringify(stored.attestation)) &&
@@ -338,6 +350,7 @@ export async function createIsolatedSampleRuntime({
     profiles: [{
       id: active.id,
       definitionSha256,
+      ...(trace ? {trace} : {}),
       async execute(expected, roleSignal) {
         const current = roleSignal && signal ? AbortSignal.any([roleSignal, signal]) : roleSignal ?? signal;
         if (expected?.profileId !== active.id || expected.definitionSha256 !== definitionSha256 ||
@@ -356,9 +369,10 @@ export async function createIsolatedSampleRuntime({
           attestation: produced.attestation, report, expected, sample: bound, adapter: active,
           workerPublicKey, workerUid: roles.workerUid
         })) throw Error('Sample worker evidence rejected');
+        if (!traceEligible(report)) throw Error('Static check is outside the approved coverage');
         await writeBundle(bundleRoot, expected.runId, {report, attestation: produced.attestation});
         return {
-          ...expected, evidenceId: expected.runId,
+          ...expected, ...trace, evidenceId: expected.runId,
           status: active.passingStatuses.includes(report.status) ? 'PASSED' : 'FAILED',
           reportSha256: digest(JSON.stringify(report)), attestationSha256: digest(JSON.stringify(produced.attestation))
         };
