@@ -14,6 +14,8 @@ import {createExecutionApi} from '../src/execution-api.js';
 import {createDurableNodeWorker} from '../src/node-worker-journal.js';
 import {createNodeWorkerClient,createNodeWorkerService} from '../src/node-worker-transport.js';
 import {createProtectedBackup,restoreProtectedBackup} from '../src/protected-backup.js';
+import {createTraceabilityPlan} from '../src/requirement-traceability.js';
+import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 const worker=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519');
 const profile={id:'node-suite',project:'fixture',revisionSha256:'a'.repeat(64),kernelSha256:'b'.repeat(64),initrdSha256:'c'.repeat(64)};
 const context=()=>({runId:randomUUID(),profileId:profile.id,definitionSha256:nodeProfileDefinition(profile),revisionSha256:profile.revisionSha256});
@@ -92,7 +94,7 @@ test('restore an interrupted hold and signed receipt, then reconcile a lost work
   throw Error('Fixture lost the reply after the worker committed');
  };
  dispatch.lookup=sender.lookup;
- const runtime=await createNodeProfileRuntime({profiles:[profile],workspaceRoot,snapshotRoot:join(root,'snapshots'),
+ const runtime=await createNodeProfileRuntime({profiles:[{...profile,traceTestId:'reviewed-node-suite'}],workspaceRoot,snapshotRoot:join(root,'snapshots'),
   reportRoot:join(root,'reports'),bundleRoot:join(root,'bundles'),workerPublicKey:worker.publicKey,
   dispatchWorker:dispatch,reviewerPublicKey:reviewer.publicKey,checkCapacity:async()=>true,
   review:async body=>review(body.report,body.attestation,body.expected,async()=>{reviewRuns++;return report('FAILED');})});
@@ -147,6 +149,38 @@ test('restore an interrupted hold and signed receipt, then reconcile a lost work
   assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
   assert.equal(workerRuns,1);
   assert.equal(reviewRuns,1);
+
+  const revisionSha256=profile.revisionSha256,testId='reviewed-node-suite',environmentId='qemu-node-v1';
+  const definitionSha256=nodeProfileDefinition(profile),componentId='app',requirementId='observed-app-behavior';
+  const plan=createTraceabilityPlan({revisionSha256,requirements:[{id:requirementId,title:'Fixture behavior'}],
+   tests:[{id:testId,environmentId,definitionSha256,requirementIds:[requirementId]}]});
+  const system={catalogSemanticAnalysis:'NOT_IMPLEMENTED',
+   components:[{id:componentId,revisionSha256,runStatus:'NOT_EXECUTED',semanticAnalysis:'NOT_IMPLEMENTED',
+    proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED'}],
+   propertyManifest:{revisionSha256,properties:[{id:requirementId,componentIds:[componentId],assumptions:[]}]}};
+  const assurancePath=join(root,'assurance.sqlite');
+  const reopen=()=>new DurableExecution(assurancePath,{profiles:runtime.profiles});
+  let assurance=reopen();
+  const execute=(checkCapacity=()=>true)=>runWholeSystemAssurance(system,{plan,journal:assurance,
+   bindings:[{testId,environmentId,definitionSha256,profileId:profile.id,componentId}],
+   cycleId:'recover-reviewed',nodeRuntime:runtime,checkCapacity});
+  try{
+   assert.equal((await execute()).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
+   const [blocked]=assurance.historyPage().entries;
+   assert.equal(blocked.state,'BLOCKED');
+   assert.equal(workerRuns,2);
+   assurance.close();assurance=reopen();
+   assert.equal((await execute(()=>false)).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
+   assert.equal(reviewRuns,1);
+   const results=await execute();
+   assert.equal(results.execution.attempts,0);
+   assert.equal(results.propertyTrace.properties[0].evidenceStatus,'REVIEWED_FINDING');
+   assert.equal(results.propertyTrace.properties[0].reviewedRuntime.tests[0].evidence.runId,blocked.runId);
+   assert.equal(assurance.historyPage().entries.length,1);
+   assert.equal(workerRuns,2);
+   assert.equal(reviewRuns,2);
+   assert.equal(resources.executionCreditUsage(a.tenantId).spent,240);
+  }finally{assurance.close();}
  }finally{
   await api.stop();
   journal.close();

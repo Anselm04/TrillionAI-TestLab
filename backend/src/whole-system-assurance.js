@@ -163,7 +163,7 @@ export async function assessWholeSystemFormalEvidence(input, {catalog, principal
 // Trusted operator workflow. The journal is scoped to the admitted project,
 // and the plan and component mappings come from the registered test policy.
 export async function runWholeSystemAssurance(input, {
-  plan, bindings, journal, cycleId, checkCapacity, signal, maxTests, formalEvidence,
+  plan, bindings, journal, cycleId, checkCapacity, signal, maxTests, formalEvidence, nodeRuntime,
 } = {}) {
   const submitted = structuredClone(input);
   const approvedPlan = createTraceabilityPlan(plan);
@@ -218,7 +218,8 @@ export async function runWholeSystemAssurance(input, {
     componentByTest: [...componentByTest].sort(),
   })).digest('hex');
   const execution = await coordinateJournalTests({
-    plan: approvedPlan, bindings: approvedBindings, journal, cycleId, scopeContextSha256, checkCapacity, signal, maxTests,
+    plan: approvedPlan, bindings: approvedBindings, journal, cycleId, scopeContextSha256,
+    checkCapacity, signal, maxTests, nodeRuntime,
     verifyObservation(observation) {
       evidenceByTest.set(observation.testId, {
         runId: observation.runId,

@@ -1,4 +1,5 @@
 import {AccessError,requirePermission} from './api-access.js';
+import {recoverReviewedNodeRun} from './node-review-recovery.js';
 // One API coordinator, one durable journal. Reservation/ownership publication
 // precedes dispatch; orphaned unowned journal rows are never picked up.
 export function createExecutionApi({journal,runtime,resources,profiles,checkCapacity,mayDispatch,creditMode=false,now=Date.now,schedule=setImmediate}={}){
@@ -44,13 +45,10 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    if(job.state==='VERIFIED'){
     bundle=await runtime.readBundle(job.runId).catch(()=>null);
    }else if(job.state==='BLOCKED'&&['INTERRUPTED_EXECUTION_REQUIRES_REVIEW','EXECUTION_OR_VERIFICATION_FAILED','CANCEL_REQUESTED'].includes(job.result?.reason)){
-    const {runId,profileId,definitionSha256,revisionSha256}=job;
-    // Recovery may look up an existing committed worker receipt only; no worker redispatch.
-    const restored=await runtime.recover({runId,profileId,definitionSha256,revisionSha256},signal);
-    if(!restored||signal.aborted)return;
+    const restored=await recoverReviewedNodeRun({job,journal,runtime,signal});
+    if(!restored)return;
     bundle=restored.bundle;
-    job=await journal.confirmRecovered({runId,observation:restored.observation,verifyStored:async (observation,expected)=>
-     !signal.aborted&&await runtime.verifyStored(observation,expected,bundle)===true&&!signal.aborted});
+    job=restored.job;
    }
    if(job?.state!=='VERIFIED'||!bundle||signal.aborted||
       await runtime.verifyStored(job.result?.observation,job,bundle)!==true||signal.aborted)return;

@@ -2,6 +2,8 @@
 
 ## Whole-system journal composition
 
+- The VM qualification fixture now exercises interruption after the worker commits a signed result. Resume uses the same cycle and run ID, reviews the retained receipt and consumes no additional worker dispatch. The execution API and the operator workflow share the recovery step and retain separate accounting paths.
+
 - The Z3-enabled fixture now uses the pinned model checker to enumerate bounded transition witnesses and validates each against a separately opened SQLite instance executing the exact staged schema and insert bytes. Incorrect projections and exhausted witness budgets return inconclusive. The formal catalog and whole-system report retain the independently reproduced projection identity and witness count.
 
 - `compareWholeSystemRetest` now rechecks original and corrected HTTP and SQLite observations against their registered contract and journal evidence digests. The workflow fixture requires both reviewed findings to clear and exercises a swapped observation, capacity denial and reviewer disagreement. Whole-system retest support for other adapter contracts remains open.
