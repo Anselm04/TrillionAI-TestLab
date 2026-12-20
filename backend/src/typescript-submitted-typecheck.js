@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import {isValueReference} from './typescript-bindings.js';
 import {resolveSubmittedSpecifier} from './typescript-submitted-dependencies.js';
-import {PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
+import {PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION, typeCheckSuppressionDiagnostics} from './typescript-syntax.js';
 const extensionKind = new Map([
   ['.ts', ts.Extension.Ts], ['.mts', ts.Extension.Mts], ['.cts', ts.Extension.Cts],
   ['.js', ts.Extension.Js], ['.mjs', ts.Extension.Mjs], ['.cjs', ts.Extension.Cjs],
@@ -111,15 +111,7 @@ function typeCheckSubmittedFiles(files, bindings, includeJavaScript, includeBind
   const allDiagnostics = ts.getPreEmitDiagnostics(program);
   const relevant = allDiagnostics.filter(diagnostic => diagnostic.code !== 2318);
   const omittedLibTypes = allDiagnostics.length - relevant.length;
-  if (includeJavaScript) {
-    for (const file of program.getSourceFiles()) {
-      const directive = file.checkJsDirective?.enabled === false ? file.checkJsDirective : file.commentDirectives?.[0]?.range;
-      if (directive) {
-        relevant.push({file, code: 90001, start: directive.pos, length: directive.end - directive.pos,
-          messageText: 'Type-check suppression directives are outside this assurance profile'});
-      }
-    }
-  }
+  relevant.push(...typeCheckSuppressionDiagnostics(program));
   const failed = new Set(relevant.flatMap(diagnostic => diagnostic.file ? [diagnostic.file.fileName] : []));
   const diagnostics = relevant
     .sort((left, right) => String(left.file?.fileName ?? null).localeCompare(String(right.file?.fileName ?? null)) ||

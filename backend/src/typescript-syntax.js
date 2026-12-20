@@ -225,6 +225,17 @@ function span(sourceFile, start, end) {
  * the host filesystem or executing submitted source. This is not semantic
  * analysis of a program and it does not accept JSX.
  */
+// Use compiler-recognized directives, not text searches: strings and ordinary
+// comments do not disable checking. An assurance result must not overlook a
+// real compiler suppression, even if every remaining diagnostic is absent.
+export function typeCheckSuppressionDiagnostics(program) {
+  return program.getSourceFiles().flatMap(file => {
+    const directive = file.checkJsDirective?.enabled === false ? file.checkJsDirective : file.commentDirectives?.[0]?.range;
+    return directive ? [{file, code: 90001, start: directive.pos, length: directive.end - directive.pos,
+      messageText: 'Type-check suppression directives are outside this assurance profile'}] : [];
+  });
+}
+
 export function typeCheckTypeScriptFile(source, path) {
   if (!relativePath(path) || typeof source !== 'string' || Buffer.byteLength(source) > 1024 * 1024) {
     throw Error('Invalid TypeScript source scope');
@@ -260,7 +271,7 @@ export function typeCheckTypeScriptFile(source, path) {
     module: ts.ModuleKind.ESNext,
   }, host);
   if (reads.some(fileName => fileName !== path)) throw Error('TypeScript type check read outside the submitted file');
-  const allDiagnostics = ts.getPreEmitDiagnostics(program).map(diagnostic => ({
+  const allDiagnostics = [...ts.getPreEmitDiagnostics(program), ...typeCheckSuppressionDiagnostics(program)].map(diagnostic => ({
     severity: 'error',
     code: diagnostic.code,
     message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n').slice(0, 180),
