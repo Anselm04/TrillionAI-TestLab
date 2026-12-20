@@ -627,8 +627,23 @@ func f(n int, ch chan int, values []int) int {
       source: Buffer.from('package sample\nfunc f() { defer f(); go f() }\n')
     }, {reportStatus: 'RECORDED'});
     await runAdapter(flow, flowId, {binary: goBinary}, {
+      path: 'flow.go', revisionSha256: digest('go-function-literal-defer-flow'),
+      source: Buffer.from(`package sample
+func f(flag bool) int {
+  defer first()
+  if flag { defer second() }
+  go func() int { defer inner(); return 1 }()
+  return 0
+}
+`)
+    }, {reportStatus: 'RECORDED'});
+    await runAdapter(flow, flowId, {binary: goBinary}, {
       path: 'flow.go', revisionSha256: digest('go-unmodeled-goto-flow'),
       source: Buffer.from('package sample\nfunc f() { goto End; End: return }\n')
+    }, {observationStatus: 'FAILED', reportStatus: 'UNMODELED'});
+    await runAdapter(flow, flowId, {binary: goBinary}, {
+      path: 'flow.go', revisionSha256: digest('go-unmodeled-literal-goto-flow'),
+      source: Buffer.from('package sample\nfunc f() { _ = func() { goto End; End: return } }\n')
     }, {observationStatus: 'FAILED', reportStatus: 'UNMODELED'});
     const bindingId = 'go-submitted-bindings';
     const bindings = sampleAssuranceAdapter(bindingId, {binary: goBinary});

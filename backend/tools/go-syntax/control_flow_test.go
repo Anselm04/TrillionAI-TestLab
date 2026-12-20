@@ -114,7 +114,9 @@ func TestSyntacticFlowClearsDuplicateAndNonLoopLabels(t *testing.T) {
 	for _, source := range []string{
 		"package sample\nfunc f(v any) { switch v.(type) { case int: fallthrough; default: } }",
 		"package sample\nfunc f() { goto End; End: return }",
+		"package sample\nfunc f() { _ = func() { goto End; End: return } }",
 		"package sample\nfunc f() { A: for { break A }; A: for { break A } }",
+		"package sample\nfunc f() { _ = func() { A: for { break A }; A: for { break A } } }",
 		"package sample\nfunc f(n int) int { S: switch n { default: continue S }; return 0 }",
 		"package sample\nfunc f() { L: f() }",
 	} {
@@ -128,19 +130,87 @@ func TestSyntacticFlowClearsDuplicateAndNonLoopLabels(t *testing.T) {
 
 func TestSyntacticFlowRecordsDeferAndGo(t *testing.T) {
 	kinds, flow := flowKinds(t, "package sample\nfunc f() { defer f(); go f() }")
-	if kinds["NEXT"] != 2 || len(flow.Nodes) < 3 || len(flow.Regions) != 1 {
+	if kinds["NEXT"] != 2 || kinds["LITERAL"] != 0 || len(flow.Nodes) < 3 || len(flow.Regions) != 1 {
 		t.Fatalf("expected defer and go as NEXT edges: %+v nodes=%d", kinds, len(flow.Nodes))
 	}
 	deferNodes, goNodes := 0, 0
+	var deferID int
 	for _, node := range flow.Nodes {
 		if node.Kind == "DEFER" {
 			deferNodes++
+			deferID = node.ID
 		}
 		if node.Kind == "GO" {
 			goNodes++
 		}
 	}
-	if deferNodes != 1 || goNodes != 1 {
-		t.Fatalf("missing DEFER or GO node: %+v", flow.Nodes)
+	if deferNodes != 1 || goNodes != 1 || len(flow.Regions[0].Defers) != 1 || flow.Regions[0].Defers[0] != deferID {
+		t.Fatalf("missing lexical defer inventory: %+v", flow)
 	}
+}
+
+func TestSyntacticFlowRecordsFunctionLiteralsAndLifoDefers(t *testing.T) {
+	kinds, flow := flowKinds(t, `package sample
+func f(flag bool) int {
+  defer first()
+  if flag { defer second() }
+  go func() int {
+    defer inner()
+    return 1
+  }()
+  return 0
+}`)
+	if kinds["LITERAL"] != 1 || kinds["RETURN"] != 2 || kinds["DEFER"] != 0 {
+		t.Fatalf("unexpected literal or return edges: %+v", kinds)
+	}
+	if len(flow.Regions) != 2 || flow.Regions[0].Name != "func" || flow.Regions[1].Name != "f" {
+		t.Fatalf("expected the literal region before the enclosing function: %+v", flow.Regions)
+	}
+	literalDefers := deferBytes(t, flow, flow.Regions[0].Defers)
+	outerDefers := deferBytes(t, flow, flow.Regions[1].Defers)
+	if len(literalDefers) != 1 || len(outerDefers) != 2 || outerDefers[0] < outerDefers[1] {
+		t.Fatalf("defer inventory was not lexical LIFO per region: literal=%v outer=%v", literalDefers, outerDefers)
+	}
+	var literalEntry int
+	for _, edge := range flow.Edges {
+		if edge.Kind == "LITERAL" {
+			literalEntry = edge.To
+		}
+	}
+	if literalEntry != flow.Regions[0].Entry {
+		t.Fatalf("LITERAL edge did not enter the function literal: %+v", flow.Edges)
+	}
+	for _, edge := range flow.Edges {
+		if edge.Kind == "NEXT" && (edge.To == flow.Regions[0].Entry || edge.To == flow.Regions[0].Exit) {
+			t.Fatalf("literal body was inlined into the enclosing NEXT edges: %+v", edge)
+		}
+	}
+}
+
+func TestFunctionLiteralLabelsDoNotEscape(t *testing.T) {
+	kinds, flow := flowKinds(t, `package sample
+func f() {
+A:
+  for { break A }
+  _ = func() {
+  A:
+    for { break A }
+  }
+}`)
+	if kinds["BREAK"] != 2 || kinds["LITERAL"] != 1 || len(flow.Regions) != 2 {
+		t.Fatalf("label names leaked across the function literal: %+v regions=%d", kinds, len(flow.Regions))
+	}
+}
+
+func deferBytes(t *testing.T, flow *syntacticFlow, ids []int) []int {
+	t.Helper()
+	bytes := make([]int, len(ids))
+	for index, id := range ids {
+		node := flow.Nodes[id-1]
+		if node.ID != id || node.Kind != "DEFER" {
+			t.Fatalf("defer id %d is not a DEFER node: %+v", id, node)
+		}
+		bytes[index] = node.StartByte
+	}
+	return bytes
 }
