@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {createHash, sign, verify} from 'node:crypto';
 import {inventoryAccountRetention} from './retention-inventory.js';
 
 function stable(value) {
@@ -25,6 +25,49 @@ function requireRetained(inventory) {
   }
 }
 
+const sha256 = value => createHash('sha256').update(value).digest('hex');
+const inventoryDigest = inventory => sha256(stable(inventory));
+const requestPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const rolePayload = (role, body) => Buffer.from('TestLab retained account inventory v1\0' + role + '\0' + stable(body));
+
+function reviewBody(requestId, inventory) {
+  return {schemaVersion: 1, requestId, scope: inventory.scope, inventorySha256: inventoryDigest(inventory)};
+}
+
+// Each enrolled signer runs this against its own protected inactive restoration.
+export async function attestAccountRetentionInventory({
+  role, privateKey, requestId, tenantId, subjectId, workspaceRoot, stores
+} = {}) {
+  if (!['collector', 'reviewer'].includes(role) || privateKey?.type !== 'private' ||
+      privateKey.asymmetricKeyType !== 'ed25519' || typeof requestId !== 'string' || !requestPattern.test(requestId)) {
+    throw Error('Registered retention signer and request required');
+  }
+  const inventory = await inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores});
+  requireRetained(inventory);
+  const body = reviewBody(requestId, inventory);
+  return {body, signature: sign(null, rolePayload(role, body), privateKey).toString('base64')};
+}
+
+function verifyReview(review, body) {
+  const {collectorKey, reviewerKey, collector, reviewer} = review ?? {};
+  if (![collectorKey, reviewerKey].every(key => key?.type === 'public' && key.asymmetricKeyType === 'ed25519') ||
+      collectorKey.equals(reviewerKey)) throw Error('Distinct registered retention signers required');
+  const fingerprints = {};
+  const signatures = {};
+  for (const [role, key, receipt] of [['collector', collectorKey, collector], ['reviewer', reviewerKey, reviewer]]) {
+    const signature = receipt?.signature;
+    const bytes = typeof signature === 'string' && /^[A-Za-z0-9+/]{86}==$/.test(signature)
+      ? Buffer.from(signature, 'base64') : null;
+    if (!bytes || bytes.toString('base64') !== signature ||
+        stable(receipt.body) !== stable(body) || !verify(null, rolePayload(role, body), key, bytes)) {
+      throw Error('Retention receipt did not match the pending request and inactive stores');
+    }
+    fingerprints[role] = sha256(key.export({type: 'spki', format: 'der'}));
+    signatures[role] = signature;
+  }
+  return sha256(stable({body, fingerprints, signatures}));
+}
+
 function bindingSummary(inventory) {
   const executions = Array.isArray(inventory.stores.api.subjectExecutions) ? inventory.stores.api.subjectExecutions : [];
   return {
@@ -38,7 +81,7 @@ function bindingSummary(inventory) {
 
 // Associates an existing authenticated deletion request with an inactive inventory.
 // It never deletes tenant assets, financial records, evidence or the Identity account.
-export async function bindAccountDeletionInventory({resources, principal, workspaceRoot, stores, expectedRequestId} = {}) {
+export async function bindAccountDeletionInventory({resources, principal, workspaceRoot, stores, expectedRequestId, review} = {}) {
   if (!resources || typeof resources.getAccountDeletion !== 'function' || typeof resources.recordDeletionInventoryBinding !== 'function') {
     throw Error('Deletion request store required');
   }
@@ -51,9 +94,10 @@ export async function bindAccountDeletionInventory({resources, principal, worksp
     tenantId: principal.tenantId, subjectId: principal.userId, workspaceRoot, stores
   });
   requireRetained(inventory);
-  const inventorySha256 = createHash('sha256').update(stable(inventory)).digest('hex');
+  const body = reviewBody(request.id, inventory);
+  const reviewSha256 = review === undefined ? undefined : verifyReview(review, body);
   const binding = resources.recordDeletionInventoryBinding(principal, {
-    requestId: request.id, inventorySha256, summary: bindingSummary(inventory)
+    requestId: request.id, inventorySha256: body.inventorySha256, summary: bindingSummary(inventory), reviewSha256
   });
   if (binding.deletionAuthorized !== false || binding.erasureExecuted !== false) {
     throw Error('Deletion remains unauthorized');

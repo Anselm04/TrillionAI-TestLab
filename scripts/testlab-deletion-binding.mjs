@@ -1,3 +1,4 @@
+import {createPublicKey} from 'node:crypto';
 import {lstat} from 'node:fs/promises';
 import {ApiResources} from '../backend/src/api-resources.js';
 import {readProtectedConfig, requireProtectedDatabase} from '../backend/src/protected-config.js';
@@ -8,7 +9,20 @@ try {
   if (!configPath || extra.length) throw Error('Usage: node scripts/testlab-deletion-binding.mjs CONFIG [REQUEST_ID]');
   const config = await readProtectedConfig(configPath);
   const keys = Object.keys(config).sort().join(',');
-  if (keys !== 'requestDatabase,stores,subjectId,tenantId,workspaceRoot') throw Error('Deletion binding configuration required');
+  if (!['requestDatabase,stores,subjectId,tenantId,workspaceRoot',
+    'requestDatabase,review,stores,subjectId,tenantId,workspaceRoot'].includes(keys)) {
+    throw Error('Deletion binding configuration required');
+  }
+  let review;
+  if (config.review !== undefined) {
+    const {collectorPublicKeyPem, reviewerPublicKeyPem, collector, reviewer} = config.review ?? {};
+    if (![collectorPublicKeyPem, reviewerPublicKeyPem].every(key => typeof key === 'string' &&
+        key.length <= 4096 && key.startsWith('-----BEGIN PUBLIC KEY-----'))) {
+      throw Error('Registered retention review public keys required');
+    }
+    review = {collector, reviewer, collectorKey: createPublicKey(collectorPublicKeyPem),
+      reviewerKey: createPublicKey(reviewerPublicKeyPem)};
+  }
   if (!config.stores || typeof config.stores !== 'object' || Array.isArray(config.stores)) {
     throw Error('Restored retention stores are required');
   }
@@ -25,7 +39,7 @@ try {
       principal: {tenantId: config.tenantId, userId: config.subjectId, permissions: ['account:erasure'], aal2: true},
       workspaceRoot: config.workspaceRoot,
       stores: config.stores,
-      expectedRequestId
+      expectedRequestId, review
     });
     console.log(JSON.stringify(binding, null, 2));
   } finally {
