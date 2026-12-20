@@ -143,3 +143,30 @@ test('keeps JavaScript syntax errors and type-check suppressions from producing 
   assert.ok(result.diagnostics.some(item => item.code === 2307));
   assert.equal(result.files.find(file => file.path === 'src/ui.jsx').status, 'UNSUPPORTED');
 });
+
+test('rejects TypeScript suppressions in single-file, submitted-set and mixed checks', () => {
+  for (const directive of ['// @ts-nocheck', '// @ts-ignore', '// @ts-expect-error']) {
+    for (const extension of ['ts', 'mts', 'cts']) {
+      const path = 'src/check.' + extension;
+      const source = directive + '\nexport const value: number = "incorrect";';
+      const single = typeCheckTypeScriptFile(source, path);
+      assert.equal(single.typeStatus, 'FAILED');
+      assert.ok(single.diagnostics.some(item => item.code === 90001));
+      for (const routine of [typeCheckSubmittedTypeScript, typeCheckSubmittedJavaScriptAndTypeScript]) {
+        const checked = routine([{path, source}, {path: 'src/other.ts', source: 'export const value: number = 42;'}]);
+        assert.equal(checked.typeStatus, 'FAILED');
+        assert.ok(checked.diagnostics.some(item => item.code === 90001 && item.path === path));
+        assert.equal(checked.files.find(file => file.path === path).status, 'FAILED');
+        assert.equal(checked.files.find(file => file.path === 'src/other.ts').status, 'CHECKED');
+      }
+    }
+  }
+});
+
+test('compiler-recognized suppression does not confuse ordinary string data with directives', () => {
+  const path = 'src/check.ts';
+  const source = '// @ts-check\nexport const text: string = "// @ts-ignore";';
+  assert.equal(typeCheckTypeScriptFile(source, path).typeStatus, 'CHECKED');
+  assert.equal(typeCheckSubmittedTypeScript([{path, source}]).typeStatus, 'CHECKED');
+  assert.equal(typeCheckSubmittedJavaScriptAndTypeScript([{path, source}]).typeStatus, 'CHECKED');
+});
