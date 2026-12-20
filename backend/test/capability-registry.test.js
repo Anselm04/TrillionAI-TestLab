@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TEST_DOMAINS, IMPLEMENTED_CHECKS, catalogCapabilities, planRequestedChecks, summarizeExecutedChecks } from '../src/capability-registry.js';
+import { TEST_DOMAINS, IMPLEMENTED_CHECKS, catalogCapabilities, planRequestedChecks, summarizeExecutedChecks, createReviewedCapabilityRegistry } from '../src/capability-registry.js';
 
 test('capability inventory has unique domains and only the implemented Node.js check', () => {
   const catalog = catalogCapabilities();
@@ -81,4 +81,55 @@ test('capability summaries classify execution consistently with sealed reports',
     {status:'TIMEOUT',exitCode:null,timedOut:true},
     {status:'INFRASTRUCTURE_ERROR',exitCode:125},
   ]) assert.equal(summarizeExecutedChecks(plan,[{checkId,...fixture}]).checks[0].status,fixture.status);
+});
+
+const revision = 'a'.repeat(64);
+const registration = (testId, domain = 'api') => ({
+  revisionSha256: revision, testId, domain, componentId: 'service', environmentId: 'fixture',
+  profile: {id: testId, definitionSha256: 'b'.repeat(64), execute() {}, verify() {}},
+  requirementIds: ['owner'],
+});
+
+test('reviewed enrollment selects all mapped tests and retains unmapped requirements', () => {
+  const first = registration('http');
+  const second = registration('database', 'data');
+  const registry = createReviewedCapabilityRegistry({revisionSha256: revision, registrations: [first, second]});
+  const requirements = [{id: 'owner', title: 'Owner access'}, {id: 'missing', title: 'Not covered'}];
+  const {plan, bindings} = registry.plan(requirements);
+  assert.deepEqual(plan.requirements.map(item => item.id), ['missing', 'owner']);
+  assert.deepEqual(plan.tests.map(item => item.id), ['database', 'http']);
+  assert.deepEqual(bindings.map(item => item.profileId), ['database', 'http']);
+  assert.ok(plan.tests.every(item => item.requirementIds.join(',') === 'owner'));
+  assert.deepEqual(registry.plan([{id: 'missing', title: 'Not covered'}]).bindings, []);
+  const reverse = createReviewedCapabilityRegistry({revisionSha256: revision, registrations: [second, first]});
+  assert.deepEqual(reverse.plan(requirements), {plan, bindings});
+  first.requirementIds.push('missing');
+  first.profile.definitionSha256 = 'c'.repeat(64);
+  first.domain = 'security';
+  const catalog = registry.catalog();
+  assert.equal(catalog.domains.find(item => item.id === 'security').registeredProfiles.length, 0);
+  const publicEntry = catalog.domains.find(item => item.id === 'api').registeredProfiles[0];
+  assert.equal(publicEntry.execute, undefined);
+  assert.equal(publicEntry.verify, undefined);
+  assert.equal(publicEntry.definitionSha256, 'b'.repeat(64));
+  assert.ok(catalog.domains.every(item => item.runStatus === 'NOT_EXECUTED'));
+  assert.equal(catalog.productionReady, false);
+  publicEntry.requirementIds.push('missing');
+  assert.deepEqual(registry.plan(requirements), {plan, bindings});
+});
+
+test('reviewed registry rejects duplicate and malformed or stale enrollment', () => {
+  const good = registration('http');
+  for (const bad of [
+    {...good, domain: 'unknown'},
+    {...good, revisionSha256: 'c'.repeat(64)},
+    {...good, requirementIds: ['owner', 'owner']},
+    {...good, requirementIds: Array(1)},
+    {...good, environmentId: 'invalid env'},
+    {...good, profile: {...good.profile, verify: null}},
+    {...good, profile: {...good.profile, definitionSha256: 'bad'}},
+  ]) assert.throws(() => createReviewedCapabilityRegistry({revisionSha256: revision, registrations: [bad]}), /enrollment/);
+  for (const duplicate of [good, {...good, testId: 'another'}, {...good, profile: {...good.profile, id: 'another'}}]) {
+    assert.throws(() => createReviewedCapabilityRegistry({revisionSha256: revision, registrations: [good, duplicate]}), /enrollment/);
+  }
 });

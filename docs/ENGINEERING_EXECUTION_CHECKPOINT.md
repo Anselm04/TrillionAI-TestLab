@@ -2,6 +2,8 @@
 
 ## Whole-system journal composition
 
+- The operator-side reviewed capability registry enrolls existing execution profiles for one exact revision and supplies the canonical whole-system plan, component bindings and journal profiles. It preserves unmapped requirements, selects all matching registered tests, and refuses duplicate or stale enrollment and competing explicit plans. The real HTTP and SQLite whole-system fixture uses this registry for independently reproduced findings, restart and retest. The public local-runner capability catalog remains unchanged: enrollment is neither execution nor production availability. Additional profile enrollment, authenticated service/UI integration and product qualification remain open.
+
 - The operator can run the approved AppForge traceability plan through a project-scoped journal. Registered Android and iOS profiles reuse signed mobile evidence and bind the reviewer challenge to the durable run ID. Resuming rechecks the sealed artifacts and source-to-build binding without initiating another device run. The offline two-platform fixture checks incomplete coverage, changed plan, stale evidence, missing provenance and receipt replay. Actual AppForge artifacts, topology and device qualification still require their approved acceptance runs.
 
 - TI-01 through TI-03 now run through one operator-registered journal profile using the existing specification differential, mutation and verifier calibration classifiers. The fixture exercises reviewed success and findings, capacity, restart, incomplete observations, disagreement and receipt replay. Run `node --test backend/test/technology-intelligence-profile.test.js`. The independent product qualification requirement remains open.

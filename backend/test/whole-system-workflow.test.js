@@ -14,7 +14,7 @@ import {openFormalResultsCatalog} from '../src/formal-results-catalog.js';
 import {createHttpContractProfile} from '../src/http-contract-profile.js';
 import {identifySourceLanguage} from '../src/language-intelligence.js';
 import {createRegisteredFormalVerifier} from '../src/registered-formal-verifier.js';
-import {createTraceabilityPlan} from '../src/requirement-traceability.js';
+import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
 import {openSourceLinkedModels} from '../src/source-linked-formal-model.js';
 import {createSqliteReferenceProfile} from '../src/sqlite-reference-profile.js';
 import {SubmissionAdmission} from '../src/submission-admission.js';
@@ -202,17 +202,21 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
         formalRunId: formal.formalRunId, formalEvidenceSha256: formal.formalEvidenceSha256,
       } : {}),
     }))};
-  const bindings = [[http, httpScope], [sqlite, sqliteScope]].map(([profile, binding]) => ({
-    testId: profile.id, profileId: profile.id, componentId: profile.id, environmentId: binding.environmentId,
-    definitionSha256: profile.definitionSha256,
-  }));
-  const plan = createTraceabilityPlan({revisionSha256,
-    requirements: [{id: requirementId, title: 'Entry resolves its tenant-scoped owner'},
-      {id: 'concurrent-writers', title: 'Concurrent writes preserve owner references'}],
-    tests: bindings.map(binding => ({...binding, id: binding.testId, requirementIds: [requirementId]})),
-  });
-  return {http, sqlite, httpCollections, formal, input, bindings, plan,
-    reopen: () => new DurableExecution(join(root, 'execution.sqlite'), {profiles: [http, sqlite]}),
+  const registry = createReviewedCapabilityRegistry({revisionSha256, registrations: [
+    {profile: http, testId: http.id, componentId: http.id, environmentId: httpScope.environmentId,
+      domain: 'api', revisionSha256, requirementIds: [requirementId]},
+    {profile: sqlite, testId: sqlite.id, componentId: sqlite.id, environmentId: sqliteScope.environmentId,
+      domain: 'data', revisionSha256, requirementIds: [requirementId]},
+  ]});
+  const requirements = [
+    {id: requirementId, title: 'Entry resolves its tenant-scoped owner'},
+    {id: 'concurrent-writers', title: 'Concurrent writes preserve owner references'},
+  ];
+  const {plan, bindings} = registry.plan(requirements);
+  assert.equal(registry.catalog().domains.find(domain => domain.id === 'api').registeredProfiles.length, 1);
+  assert.equal(registry.catalog().domains.find(domain => domain.id === 'concurrency').registeredProfiles.length, 0);
+  return {http, sqlite, httpCollections, formal, input, bindings, plan, registry, requirements,
+    reopen: () => new DurableExecution(join(root, 'execution.sqlite'), {profiles: registry.profiles}),
     disagree: () => { disagree = true; }};
 }
 
@@ -228,12 +232,14 @@ async function demonstrate(t, withFormal) {
   const original = await fixtureCycle(root, workspaceRoot, admission, false, withFormal);
   const propertyOf = report => report.propertyTrace.properties.find(property => property.id === requirementId);
   const run = (fixture, journal, cycleId, overrides) => runWholeSystemAssurance(fixture.input, {
-    journal, cycleId, plan: fixture.plan, bindings: fixture.bindings,
+    journal, cycleId, registry: fixture.registry, requirements: fixture.requirements,
     formalEvidence: fixture.formal.formalEvidence, checkCapacity: capacity, ...overrides,
   });
   let journal = original.reopen();
   let before;
   try {
+    await assert.rejects(run(original, journal, 'ambiguous', {plan: original.plan}), /Ambiguous reviewed capability plan/);
+    assert.equal(journal.historyPage().entries.length, 0);
     const paused = await run(original, journal, 'original', {checkCapacity: () => false});
     assert.equal(paused.execution.attempts, 0);
     assert.equal(journal.historyPage().entries.length, 0);
