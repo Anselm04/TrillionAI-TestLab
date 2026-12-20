@@ -196,10 +196,11 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
    const report=await formalCatalog.get(principal,formalMatch[1]);
    return send(res,report?200:404,report??{error:'NOT_FOUND'});
   }
-  if(req.url==='/execution-usage'&&req.method==='GET'){
+  const usageBefore=/^\/execution-usage\/before\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(req.url||'');
+  if((req.url==='/execution-usage'||usageBefore)&&req.method==='GET'){
    requirePermission(principal,'usage:read');
    if(!creditMode)return send(res,503,{error:'EXECUTION_CREDITS_NOT_CONFIGURED'});
-   const usage=resources.executionCreditUsage(principal.tenantId);
+   const usage=resources.executionCreditUsage(principal.tenantId,Date.now(),usageBefore?.[1]);
    return send(res,usage?200:404,usage??{error:'EXECUTION_ENTITLEMENT_REQUIRED'});
   }
   if(req.url==='/execution-jobs'&&req.method==='POST'){

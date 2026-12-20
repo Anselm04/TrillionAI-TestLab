@@ -30,7 +30,8 @@ export class ExecutionCredits {
         revision TEXT NOT NULL, reserved INTEGER NOT NULL, consumed INTEGER NOT NULL DEFAULT 0,
         refunded INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL,
         UNIQUE(tenant,request_id)
-      );`);
+      );
+      CREATE INDEX IF NOT EXISTS api_credit_jobs_tenant ON api_credit_jobs(tenant);`);
   }
 
   configureMode(enabled) {
@@ -161,18 +162,29 @@ export class ExecutionCredits {
       .run(consumed === undefined ? 'RELEASED' : 'SETTLED', charge, jobId);
   }
 
-  usage(tenant, now) {
+  usage(tenant, now, before) {
     const account = this.#db.prepare(`
       SELECT expires AS expiresAt,spend_limit AS spendLimit,simultaneous AS concurrentLimit,
         balance,held,spent FROM api_credit_accounts WHERE tenant=?
     `).get(tenant);
     if (!account) return null;
-    const executions = this.#db.prepare(`
-      SELECT job_id AS jobId,state,reserved,consumed,refunded FROM api_credit_jobs WHERE tenant=?
-      ORDER BY rowid DESC LIMIT 50
-    `).all(tenant).map(row => ({...row}));
+    const pageSize = 50;
+    const columns = 'job_id AS jobId,state,reserved,consumed,refunded';
+    let executions;
+    if (before === undefined) {
+      executions = this.#db.prepare(`
+        SELECT ${columns} FROM api_credit_jobs WHERE tenant=? ORDER BY rowid DESC LIMIT ?
+      `).all(tenant, pageSize + 1);
+    } else {
+      const cursor = this.#db.prepare('SELECT rowid FROM api_credit_jobs WHERE tenant=? AND job_id=?').get(tenant, before);
+      if (!cursor) throw new AccessError(404, 'EXECUTION_USAGE_CURSOR_NOT_FOUND');
+      executions = this.#db.prepare(`
+        SELECT ${columns} FROM api_credit_jobs WHERE tenant=? AND rowid<? ORDER BY rowid DESC LIMIT ?
+      `).all(tenant, cursor.rowid, pageSize + 1);
+    }
+    const latestExecutions = executions.slice(0, pageSize).map(row => ({...row}));
     return {unit: 'VM_MILLISECOND', active: account.expiresAt > now, ...account,
       available: Math.max(0, Math.min(account.balance - account.held, account.spendLimit - account.spent - account.held)),
-      latestExecutions: executions};
+      latestExecutions, nextBefore: executions.length > pageSize ? latestExecutions.at(-1).jobId : null};
   }
 }

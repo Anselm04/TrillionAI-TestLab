@@ -1,4 +1,6 @@
 import {test} from 'node:test';
+import {randomUUID} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
 import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -7,7 +9,7 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {ApiResources} from '../src/api-resources.js';
 import {createExecutionApi} from '../src/execution-api.js';
 import {openManagedApiGrants} from '../src/managed-api-grants.js';
-import {maximumGuestMilliseconds} from '../src/execution-credits.js';
+import {ExecutionCredits, maximumGuestMilliseconds} from '../src/execution-credits.js';
 const profile={id:'suite',project:'fixture',revisionSha256:'a'.repeat(64),definitionSha256:'b'.repeat(64)};
 const principal=tenantId=>({tenantId,projects:['fixture'],permissions:['runs:read','runs:submit'],local:false});
 async function fixture(t,extra={}){
@@ -84,6 +86,39 @@ test('idempotent commercial admission, exact verified settlement and bounded ref
   assert.equal(reopened.executionCreditUsage(a.tenantId).spent,125);
   await recovery.stop();
  }finally{reopened.close();}
+});
+
+test('commercial usage history pages older tenant executions without cursor replay across accounts', async t => {
+ const clock=Date.now();
+ const {api,resources,root}=await fixture(t,{creditMode:true,mayDispatch:async()=>true});
+ const a=creditedPrincipal(),b=creditedPrincipal('tenant-b');
+ activateCredits(resources,a.tenantId);
+ activateCredits(resources,b.tenantId);
+ const ids=[];
+ // Seed retained entries without consuming the API's daily job budget.
+ const database=new DatabaseSync(join(root,'resources.sqlite'));
+ try{
+  const ledger=new ExecutionCredits(database);
+  for(let index=0;index<54;index++){
+   const jobId=randomUUID();
+   ledger.reserve(a.tenantId,jobId,{requestId:'history-'+index,project:'fixture',revision:profile.revisionSha256},clock);
+   ledger.finish(jobId);
+   ids.unshift(jobId);
+  }
+ }finally{database.close();}
+ const foreign=await api.submit(b,'fixture','foreign-history');
+ const newest=resources.executionCreditUsage(a.tenantId,clock);
+ assert.deepEqual(newest.latestExecutions.map(row=>row.jobId),ids.slice(0,50));
+ assert.equal(newest.nextBefore,ids[49]);
+ const recent=await api.submit(a,'fixture','new-admission-during-pagination');
+ const older=resources.executionCreditUsage(a.tenantId,clock,newest.nextBefore);
+ assert.deepEqual(older.latestExecutions.map(row=>row.jobId),ids.slice(50));
+ assert.ok(older.latestExecutions.every(row=>row.state==='RELEASED'));
+ assert.equal(older.held,maximumGuestMilliseconds);
+ assert.equal(older.nextBefore,null);
+ assert.equal(resources.executionCreditUsage(a.tenantId,clock).latestExecutions[0].jobId,recent.runId);
+ assert.throws(()=>resources.executionCreditUsage(a.tenantId,clock,foreign.runId),error=>error.status===404);
+ assert.throws(()=>resources.executionCreditUsage(b.tenantId,clock,newest.nextBefore),error=>error.status===404);
 });
 
 test('commercial cancellation and revocation release only confirmed pre-start holds',async t=>{
