@@ -24,13 +24,13 @@ const policySha256 = 'b'.repeat(64);
 const firstWorker = {workerId: 'worker-a', token: 'c'.repeat(64)};
 const nextWorker = {workerId: 'worker-b', token: 'd'.repeat(64)};
 
-async function fixture(t, {runId = 'run-one', ...overrides} = {}) {
+async function fixture(t, {runId = 'run-one', tenantId = 'test-tenant', contents = 'one two thrd', ...overrides} = {}) {
  const root = await mkdtemp(join(tmpdir(), 'hcie-distributed-'));
  const store = new HcieSourceStore(join(root, 'objects'));
  const inventory = new HcieInventoryStore(join(root, 'inventory.sqlite'), {revisionSha256});
  const chunks = new HcieChunkStore(join(root, 'chunks.sqlite'), {revisionSha256});
  const queuePath = join(root, 'queue.sqlite');
- const queuePolicy = {tenantId: 'test-tenant', runId, revisionSha256, policySha256, maxTasks: 3, maxAttempts: 2};
+ const queuePolicy = {tenantId, runId, revisionSha256, policySha256, maxTasks: 3, maxAttempts: 2};
  const queue = new HcieMapQueue(queuePath, queuePolicy);
  const budget = {runs: 1, sourceBytes: 12, tasks: 3, workers: 2};
  const runAdmission = new HcieRunAdmission(join(root, 'budgets.sqlite'), {tenant: budget, global: budget});
@@ -42,7 +42,7 @@ async function fixture(t, {runId = 'run-one', ...overrides} = {}) {
   await rm(root, {recursive: true, force: true});
  });
  const source = join(root, 'source');
- await writeFile(source, 'one two thrd');
+ await writeFile(source, contents);
  inventory.append([{path: 'src/input', ...await store.capture(source), status:'INDEXED', reason:null}]);
  const expectedInventoryDigest = createHash('sha256')
   .update(revisionSha256 + '\n' + JSON.stringify(inventory.page().entries[0]) + '\n').digest('hex');
@@ -378,6 +378,58 @@ test('per-tenant and fleet reservations survive reopen and reject changed reserv
   assert.throws(() => reopened.reserve({
    ...request, tenantId: 'tenant-three', runId: 'run-three', coordinatorPath: join(root, 'coordinator3.sqlite')
   }), /run budget exceeded/);
+ } finally { reopened.close(); }
+});
+
+test('distributed supervisors share tenant-specific fleet limits and review only scoped source', async t => {
+ const root = await mkdtemp(join(tmpdir(), 'hcie-shared-capacity-'));
+ t.after(() => rm(root, {recursive: true, force: true}));
+ const path = join(root, 'budgets.sqlite');
+ const tenant = {runs: 1, sourceBytes: 12, tasks: 3, workers: 2};
+ const global = {runs: 3, sourceBytes: 36, tasks: 9, workers: 5};
+ const tenantOverrides = {'batch-tenant': {...tenant, runs: 2, sourceBytes: 24, tasks: 6, workers: 4}};
+ const budget = {tenant, global, tenantOverrides};
+ const ledgers = [new HcieRunAdmission(path, budget), new HcieRunAdmission(path, budget)];
+ t.after(() => ledgers.forEach(ledger => ledger.close()));
+ const one = await fixture(t, {runId: 'one', tenantId: 'batch-tenant', contents: 'one two thrd'});
+ const two = await fixture(t, {runId: 'two', tenantId: 'default-tenant', contents: 'red blue grn'});
+ const spareBatch = await fixture(t, {runId: 'spare-batch', tenantId: 'batch-tenant'});
+ const spareDefault = await fixture(t, {runId: 'spare-default', tenantId: 'default-tenant'});
+ const analyzer = ({bytes}) => ({status: 'ANALYZED', summary: bytes.toString()});
+ const otherWorker = {workerId: 'worker-c', token: 'f'.repeat(64)};
+ const active = [];
+ try {
+  active.push(await start({...one.config, runAdmission: ledgers[0], workers: [firstWorker]}));
+  active.push(await start({...two.config, runAdmission: ledgers[1], workers: [otherWorker]}));
+  assert.throws(() => createHcieDistributedRun({...spareDefault.config, runAdmission: ledgers[0], maxActive: 1}), /run budget exceeded/);
+  assert.throws(() => createHcieDistributedRun({...spareBatch.config, runAdmission: ledgers[1]}), /run budget exceeded/);
+  const remaining = ledgers[1].inspectCapacity('batch-tenant');
+  assert.deepEqual(remaining.available, {runs: 1, sourceBytes: 12, tasks: 3, workers: 1});
+  const reduced = createHcieDistributedRun({...spareBatch.config, runAdmission: ledgers[1], maxActive: 1});
+  reduced.close();
+  assert.deepEqual(ledgers[0].inspectCapacity('default-tenant').available, {runs: 0, sourceBytes: 0, tasks: 0, workers: 0});
+  await Promise.all(active.map(async ({run}) => {
+   await until(run, 'ANALYZE');
+   await run.step();
+  }));
+  const results = await Promise.all([
+   work(active[0].origin, firstWorker, analyzer),
+   work(active[1].origin, otherWorker, analyzer),
+  ]);
+  assert.deepEqual(results.map(result => result.status), ['RECORDED', 'RECORDED']);
+  assert.deepEqual(one.reviewed, ['one ']);
+  assert.deepEqual(two.reviewed, ['red ']);
+ } finally {
+  await Promise.all(active.map(server => server.close()));
+ }
+
+ const reopened = new HcieRunAdmission(path, budget);
+ try {
+  assert.deepEqual(reopened.inspectCapacity('batch-tenant').used, {
+   tenant: {runs: 2, sourceBytes: 24, tasks: 6, workers: 3},
+   global: {runs: 3, sourceBytes: 36, tasks: 9, workers: 5},
+  });
+  assert.throws(() => new HcieRunAdmission(path, {tenant, global}), /budget policy mismatch/);
  } finally { reopened.close(); }
 });
 

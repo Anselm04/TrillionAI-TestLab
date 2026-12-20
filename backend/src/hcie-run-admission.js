@@ -4,6 +4,26 @@ import {DatabaseSync} from 'node:sqlite';
 const id = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/;
 const sha = /^[a-f0-9]{64}$/;
 const dimensions = ['runs', 'sourceBytes', 'tasks', 'workers'];
+const runTotals = `COUNT(*) AS runs, COALESCE(SUM(source_bytes),0) AS sourceBytes,
+  COALESCE(SUM(tasks),0) AS tasks, COALESCE(SUM(workers),0) AS workers`;
+
+function validateTenantBudget(tenant, global) {
+ if (dimensions.some(key => tenant[key] > global[key])) throw Error('Invalid distributed run budget');
+ if ((tenant.storageBytes === undefined) !== (global.storageBytes === undefined) ||
+     tenant.storageBytes > global.storageBytes) throw Error('Invalid physical storage budget');
+}
+
+function normalizeOverrides(raw, global) {
+ if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('Invalid tenant run budgets');
+ const entries = Object.entries(raw);
+ if (entries.length > 1024) throw Error('Tenant run budget limit exceeded');
+ return new Map(entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([tenantId, budget]) => {
+  if (!id.test(tenantId)) throw Error('Invalid tenant run budget identity');
+  const effective = limits(budget);
+  validateTenantBudget(effective, global);
+  return [tenantId, effective];
+ }));
+}
 
 function limits(raw) {
  if (!raw || dimensions.some(key => !Number.isSafeInteger(raw[key]) || raw[key] < 1)) {
@@ -23,14 +43,14 @@ export class HcieRunAdmission {
  #db;
  #tenant;
  #global;
+ #overrides;
 
- constructor(path, {tenant, global} = {}) {
+ constructor(path, {tenant, global, tenantOverrides = {}} = {}) {
   if (typeof path !== 'string' || resolve(path) !== path) throw Error('Persistent run admission required');
   this.#tenant = limits(tenant);
   this.#global = limits(global);
-  if (dimensions.some(key => this.#tenant[key] > this.#global[key])) throw Error('Invalid distributed run budget');
-  if ((this.#tenant.storageBytes === undefined) !== (this.#global.storageBytes === undefined) ||
-      this.#tenant.storageBytes > this.#global.storageBytes) throw Error('Invalid physical storage budget');
+  validateTenantBudget(this.#tenant, this.#global);
+  this.#overrides = normalizeOverrides(tenantOverrides, this.#global);
   this.#db = new DatabaseSync(path);
   try {
    this.#db.exec(`
@@ -45,13 +65,50 @@ export class HcieRunAdmission {
     CREATE INDEX IF NOT EXISTS hcie_runs_tenant ON hcie_runs(tenant);
     CREATE TABLE IF NOT EXISTS hcie_run_storage(run_id TEXT PRIMARY KEY, bytes INTEGER NOT NULL);
    `);
-   const policy = JSON.stringify({tenant: this.#tenant, global: this.#global});
+   const policy = JSON.stringify({
+    tenant: this.#tenant, global: this.#global,
+    ...(this.#overrides.size ? {tenantOverrides: Object.fromEntries(this.#overrides)} : {}),
+   });
    this.#db.prepare('INSERT OR IGNORE INTO hcie_run_budget VALUES(1,?)').run(policy);
    if (this.#db.prepare('SELECT policy FROM hcie_run_budget WHERE id=1').get().policy !== policy) {
     throw Error('Distributed run budget policy mismatch');
    }
   } catch (error) {
    this.#db.close();
+   throw error;
+  }
+ }
+
+ #tenantLimits(tenantId) {
+  return this.#overrides.get(tenantId) ?? this.#tenant;
+ }
+
+ #usage(tenantId) {
+  const tenant = {...this.#db.prepare(`SELECT ${runTotals} FROM hcie_runs WHERE tenant=?`).get(tenantId)};
+  const global = {...this.#db.prepare(`SELECT ${runTotals} FROM hcie_runs`).get()};
+  if (this.#global.storageBytes !== undefined) {
+   global.storageBytes = this.#db.prepare('SELECT COALESCE(SUM(bytes),0) AS bytes FROM hcie_run_storage').get().bytes;
+   tenant.storageBytes = this.#db.prepare(`
+    SELECT COALESCE(SUM(s.bytes),0) AS bytes FROM hcie_run_storage s JOIN hcie_runs r ON s.run_id=r.run_id
+    WHERE r.tenant=?`).get(tenantId).bytes;
+  }
+  return {tenant, global};
+ }
+
+ // Trusted coordinator snapshot of retained reservations. The admission
+ // transaction still decides whether a subsequent reservation can fit.
+ inspectCapacity(tenantId) {
+  if (typeof tenantId !== 'string' || !id.test(tenantId)) throw Error('Invalid run reservation tenant');
+  this.#db.exec('BEGIN');
+  try {
+   const used = this.#usage(tenantId);
+   const limits = {tenant: {...this.#tenantLimits(tenantId)}, global: {...this.#global}};
+   const available = Object.fromEntries(Object.keys(limits.global).map(key => [key,
+    Math.min(limits.tenant[key] - used.tenant[key], limits.global[key] - used.global[key])]));
+   this.#db.exec('COMMIT');
+   return {tenantId, scope: 'RETAINED_HCIE_RESERVATIONS', limits, used, available};
+  } catch (error) {
+   this.#db.exec('ROLLBACK');
    throw error;
   }
  }
@@ -63,7 +120,8 @@ export class HcieRunAdmission {
       typeof coordinatorPath !== 'string' || resolve(coordinatorPath) !== coordinatorPath ||
       typeof revisionSha256 !== 'string' || !sha.test(revisionSha256) ||
       typeof policySha256 !== 'string' || !sha.test(policySha256)) throw Error('Invalid run reservation scope');
-  if ((maxStorageBytes === undefined) !== (this.#tenant.storageBytes === undefined)) {
+  const tenant = this.#tenantLimits(tenantId);
+  if ((maxStorageBytes === undefined) !== (tenant.storageBytes === undefined)) {
    throw Error('Physical storage reservation policy mismatch');
   }
   const requested = limits({
@@ -77,21 +135,16 @@ export class HcieRunAdmission {
    if (existing) {
     if (existing.binding !== binding) throw Error('Distributed run reservation mismatch');
    } else {
-    const totals = `COUNT(*) AS runs, COALESCE(SUM(source_bytes),0) AS sourceBytes,
-      COALESCE(SUM(tasks),0) AS tasks, COALESCE(SUM(workers),0) AS workers`;
-    const tenantUsed = this.#db.prepare(`SELECT ${totals} FROM hcie_runs WHERE tenant=?`).get(tenantId);
-    const globalUsed = this.#db.prepare(`SELECT ${totals} FROM hcie_runs`).get();
-    if (dimensions.some(key => requested[key] > this.#tenant[key] - tenantUsed[key] ||
-                               requested[key] > this.#global[key] - globalUsed[key])) {
+    const used = this.#usage(tenantId);
+    if (dimensions.some(key => requested[key] > tenant[key] - used.tenant[key] ||
+                               requested[key] > this.#global[key] - used.global[key])) {
      throw Error('Distributed run budget exceeded');
     }
     if (requested.storageBytes !== undefined) {
-     const used = this.#db.prepare('SELECT COALESCE(SUM(bytes),0) AS bytes FROM hcie_run_storage').get().bytes;
-     const tenantBytes = this.#db.prepare(`
-      SELECT COALESCE(SUM(s.bytes),0) AS bytes FROM hcie_run_storage s JOIN hcie_runs r ON s.run_id=r.run_id
-      WHERE r.tenant=?`).get(tenantId).bytes;
-     if (requested.storageBytes > this.#tenant.storageBytes - tenantBytes ||
-         requested.storageBytes > this.#global.storageBytes - used) throw Error('Physical storage budget exceeded');
+     if (requested.storageBytes > tenant.storageBytes - used.tenant.storageBytes ||
+         requested.storageBytes > this.#global.storageBytes - used.global.storageBytes) {
+      throw Error('Physical storage budget exceeded');
+     }
      this.#db.prepare('INSERT INTO hcie_run_storage VALUES(?,?)').run(runId, requested.storageBytes);
     }
     this.#db.prepare('INSERT INTO hcie_runs VALUES(?,?,?,?,?,?,?)')
