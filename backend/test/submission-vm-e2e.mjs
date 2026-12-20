@@ -9,6 +9,7 @@ import {provisionSubmissionProject} from '../src/submission-worker-provision.js'
 import {assembleSubmissionProfiles} from '../src/submission-profile-assembly.js';
 import {resolveSubmissionExecution} from '../src/submission-execution-gate.js';
 import {createNodeWorkerExecution} from '../src/node-worker-execution.js';
+import {createDurableNodeWorker} from '../src/node-worker-journal.js';
 import {createNodeProfileRuntime} from '../src/node-profile-runtime.js';
 import {executeVmNodeRun,guestFileDigest} from '../src/vm-node-runner.js';
 import {reviewNodeReport} from '../src/node-execution-review.js';
@@ -52,7 +53,18 @@ try{
   const workerApproval=await provisionSubmissionProject({...options,workspaceRoot:dirs.worker});
   const reviewerApproval=await provisionSubmissionProject({...options,workspaceRoot:dirs.reviewer});
   const assembled=assembleSubmissionProfiles({workerApproval,reviewerApproval,workerGuest:guest,reviewerGuest:guest});
-  const dispatchWorker=createNodeWorkerExecution({profiles:[assembled.workerProfile],workerPrivateKey:worker.privateKey,execute:(profile,signal)=>executeVmNodeRun({...profile,workspaceRoot:dirs.worker,snapshotRoot:dirs.wsnap,reportRoot:dirs.wreport,checkCapacity,signal})});
+  const executeWorker=createNodeWorkerExecution({profiles:[assembled.workerProfile],workerPrivateKey:worker.privateKey,execute:(profile,signal)=>executeVmNodeRun({...profile,workspaceRoot:dirs.worker,snapshotRoot:dirs.wsnap,reportRoot:dirs.wreport,checkCapacity,signal})});
+  let workerRuns=0, loseReply=false;
+  const durableWorker=createDurableNodeWorker({database:join(root,verdict+'-worker.sqlite'),execute:async(...args)=>{
+   workerRuns++;
+   return executeWorker(...args);
+  }});
+  const dispatchWorker=async(expected,signal)=>{
+   const result=await durableWorker.execute(expected,signal);
+   if(loseReply)throw Error('Fixture disconnects after the worker commits');
+   return result;
+  };
+  dispatchWorker.lookup=expected=>durableWorker.lookup(expected);
   const review=(request,signal)=>reviewNodeReport({...request,profile:assembled.reviewerProfile,workerPublicKey:worker.publicKey,reviewerPrivateKey:reviewer.privateKey,signal,rerun:(_,s)=>executeVmNodeRun({...assembled.reviewerProfile,workspaceRoot:dirs.reviewer,snapshotRoot:dirs.rsnap,reportRoot:dirs.rreport,checkCapacity,signal:s})});
   const testId='mixed-module-boundary';
   const controllerProfile=mixed?{...assembled.controllerProfile,traceTestId:testId}:assembled.controllerProfile;
@@ -113,14 +125,27 @@ try{
     const mismatched={...system,components:[{...system.components[0],evidenceSha256:'0'.repeat(64)}]};
     const unlinked=await assessWholeSystemReviewedRuntime(mismatched,{plan,bindings:[binding],runtime});
     assert.equal(unlinked.propertyTrace.properties[0].reviewedRuntime.status,'UNVERIFIED');
-    const assuranceJournal=new DurableExecution(join(root,verdict+'-assurance.sqlite'),{profiles:runtime.profiles});
+    const assurancePath=join(root,verdict+'-assurance.sqlite');
+    const reopen=()=>new DurableExecution(assurancePath,{profiles:runtime.profiles});
+    let assuranceJournal=reopen();
     try{
-     const integrated=await runWholeSystemAssurance(system,{plan,bindings:[binding],journal:assuranceJournal,
-      cycleId:'reviewed-mixed-fixture',checkCapacity});
-     assert.equal(integrated.execution.attempts,1);
+     const execute=()=>runWholeSystemAssurance(system,{plan,bindings:[binding],journal:assuranceJournal,
+      cycleId:'reviewed-mixed-fixture',checkCapacity,nodeRuntime:runtime});
+     loseReply=true;
+     const interrupted=await execute();
+     assert.equal(interrupted.execution.attempts,1);
+     assert.equal(interrupted.propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
+     const [blocked]=assuranceJournal.historyPage().entries;
+     assert.equal(blocked.state,'BLOCKED');
+     assuranceJournal.close();
+     assuranceJournal=reopen();
+     loseReply=false;
+     const integrated=await execute();
+     assert.equal(integrated.execution.attempts,0);
      const [check]=integrated.propertyTrace.properties[0].reviewedRuntime.tests;
      assert.equal(check.status,expected);
-     assert.notEqual(check.evidence.runId,job.runId);
+     assert.equal(check.evidence.runId,blocked.runId);
+     assert.equal(workerRuns,2);
      const journalRun=assuranceJournal.get(check.evidence.runId);
      assert.equal(await runtime.verifyStored(journalRun.result.observation,journalRun),true);
      const wrongTest={...journalRun.result.observation,testId:'unregistered-test'};
@@ -132,7 +157,7 @@ try{
      assert.match(output,new RegExp(`^${outcome} 1 - mixed module boundary$`,'m'));
     }
    }
-  }finally{await api?.stop();journal.close();resources.close();}
+  }finally{await api?.stop();journal.close();resources.close();durableWorker.close();}
   assert.notEqual(bundle.report.id,bundle.independent.id);
   assert.equal(bundle.review.body.decision,'EVIDENCE_ACCEPTED');
   assert.equal(bundle.review.body.productionReady,false);

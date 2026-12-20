@@ -1,16 +1,19 @@
 import {createHash} from 'node:crypto';
 import {createTraceabilityPlan} from './requirement-traceability.js';
 import {coordinateSeniorTests} from './senior-test-coordinator.js';
+import {recoverReviewedNodeRun} from './node-review-recovery.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 // The journal and registry are trusted local supervisor dependencies.
 // Each registered profile must independently verify its execution evidence.
 // This bridge does not accept executable commands from submitted plans.
-export async function coordinateJournalTests({plan,journal,bindings,verifyObservation,checkCapacity,signal,maxTests=30,cycleId,scopeContextSha256}={}){
+export async function coordinateJournalTests({plan,journal,bindings,verifyObservation,checkCapacity,signal,maxTests=30,cycleId,scopeContextSha256,nodeRuntime}={}){
  const canonical=createTraceabilityPlan(plan);
  if(canonical.planSha256!==plan.planSha256||!Array.isArray(bindings)||bindings.length>500||
  typeof verifyObservation!=='function'||typeof checkCapacity!=='function'||
  (scopeContextSha256!==undefined&&(typeof scopeContextSha256!=='string'||!(/^[a-f0-9]{64}$/).test(scopeContextSha256)))||
+ (nodeRuntime!==undefined&&(cycleId===undefined||typeof nodeRuntime?.recover!=='function'||
+   typeof nodeRuntime.verifyStored!=='function'||typeof journal?.confirmRecovered!=='function'))||
  (cycleId!==undefined&&(typeof cycleId!=='string'||!id.test(cycleId)||!['findPlanRun','verifyStoredObservation'].every(k=>typeof journal?.[k]==='function')))||
  !['submit','get','runNext'].every(k=>typeof journal?.[k]==='function'))throw Error('Invalid journal coordinator configuration');
  const profiles=new Map();
@@ -25,6 +28,8 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
   ...(scopeContextSha256===undefined?{}:{context:scopeContextSha256})
  })).digest('hex');
  const resumedRuns=new Set();
+ const available=async()=>!signal?.aborted&&await checkCapacity()===true&&!signal?.aborted;
+ let recoveryAttempts=0;
  const adapters=canonical.tests.filter(t=>profiles.has(t.id)).map(t=>{
   const profileId=profiles.get(t.id);
   const planCycle=cycleId===undefined?undefined:{cycleId,scopeDigest,testId:t.id};
@@ -36,10 +41,18 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
    return o;
   }
   return {testId:t.id,definitionSha256:t.definitionSha256,environmentId:t.environmentId,
-   resume:planCycle?()=>{
+   resume:planCycle?async()=>{
     if(signal?.aborted)return undefined;
     const job=journal.findPlanRun(planCycle);
     if(!job||job.state==='QUEUED'||job.state==='RUNNING')return undefined;
+    if(nodeRuntime&&job.state==='BLOCKED'&&job.integrity===true&&job.profileId===profileId&&
+       job.definitionSha256===t.definitionSha256&&job.revisionSha256===revisionSha256&&
+       ['INTERRUPTED_EXECUTION_REQUIRES_REVIEW','EXECUTION_OR_VERIFICATION_FAILED'].includes(job.result?.reason)&&
+       recoveryAttempts<maxTests&&await available()){
+     recoveryAttempts++;
+     const restored=await recoverReviewedNodeRun({job,journal,runtime:nodeRuntime,signal});
+     if(restored)return verified(restored.job);
+    }
     const observation=verified(job);
     resumedRuns.add(job.runId);
     return observation;
@@ -58,7 +71,6 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
    }
   };
  });
- const available=async()=>!signal?.aborted&&await checkCapacity()===true&&!signal?.aborted;
  return coordinateSeniorTests({plan:canonical,adapters,checkCapacity:available,maxTests,
   verifyObservation:async (observation,...args)=>{
    if(signal?.aborted||(cycleId!==undefined&&!await available()))return false;
