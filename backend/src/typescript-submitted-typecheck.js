@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import {loadPinnedStandardLibrary} from './typescript-standard-library.js';
 import {isValueReference} from './typescript-bindings.js';
 import {resolveSubmittedSpecifier} from './typescript-submitted-dependencies.js';
 import {PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION, typeCheckSuppressionDiagnostics} from './typescript-syntax.js';
@@ -34,7 +35,12 @@ export function resolveSubmittedJavaScriptAndTypeScriptBindings(files, bindings)
   return typeCheckSubmittedFiles(files, bindings, true, true);
 }
 
-function typeCheckSubmittedFiles(files, bindings, includeJavaScript, includeBindings = false) {
+// Explicit opt-in profile; preserve the older no-library sample contract.
+export function typeCheckSubmittedWithES2022(files, bindings) {
+  return typeCheckSubmittedFiles(files, bindings, true, false, true);
+}
+
+function typeCheckSubmittedFiles(files, bindings, includeJavaScript, includeBindings = false, useStandardLibrary = false) {
   if (!Array.isArray(files) || files.length < 1 || files.length > 32) throw Error('Invalid submitted TypeScript set');
   const byPath = new Map();
   let total = 0;
@@ -59,10 +65,12 @@ function typeCheckSubmittedFiles(files, bindings, includeJavaScript, includeBind
     const unsupportedReport = report('UNSUPPORTED', [...byPath.keys()].sort().map(path => ({path, status: 'UNSUPPORTED'})), [], 0, total, 0, includeJavaScript);
     return includeBindings ? bindingReport(unsupportedReport) : unsupportedReport;
   }
+  const library = useStandardLibrary ? loadPinnedStandardLibrary() : null;
+  const available = new Map([...accepted, ...(library?.sources ?? [])]);
   const reads = [];
   const host = {
     getSourceFile: (fileName, languageVersion) => {
-      const source = accepted.get(fileName);
+      const source = available.get(fileName);
       if (source === undefined) return undefined;
       const extension = submittedTypeExtension(fileName, includeJavaScript);
       const scriptKind = jsExtensions.has(extension) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
@@ -74,11 +82,11 @@ function typeCheckSubmittedFiles(files, bindings, includeJavaScript, includeBind
     getCanonicalFileName: fileName => fileName,
     useCaseSensitiveFileNames: () => true,
     getNewLine: () => '\n',
-    fileExists: fileName => accepted.has(fileName),
+    fileExists: fileName => available.has(fileName),
     readFile: fileName => {
       reads.push(fileName);
-      if (!accepted.has(fileName)) throw Error('TypeScript type check read outside the submitted set');
-      return accepted.get(fileName);
+      if (!available.has(fileName)) throw Error('TypeScript type check read outside the registered inputs');
+      return available.get(fileName);
     },
     directoryExists: () => false,
     getDirectories: () => [],
@@ -94,24 +102,34 @@ function typeCheckSubmittedFiles(files, bindings, includeJavaScript, includeBind
     }),
   };
   const roots = [...accepted.keys()].sort();
-  const program = ts.createProgram(roots, {
+  const program = ts.createProgram([...roots, ...(library?.sources.keys() ?? [])], {
     noEmit: true,
     ...(includeJavaScript ? {allowJs: true, checkJs: true} : {}),
     noLib: true,
     strict: true,
     types: [],
     typeRoots: [],
-    target: ts.ScriptTarget.Latest,
+    target: useStandardLibrary ? ts.ScriptTarget.ES2022 : ts.ScriptTarget.Latest,
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
   }, host);
-  if (reads.some(fileName => !accepted.has(fileName))) throw Error('TypeScript type check read outside the submitted set');
+  if (reads.some(fileName => !available.has(fileName))) throw Error('TypeScript type check read outside the submitted set');
   const seen = new Set(program.getSourceFiles().map(file => file.fileName));
-  if ([...seen].some(fileName => !accepted.has(fileName))) throw Error('TypeScript type check loaded a file outside the submitted set');
+  if ([...seen].some(fileName => !available.has(fileName))) throw Error('TypeScript type check loaded a file outside the submitted set');
   const allDiagnostics = ts.getPreEmitDiagnostics(program);
-  const relevant = allDiagnostics.filter(diagnostic => diagnostic.code !== 2318);
+  const relevant = library ? [...allDiagnostics] : allDiagnostics.filter(diagnostic => diagnostic.code !== 2318);
   const omittedLibTypes = allDiagnostics.length - relevant.length;
   relevant.push(...typeCheckSuppressionDiagnostics(program));
+  if (library) for (const file of program.getSourceFiles()) {
+    if (!accepted.has(file.fileName)) continue;
+    for (const reference of file.libReferenceDirectives ?? []) {
+      const name = 'lib.' + reference.fileName.toLowerCase() + '.d.ts';
+      if (![...library.sources.keys()].some(path => path.endsWith('/' + name))) {
+        relevant.push({file, code: 90002, start: reference.pos, length: reference.end - reference.pos,
+          messageText: 'Library reference is outside the pinned ES2022 profile'});
+      }
+    }
+  }
   const failed = new Set(relevant.flatMap(diagnostic => diagnostic.file ? [diagnostic.file.fileName] : []));
   const diagnostics = relevant
     .sort((left, right) => String(left.file?.fileName ?? null).localeCompare(String(right.file?.fileName ?? null)) ||
@@ -130,6 +148,11 @@ function typeCheckSubmittedFiles(files, bindings, includeJavaScript, includeBind
   ];
   const typeStatus = relevant.length ? 'FAILED' : unsupported.length ? 'UNRESOLVED_REMAINS' : 'CHECKED';
   const typeReport = report(typeStatus, filesOut, diagnostics, omittedLibTypes, total, relevant.length - diagnostics.length, includeJavaScript);
+  if (library) Object.assign(typeReport.coverage, {
+    typeChecking: 'SUBMITTED_SET_CHECK_JS_PINNED_ES2022',
+    hostFilesystem: 'PINNED_TOOLCHAIN_DECLARATIONS_ONLY',
+    libTypes: 'PINNED_ES2022', standardLibrary: library.scope,
+  });
   if (!includeBindings) return typeReport;
   return bindingReport(typeReport, typeStatus === 'CHECKED' ? program : undefined);
 }
