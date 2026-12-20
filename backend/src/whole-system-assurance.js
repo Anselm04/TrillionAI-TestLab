@@ -163,8 +163,18 @@ export async function assessWholeSystemFormalEvidence(input, {catalog, principal
 // Trusted operator workflow. The journal is scoped to the admitted project,
 // and the plan and component mappings come from the registered test policy.
 export async function runWholeSystemAssurance(input, {
-  plan, bindings, journal, cycleId, checkCapacity, signal, maxTests, formalEvidence, nodeRuntime,
+  plan, bindings, registry, requirements, journal, cycleId, checkCapacity, signal, maxTests, formalEvidence, nodeRuntime,
 } = {}) {
+  // Operator-enrolled profiles can supply the canonical plan and its bindings.
+  // Do not permit an alternate caller mapping to override that enrollment.
+  if (registry !== undefined) {
+    if (plan !== undefined || bindings !== undefined || typeof registry?.plan !== 'function') {
+      throw Error('Ambiguous reviewed capability plan');
+    }
+    ({plan, bindings} = registry.plan(requirements));
+  } else if (requirements !== undefined) {
+    throw Error('Reviewed capability registry required');
+  }
   const submitted = structuredClone(input);
   const approvedPlan = createTraceabilityPlan(plan);
   const approvedBindings = structuredClone(bindings);

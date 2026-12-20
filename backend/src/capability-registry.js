@@ -1,4 +1,5 @@
 import { classifyExecution } from './evidence.js';
+import { createTraceabilityPlan } from './requirement-traceability.js';
 
 // TestLab's observable coverage inventory. Entries are declarations of what
 // verification adapters can execute, never probabilities or product guarantees.
@@ -107,4 +108,81 @@ export function summarizeExecutedChecks(plan, observations) {
   });
   // It is impossible for this function to label the entire product production ready.
   return { schemaVersion: 1, checks: result, productCertified: false };
+}
+
+// Operator-side enrollment for the durable, independently reviewed execution
+// path. The legacy local-runner catalog above remains separate: an enrolled
+// profile is not evidence of execution or a promise of customer availability.
+const registrationId = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const registrationSha = /^[a-f0-9]{64}$/;
+const validRegistration = (value, pattern) => typeof value === 'string' && pattern.test(value);
+
+export function createReviewedCapabilityRegistry({revisionSha256, registrations} = {}) {
+  if (!validRegistration(revisionSha256, registrationSha) || !Array.isArray(registrations) ||
+      !registrations.length || registrations.length > 500) throw Error('Invalid reviewed capability registry');
+  const domains = new Set(TEST_DOMAINS.map(domain => domain.id));
+  const profileIds = new Set(), testIds = new Set();
+  const enrolled = Array.from(registrations, entry => {
+    const {profile, testId, environmentId, componentId, domain, requirementIds} = entry ?? {};
+    if (!validRegistration(profile?.id, registrationId) || profileIds.has(profile.id) ||
+        !validRegistration(profile.definitionSha256, registrationSha) ||
+        typeof profile.execute !== 'function' || typeof profile.verify !== 'function' ||
+        !validRegistration(testId, registrationId) || testIds.has(testId) ||
+        !validRegistration(environmentId, registrationId) ||
+        !validRegistration(componentId, registrationId) || !domains.has(domain) ||
+        entry.revisionSha256 !== revisionSha256 || !Array.isArray(requirementIds) ||
+        !requirementIds.length || requirementIds.length > 500 ||
+        new Set(requirementIds).size !== requirementIds.length ||
+        !Array.from(requirementIds).every(value => validRegistration(value, registrationId))) {
+      throw Error('Invalid reviewed capability enrollment');
+    }
+    profileIds.add(profile.id);
+    testIds.add(testId);
+    return Object.freeze({
+      profile: Object.freeze({...profile, id: profile.id, definitionSha256: profile.definitionSha256,
+        execute: profile.execute, verify: profile.verify}), testId, environmentId, componentId, domain,
+      requirementIds: Object.freeze([...requirementIds].sort()),
+    });
+  }).sort((a, b) => a.testId.localeCompare(b.testId));
+
+  return Object.freeze({
+    // Pass these exact trusted callbacks to the existing project-scoped
+    // DurableExecution journal. They are never included in public metadata.
+    profiles: Object.freeze(enrolled.map(entry => entry.profile)),
+    catalog() {
+      return {
+        schemaVersion: 1, revisionSha256, scope: 'OPERATOR_REGISTERED_REVIEWED_PROFILES',
+        productionReady: false, deploymentAuthorized: false,
+        domains: TEST_DOMAINS.map(domain => ({
+          ...domain, runStatus: 'NOT_EXECUTED',
+          registeredProfiles: enrolled.filter(entry => entry.domain === domain.id).map(entry => ({
+            profileId: entry.profile.id, definitionSha256: entry.profile.definitionSha256,
+            testId: entry.testId, environmentId: entry.environmentId, componentId: entry.componentId,
+            requirementIds: [...entry.requirementIds],
+          })),
+        })),
+      };
+    },
+    plan(requirements) {
+      // Canonicalize first, preserving even requirements with no matching
+      // profile. Never infer coverage from a domain label or drop an unmapped
+      // obligation. All matching enrolled tests are required, not just one.
+      const requested = createTraceabilityPlan({revisionSha256, requirements, tests: []});
+      const requestedIds = new Set(requested.requirements.map(requirement => requirement.id));
+      const tests = [], bindings = [];
+      for (const entry of enrolled) {
+        const applicable = entry.requirementIds.filter(value => requestedIds.has(value));
+        if (!applicable.length) continue;
+        const binding = {
+          testId: entry.testId, profileId: entry.profile.id, componentId: entry.componentId,
+          definitionSha256: entry.profile.definitionSha256, environmentId: entry.environmentId,
+        };
+        tests.push({id: entry.testId, definitionSha256: binding.definitionSha256,
+          environmentId: binding.environmentId, requirementIds: applicable});
+        bindings.push(binding);
+      }
+      const plan = createTraceabilityPlan({revisionSha256, requirements: requested.requirements, tests});
+      return {plan, bindings};
+    },
+  });
 }
