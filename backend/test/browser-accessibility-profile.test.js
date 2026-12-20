@@ -6,6 +6,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
+import {compareReviewedAccessibilityRevisions} from '../src/assessment-execution-profiles.js';
 import {createBrowserAccessibilityProfile} from '../src/browser-accessibility-profile.js';
 import {DurableExecution} from '../src/durable-execution.js';
 
@@ -133,7 +134,7 @@ test('browser accessibility profile requires bounded declared targets and separa
 });
 
 test('real sandboxed Chromium reports computed names and observed keyboard focus through the durable journal',
- {skip:!binary,timeout:120000},async()=>{
+ {skip:!binary,timeout:240000},async()=>{
   const success=await run(passing);
   assert.equal(success.state,'VERIFIED', JSON.stringify(success.result));
   assert.equal(success.result.observation.status,'PASSED');
@@ -143,6 +144,15 @@ test('real sandboxed Chromium reports computed names and observed keyboard focus
   assert.equal(failure.result.observation.status,'FAILED');
   assert.deepEqual(failure.result.observation.report.findings.map(x=>x.rule),
    ['ACCESSIBLE_NAME_MISSING','FOCUS_INDICATOR_NOT_OBSERVED']);
+  const comparison=await compareReviewedAccessibilityRevisions({
+   before:{profile:profile(failing),record:failure},
+   after:{profile:profile(passing),record:success},
+  });
+  assert.equal(comparison.status,'REVIEWED_COMPARISON');
+  assert.deepEqual(comparison.checks,[
+   {checkId:'node:save',status:'OBSERVED_FAILURE_CLEARED'},
+   {checkId:'step:tab-1',status:'OBSERVED_FAILURE_CLEARED'},
+  ]);
   const disagreement=await run(passing,failing);
   assert.equal(disagreement.state,'BLOCKED');
   assert.equal(disagreement.result.observation,undefined);
