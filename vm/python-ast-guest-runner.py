@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import resource
+import selectors
 import signal
 import stat
 import subprocess
@@ -174,6 +175,80 @@ def result_prefix():
     return PROFILES.get(profile, PROFILES["ast"])[2]
 
 
+def collect_bounded(process, request_bytes, timeout, stdout_limit, stderr_limit):
+    """Stream all three pipes with one deadline and bounded output memory."""
+    deadline = time.monotonic() + timeout
+    buffers = {"stdout": bytearray(), "stderr": bytearray()}
+    limits = {"stdout": stdout_limit, "stderr": stderr_limit}
+    pending = memoryview(request_bytes)
+    position = 0
+    timed_out = truncated = False
+    with selectors.DefaultSelector() as selector:
+        for name in ("stdout", "stderr"):
+            pipe = getattr(process, name)
+            os.set_blocking(pipe.fileno(), False)
+            selector.register(pipe, selectors.EVENT_READ, name)
+        if pending:
+            os.set_blocking(process.stdin.fileno(), False)
+            selector.register(process.stdin, selectors.EVENT_WRITE, "stdin")
+        else:
+            process.stdin.close()
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            for key, _ in selector.select(remaining):
+                pipe, name = key.fileobj, key.data
+                if name == "stdin":
+                    try:
+                        position += os.write(pipe.fileno(), pending[position:position + 16384])
+                    except BlockingIOError:
+                        continue
+                    except BrokenPipeError:
+                        position = len(pending)
+                    if position == len(pending):
+                        selector.unregister(pipe)
+                        pipe.close()
+                else:
+                    try:
+                        block = os.read(pipe.fileno(), min(16384, limits[name] - len(buffers[name]) + 1))
+                    except BlockingIOError:
+                        continue
+                    if not block:
+                        selector.unregister(pipe)
+                        pipe.close()
+                    else:
+                        available = limits[name] - len(buffers[name])
+                        buffers[name].extend(block[:available])
+                        if len(block) > available:
+                            truncated = True
+                            break
+            if truncated:
+                break
+    if not timed_out and not truncated:
+        try:
+            process.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            timed_out = True
+    if timed_out or truncated:
+        cleanup = kill_and_reap(process)
+    else:
+        # Descendants retaining the group are not a successful cleanup.
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            cleanup = True
+        else:
+            cleanup = kill_and_reap(process)
+            # A descendant outliving the worker invalidates the observation
+            # even if it can subsequently be terminated.
+            cleanup = False
+    for pipe in (process.stdin, process.stdout, process.stderr):
+        pipe.close()
+    return bytes(buffers["stdout"]), bytes(buffers["stderr"]), timed_out, truncated, cleanup
+
+
 def worker_run(request_bytes, worker_path):
     process = subprocess.Popen(
         [sys.executable, "-I", "-S", "-B", worker_path],
@@ -183,24 +258,9 @@ def worker_run(request_bytes, worker_path):
              "LANG": "C.UTF-8", "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"},
         close_fds=True, start_new_session=True, preexec_fn=apply_limits
     )
-    timed_out = False
-    cleanup = False
     try:
-        try:
-            stdout, stderr = process.communicate(request_bytes, timeout=15)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            cleanup = kill_and_reap(process)
-            stdout, stderr = process.communicate()
-        else:
-            process.wait(timeout=3)
-            cleanup = True
-            try:
-                os.killpg(process.pid, 0)
-                cleanup = False
-            except ProcessLookupError:
-                cleanup = True
-        truncated = len(stdout) > MAX_WORKER_OUTPUT or len(stderr) > MAX_WORKER_ERROR
+        stdout, stderr, timed_out, truncated, cleanup = collect_bounded(
+            process, request_bytes, 15, MAX_WORKER_OUTPUT, MAX_WORKER_ERROR)
         child_uid = child_gid = None
         if process.returncode == 0 and not truncated:
             parsed = json.loads(stdout.decode("utf-8"))
