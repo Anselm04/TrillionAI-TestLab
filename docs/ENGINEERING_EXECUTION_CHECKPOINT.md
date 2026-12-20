@@ -2,6 +2,8 @@
 
 ## Whole-system journal composition
 
+- TI-01 through TI-03 now run through one operator-registered journal profile using the existing specification differential, mutation and verifier calibration classifiers. The fixture exercises reviewed success and findings, capacity, restart, incomplete observations, disagreement and receipt replay. Run `node --test backend/test/technology-intelligence-profile.test.js`. The independent product qualification requirement remains open.
+
 - Corrected-revision comparison also covers the registered atomic increment fixture and signed supply-chain evidence policy. Each increment invariant is compared separately. Supply-chain comparison requires verified evidence for all three enrolled checks on both revisions. A reproduced scan finding with an incomplete SBOM still leaves comparison unresolved. The real Chromium fixture exercises independent retest of computed names and focus indicators. Use the five-adapter whole-system regression and the existing CI Chromium job for focused verification.
 
 - Corrected-revision comparison now repeats independent review for registered property, recovery and accessibility contracts as well as HTTP and SQLite. The property contract is the enrolled seed and case budget, not the fixture digest. The recovery contract is the enrolled fault scenario. The accessibility contract is the declared journey. A changed contract, swapped receipt, capacity denial or reviewer disagreement leaves the property unresolved. Browser device execution, mobile journeys and fleet capacity remain outside this comparison. Run `node --test backend/test/whole-system-property-recovery.test.js`.
