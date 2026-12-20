@@ -4,7 +4,8 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {createAppForgeQualificationPlan, runAppForgeQualification} from '../src/appforge-qualification.js';
+import {appForgeQualificationTemplate, createAppForgeQualificationPlan, runAppForgeQualification} from '../src/appforge-qualification.js';
+import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
 import {DurableExecution} from '../src/durable-execution.js';
 import {createIosReviewOrchestrator} from '../src/ios-review-orchestrator.js';
 import {MobileEvidenceStore} from '../src/mobile-evidence.js';
@@ -98,17 +99,24 @@ test('AppForge requirement journal consumes sealed Android and iOS fixture recei
     definitionSha256: profiles[index].definitionSha256, requirementIds: [device.requirementId],
   }));
   const plan = createAppForgeQualificationPlan({revisionSha256, tests});
-  const bindings = tests.map((item, index) => ({...item, testId: item.id, profileId: profiles[index].id}));
+  const registry = createReviewedCapabilityRegistry({revisionSha256, registrations: tests.map((item, index) => ({
+    profile: profiles[index], testId: item.id, environmentId: item.environmentId,
+    componentId: devices[index].platform, domain: 'compatibility', revisionSha256, requirementIds: item.requirementIds,
+  }))});
+  assert.deepEqual(registry.plan(appForgeQualificationTemplate().requirements).plan, plan);
+  assert.equal(registry.catalog().domains.find(domain => domain.id === 'compatibility').registeredProfiles.length, 2);
   const path = join(root, 'execution.sqlite');
-  let journal = new DurableExecution(path, {profiles});
+  let journal = new DurableExecution(path, {profiles: registry.profiles});
   const execute = (cycleId, options) => runAppForgeQualification({
-    plan, bindings, journal, cycleId, checkCapacity: () => true, verifyObservation: () => true, ...options,
+    registry, journal, cycleId, checkCapacity: () => true, verifyObservation: () => true, ...options,
   });
   try {
+    await assert.rejects(execute('ambiguous', {plan}), /Ambiguous AppForge qualification plan/);
+    assert.equal(starts, 0);
     const partial = await execute('fixture', {maxTests: 1});
     assert.equal(partial.execution.coverage.counts.PASSED, 1);
     journal.close();
-    journal = new DurableExecution(path, {profiles});
+    journal = new DurableExecution(path, {profiles: registry.profiles});
     const result = await execute('fixture');
     assert.equal(result.execution.coverage.counts.PASSED, 2);
     assert.equal(result.execution.coverage.counts.NOT_TESTED, 17);
@@ -125,7 +133,7 @@ test('AppForge requirement journal consumes sealed Android and iOS fixture recei
     replay = true;
     assert.equal((await execute('replay')).execution.coverage.counts.PASSED, 0);
     assert.equal(starts, 3);
-    await assert.rejects(execute('changed-plan', {plan: {...plan, planSha256: hash('foreign plan')}}), /plan mismatch/);
+    await assert.rejects(execute('changed-plan', {registry: undefined, plan: {...plan, planSha256: hash('foreign plan')}}), /plan mismatch/);
   } finally {
     journal.close();
     challenges.close();
