@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {isAbsolute} from 'node:path';
 import {readInactiveDatabase} from './interrupted-recovery.js';
+import {compareReviewedFixtureRevisions} from './reviewed-fixture-comparison.js';
 
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const identifier = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
@@ -84,6 +85,7 @@ export function createSqliteReferenceProfile({
       [openFixture, openReviewer, checkCapacity].some(value => typeof value !== 'function') ||
       openFixture === openReviewer) throw Error('Separate registered SQLite fixtures required');
   const registered = register(references);
+  const contractSha256 = hash({kind: 'sqlite-references', version: 1, environmentId, references: registered});
   const definitionSha256 = hash({kind: 'sqlite-references', version: 1, profileId, environmentId,
     revisionSha256, fixtureSha256, references: registered});
   const bound = context => context?.profileId === profileId && valid(context.runId, id) &&
@@ -114,7 +116,7 @@ export function createSqliteReferenceProfile({
   }
 
   return Object.freeze({
-    id: profileId, definitionSha256,
+    id: profileId, definitionSha256, contractSha256,
     async execute(context, signal) {
       if (!bound(context)) throw Error('Unregistered SQLite contract');
       const report = await collect(context, signal, openFixture);
@@ -135,4 +137,8 @@ export function createSqliteReferenceProfile({
       }
     }
   });
+}
+
+export function compareReviewedSqliteRevisions(options) {
+  return compareReviewedFixtureRevisions({...options, findings: report => report.findings});
 }
