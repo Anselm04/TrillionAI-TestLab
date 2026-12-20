@@ -96,7 +96,7 @@ export function createFormalVerifier({library, librarySha256, version} = {}, imp
         } catch {
           return result('INCONCLUSIVE', 'IMPLEMENTATION_WITNESS_UNAVAILABLE');
         }
-        if (!isDeepStrictEqual(observed, {enabled, state})) {
+        if (!isDeepStrictEqual(observed, {before: trace.at(-1).state, enabled, state})) {
           return result('INCONCLUSIVE', 'IMPLEMENTATION_TRANSITION_MISMATCH');
         }
       }

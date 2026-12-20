@@ -163,7 +163,8 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
     references: [{checkId: 'owner-reference', table: 'entries', columns: ['tenant_id', 'owner_id'],
       parentTable: 'accounts', parentColumns: ['tenant_id', 'id']}],
     openFixture: () => openSqlite(), openReviewer: () => openSqlite()});
-  const formal = withFormal ? await registerFormal(root, workspaceRoot, submission, corrected, async ({trace, action, signal}) => {
+  const formal = withFormal ? await registerFormal(root, workspaceRoot, submission, corrected, async ({revisionSha256: witnessRevision, trace, action, signal}) => {
+    assert.equal(witnessRevision, revisionSha256);
     assert.equal(action, 'insert');
     const database = await createDatabase(':memory:', {insert: false});
     try {
@@ -175,12 +176,15 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
         assert.equal(step.action, 'insert');
         await insert();
       }
-      const hasEntry = () => database.prepare('SELECT 1 FROM entries LIMIT 1').get() !== undefined;
-      const enabled = !hasEntry();
+      const state = () => {
+        const inserted = database.prepare('SELECT 1 FROM entries LIMIT 1').get() !== undefined;
+        const ownerExists = inserted && database.prepare('PRAGMA foreign_key_check').all().length === 0;
+        return {inserted, ownerExists};
+      };
+      const before = state();
+      const enabled = !before.inserted;
       if (enabled) await insert();
-      const inserted = hasEntry();
-      const ownerExists = inserted && database.prepare('PRAGMA foreign_key_check').all().length === 0;
-      return {enabled, state: {inserted, ownerExists}};
+      return {before, enabled, state: state()};
     } finally {
       database.close();
     }
