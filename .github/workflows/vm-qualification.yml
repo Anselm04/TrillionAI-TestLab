@@ -71,6 +71,7 @@ jobs:
         run: |
           install -d -m 0700 "$RUNNER_TEMP/testlab-python-workspace" "$RUNNER_TEMP/testlab-python-reports"
           node backend/test/python-ast-vm-e2e.mjs
+          node backend/test/python-runtime-vm-e2e.mjs
       - name: Isolate Python guest assurance across worker and reviewer accounts
         run: |
           npm ci --ignore-scripts --prefix backend

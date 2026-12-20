@@ -25,7 +25,7 @@ const SCOPE_WORKER_GUEST_PATH='/testlab/backend/tools/python-same-scope-loads.py
 const LEXICAL_WORKER_GUEST_PATH='/testlab/backend/tools/python-lexical-scopes.py';
 const STRAIGHT_WORKER_GUEST_PATH='/testlab/backend/tools/python-straight-line-definitions.py';
 const PYTHON_COMMAND='/usr/local/bin/python3';
-const GUEST_PROFILES=new Set(['ast','bounded-flow','exception-flow','same-scope','lexical-scopes','straight-line']);
+const GUEST_PROFILES=new Set(['ast','bounded-flow','exception-flow','same-scope','lexical-scopes','straight-line','runtime-fixture']);
 const PROFILE_HASH={
   'bounded-flow':'flowAnalyzerSha256',
   'exception-flow':'exceptionAnalyzerSha256',
@@ -35,6 +35,7 @@ const PROFILE_HASH={
 };
 const PROFILE_WORKER={
   ast:WORKER_GUEST_PATH,
+  'runtime-fixture':'-',
   'bounded-flow':FLOW_WORKER_GUEST_PATH,
   'exception-flow':EXCEPTION_WORKER_GUEST_PATH,
   'same-scope':SCOPE_WORKER_GUEST_PATH,
@@ -126,6 +127,53 @@ export function parsePythonGuestResult(processResult,{challenge,revisionSha256,s
    cleanupVerified:true,timedOut:false,truncated:false,parseStatus:parsed.parseStatus,
    stdoutBase64:report.stdoutBase64,stderrBase64:report.stderrBase64,serialStdout:processResult.stdout};
  }catch(error){return blocked('PYTHON_GUEST_RESULT_UNVERIFIED:'+String(error.message).slice(0,180));}
+}
+
+// Operator-approved, single-file behavioral fixtures. An observed exit code
+// alone is never a successful behavioral result; compare exact output bytes.
+function runtimeFixtureScope(fixture, {revisionSha256,path,sourceSha256}){
+ if(!fixture||fixture.revisionSha256!==revisionSha256||fixture.path!==path||fixture.sourceSha256!==sourceSha256||
+    !sha.test(revisionSha256??'')||!relativePath(path)||!sha.test(sourceSha256??'')||
+    !Number.isInteger(fixture.expectedExitCode)||fixture.expectedExitCode<0||fixture.expectedExitCode>255)
+  throw Error('Approved Python runtime fixture scope required');
+ decodeBase64(fixture.expectedStdoutBase64,MAX_WORKER_OUTPUT);
+ decodeBase64(fixture.expectedStderrBase64,MAX_WORKER_ERROR);
+ return Object.freeze({revisionSha256,path,sourceSha256,expectedExitCode:fixture.expectedExitCode,
+  expectedStdoutBase64:fixture.expectedStdoutBase64,expectedStderrBase64:fixture.expectedStderrBase64});
+}
+export function parsePythonRuntimeGuestResult(processResult,{challenge,revisionSha256,sourcePath,sourceSha256,sourceBytes,toolchainManifest,runtimeFixture}={}){
+ const blocked=error=>({exitCode:null,error,stdout:'',stderr:'',cleanupVerified:false,
+  timedOut:processResult?.timedOut===true,truncated:processResult?.truncated===true});
+ if(!sha.test(challenge??'')||!Number.isSafeInteger(sourceBytes)||sourceBytes<0||sourceBytes>MAX_SOURCE_BYTES||
+    !sha.test(toolchainManifest?.runtimeSha256??''))return blocked('GUEST_CONTEXT_REQUIRED');
+ if(processResult?.cleanupVerified!==true||processResult.error||processResult.truncated||processResult.timedOut||processResult.exitCode!==0)
+  return blocked('GUEST_PROCESS_OR_CLEANUP_UNCONFIRMED');
+ try{
+  const fixture=runtimeFixtureScope(runtimeFixture,{revisionSha256,path:sourcePath,sourceSha256});
+  if(typeof processResult.stdout!=='string'||Buffer.byteLength(processResult.stdout)>1024*1024)throw Error('Invalid guest serial stream');
+  const prefix='TESTLAB_PYTHON_RUNTIME_RESULT:';
+  const lines=processResult.stdout.split(/\r?\n/).filter(line=>line.startsWith(prefix));
+  if(lines.length!==1)throw Error('Missing or duplicate runtime result');
+  const report=JSON.parse(decodeBase64(lines[0].slice(prefix.length),768*1024).toString('utf8'));
+  if(report.schemaVersion!==2||report.challenge!==challenge||report.revisionSha256!==revisionSha256||
+     report.inputVerified!==true||report.toolchainVerified!==true||report.sourcePath!==sourcePath||
+     report.sourceSha256!==sourceSha256||report.runtimeSha256!==toolchainManifest.runtimeSha256||
+     report.inventoryDigest!==sourceInventoryDigest(revisionSha256,sourcePath,sourceSha256,sourceBytes)||
+     report.childUid!==1000||report.childGid!==1000||report.cleanupVerified!==true||
+     typeof report.timedOut!=='boolean'||typeof report.truncated!=='boolean')throw Error('Runtime context or cleanup mismatch');
+  const stdout=decodeBase64(report.stdoutBase64,MAX_WORKER_OUTPUT);
+  const stderr=decodeBase64(report.stderrBase64,MAX_WORKER_ERROR);
+  if(report.timedOut||report.truncated) return {...blocked('PYTHON_RUNTIME_LIMIT_EXCEEDED'),
+   timedOut:report.timedOut,truncated:report.truncated,cleanupVerified:true};
+  if(!Number.isInteger(report.workerExitCode)||report.workerExitCode<0||report.workerExitCode>255)
+   throw Error('Runtime exit not observed');
+  const matches=report.workerExitCode===fixture.expectedExitCode&&
+   stdout.equals(Buffer.from(fixture.expectedStdoutBase64,'base64'))&&stderr.equals(Buffer.from(fixture.expectedStderrBase64,'base64'));
+  const summary={schemaVersion:1,guestExitCode:report.workerExitCode,oracleSha256:hash(JSON.stringify(fixture)),
+   behaviorStatus:matches?'MATCHED_EXPECTED_BEHAVIOR':'BEHAVIOR_MISMATCH',proof:'NOT_A_PROOF'};
+  return {exitCode:matches?0:1,stdout:JSON.stringify(summary),stderr:'',...summary,
+   cleanupVerified:true,timedOut:false,truncated:false,stdoutBase64:report.stdoutBase64,stderrBase64:report.stderrBase64};
+ }catch(error){return blocked('PYTHON_RUNTIME_RESULT_UNVERIFIED:'+String(error.message).slice(0,180));}
 }
 
 const flowStatuses=new Set(['STRUCTURED','UNRESOLVED_REMAINS','FAILED','TRUNCATED']);
@@ -370,7 +418,7 @@ export function parsePythonStraightGuestResult(processResult,context={}){
 export async function executeVmPythonAst({
  request,toolchainManifest,kernel,initrd,workspaceRoot,reportRoot,project='python-ast-analysis',
  acceleration='tcg',signal,runner=runGuestProcess,isoRunner=runGuestProcess,
- checkCapacity=async()=>true,timeoutMs=120000,profile='ast'
+ checkCapacity=async()=>true,timeoutMs=120000,profile='ast',runtimeFixture,toolchainTrust,toolchainApproval
 }={}){
  if(!GUEST_PROFILES.has(profile)||process.platform!=='linux'||process.arch!=='x64'||typeof process.getuid!=='function'||process.getuid()===0||
     !toolchainManifest||toolchainManifest.schemaVersion!==1||toolchainManifest.pythonVersion!=='3.12.8'||
@@ -381,6 +429,10 @@ export async function executeVmPythonAst({
     !['tcg','kvm'].includes(acceleration)||!Number.isSafeInteger(timeoutMs)||timeoutMs<1000||timeoutMs>180000||
     typeof project!=='string'||!project.trim()||project.length>128)throw Error('Unprivileged Linux x64 Python VM and pinned toolchain required');
  const {source,request:validated}=canonicalRequest(request,profile);
+ if(profile==='runtime-fixture'){
+  if(createPythonToolchainTrust(toolchainTrust)(toolchainManifest,toolchainApproval)!==true)throw Error('Python runtime toolchain approval required');
+  runtimeFixture=runtimeFixtureScope(runtimeFixture,validated);
+ }
  toolchainManifest=Object.freeze({...toolchainManifest});
  await privateDirectory(workspaceRoot);
  await privateDirectory(reportRoot);
@@ -429,8 +481,9 @@ export async function executeVmPythonAst({
   raw=await runner('/usr/bin/qemu-system-x86_64',args,{timeoutMs,outputLimit:1024*1024,signal});
   guestMilliseconds=Math.max(1,Math.ceil(performance.now()-vmStarted));
   const guestContext={challenge,schemaVersion:validated.schemaVersion,revisionSha256:validated.revisionSha256,
-   sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceBytes:source.length,toolchainManifest};
-  const parseGuest=profile==='bounded-flow'?parsePythonFlowGuestResult
+   sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceBytes:source.length,toolchainManifest,runtimeFixture};
+  const parseGuest=profile==='runtime-fixture'?parsePythonRuntimeGuestResult
+   :profile==='bounded-flow'?parsePythonFlowGuestResult
    :profile==='exception-flow'?parsePythonExceptionGuestResult
    :profile==='same-scope'?parsePythonScopeGuestResult
    :profile==='lexical-scopes'?parsePythonLexicalGuestResult
@@ -449,7 +502,7 @@ export async function executeVmPythonAst({
  if(!tempCleanupVerified)runnerResult.error='PYTHON_VM_TEMPORARY_INPUT_CLEANUP_UNCONFIRMED';
  const parsedOutput=runnerResult.stdout?JSON.parse(runnerResult.stdout):null;
  const workerPath=PROFILE_WORKER[profile];
- const profileName=profile==='exception-flow'?'python-exception-syntax':profile==='same-scope'?'python-same-scope':profile==='lexical-scopes'?'python-lexical-scopes':profile==='straight-line'?'python-straight-line':profile==='bounded-flow'?'python-bounded-flow':'python-ast-parse';
+ const profileName=profile==='runtime-fixture'?'python-runtime-fixture':profile==='exception-flow'?'python-exception-syntax':profile==='same-scope'?'python-same-scope':profile==='lexical-scopes'?'python-lexical-scopes':profile==='straight-line'?'python-straight-line':profile==='bounded-flow'?'python-bounded-flow':'python-ast-parse';
  const checkId=profile==='ast'?'python-ast-worker':profile==='bounded-flow'?'python-bounded-flow-worker':profileName;
  const checkName=profile==='ast'?'CPython 3.12.8 isolated parser process':profile==='bounded-flow'?'CPython 3.12.8 isolated bounded-flow process':'CPython 3.12.8 isolated '+profileName+' process';
  const observation=makeObservation({
@@ -468,13 +521,14 @@ export async function executeVmPythonAst({
   schemaVersion:1,id,project,profile:profileName,sourceRevision:validated.revisionSha256,
   sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceInventorySha256:inventoryDigest,
   startedAt,finishedAt,status:observation.status,parseStatus:profile==='ast'?parsedOutput?.parseStatus??null:null,
+  ...(profile==='runtime-fixture'?{behaviorStatus:runnerResult.behaviorStatus??null,guestExitCode:runnerResult.guestExitCode??null,oracleSha256:runnerResult.oracleSha256??null}:{}),
   ...(profile==='bounded-flow'?{flowStatus:runnerResult.flowStatus??null}:{}),
   ...(profile==='exception-flow'?{exceptionStatus:runnerResult.flowStatus??null}:{}),
   ...(profile==='same-scope'?{scopeStatus:runnerResult.flowStatus??null}:{}),
   ...(profile==='lexical-scopes'?{lexicalStatus:runnerResult.flowStatus??null}:{}),
   ...(profile==='straight-line'?{straightStatus:runnerResult.flowStatus??null}:{}),
   checks:[{name:checkName,status:observation.status,exitCode:observation.exitCode}],
-  scope:profile==='ast'
+  scope:profile==='runtime-fixture'?'One approved immutable single-file CPython runtime fixture compared against exact operator-defined output and exit expectations; not independent qualification or whole-system assurance':profile==='ast'
    ?'One immutable source file parsed as data in an unprivileged isolated VM; not a semantic correctness certificate'
    :'One immutable source file analyzed as data in an unprivileged isolated VM; not semantic analysis, proof, or whole-system assurance',
   execution:{engine:'qemu-python-ast-v1',kernelSha256:kernelDigest,initrdSha256:initrdDigest,payloadSha256,
@@ -535,4 +589,19 @@ export function createPythonLexicalVmExecutor(options={}){
 
 export function createPythonStraightVmExecutor(options={}){
  return createPinnedPythonGuestExecutor(options,STRAIGHT_WORKER_GUEST_PATH,'straight-line','testlab-python-straight');
+}
+
+// A trusted operator must explicitly enroll a source-bound fixture and a signed
+// toolchain. No public submission interface or arbitrary command is provided.
+export function createPythonRuntimeFixtureExecutor(options={}){
+ const {toolchainManifest,toolchainTrust,toolchainApproval,runtimeFixture}=options;
+ const manifest=Object.freeze({...toolchainManifest});
+ const approval=structuredClone(toolchainApproval);
+ const authorize=createPythonToolchainTrust(toolchainTrust);
+ if(authorize(manifest,approval)!==true)throw Error('Python runtime toolchain approval required');
+ const fixture=runtimeFixtureScope(runtimeFixture,runtimeFixture??{});
+ return async ({request,signal}={})=>{
+  if(authorize(manifest,approval)!==true)throw Error('Python runtime toolchain approval invalid');
+  return executeVmPythonAst({...options,request,signal,toolchainManifest:manifest,toolchainApproval:approval,profile:'runtime-fixture',runtimeFixture:fixture});
+ };
 }

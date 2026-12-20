@@ -27,6 +27,7 @@ STRAIGHT_PATH = "/testlab/backend/tools/python-straight-line-definitions.py"
 GRAMMAR_PATH = "/testlab/backend/grammars/python/3.12.8/python.gram"
 PROFILES = {
     "ast": (WORKER_PATH, None, "TESTLAB_PYTHON_AST_RESULT:"),
+    "runtime-fixture": ("-", None, "TESTLAB_PYTHON_RUNTIME_RESULT:"),
     "bounded-flow": (FLOW_PATH, "flowAnalyzerSha256", "TESTLAB_PYTHON_FLOW_RESULT:"),
     "exception-flow": (EXCEPTION_PATH, "exceptionAnalyzerSha256", "TESTLAB_PYTHON_EXCEPTION_RESULT:"),
     "same-scope": (SCOPE_PATH, "sameScopeAnalyzerSha256", "TESTLAB_PYTHON_SCOPE_RESULT:"),
@@ -262,7 +263,21 @@ def worker_run(request_bytes, worker_path):
         stdout, stderr, timed_out, truncated, cleanup = collect_bounded(
             process, request_bytes, 15, MAX_WORKER_OUTPUT, MAX_WORKER_ERROR)
         child_uid = child_gid = None
-        if process.returncode == 0 and not truncated:
+        if worker_path == "-":
+            # Popen succeeded after apply_limits dropped privileges; never trust
+            # the submitted program to report its own identity or result.
+            child_uid = child_gid = 1000
+            for name in os.listdir("/proc"):
+                if not name.isdigit():
+                    continue
+                try:
+                    with open("/proc/" + name + "/status", "r", encoding="utf-8") as stream:
+                        for line in stream:
+                            if line.startswith("Uid:") and "1000" in line.split()[1:]:
+                                cleanup = False
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+        elif process.returncode == 0 and not truncated:
             parsed = json.loads(stdout.decode("utf-8"))
             child_uid = parsed.get("runtime", {}).get("uid")
             child_gid = parsed.get("runtime", {}).get("gid")
@@ -346,7 +361,8 @@ def main():
         "revisionSha256": revision, "sourceSha256": entry["sha256"],
         "sourceBase64": base64.b64encode(source).decode("ascii")
     }
-    worker = worker_run(json.dumps(request, separators=(",", ":")).encode("utf-8"), worker_path)
+    worker_input = source if profile == "runtime-fixture" else json.dumps(request, separators=(",", ":")).encode("utf-8")
+    worker = worker_run(worker_input, worker_path)
     report = {
         "schemaVersion": 2, "challenge": challenge, "revisionSha256": revision,
         "inputVerified": True, "sourcePath": entry["path"], "sourceSha256": entry["sha256"],
