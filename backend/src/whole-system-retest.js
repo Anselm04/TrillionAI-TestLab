@@ -1,9 +1,18 @@
+import {compareReviewedAccessibilityRevisions} from './assessment-execution-profiles.js';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {compareReviewedHttpRevisions} from './http-contract-profile.js';
+import {compareReviewedPropertyRevisions} from './property-execution-profile.js';
+import {compareReviewedRecoveryRevisions} from './recovery-supply-profiles.js';
 import {compareReviewedSqliteRevisions} from './sqlite-reference-profile.js';
 
-const comparators = Object.freeze({http: compareReviewedHttpRevisions, sqlite: compareReviewedSqliteRevisions});
+const comparators = Object.freeze({
+  http: compareReviewedHttpRevisions,
+  sqlite: compareReviewedSqliteRevisions,
+  property: compareReviewedPropertyRevisions,
+  recovery: compareReviewedRecoveryRevisions,
+  accessibility: compareReviewedAccessibilityRevisions,
+});
 const digest = observation => createHash('sha256').update(JSON.stringify(observation)).digest('hex');
 const scopeOf = property => ({
   assumptions: property.assumptions,

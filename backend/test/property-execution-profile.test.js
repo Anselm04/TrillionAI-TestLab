@@ -31,4 +31,6 @@ test('unverified, incomplete, or wrong revision execution is blocked',async t=>{
 test('definition changes with seed, fixture digest and case budget',()=>{
  const p=createPropertyExecutionProfile(config);
  for(const extra of [{seed:43},{cases:21},{fixtureSha256:'c'.repeat(64)}])assert.notEqual(createPropertyExecutionProfile({...config,...extra}).definitionSha256,p.definitionSha256);
+ assert.equal(createPropertyExecutionProfile({...config,fixtureSha256:'c'.repeat(64)}).contractSha256,p.contractSha256);
+ assert.notEqual(createPropertyExecutionProfile({...config,cases:21}).contractSha256,p.contractSha256);
 });
