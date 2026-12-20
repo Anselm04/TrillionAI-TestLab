@@ -1,5 +1,5 @@
 import {createHash,createPublicKey} from 'node:crypto';
-import {qualifyRecovery} from './chaos-recovery.js';
+import {normalizeRecoveryContainment,qualifyRecovery} from './chaos-recovery.js';
 import {compareReviewedFixtureRevisions} from './reviewed-fixture-comparison.js';
 import {verifySupplyChain} from './supply-chain-verification.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -11,7 +11,14 @@ function recoveryFindings(report){
  const scenarioId=typeof report?.scenarioId==='string'&&id.test(report.scenarioId)?report.scenarioId:'recovery';
  const violations=Array.isArray(report?.violations)?report.violations:null;
  const issues=violations&&violations.every(rule=>typeof rule==='string')?violations.map(rule=>({rule})):[{rule:'INCOMPLETE_RECOVERY_EVIDENCE'}];
- return [{checkId:scenarioId,issues}];
+ if(report?.checks===undefined)return [{checkId:scenarioId,issues}];
+ if(!Array.isArray(report.checks)||!report.checks.length||report.checks.length>32||
+  report.checks.some(item=>!valid(item?.checkId,id)||!Array.isArray(item.issues)||
+   item.issues.some(issue=>!['FAULT_PROPAGATED','COMPONENT_NOT_RECOVERED'].includes(issue?.rule))))return null;
+ const globalIssues=issues.filter(issue=>!['FAULT_PROPAGATED','COMPONENT_NOT_RECOVERED'].includes(issue.rule));
+ return [{checkId:'scenario:'+scenarioId,issues:globalIssues},...report.checks.map(item=>({
+  checkId:'component:'+item.checkId,issues:item.issues,
+ }))];
 }
 // Trusted local registration only. Collectors and recovery callbacks must
 // enforce isolation and bounded execution outside this adapter.
@@ -21,9 +28,12 @@ export function createRecoverySupplyProfile({kind,profileId,testId,environmentId
  if(kind==='recovery'){
   const scenario=structuredClone(config.scenario),adapter={...config.adapter},verifyObservation=config.verifyObservation;
   if(!scenario||adapter.environmentId!==environmentId||adapter.revisionSha256!==revisionSha256||adapter.scenarioId!==scenario.id||adapter.fault!==scenario.fault||[adapter.baseline,adapter.exercise,adapter.cleanup,verifyObservation].some(v=>typeof v!=='function'))throw Error('Invalid recovery registration');
+  const containment=normalizeRecoveryContainment(scenario.containment);
+  if(containment)scenario.containment=containment;
   definition={scenario};
   contractSha256=hash({kind:'recovery-v1',version:1,testId,environmentId,scenario:{
    id:scenario.id,fault:scenario.fault,maxRecoveryMs:scenario.maxRecoveryMs,maxLostRecords:scenario.maxLostRecords,
+   ...(containment?{containment}:{}),
   }});
   pass='DECLARED_RECOVERY_CHECKS_PASSED';fail='VERIFIED_FAILURE';
   run=(c,signal)=>qualifyRecovery({scope:{mode:'isolated-test',revisionSha256,environmentId},scenario,adapter:{
