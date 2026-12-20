@@ -33,6 +33,8 @@ The registered Chromium accessibility assessment covers declared computed names,
 
 The registered HTTP contract profile checks named read-only routes for exact status, JSON media type and declared top-level field types. It binds collection and independently replayed findings to an immutable fixture and environment. It records response digests without retaining body contents. Run `node --test backend/test/http-contract-profile.test.js` for local service qualification. Broader contract schemas, authenticated transactions, databases and connected microservice environments remain separate coverage requirements.
 
+The registered HTTP profile can also sample one read-only loopback route in a bounded series of concurrent rounds. The registered budget pins the request count, concurrency, round spacing and p95 ceiling. Collection reports aggregate timing and contract failures. The separate reviewer fixture repeats the workload and must reproduce the threshold and contract findings. Coverage is limited to the registered loopback fixture and configured workload. Sustained soak, production throughput, resource utilization and intended service capacity remain open.
+
 ## Product boundaries
 
 TestLab returns observed findings and reproduction steps to the customer. Their builder may repair an application externally; TestLab retests the next submitted revision. No automated repair, deployment, release approval or software guarantees. No risk probability figures.

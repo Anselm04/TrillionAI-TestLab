@@ -5124,7 +5124,56 @@
   "originalScope": {
     "status": "NOT_FULLY_ENUMERATED",
     "source": "docs/ENGINEERING_COMPLETION_REGISTER.md",
-    "remaining": "Enumerate every original obligation and nested roadmap; preserve all original identifiers and acceptance criteria."
+    "remaining": "Enumerate every original obligation and nested roadmap; preserve all original identifiers and acceptance criteria.",
+    "roadmapEvidence": [
+      {
+        "id": "TL-HTTP-CONTRACT",
+        "roadmapSource": "docs/TEST_COVERAGE_ROADMAP.md#expansion-order-based-on-risk-and-dependencies",
+        "linkedObligation": "Functional and data integration",
+        "implementationPaths": [
+          "backend/src/http-contract-profile.js",
+          "backend/src/sqlite-reference-profile.js",
+          "backend/src/journal-coordinator.js"
+        ],
+        "testPaths": [
+          "backend/test/http-contract-profile.test.js",
+          "backend/test/sqlite-reference-profile.test.js"
+        ],
+        "sourceRevision": "417c1da71becc97b897174af9aab782fb15a1e16",
+        "pullRequest": 320,
+        "qualificationRuns": [
+          50425255869,
+          50425255718
+        ],
+        "engineeringState": "PARTIAL",
+        "offlineQualificationState": "REVIEWED_LOOPBACK_HTTP_AND_SQLITE_FIXTURES",
+        "liveAcceptanceState": "DEFERRED",
+        "remainingSourceWork": "State-changing customer flows, connected services and broader database coverage."
+      },
+      {
+        "id": "TI-02",
+        "roadmapSource": "docs/TEST_COVERAGE_ROADMAP.md#expansion-order-based-on-risk-and-dependencies",
+        "linkedObligation": "Test-quality calibration and flaky verdict detection",
+        "implementationPaths": [
+          "backend/src/reviewed-fixture-calibration.js",
+          "backend/src/mutation-outcome-accounting.js"
+        ],
+        "testPaths": [
+          "backend/test/reviewed-fixture-calibration.test.js",
+          "backend/test/mutation-outcome-accounting.test.js"
+        ],
+        "sourceRevision": "a230c6575682b57db5e483a2374334f15413544e",
+        "pullRequest": 321,
+        "qualificationRuns": [
+          50425588135,
+          50425588137
+        ],
+        "engineeringState": "PARTIAL",
+        "offlineQualificationState": "REGISTERED_DISPOSABLE_HTTP_CONTROLS",
+        "liveAcceptanceState": "DEFERRED",
+        "remainingSourceWork": "Additional domain controls, broader mutation generation and production reviewer integration."
+      }
+    ]
   },
   "pullRequests": {
     "mergedConfirmed": [
