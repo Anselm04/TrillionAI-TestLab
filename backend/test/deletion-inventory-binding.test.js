@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import {generateKeyPairSync} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import {chmod, lstat, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {chmod, copyFile, lstat, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -133,4 +134,68 @@ test('the binding CLI refuses to open an unsafe request database or an inventory
   }
   await assert.rejects(lstat(f.requestDatabase), {code: 'ENOENT'});
   await assert.rejects(lstat(join(f.workspaceRoot, 'requests.sqlite')), {code: 'ENOENT'});
+});
+
+test('protected operator commands attach matching dual-role inventory evidence to the exact pending request', async t => {
+  const f = await layout(t);
+  const inactive = new ApiResources(f.stores.api);
+  inactive.bind('run', 'tenant-report', principal.tenantId);
+  inactive.close();
+  await chmod(f.stores.api, 0o600);
+  const config = {tenantId: principal.tenantId, subjectId: principal.userId, workspaceRoot: f.workspaceRoot, stores: f.stores};
+  const resources = new ApiResources(f.requestDatabase);
+  const request = resources.requestAccountDeletion(principal, 'dual-inventory');
+  const initial = await bindAccountDeletionInventory({resources, principal, ...config});
+  resources.close();
+  await chmod(f.requestDatabase, 0o600);
+
+  async function signInventory(role) {
+    const snapshot = join(f.root, role + '.sqlite');
+    await copyFile(f.stores.api, snapshot);
+    await chmod(snapshot, 0o600);
+    const {publicKey, privateKey} = generateKeyPairSync('ed25519');
+    const path = join(f.root, role + '.json');
+    await writeFile(path, JSON.stringify({...config, stores: {api: snapshot},
+      attestation: {role, requestId: request.id, privateKeyPem: privateKey.export({type: 'pkcs8', format: 'pem'})}}), {mode: 0o600});
+    const cli = fileURLToPath(new URL('../../scripts/testlab-retention.mjs', import.meta.url));
+    const result = spawnSync(process.execPath, [cli, path], {encoding: 'utf8', timeout: 10000});
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    return {publicKey: publicKey.export({type: 'spki', format: 'pem'}), receipt: JSON.parse(result.stdout)};
+  }
+  const [collector, reviewer] = await Promise.all(['collector', 'reviewer'].map(signInventory));
+  const review = {collectorPublicKeyPem: collector.publicKey, reviewerPublicKeyPem: reviewer.publicKey,
+    collector: collector.receipt, reviewer: reviewer.receipt};
+  const path = join(f.root, 'binding.json');
+  const cli = fileURLToPath(new URL('../../scripts/testlab-deletion-binding.mjs', import.meta.url));
+  async function bind(evidence, expectedId = request.id) {
+    await writeFile(path, JSON.stringify({...config, requestDatabase: f.requestDatabase, review: evidence}), {mode: 0o600});
+    const result = spawnSync(process.execPath, [cli, path, expectedId], {encoding: 'utf8', timeout: 10000});
+    assert.ifError(result.error);
+    return result;
+  }
+  const swappedRoles = await bind({...review, collector: reviewer.receipt, reviewer: collector.receipt,
+    collectorPublicKeyPem: reviewer.publicKey, reviewerPublicKeyPem: collector.publicKey});
+  assert.equal(swappedRoles.status, 1);
+  const duplicate = await bind({...review, reviewerPublicKeyPem: collector.publicKey});
+  assert.equal(duplicate.status, 1);
+  const altered = structuredClone(review);
+  altered.reviewer.body.inventorySha256 = 'f'.repeat(64);
+  assert.equal((await bind(altered)).status, 1);
+
+  const result = await bind(review);
+  assert.equal(result.status, 0, result.stderr);
+  const attached = JSON.parse(result.stdout);
+  assert.equal(attached.boundAt, initial.boundAt);
+  assert.equal(attached.inventorySha256, initial.inventorySha256);
+  assert.match(attached.reviewSha256, /^[a-f0-9]{64}$/);
+  assert.equal(attached.deletionAuthorized, false);
+  assert.equal(attached.erasureExecuted, false);
+  assert.deepEqual(JSON.parse((await bind(review)).stdout), attached);
+
+  const reopened = new ApiResources(f.requestDatabase);
+  reopened.cancelAccountDeletion(principal, request.id);
+  const next = reopened.requestAccountDeletion(principal, 'replacement-inventory');
+  reopened.close();
+  assert.equal((await bind(review, next.id)).status, 1);
 });
