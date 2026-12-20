@@ -262,6 +262,11 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
     const otherUsage=await request('/execution-usage',tokenB);
     assert.equal(otherUsage.status,200);
     assert.equal((await otherUsage.json()).spent,0);
+    const cursorPath='/execution-usage/before/'+queued.runId;
+    assert.equal((await request(cursorPath,tokenB)).status,404);
+    const ownPage=await request(cursorPath);
+    assert.equal(ownPage.status,200);
+    assert.deepEqual((await ownPage.json()).latestExecutions,[]);
    }
    assert.equal((await request('/runs/'+completed.report.id)).status,404,'Reviewed jobs cannot bypass signed job reader through raw reports');
    const expected=Object.fromEntries(['runId','profileId','definitionSha256','revisionSha256'].map(k=>[k,completed[k]]));

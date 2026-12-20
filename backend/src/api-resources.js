@@ -76,8 +76,8 @@ export class ApiResources {
   if(!this.#creditMode)throw Error('Execution credits are disabled');
   return this.#transaction(()=>this.#credits.apply(event));
  }
- executionCreditUsage(tenant,now=Date.now()) {
-  return this.#credits.usage(tenant,now);
+ executionCreditUsage(tenant,now=Date.now(),before) {
+  return this.#credits.usage(tenant,now,before);
  }
  findCreditExecution(tenant,request) { return this.#credits.find(tenant,request); }
  hasExecutionEntitlement(tenant,now) { return this.#credits.mayStart(tenant,now); }
