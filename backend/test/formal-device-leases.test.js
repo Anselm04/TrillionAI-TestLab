@@ -86,10 +86,14 @@ function observeLeaseTransition(path, witness, action) {
   try {
     leases.register(deviceId);
     for (const step of witness.slice(1)) assert.equal(apply(step.action), true, step.action);
+    const state = () => {
+      const status = leases.status(deviceId);
+      return {leased: status === 'LEASED', quarantined: status === 'QUARANTINED',
+        issuedFirst: Boolean(first), issuedSecond: Boolean(second), badHeartbeat, badRelease};
+    };
+    const before = state();
     const enabled = apply(action);
-    const status = leases.status(deviceId);
-    return {enabled, state: {leased: status === 'LEASED', quarantined: status === 'QUARANTINED',
-      issuedFirst: Boolean(first), issuedSecond: Boolean(second), badHeartbeat, badRelease}};
+    return {before, enabled, state: state()};
   } finally {
     leases.close();
   }
@@ -105,7 +109,7 @@ test('SQLite transition witnesses agree with the finite device lease model', asy
   assert.equal(observations.length, result.states * model.actions.length);
   for (const [index, {trace, action, enabled, state}] of observations.entries()) {
     const observed = observeLeaseTransition(join(root, `witness-${index}.sqlite`), trace, action);
-    assert.deepEqual(observed, {enabled, state}, `${trace.map(step => step.action).join('/')} -> ${action}`);
+    assert.deepEqual(observed, {before: trace.at(-1).state, enabled, state}, `${trace.map(step => step.action).join('/')} -> ${action}`);
   }
 
   // An invented stale token acceptance disagrees with the real operation.
@@ -129,9 +133,25 @@ const configurations = [
   }
 ];
 for (const config of configurations) {
-  test(`${config.kind} agrees on device fencing and produces both mutation counterexamples`, {skip: !config.library}, async () => {
+  test(`${config.kind} agrees on device fencing and produces both mutation counterexamples`, {skip: !config.library}, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'testlab-device-projection-'));
+    t.after(() => rm(root, {recursive: true, force: true}));
+    let counter = 0;
+    const definitionSha256 = createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex');
     const verifier = createRegisteredFormalVerifier(config);
-    const safe = await verifier.evaluate(leaseModel());
+    const projected = createRegisteredFormalVerifier(config, {
+      id: 'device-lease-sqlite', definitionSha256, maxTransitions: 64,
+      observe({revisionSha256: revision, trace, action}) {
+        assert.equal(revision, revisionSha256);
+        return observeLeaseTransition(join(root, counter++ + '.sqlite'), trace, action);
+      },
+    });
+    const safe = await projected.evaluate(leaseModel());
+    assert.equal(safe.implementation?.transitionsChecked, counter);
+    assert.equal(safe.implementation?.projectionSha256, definitionSha256);
+    assert.match(safe.implementation?.witnessesSha256 ?? '', /^[a-f0-9]{64}$/);
+    const mismatch = await projected.evaluate(leaseModel({mutateRelease: true}));
+    assert.equal(mismatch.reason, 'IMPLEMENTATION_TRANSITION_MISMATCH');
     assert.equal(safe.status, 'PROVEN_WITHIN_STATED_ASSUMPTIONS', JSON.stringify(safe));
     for (const [mutation, field] of [['mutateHeartbeat', 'badHeartbeat'], ['mutateRelease', 'badRelease']]) {
       const faulty = await verifier.evaluate(leaseModel({[mutation]: true}));

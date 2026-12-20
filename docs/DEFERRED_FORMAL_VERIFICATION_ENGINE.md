@@ -27,6 +27,10 @@ No blanket malware-free or mathematically verified system claim. Formal verifica
 
 Track independent solver, reviewer and isolation qualification against the frozen source revision. Intended-host and hostile-input acceptance still govern activation. Existing signed evidence can serve multiple linked FV, LANG and TI criteria when the property, scope and revision agree.
 
+## Concrete transition evidence
+
+The registered Z3 and TLC adapters share bounded implementation-transition checking. The plan-admission and device-lease fixtures recreate reachable transitions through the actual SQLite stores, including retries, conflicting scopes and stale fences. Registered projection and witness digests bind the replay evidence. A contradictory observation, exhausted witness budget or changed projection cannot independently reproduce a verdict. The results cover the enrolled projection and inspected finite traces.
+
 ## Implementation sequence and measurable acceptance
 
 - FV-01: Inventory existing formal verification code and fixtures; register requirement IDs and status in the engineering completion register. Implement a versioned proof-job contract, deterministic adapter registry, immutable input manifests and explicit result taxonomy. Reject malformed specifications, unknown tools and unsupported properties.

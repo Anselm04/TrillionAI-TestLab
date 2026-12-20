@@ -4,7 +4,8 @@ import {mkdtemp, open, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {isAbsolute, join} from 'node:path';
 import {runGuestProcess} from './guest-sandbox.js';
-import {checkReachability, formalDigest, normalizeFormalModel} from './formal-model.js';
+import {checkFormalTransitionWitnesses, registerTransitionProjection} from './formal-transition-witnesses.js';
+import {formalDigest, normalizeFormalModel} from './formal-model.js';
 
 export const TLC_SHA256 = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -41,11 +42,13 @@ function compileModel(model) {
   return {module: lines.join('\n') + '\n', config: 'INIT Init\nNEXT Next\nINVARIANT Inv\n'};
 }
 
-export function createTlcFormalVerifier({library, librarySha256, version, java} = {}) {
+export function createTlcFormalVerifier({library, librarySha256, version, java} = {}, implementation) {
   if (typeof library !== 'string' || !isAbsolute(library) || librarySha256 !== TLC_SHA256 ||
       version !== tool.version || typeof java !== 'string' || !javaPattern.test(java)) {
     throw Error('Pinned TLC 1.7.4 library and Java configuration required');
   }
+  const projection = registerTransitionProjection(implementation);
+
   async function solve(query, signal) {
     if (signal?.aborted) return 'CANCELLED_DURING_EVALUATION';
     if (process.platform !== 'linux' || !process.getuid || process.getuid() === 0 ||
@@ -106,8 +109,12 @@ export function createTlcFormalVerifier({library, librarySha256, version, java} 
     };
     const verdict = (status, reason, details = {}) => ({...certificate, status, reason, ...details});
     if (signal?.aborted) return verdict('NOT_EVALUATED', 'CANCELLED_BEFORE_EVALUATION');
-    const independent = checkReachability(model);
-    if (independent.status === 'VACUOUS_INITIAL_STATE') return verdict('INCONCLUSIVE', independent.status);
+    const {checked: independent, reason, implementation} = await checkFormalTransitionWitnesses(model, projection, signal);
+    if (reason) return verdict('INCONCLUSIVE', reason);
+    if (implementation) {
+      certificate.implementation = implementation;
+      certificate.assumptions.push('Concrete transition evidence is scoped to the registered projection and inspected model traces.');
+    }
     const observed = await solve(query, signal).catch(() => 'TOOL_UNAVAILABLE');
     if (observed === 'SOLVER_DEADLINE') return verdict('TIMED_OUT', observed);
     if (observed !== 'SAFE' && observed !== 'VIOLATION') return verdict('INCONCLUSIVE', observed);
