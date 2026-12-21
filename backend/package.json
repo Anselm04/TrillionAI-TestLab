@@ -10,8 +10,12 @@
     "reviewer:mobile": "node src/reviewer-main.js"
   },
   "dependencies": {
+    "css-tree": "3.2.1",
+    "dockerfile-ast": "0.7.1",
     "graphql": "16.15.0",
+    "parse5": "8.1.1",
     "typescript": "6.0.3",
-    "wabt": "1.0.39"
+    "wabt": "1.0.39",
+    "yaml": "2.9.1"
   }
 }

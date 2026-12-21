@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {compareReviewedAccessibilityRevisions} from '../src/assessment-execution-profiles.js';
 import {createBrowserAccessibilityProfile} from '../src/browser-accessibility-profile.js';
+import {analyzeWebSource} from '../src/web-static-dependencies.js';
 import {DurableExecution} from '../src/durable-execution.js';
 
 const binary=process.env.TESTLAB_CHROMIUM_BINARY;
@@ -175,4 +176,31 @@ test('real sandboxed Chromium independently reproduces backward keyboard focus',
   assert.equal(failure.result.observation.status,'FAILED');
   assert.deepEqual(failure.result.observation.report.findings,
    [{rule:'EXPECTED_FOCUS_NOT_REACHED',stepId:'tab-3'}]);
+ });
+
+test('sandboxed Chromium independently checks registered HTML declarations and CSS value grammar',
+ {skip:!binary,timeout:60000},async()=>{
+  const html = '<!doctype html><title>Web declaration fixture</title>' +
+    '<button id="save">Save</button><p id="repeat">First</p><p id="repeat">Second</p>' +
+    '<img alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">';
+  const rules = [['display','grid'],['display','pink'],['margin','2px'],['margin','2blorp']];
+  const css = rules.map(([property,value]) => `p { ${property}: ${value}; }`).join('\n');
+  const htmlReport = analyzeWebSource('fixture.html',html);
+  const cssReport = analyzeWebSource('fixture.css',css);
+  const local = await browser(html);
+  try {
+   const {result} = await local.send('Runtime.evaluate',{
+    returnByValue:true,
+    expression:`({image:document.querySelector('img').getAttribute('src'),
+      duplicate:document.querySelectorAll('#repeat').length > 1,
+      support:${JSON.stringify(rules)}.map(([property,value]) => CSS.supports(property,value))})`
+   });
+   assert.equal(htmlReport.references[0].target,result.value.image);
+   assert.equal(htmlReport.diagnostics.some(finding => finding.code === 'duplicate-declared-id'),result.value.duplicate);
+   assert.deepEqual(result.value.support,[true,false,true,false]);
+   const rejected = cssReport.diagnostics.map(finding => [
+    finding.property, Buffer.from(css).subarray(finding.startByte,finding.endByte).toString()
+   ]);
+   assert.deepEqual(rejected,rules.filter((_,index) => !result.value.support[index]));
+  } finally { await local.close(); }
  });

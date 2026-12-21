@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
+import {resolveSubmittedWebDependencies} from './web-static-dependencies.js';
 import {describeDependencyGraph} from './dependency-cycles.js';
 import {resolveParsedGoImports} from './go-submitted-imports.js';
 import {resolveSubmittedPythonImports, submittedPythonDependencyRows} from './python-submitted-imports.js';
@@ -25,7 +26,7 @@ function inventoryFor(inventory) {
 
 // Compose observed declarations only. A closed graph says nothing about
 // runtime import hooks, build tags, FFI, external libraries or test coverage.
-export function analyzeSubmittedDependencies({revisionSha256, inventory, scripts, python, go} = {}) {
+export function analyzeSubmittedDependencies({revisionSha256, inventory, scripts, python, go, web} = {}) {
   if (typeof revisionSha256 !== 'string' || !sha.test(revisionSha256)) throw Error('Invalid dependency revision');
   const files = inventoryFor(inventory);
   const covered = new Map();
@@ -69,6 +70,11 @@ export function analyzeSubmittedDependencies({revisionSha256, inventory, scripts
       const siblings = packages.get(file.packagePath).filter(path => path !== file.path);
       add(file.path, 'go', files.get(file.path), [...siblings, ...file.dependencies.flatMap(edge => edge.files)],
         !conflicts.has(file.packagePath) && file.dependencies.every(edge => edge.category === 'resolved'));
+    }
+  }
+  if (web !== undefined) {
+    for (const row of resolveSubmittedWebDependencies(web.files, files)) {
+      add(row.path, row.language, row.sourceSha256, row.dependencies, row.complete);
     }
   }
   const rows = [...files.keys()].sort().map(path => covered.get(path) ?? {
