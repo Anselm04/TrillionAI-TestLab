@@ -247,6 +247,11 @@ test('language execution coverage is separate from source identification and run
       assert.deepEqual(coverage.executionProfiles, []);
       assert.equal(coverage.parsing.profiles[0].evidence.independentQualification, 'NOT_QUALIFIED');
       assert.ok(coverage.parsing.capabilities.includes('AST_RANGES'));
+    } else if (id === 'webassembly') {
+      assert.equal(coverage.qualification, 'PARTIAL');
+      assert.equal(coverage.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.executionProfiles, []);
+      assert.ok(coverage.parsing.capabilities.includes('BINARY_VERSION'));
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',

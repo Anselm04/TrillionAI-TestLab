@@ -13,7 +13,7 @@ const definitions = [
   ['dart','Dart','programming',['.dart']],
   ['html','HTML','markup',['.html','.htm']],
   ['css','CSS','stylesheet',['.css']],
-  ['webassembly','WebAssembly','binary',['.wasm']],
+  ['webassembly','WebAssembly','binary',['.wasm','.wat']],
   ['go','Go','programming',['.go']],
   ['java','Java','programming',['.java']],
   ['kotlin','Kotlin','programming',['.kt','.kts']],
