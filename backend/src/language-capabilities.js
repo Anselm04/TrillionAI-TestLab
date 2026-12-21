@@ -5,6 +5,7 @@ import { scriptingLanguageCatalogProfiles } from './scripting-language-frontends
 import { configurationLanguageCatalogProfiles } from './configuration-frontends.js';
 import { webLanguageCatalogProfiles } from './web-static-dependencies.js';
 import { wasmLanguageCatalogProfile } from './wasm-module-validation.js';
+import { protobufLanguageCatalogProfile } from './protobuf-schema-analysis.js';
 import { queryLanguageCatalogProfiles } from './query-language-frontends.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
@@ -1193,6 +1194,7 @@ for (const [language, parsing] of Object.entries(staticProfiles)) {
   parsingProfiles.set(language, parsing);
 }
 parsingProfiles.set('webassembly', wasmLanguageCatalogProfile);
+parsingProfiles.set('protobuf', protobufLanguageCatalogProfile);
 
 function assertClosed(value, label) {
   if (value?.runStatus !== undefined && value.runStatus !== 'NOT_EXECUTED') {
