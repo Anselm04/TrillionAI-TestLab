@@ -14,6 +14,7 @@
     "dockerfile-ast": "0.7.1",
     "graphql": "16.15.0",
     "parse5": "8.1.1",
+    "protobufjs": "8.8.1",
     "typescript": "6.0.3",
     "wabt": "1.0.39",
     "yaml": "2.9.1"

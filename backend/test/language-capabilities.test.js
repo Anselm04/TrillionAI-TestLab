@@ -252,6 +252,11 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');
       assert.deepEqual(coverage.executionProfiles, []);
       assert.ok(coverage.parsing.capabilities.includes('BINARY_VERSION'));
+    } else if (id === 'protobuf') {
+      assert.equal(coverage.qualification, 'PARTIAL');
+      assert.equal(coverage.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.executionProfiles, []);
+      assert.ok(coverage.parsing.capabilities.includes('IMPORTS'));
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',

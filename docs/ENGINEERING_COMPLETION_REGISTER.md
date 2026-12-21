@@ -495,3 +495,10 @@ The finite state model reaches a fixed point. Allowing normal settlement after u
 ## Registered language requirement trace
 
 The operator command `node scripts/testlab-language-trace.mjs [language-id]` joins every registered language against the 50 language requirements in the existing source audit inventory. It records the checkout revision, whether tracked files differ from that revision, each mapped capability profile and its evidence, and the exact scope still open. Bounded fixture evidence remains attached to the fixture and does not promote the requirement to independently qualified. A parser missing from the registered catalog is distinguished from an unreconciled requirement. The report exposes those gaps with `UNASSESSED` and leaves all customer execution states untouched.
+
+## Protocol Buffers declaration and compatibility checks
+
+| Requirement | Engineering status | Qualification |
+|---|---|---|
+| LANG-01 through LANG-05, LANG-06 | Partial. The registered Protobuf adapter parses declared proto3 with Protobuf.js 8.8.1. It reports message fields, reservations, enums and RPC stream signatures, validates field number and map-key constraints, and resolves eligible type references. Syntax failures report the parser line when available. Source-ranged ASTs, proto2, editions and independent coverage of the broader language remain open. | The pinned Buf 1.76.0 compiler independently reproduced the registered message field numbers, direct import and RPC signature, and rejected the reserved field-number fixture. |
+| LANG-08, LANG-09, LANG-20, LANG-49 | Partial. The bounded submitted set checks exact digests, direct import visibility, duplicate declarations and dependency cycles. Before/after checks report modeled field, enum and RPC contract changes. Public and weak imports, external providers, generated-client linkage and full wire compatibility remain open. | Local fixtures cover missing and cyclic imports, wrong RPC declaration kinds, digest substitution and changed fields and stream direction. The comparison is advisory. |

@@ -24,6 +24,10 @@ jobs:
           export TESTLAB_CHROMIUM_BINARY="$(command -v google-chrome)"
           "$TESTLAB_CHROMIUM_BINARY" --version
           node --test backend/test/browser-accessibility-profile.test.js
+      - name: Reproduce the registered Protocol Buffers descriptors with Buf
+        env:
+          TESTLAB_PROTOBUF_REFERENCE: '1'
+        run: npm exec --yes --ignore-scripts --package=@bufbuild/buf@1.76.0 -- node --test backend/test/protobuf-schema-analysis.test.js
       - name: Compare ELF inspection with readelf
         run: TESTLAB_ELF_REFERENCE=1 node --test backend/test/elf-artifact.test.js
       - name: Check the formal adapter against the runner's Z3 package
