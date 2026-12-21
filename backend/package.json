@@ -10,7 +10,9 @@
     "reviewer:mobile": "node src/reviewer-main.js"
   },
   "dependencies": {
+    "dockerfile-ast": "0.7.1",
     "graphql": "16.15.0",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "yaml": "2.9.1"
   }
 }
