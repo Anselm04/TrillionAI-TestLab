@@ -442,3 +442,11 @@ The language catalog records these profiles as `PARTIAL` with `runStatus: NOT_EX
 
 LANG-01 through LANG-50 remain open. These adapters do not close universal semantic intelligence, whole-system assurance, or any owner product release.
 
+
+## HTML and CSS declarations with submitted dependency impact
+
+| Requirement | Engineering status | Qualification |
+|---|---|---|
+| LANG-01 through LANG-04 (HTML and CSS) | Partial. The existing registry and pinned parse5 and CSS Tree parsers report bounded, parent-linked trees and exact UTF-8 source spans. Synthetic HTML nodes have no source span. Automatic dialect and browser version inference remain open. | Local parser fixtures include Unicode, duplicate IDs, syntax recovery and AST limits. |
+| LANG-05, LANG-06, LANG-20 (HTML and CSS) | Partial. HTML reports duplicate declared IDs and records explicit resource attributes. CSS validates a bounded set of scalar values for eight properties. Browser layout, dynamic styling, cascade, selectors and framework rendering remain open. | The existing sandboxed Chromium fixture independently checks the registered duplicate ID, image attribute and CSS accept/reject controls. Qualification applies to those comparisons on the tested revision. |
+| LANG-08 and LANG-09 (HTML and CSS) | Partial. The existing submitted dependency impact graph incorporates HTML stylesheet, script and image declarations and CSS imports and URLs whose paths resolve inside the exact inventory. A changed stylesheet can trigger recheck of both CSS importers and their HTML owners. | Local fixtures cover transitive impact, mismatched source digests, missing targets and a base URL that blocks resolution. The graph remains advisory with partial coverage and cannot authorize cache reuse. Browser loading, build-tool rules and external URL resolution remain open. |

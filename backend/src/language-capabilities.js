@@ -2,6 +2,7 @@ import { IMPLEMENTED_CHECKS } from './capability-registry.js';
 import { listLanguageCatalog } from './language-intelligence.js';
 import { systemsLanguageCatalogProfiles } from './systems-language-frontends.js';
 import { scriptingLanguageCatalogProfiles } from './scripting-language-frontends.js';
+import { webLanguageCatalogProfiles } from './web-static-dependencies.js';
 import { queryLanguageCatalogProfiles } from './query-language-frontends.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
@@ -1183,6 +1184,10 @@ for (const [language, profile] of Object.entries(queryProfiles)) {
   controlFlowProfiles.set(language, profile.controlFlow);
   dataFlowProfiles.set(language, profile.dataFlow);
   dependencyProfiles.set(language, profile.dependencies);
+}
+
+for (const [language, parsing] of Object.entries(webLanguageCatalogProfiles())) {
+  parsingProfiles.set(language, parsing);
 }
 
 function assertClosed(value, label) {

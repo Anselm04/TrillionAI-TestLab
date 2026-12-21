@@ -10,6 +10,8 @@
     "reviewer:mobile": "node src/reviewer-main.js"
   },
   "dependencies": {
+    "css-tree": "3.2.1",
+    "parse5": "8.1.1",
     "typescript": "6.0.3"
   }
 }
