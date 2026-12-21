@@ -2,6 +2,7 @@ import { IMPLEMENTED_CHECKS } from './capability-registry.js';
 import { listLanguageCatalog } from './language-intelligence.js';
 import { systemsLanguageCatalogProfiles } from './systems-language-frontends.js';
 import { scriptingLanguageCatalogProfiles } from './scripting-language-frontends.js';
+import { queryLanguageCatalogProfiles } from './query-language-frontends.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
 const observedRevision = '2d7ee8f39f59feb975c1465fdbe2ee6345ae3873';
@@ -1170,6 +1171,14 @@ for (const [language, profile] of Object.entries(systemsProfiles)) {
 
 const scriptingProfiles = scriptingLanguageCatalogProfiles();
 for (const [language, profile] of Object.entries(scriptingProfiles)) {
+  parsingProfiles.set(language, profile.parsing);
+  controlFlowProfiles.set(language, profile.controlFlow);
+  dataFlowProfiles.set(language, profile.dataFlow);
+  dependencyProfiles.set(language, profile.dependencies);
+}
+
+const queryProfiles = queryLanguageCatalogProfiles();
+for (const [language, profile] of Object.entries(queryProfiles)) {
   parsingProfiles.set(language, profile.parsing);
   controlFlowProfiles.set(language, profile.controlFlow);
   dataFlowProfiles.set(language, profile.dataFlow);
