@@ -1,5 +1,6 @@
 import { IMPLEMENTED_CHECKS } from './capability-registry.js';
 import { listLanguageCatalog } from './language-intelligence.js';
+import { systemsLanguageCatalogProfiles } from './systems-language-frontends.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
 const observedRevision = '2d7ee8f39f59feb975c1465fdbe2ee6345ae3873';
@@ -1158,6 +1159,14 @@ const pythonSameScopeLoadProfiles = new Map([
 
 const allowedQualification = new Set(['UNSUPPORTED', 'PARTIAL', 'FIXTURE_QUALIFIED']);
 
+const systemsProfiles = systemsLanguageCatalogProfiles();
+for (const [language, profile] of Object.entries(systemsProfiles)) {
+  parsingProfiles.set(language, profile.parsing);
+  controlFlowProfiles.set(language, profile.controlFlow);
+  dataFlowProfiles.set(language, profile.dataFlow);
+  dependencyProfiles.set(language, profile.dependencies);
+}
+
 function assertClosed(value, label) {
   if (value?.runStatus !== undefined && value.runStatus !== 'NOT_EXECUTED') {
     throw Error(`${label} cannot be reported as executed`);
@@ -1305,7 +1314,7 @@ export function catalogLanguageCapabilities() {
       assertClosed(sameScopeLoads, `${language.id} same-scope loads`);
       for (const profile of sameScopeLoads.profiles) assertClosed(profile, profile.id);
     }
-    const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED';
+    const qualified = profiles.length > 0 || parsing.qualification === 'FIXTURE_QUALIFIED' || parsing.qualification === 'PARTIAL';
     return {
       ...language,
       coverage: {
