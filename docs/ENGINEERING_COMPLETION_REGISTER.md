@@ -430,3 +430,15 @@ The language catalog records these profiles as `PARTIAL` with `runStatus: NOT_EX
 
 LANG-01 through LANG-50 remain open. These adapters do not close universal semantic intelligence, whole-system assurance, or any owner product release.
 
+[PR #349](https://github.com/Anselm04/TrillionAI-TestLab/pull/349) merged at `000522b79921890b4ff199562e2ee16c082ec6ea`. [CI 50873949966](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50873949966) job `scripting-language-frontends` passed in 21s, and [VM qualification 50873950041](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50873950041) passed `isolated-node-execution` and `isolated-python-ast-execution`, on head `419cc60f19a6c8bed74e7bfabe0bef548fbbe536` before that merge. Catalog profiles remain `PARTIAL` with `independentQualification: NOT_QUALIFIED`. The syntax-only interpreter comparison is not fixture qualification of semantic analysis and not production acceptance.
+
+## Bounded SQL and GraphQL front ends
+
+`backend/src/query-language-frontends.js` adds separate single-file adapters for the registered SQL and GraphQL families. SQL accepts one `SELECT` of plain columns from one unqualified table, with a comparison predicate. GraphQL accepts one `query` operation with nested fields and literal arguments. Source language version stays `NOT_DETERMINED`. Procedural control flow is `NOT_APPLICABLE`. Column and resolver bindings stay `NOT_DECIDED`. Catalog `semanticAnalysis` stays `NOT_IMPLEMENTED`.
+
+SQL writes, loads, attaches, qualified names and GraphQL imports, mutations, variables and schema definitions are rejected and not followed. No database is opened and no resolver is called. Registered SQL fixtures filter an embedded row set inside the model. The GraphQL fixture checks the recorded selection only. `executedCustomerSource` stays false. The model label is `BOUNDED_ROWS_NOT_A_DATABASE` or `BOUNDED_SELECTION_NOT_RESOLVED`.
+
+The language catalog records these profiles as `PARTIAL` with `runStatus: NOT_EXECUTED` and `independentQualification: NOT_QUALIFIED`. Isolated sample adapters `sql-bounded-syntax` and `graphql-bounded-syntax` reproduce the bounded report. Agreement is not certification. Production readiness stays false.
+
+LANG-01 through LANG-50 remain open. These adapters do not close universal semantic intelligence, whole-system assurance, or any owner product release.
+
