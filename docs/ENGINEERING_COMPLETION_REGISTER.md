@@ -443,6 +443,23 @@ The language catalog records these profiles as `PARTIAL` with `runStatus: NOT_EX
 LANG-01 through LANG-50 remain open. These adapters do not close universal semantic intelligence, whole-system assurance, or any owner product release.
 
 
+### Approved CPython runtime fixture
+
+[PR #347](https://github.com/Anselm04/TrillionAI-TestLab/pull/347) implements one operator-enrolled immutable CPython 3.12.8 fixture in the existing pinned, no-network QEMU guest. It compares observed exit and stdout/stderr bytes with a declared expectation. Its hosted positive and wrong-output controls ran in real guests. LANG-16, LANG-39 and LANG-47 remain partial. Qualification covers the registered match and mismatch controls on this workflow. Separate independent runtime fixture replay, dependency and framework handling and broader behavioral coverage remain open.
+
+Head `5e02c45fb061b3112be44e599a2c35e77ab10295` passed [CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50887675636) and [VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50887674871). The merge `f4e865b5ce388773d8420ce609d29b1aabfa4154` has the same Git tree. Its [push CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50888646563) and [push VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50888646207) are tracked separately.
+
+### Declared SQL and GraphQL schema checks
+
+The operator-side `analyzeQueryAgainstSchema` entry point extends the existing query adapters and records the source digest, caller-supplied revision digest, schema digest and byte ranges for the observation. Scope remains the bounded query subset above. This check uses the supplied schema data with no database connection, schema fetch or resolver invocation.
+
+| Requirement | Scope and engineering status | Qualification |
+|---|---|---|
+| LANG-05, LANG-06, LANG-08, LANG-20 (SQL) | Partial. A declared single table provides case-insensitive column and predicate bindings, ordered wildcard expansion and output aliases. Absent table and column declarations produce source diagnostics. Column types, engine catalog discovery, implicit engine columns, external dependencies and cross-table SQL stay unresolved. | `query-schema-validation.test.js` reproduces the registered positive and missing-name controls with SQLite statement preparation. The independent comparison applies only to those fixtures. |
+| LANG-04, LANG-05, LANG-06, LANG-20 (GraphQL) | Partial. GraphQL.js 16.15.0 validates a supported query against bounded submitted SDL. Field, argument and type bindings have byte spans. Schema validation detects invalid declarations, absent fields, invalid literals and missing or duplicate arguments. Variables, spreads, directives, resolver implementation binding and execution stay outside this profile. | `query-schema-validation.test.js` checks fixture-authored expectations and changed schemas. Independent engine or reviewer reproduction remains open. |
+
+[PR #351](https://github.com/Anselm04/TrillionAI-TestLab/pull/351) passed [CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50888756292) and [VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50888756336) on head `3c7e1eda204fe4c43de35a4a6e50bf85b63b0bc5`. Main merge `28f4909efd6a327c121bf87adf1f48890f50dccf` has the same Git tree. [Main CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50890455097) and [main VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50890455032) track the merge SHA. The earlier CPython merge also passed both push workflows.
+
 ## YAML and Dockerfile static configuration adapters
 
 | Requirement | Engineering status | Qualification |
