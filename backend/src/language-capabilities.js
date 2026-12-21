@@ -1,6 +1,7 @@
 import { IMPLEMENTED_CHECKS } from './capability-registry.js';
 import { listLanguageCatalog } from './language-intelligence.js';
 import { systemsLanguageCatalogProfiles } from './systems-language-frontends.js';
+import { scriptingLanguageCatalogProfiles } from './scripting-language-frontends.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
 const observedRevision = '2d7ee8f39f59feb975c1465fdbe2ee6345ae3873';
@@ -1161,6 +1162,14 @@ const allowedQualification = new Set(['UNSUPPORTED', 'PARTIAL', 'FIXTURE_QUALIFI
 
 const systemsProfiles = systemsLanguageCatalogProfiles();
 for (const [language, profile] of Object.entries(systemsProfiles)) {
+  parsingProfiles.set(language, profile.parsing);
+  controlFlowProfiles.set(language, profile.controlFlow);
+  dataFlowProfiles.set(language, profile.dataFlow);
+  dependencyProfiles.set(language, profile.dependencies);
+}
+
+const scriptingProfiles = scriptingLanguageCatalogProfiles();
+for (const [language, profile] of Object.entries(scriptingProfiles)) {
   parsingProfiles.set(language, profile.parsing);
   controlFlowProfiles.set(language, profile.controlFlow);
   dataFlowProfiles.set(language, profile.dataFlow);

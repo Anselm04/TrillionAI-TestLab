@@ -414,5 +414,19 @@ Preprocessor directives, Rust `use`/`mod`/`extern` items, Java `package`/`import
 
 The language catalog records these profiles as `PARTIAL` with `runStatus: NOT_EXECUTED` and `independentQualification: NOT_QUALIFIED`. They are not fixture-qualified until a CI run id exists. Isolated sample adapters `c-bounded-syntax`, `cpp-bounded-syntax`, `rust-bounded-syntax`, `java-bounded-syntax` and `shell-bounded-syntax` reproduce the bounded report through the existing worker and reviewer decision path. Agreement is not certification. Production readiness stays false.
 
+[PR #348](https://github.com/Anselm04/TrillionAI-TestLab/pull/348) merged at `5fb79ab7c6ce16f9d679339488da3bee47caeaad`. [CI 50870450177](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50870450177) job `systems-language-frontends` and [VM qualification 50870450094](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/50870450094) (`isolated-node-execution`, `isolated-python-ast-execution`) succeeded on head `9f97c477344ebc7edd4f590d5ae8b03955967b34` before that merge. Catalog profiles remain `PARTIAL` with `independentQualification: NOT_QUALIFIED` because that run id is not pinned in the profile evidence object. The passing job is implementation evidence for the bounded fixtures and syntax-only compiler observation. It is not fixture qualification of semantic analysis, not native execution, and not production acceptance.
+
+LANG-01 through LANG-50 remain open. These adapters do not close universal semantic intelligence, whole-system assurance, or any owner product release.
+
+## Bounded PHP, Ruby and Lua front ends
+
+`backend/src/scripting-language-frontends.js` adds separate single-file adapters for the registered PHP, Ruby and Lua families. Each adapter accepts only that family's declared extensions. Source language version stays `NOT_DETERMINED`. The adapters record function and parameter symbols, syntactic control-flow successors, and a function-wide syntactic may-set of reads. That may-set is not path-sensitive. Reaching definitions stay `NOT_DECIDED`. Catalog `semanticAnalysis` stays `NOT_IMPLEMENTED`.
+
+PHP `require` / `include` / `use` / `namespace` / `eval`, Ruby `require` / `load` / `eval` and backticks, and Lua `require` / `dofile` / `load` / module field access are rejected and not followed. Quoted text is not interpreted. A `break`, `continue` or Ruby `next` outside a loop clears the control-flow graph. Lua `return` and `break` must end the block. Registered integer fixtures exercise the bounded model for positive results, int32 overflow refusal and a step budget. The model is not the language runtime. `executedCustomerSource` stays false.
+
+`backend/src/scripting-language-interpreters.js` can send an already-parsed eligible file to a trusted host `php -n -l`, `ruby -c` or `luac -p` under the existing bounded process limits. The check uses a private directory that is removed afterwards. It does not pass an execution flag and it does not start the rejected source. This comparison is not semantic analysis, not a proof, and not production qualification.
+
+The language catalog records these profiles as `PARTIAL` with `runStatus: NOT_EXECUTED` and `independentQualification: NOT_QUALIFIED`. Isolated sample adapters `php-bounded-syntax`, `ruby-bounded-syntax` and `lua-bounded-syntax` reproduce the bounded report through the existing worker and reviewer decision path. Agreement is not certification. Production readiness stays false.
+
 LANG-01 through LANG-50 remain open. These adapters do not close universal semantic intelligence, whole-system assurance, or any owner product release.
 
