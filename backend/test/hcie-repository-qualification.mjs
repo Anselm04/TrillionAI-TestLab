@@ -80,10 +80,47 @@ function startWorker(origin, {workerId, token}, revisionSha256, signal) {
  });
 }
 
-async function verifyTraceSamples({report, reductionPath, sourceRoot, store, chunks}) {
+async function compareOriginalChunk({node, report, sourceRoot, store, chunks, signal}) {
+ const {descriptor, bytes} = await readVerifiedChunk({
+  store, chunks, path: node.path, index: node.index,
+  expectedRevisionSha256: report.revisionSha256, expectedManifestSha256: node.manifestSha256, signal
+ });
+ assert.equal(node.chunkId, descriptor.id);
+ const original = await open(join(sourceRoot, node.path), 'r');
+ try {
+  const buffer = Buffer.alloc(bytes.length);
+  let read = 0;
+  while (read < buffer.length) {
+   if (signal?.aborted) throw signal.reason;
+   const {bytesRead} = await original.read(buffer, read, buffer.length - read, descriptor.startByte + read);
+   assert.ok(bytesRead, 'Original source ended before the declared chunk');
+   read += bytesRead;
+  }
+  assert.deepEqual(buffer, bytes);
+  const originalSha256 = createHash('sha256').update(buffer).digest('hex');
+  assert.equal(originalSha256, descriptor.chunkSha256);
+  assert.equal(node.summary, `${buffer.length}:${originalSha256}`);
+ } finally {
+  await original.close();
+ }
+ return {path: node.path, index: node.index, chunkSha256: descriptor.chunkSha256};
+}
+
+async function verifySourceTrace({report, reductionPath, sourceRoot, store, chunks, fullReplay, checkCapacity, signal}) {
  const reduction = new HcieReductionStore(reductionPath, report);
  try {
-  const verified = [];
+  if (fullReplay) {
+   const counts = await reduction.verifyCoverage(report.rootId, {
+    maxNodes: 20000, checkCapacity, signal,
+    async reviewLeaf(node, leafSignal) {
+     if (node.status !== 'ANALYZED') return false;
+     await compareOriginalChunk({node, report, sourceRoot, store, chunks, signal: leafSignal});
+     return true;
+    },
+   });
+   return {sourceReplay: {mode: 'ALL_LEAVES', ...counts}};
+  }
+  const traceSamples = [];
   for (const position of new Set([0, Math.floor(report.analyzed / 2), report.analyzed - 1])) {
    let node = reduction.getNode(report.rootId);
    let index = position;
@@ -98,30 +135,20 @@ async function verifyTraceSamples({report, reductionPath, sourceRoot, store, chu
     assert.ok(child, 'Missing leaf in reduction hierarchy');
     node = child;
    }
-   const {descriptor, bytes} = await readVerifiedChunk({
-    store, chunks, path: node.path, index: node.index,
-    expectedRevisionSha256: report.revisionSha256, expectedManifestSha256: node.manifestSha256
-   });
-   assert.equal(node.chunkId, descriptor.id);
-   assert.equal(node.summary, summarize(bytes));
-   const original = await open(join(sourceRoot, node.path), 'r');
-   try {
-    const buffer = Buffer.alloc(bytes.length);
-    const {bytesRead} = await original.read(buffer, 0, buffer.length, descriptor.startByte);
-    assert.equal(bytesRead, bytes.length);
-    assert.deepEqual(buffer, bytes);
-   } finally { await original.close(); }
-   verified.push({path: node.path, index: node.index, chunkSha256: descriptor.chunkSha256});
+   traceSamples.push(await compareOriginalChunk({node, report, sourceRoot, store, chunks, signal}));
   }
-  return verified;
- } finally { reduction.close(); }
+  return {traceSamples};
+ } finally {
+  reduction.close();
+ }
 }
 
-async function qualify([source, output, revisionSha256, byteLimit]) {
+async function qualify([source, output, revisionSha256, byteLimit, replayOption, ...unexpected]) {
  const maxSourceBytes = Number(byteLimit);
  if (!source || !output || !/^[a-f0-9]{64}$/.test(revisionSha256 ?? '') ||
-     !Number.isSafeInteger(maxSourceBytes) || maxSourceBytes < 1) {
-  throw Error('Required arguments: source directory, new evidence directory, SHA-256 revision, source byte limit');
+     !Number.isSafeInteger(maxSourceBytes) || maxSourceBytes < 1 ||
+     (replayOption !== undefined && replayOption !== '--full-replay') || unexpected.length > 0) {
+  throw Error('Required arguments: source directory, new evidence directory, SHA-256 revision, source byte limit, optionally --full-replay');
  }
  const started = performance.now();
  const milliseconds = since => Math.round(performance.now() - since);
@@ -218,12 +245,15 @@ async function qualify([source, output, revisionSha256, byteLimit]) {
   assert.equal(report.analyzed, report.expectedCount);
   assert.equal(report.analyzed, counts.reduce((total, count) => total + count, 0));
   assert.equal(report.testingComplete, false);
-  const traceSamples = await verifyTraceSamples({report, reductionPath: path('reduction'), sourceRoot, store, chunks});
+  const trace = await verifySourceTrace({
+   report, reductionPath: path('reduction'), sourceRoot, store, chunks,
+   fullReplay: replayOption === '--full-replay', checkCapacity, signal: stop.signal,
+  });
   phases.reverseTrace = milliseconds(phaseStarted);
   const elapsedMilliseconds = milliseconds(started);
   const results = {
    ...report, sourceBytes: expected.sourceBytes, workerCount, workerCompletions: counts,
-   traceSamples, elapsedSeconds: Math.round(elapsedMilliseconds / 1000), elapsedMilliseconds,
+   ...trace, elapsedSeconds: Math.round(elapsedMilliseconds / 1000), elapsedMilliseconds,
    phaseMilliseconds: phases, capacityPauseAndReopenVerified: true,
    sourceBytesPerSecond: Math.round(expected.sourceBytes * 1000 / Math.max(1, elapsedMilliseconds)),
    scheduledChunksPerSecond: Math.round(report.expectedCount * 1000 / Math.max(1, phases.schedule)),

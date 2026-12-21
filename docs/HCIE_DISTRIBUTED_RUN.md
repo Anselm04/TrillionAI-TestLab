@@ -48,6 +48,8 @@ node backend/test/hcie-repository-qualification.mjs \
 
 The qualification runs eight separate loopback worker processes and compares source accounting against an independently derived inventory. It records bytes, file and chunk counts, reviewer-backed map coverage, coordinator memory and elapsed time. It exercises source reads and evidence reduction without executing the submitted application. The backend regression suite also runs two revisions to check direct and transitive dependency invalidation, changed configuration inputs, unresolved external imports, explicit unknown coverage, signer/context rejection, coordinator restart, and equivalence of every reused observation against an independent full rerun. Qualify the intended dependency manifest producer, physical host separation, private tunnel access and production quota enforcement on the deployment topology.
 
+Append `--full-replay` to verify every sealed leaf against an independently read source range and its staged chunk. The report records the leaf counts and ordered outcome digest. The full traversal is limited to 20,000 reduction nodes. A rejected leaf, capacity pause or cancellation leaves the full replay incomplete. The default invocation retains the three reverse-trace samples.
+
 To reproduce the hard limit and reserve recovery on an isolated filesystem, run the mounted-volume fixture from the repository root.
 
 ```sh
