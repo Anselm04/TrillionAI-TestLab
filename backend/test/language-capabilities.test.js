@@ -231,6 +231,16 @@ test('language execution coverage is separate from source identification and run
       assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
       assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /unresolved/i.test(limit)));
       assert.equal(coverage.semanticAnalysis, undefined);
+    } else if (['c', 'cpp', 'rust', 'java', 'shell', 'php', 'ruby', 'lua', 'sql', 'graphql'].includes(id)) {
+      assert.equal(coverage.qualification, 'PARTIAL');
+      assert.equal(coverage.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.executionProfiles, []);
+      assert.equal(coverage.parsing.qualification, 'PARTIAL');
+      assert.equal(coverage.parsing.profiles[0].qualification, 'PARTIAL');
+      assert.equal(coverage.parsing.profiles[0].evidence.independentQualification, 'NOT_QUALIFIED');
+      assert.equal(coverage.syntacticControlFlow.runStatus, 'NOT_EXECUTED');
+      assert.equal(coverage.syntacticDataFlow.runStatus, 'NOT_EXECUTED');
+      assert.equal(coverage.submittedDependencies.runStatus, 'NOT_EXECUTED');
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',

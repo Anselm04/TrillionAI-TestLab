@@ -42,6 +42,40 @@ jobs:
           )"
           printf 'Z3 %s %s\n' "$TESTLAB_Z3_VERSION" "$TESTLAB_Z3_SHA256"
           node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js backend/test/formal-device-leases.test.js backend/test/formal-plan-admission.test.js backend/test/mathematical-toolchain-gate.test.js backend/test/whole-system-workflow.test.js
+  systems-language-frontends:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Observe bounded C, C++, Java and Rust syntax without executing it
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc g++ rustc
+          npm ci --ignore-scripts --prefix backend
+          export TESTLAB_SYSTEMS_COMPILERS=1
+          node --test backend/test/systems-language-frontends.test.js
+  scripting-language-frontends:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Observe bounded PHP, Ruby and Lua syntax without executing it
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends php-cli ruby lua5.4
+          npm ci --ignore-scripts --prefix backend
+          export TESTLAB_SCRIPT_INTERPRETERS=1
+          node --test backend/test/scripting-language-frontends.test.js
   tlc-formal-verifier:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

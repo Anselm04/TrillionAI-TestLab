@@ -12,6 +12,9 @@ import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, 
 import {parseJavaScriptGrammar} from './javascript-grammar.js';
 import {summarizeSubmittedJavaScriptAndTypeScriptProgram} from './typescript-submitted-program.js';
 import {submittedTypeExtension, typeCheckSubmittedJavaScriptAndTypeScript, typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
+import {systemsSampleObservation} from './systems-language-frontends.js';
+import {scriptingSampleObservation} from './scripting-language-frontends.js';
+import {querySampleObservation} from './query-language-frontends.js';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -1406,5 +1409,175 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'python-lexical-scopes') return pythonLexicalSampleAdapter(pythonGuestAdapterOptions(options));
   if (id === 'python-straight-line') return pythonStraightSampleAdapter(pythonGuestAdapterOptions(options));
   if (id === 'python-syntactic-control-flow') return pythonStraightSampleAdapter({...pythonGuestAdapterOptions(options), schemaVersion: 2});
+  if (id === 'c-bounded-syntax') return systemsSyntaxSampleAdapter('c');
+  if (id === 'cpp-bounded-syntax') return systemsSyntaxSampleAdapter('cpp');
+  if (id === 'rust-bounded-syntax') return systemsSyntaxSampleAdapter('rust');
+  if (id === 'java-bounded-syntax') return systemsSyntaxSampleAdapter('java');
+  if (id === 'shell-bounded-syntax') return systemsSyntaxSampleAdapter('shell');
+  if (id === 'php-bounded-syntax') return scriptingSyntaxSampleAdapter('php');
+  if (id === 'ruby-bounded-syntax') return scriptingSyntaxSampleAdapter('ruby');
+  if (id === 'lua-bounded-syntax') return scriptingSyntaxSampleAdapter('lua');
+  if (id === 'sql-bounded-syntax') return querySyntaxSampleAdapter('sql');
+  if (id === 'graphql-bounded-syntax') return querySyntaxSampleAdapter('graphql');
   throw Error('Unregistered sample adapter');
+}
+
+const systemsExtensions = {
+  c: ['.c', '.h'],
+  cpp: ['.cc', '.cpp', '.cxx', '.hh', '.hpp', '.hxx', '.h'],
+  rust: ['.rs'],
+  java: ['.java'],
+  shell: ['.sh', '.bash'],
+};
+
+function systemsSyntaxSampleAdapter(language) {
+  const extensions = systemsExtensions[language];
+  return {
+    id: `isolated-${language}-bounded-syntax`,
+    language,
+    mode: 'single-file-bounded-syntax',
+    toolchain: 'testlab-bounded-frontend',
+    passingStatuses: Object.freeze(['PARSED']),
+    bind(sample) {
+      const source = sample?.source;
+      const path = sample?.path;
+      const extension = typeof path === 'string' ? path.slice(path.lastIndexOf('.')) : '';
+      if (!extensions.includes(extension) || path.length > 4096 || path.includes('\\') || path.includes('\0') ||
+          path.split('/').some(part => !part || part === '.' || part === '..') ||
+          typeof sample?.revisionSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sample.revisionSha256) ||
+          !(source instanceof Uint8Array) || source.length < 1 || source.length > 64 * 1024) {
+        throw Error('Invalid immutable systems sample');
+      }
+      const bytes = Buffer.from(source);
+      new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+      return Object.freeze({path, revisionSha256: sample.revisionSha256, sourceSha256: digest(bytes), source: bytes});
+    },
+    canonicalize(report, bound) {
+      if (!report || report.schemaVersion !== 1 || report.executed !== false || report.nativeExecution !== 'NOT_PERFORMED' ||
+          report.semanticAnalysis !== 'NOT_IMPLEMENTED' || report.language !== language || report.languageVersion !== 'NOT_DETERMINED' ||
+          report.proof !== 'NOT_A_PROOF' || report.implementationLinked !== false || report.reachingDefinitions !== 'NOT_DECIDED' ||
+          report.sourcePath !== bound.path || report.sourceSha256 !== bound.sourceSha256 || report.sourceBytes !== bound.source.length ||
+          !['PARSED', 'SYNTAX_ERROR', 'REJECTED', 'UNSUPPORTED'].includes(report.status) ||
+          !report.controlFlow || !report.dataFlow || !report.dependencies || !Array.isArray(report.symbols) || !Array.isArray(report.functions)) {
+        return null;
+      }
+      return {
+        schemaVersion: 1, status: report.status, language: report.language, languageVersion: 'NOT_DETERMINED',
+        dialect: report.dialect, sourcePath: report.sourcePath, sourceSha256: report.sourceSha256, sourceBytes: report.sourceBytes,
+        semanticAnalysis: 'NOT_IMPLEMENTED', executed: false, nativeExecution: 'NOT_PERFORMED', proof: 'NOT_A_PROOF',
+        implementationLinked: false, reachingDefinitions: 'NOT_DECIDED', diagnostics: report.diagnostics,
+        className: report.className ?? null, symbols: report.symbols, functions: report.functions, nodes: report.nodes,
+        controlFlow: report.controlFlow, dataFlow: report.dataFlow, dependencies: report.dependencies,
+        completedCapabilities: report.completedCapabilities,
+      };
+    },
+    async observe(bound) {
+      return systemsSampleObservation(language, new TextDecoder('utf-8', {fatal: true}).decode(bound.source), bound.path);
+    },
+  };
+}
+
+const scriptingExtensions = {
+  php: ['.php', '.phtml'],
+  ruby: ['.rb'],
+  lua: ['.lua'],
+};
+
+function scriptingSyntaxSampleAdapter(language) {
+  const extensions = scriptingExtensions[language];
+  return {
+    id: `isolated-${language}-bounded-syntax`,
+    language,
+    mode: 'single-file-bounded-syntax',
+    toolchain: 'testlab-bounded-frontend',
+    passingStatuses: Object.freeze(['PARSED']),
+    bind(sample) {
+      const source = sample?.source;
+      const path = sample?.path;
+      const extension = typeof path === 'string' ? path.slice(path.lastIndexOf('.')) : '';
+      if (!extensions.includes(extension) || path.length > 4096 || path.includes('\\') || path.includes('\0') ||
+          path.split('/').some(part => !part || part === '.' || part === '..') ||
+          typeof sample?.revisionSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sample.revisionSha256) ||
+          !(source instanceof Uint8Array) || source.length < 1 || source.length > 64 * 1024) {
+        throw Error('Invalid immutable scripting sample');
+      }
+      const bytes = Buffer.from(source);
+      new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+      return Object.freeze({path, revisionSha256: sample.revisionSha256, sourceSha256: digest(bytes), source: bytes});
+    },
+    canonicalize(report, bound) {
+      if (!report || report.schemaVersion !== 1 || report.executed !== false || report.nativeExecution !== 'NOT_PERFORMED' ||
+          report.semanticAnalysis !== 'NOT_IMPLEMENTED' || report.language !== language || report.languageVersion !== 'NOT_DETERMINED' ||
+          report.proof !== 'NOT_A_PROOF' || report.implementationLinked !== false || report.reachingDefinitions !== 'NOT_DECIDED' ||
+          report.sourcePath !== bound.path || report.sourceSha256 !== bound.sourceSha256 || report.sourceBytes !== bound.source.length ||
+          !['PARSED', 'SYNTAX_ERROR', 'REJECTED', 'UNSUPPORTED'].includes(report.status) ||
+          !report.controlFlow || !report.dataFlow || !report.dependencies || !Array.isArray(report.symbols) || !Array.isArray(report.functions)) {
+        return null;
+      }
+      return {
+        schemaVersion: 1, status: report.status, language: report.language, languageVersion: 'NOT_DETERMINED',
+        dialect: report.dialect, sourcePath: report.sourcePath, sourceSha256: report.sourceSha256, sourceBytes: report.sourceBytes,
+        semanticAnalysis: 'NOT_IMPLEMENTED', executed: false, nativeExecution: 'NOT_PERFORMED', proof: 'NOT_A_PROOF',
+        implementationLinked: false, reachingDefinitions: 'NOT_DECIDED', diagnostics: report.diagnostics,
+        symbols: report.symbols, functions: report.functions, nodes: report.nodes,
+        controlFlow: report.controlFlow, dataFlow: report.dataFlow, dependencies: report.dependencies,
+        completedCapabilities: report.completedCapabilities,
+      };
+    },
+    async observe(bound) {
+      return scriptingSampleObservation(language, new TextDecoder('utf-8', {fatal: true}).decode(bound.source), bound.path);
+    },
+  };
+}
+
+const queryExtensions = {
+  sql: ['.sql'],
+  graphql: ['.graphql', '.gql'],
+};
+
+function querySyntaxSampleAdapter(language) {
+  const extensions = queryExtensions[language];
+  return {
+    id: `isolated-${language}-bounded-syntax`,
+    language,
+    mode: 'single-file-bounded-syntax',
+    toolchain: 'testlab-bounded-frontend',
+    passingStatuses: Object.freeze(['PARSED']),
+    bind(sample) {
+      const source = sample?.source;
+      const path = sample?.path;
+      const extension = typeof path === 'string' ? path.slice(path.lastIndexOf('.')) : '';
+      if (!extensions.includes(extension) || path.length > 4096 || path.includes('\\') || path.includes('\0') ||
+          path.split('/').some(part => !part || part === '.' || part === '..') ||
+          typeof sample?.revisionSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sample.revisionSha256) ||
+          !(source instanceof Uint8Array) || source.length < 1 || source.length > 64 * 1024) {
+        throw Error('Invalid immutable query sample');
+      }
+      const bytes = Buffer.from(source);
+      new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+      return Object.freeze({path, revisionSha256: sample.revisionSha256, sourceSha256: digest(bytes), source: bytes});
+    },
+    canonicalize(report, bound) {
+      if (!report || report.schemaVersion !== 1 || report.executed !== false || report.nativeExecution !== 'NOT_PERFORMED' ||
+          report.semanticAnalysis !== 'NOT_IMPLEMENTED' || report.language !== language || report.languageVersion !== 'NOT_DETERMINED' ||
+          report.proof !== 'NOT_A_PROOF' || report.implementationLinked !== false || report.reachingDefinitions !== 'NOT_DECIDED' ||
+          report.sourcePath !== bound.path || report.sourceSha256 !== bound.sourceSha256 || report.sourceBytes !== bound.source.length ||
+          !['PARSED', 'SYNTAX_ERROR', 'REJECTED', 'UNSUPPORTED'].includes(report.status) ||
+          !report.controlFlow || !report.dataFlow || !report.dependencies || !Array.isArray(report.symbols) || !Array.isArray(report.functions)) {
+        return null;
+      }
+      return {
+        schemaVersion: 1, status: report.status, language: report.language, languageVersion: 'NOT_DETERMINED',
+        dialect: report.dialect, sourcePath: report.sourcePath, sourceSha256: report.sourceSha256, sourceBytes: report.sourceBytes,
+        semanticAnalysis: 'NOT_IMPLEMENTED', executed: false, nativeExecution: 'NOT_PERFORMED', proof: 'NOT_A_PROOF',
+        implementationLinked: false, reachingDefinitions: 'NOT_DECIDED', diagnostics: report.diagnostics,
+        symbols: report.symbols, functions: report.functions, nodes: report.nodes,
+        controlFlow: report.controlFlow, dataFlow: report.dataFlow, dependencies: report.dependencies,
+        completedCapabilities: report.completedCapabilities,
+      };
+    },
+    async observe(bound) {
+      return querySampleObservation(language, new TextDecoder('utf-8', {fatal: true}).decode(bound.source), bound.path);
+    },
+  };
 }
