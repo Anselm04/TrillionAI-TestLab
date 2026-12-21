@@ -169,7 +169,7 @@ test('host compilers see only an eligible bounded file and do not execute it', {
   assert.equal(shell.reason, 'COMPILER_NOT_USED');
   const java = await observeNativeSyntax('java', 'public class Sample {\n  public static int add(int left, int right) {\n    return left + right;\n  }\n}\n', 'Sample.java');
   assert.equal(java.agreement, 'PARSER_AND_COMPILER_ACCEPTED');
-  const rust = await observeNativeSyntax('rust', 'fn add(left: i32, right: i32) -> i32 {\n  left + right\n}\n', 'add.rs');
+  const rust = await observeNativeSyntax('rust', 'fn add(left: i32, right: i32) -> i32 {\n  left + right\n}\n', 'add.rs', {binary: process.env.TESTLAB_RUSTC});
   if (rust.reason === 'COMPILER_NOT_PRESENT') {
     assert.equal(rust.invoked, false);
     assert.equal(rust.nativeExecution, 'NOT_PERFORMED');
@@ -180,4 +180,40 @@ test('host compilers see only an eligible bounded file and do not execute it', {
   }
   const cpp = await observeNativeSyntax('cpp', 'bool flag(int n) {\n  if (n > 0) { return true; } else { return false; }\n}\n', 'flag.cpp');
   assert.equal(cpp.agreement, 'PARSER_AND_COMPILER_ACCEPTED');
+});
+
+const nativeFixtureMatrix = [
+  ['c', 'missing.c', 'int f(void) {\n return missing;\n}\n', 2, 'missing'],
+  ['cpp', 'missing.cpp', 'bool flag() {\n return missing;\n}\n', 2, 'missing'],
+  ['rust', 'wrong.rs', 'fn f() -> i32 {\n true\n}\n', 2, 'true'],
+  ['java', 'X.java', 'public class X {\n public static int f() { return true; }\n}\n', 2, 'true'],
+];
+
+for (const [language, path, source, line, token] of nativeFixtureMatrix) {
+  const included = process.env.TESTLAB_SYSTEMS_COMPILERS === '1' ||
+    (process.env.TESTLAB_SYSTEMS_DIAGNOSTIC_LANGUAGES ?? '').split(',').includes(language);
+  test(`${language} compiler reports a source-bound semantic rejection without running the fixture`, {skip: !included}, async () => {
+    const options = {binary: language === 'rust' ? process.env.TESTLAB_RUSTC : undefined};
+    const valid = await observeNativeSyntax(language, source.replace(token, '1'), path, options);
+    assert.equal(valid.reason, 'COMPILER_ACCEPTED', JSON.stringify(valid));
+    const observed = await observeNativeSyntax(language, source, path, options);
+    assert.equal(observed.parserStatus, 'PARSED');
+    assert.equal(observed.reason, 'COMPILER_REJECTED', JSON.stringify(observed));
+    assert.equal(observed.executed, false);
+    assert.match(observed.compilerSha256, /^[a-f0-9]{64}$/);
+    const diagnostic = observed.nativeDiagnostics.find(item => item.severity === 'error');
+    assert.equal(diagnostic.line, line);
+    assert.equal(source.slice(diagnostic.startByte, diagnostic.endByte ?? diagnostic.startByte + token.length), token);
+  });
+}
+
+test('cancelled native command cannot become a source defect', {
+  skip: process.env.TESTLAB_SYSTEMS_COMPILERS !== '1' &&
+    !(process.env.TESTLAB_SYSTEMS_DIAGNOSTIC_LANGUAGES ?? '').split(',').includes('c'),
+}, async () => {
+  const signal = AbortSignal.abort();
+  const report = await observeNativeSyntax('c', 'int f(void) { return 1; }', 'fixture.c', {signal});
+  assert.equal(report.compilerStatus, 'CANCELLED');
+  assert.equal(report.reason, 'COMPILER_OBSERVATION_UNCONFIRMED');
+  assert.deepEqual(report.nativeDiagnostics, []);
 });

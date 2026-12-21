@@ -60,8 +60,12 @@ jobs:
           java-version: '21'
       - name: Observe bounded C, C++, Java and Rust syntax without executing it
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc g++ rustc
+          if ! command -v gcc || ! command -v g++; then
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends gcc g++
+          fi
+          export TESTLAB_RUSTC="$(rustup which rustc)"
+          test -x "$TESTLAB_RUSTC"
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SYSTEMS_COMPILERS=1
           node --test backend/test/systems-language-frontends.test.js
