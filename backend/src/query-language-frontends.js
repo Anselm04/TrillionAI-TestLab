@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {validateGraphqlQuery, validateSqlQuery} from './query-schema-validation.js';
 
 const MAX_SOURCE = 64 * 1024;
 const INT_MIN = -2147483648;
@@ -159,6 +160,14 @@ function lexSql(source) {
 function preflight(tokens) {
   const rejected = tokens.find(token => token.kind === 'rejected');
   if (rejected) return {status: 'REJECTED', message: rejected.message, at: rejected.start, dependency: true};
+  if (tokens.length > 2048) return {status: 'UNSUPPORTED', message: 'Query token budget exceeded', at: tokens[2048].start};
+  let depth = 0;
+  for (const token of tokens) {
+    if (token.kind !== 'op') continue;
+    if (['(', '{'].includes(token.value)) depth += 1;
+    if ([')', '}'].includes(token.value)) depth = Math.max(0, depth - 1);
+    if (depth > 32) return {status: 'UNSUPPORTED', message: 'Query nesting budget exceeded', at: token.start};
+  }
   const unsupported = tokens.find(token => token.kind === 'unsupported');
   if (unsupported) return {status: 'UNSUPPORTED', message: unsupported.message, at: unsupported.start};
   return null;
@@ -504,6 +513,27 @@ export function analyzeQuerySource(language, source, path) {
   const text = sourceText(source);
   if (!extensions[language].has(extensionOf(path))) return blocked(language, path, text, 'UNSUPPORTED', 'Extension is outside this language adapter');
   return language === 'sql' ? finishSql(path, text, parseSql(text)) : finishGraphql(path, text, parseGraphql(text));
+}
+
+/**
+ * Statically validate one supported query against supplied schema data.
+ * The schema digest identifies the declaration used for this observation.
+ */
+export function analyzeQueryAgainstSchema({language, source, path, schema, revisionSha256} = {}) {
+  if (typeof revisionSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(revisionSha256)) {
+    throw new TypeError('Query revision digest required');
+  }
+  const report = analyzeQuerySource(language, source, path);
+  const validation = language === 'sql'
+    ? validateSqlQuery(report.model, schema)
+    : validateGraphqlQuery(source, report.model, schema);
+  return {
+    ...publicReport(report), revisionSha256,
+    schemaValidation: {
+      scope: language === 'sql' ? 'DECLARED_SINGLE_TABLE_NAME_BINDING' : 'DECLARED_SDL_QUERY_VALIDATION',
+      ...validation,
+    },
+  };
 }
 
 function publicReport(report) {

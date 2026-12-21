@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "css-tree": "3.2.1",
+    "graphql": "16.15.0",
     "parse5": "8.1.1",
     "typescript": "6.0.3"
   }
