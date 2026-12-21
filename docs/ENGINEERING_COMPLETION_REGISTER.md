@@ -442,3 +442,12 @@ The language catalog records these profiles as `PARTIAL` with `runStatus: NOT_EX
 
 LANG-01 through LANG-50 remain open. These adapters do not close universal semantic intelligence, whole-system assurance, or any owner product release.
 
+
+## YAML and Dockerfile static configuration adapters
+
+| Requirement | Engineering status | Qualification |
+|---|---|---|
+| LANG-01 through LANG-04 (YAML) | Partial. The existing registry identifies YAML by extension. The `yaml@2.9.1` parser observes bounded YAML 1.2 core documents and records parent-linked AST nodes with UTF-8 byte ranges. YAML 1.1 and unknown tags are refused. Framework-specific schemas and dialect inference remain open. | `configuration-frontends.test.js` covers valid and malformed samples, duplicate keys, unknown tags, version and depth limits, and Unicode ranges. |
+| LANG-06, LANG-08 (YAML) | Partial. Alias references bind to the latest preceding declaration in the same document. Recursive aliases are recorded as edges. Alias expansion, merge keys, external includes and application evaluation remain outside this check. | The registered isolated sample profile replays an anchor binding and an unbound alias in the worker and reviewer harness. Hosted results are required for qualification. |
+| LANG-01 through LANG-04, LANG-06, LANG-08 (Dockerfile) | Partial. The existing filename registry selects the pinned `dockerfile-ast@0.7.1` parser. Stages, instruction ranges, inheritance, and numeric and named `COPY --from` references are recorded. Local cycles, duplicate stage aliases and unknown stage indexes produce diagnostics. Dynamic references, external images and contexts remain unresolved. BuildKit compatibility, custom front ends, other dependency forms, image resolution and build execution remain open. | Local test fixtures cover ranges, dependencies and known faults. The separate-account sample harness replays inheritance and a self dependency. Hosted results are required for qualification. |
+| LANG-20 (YAML and Dockerfile) | Partial. The existing signed sample assurance workflow accepts the two static profiles. Worker and reviewer bind the same revision, source and structural result digest. | The scope is reproduction of registered fixture observations. Independent parser conformance and broader semantic qualification remain open. |

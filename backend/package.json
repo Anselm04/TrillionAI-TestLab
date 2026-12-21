@@ -10,6 +10,8 @@
     "reviewer:mobile": "node src/reviewer-main.js"
   },
   "dependencies": {
-    "typescript": "6.0.3"
+    "dockerfile-ast": "0.7.1",
+    "typescript": "6.0.3",
+    "yaml": "2.9.1"
   }
 }

@@ -14,6 +14,7 @@ import {summarizeSubmittedJavaScriptAndTypeScriptProgram} from './typescript-sub
 import {submittedTypeExtension, typeCheckSubmittedJavaScriptAndTypeScript, typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
 import {systemsSampleObservation} from './systems-language-frontends.js';
 import {scriptingSampleObservation} from './scripting-language-frontends.js';
+import {configurationSampleAdapter} from './configuration-frontends.js';
 import {querySampleObservation} from './query-language-frontends.js';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -1419,6 +1420,8 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'lua-bounded-syntax') return scriptingSyntaxSampleAdapter('lua');
   if (id === 'sql-bounded-syntax') return querySyntaxSampleAdapter('sql');
   if (id === 'graphql-bounded-syntax') return querySyntaxSampleAdapter('graphql');
+  if (id === 'yaml-static-configuration') return configurationSampleAdapter('yaml');
+  if (id === 'dockerfile-static-configuration') return configurationSampleAdapter('dockerfile');
   throw Error('Unregistered sample adapter');
 }
 

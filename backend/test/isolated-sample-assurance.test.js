@@ -500,7 +500,7 @@ test('script plan selects only approved analyses for immutable admitted componen
   assert.throws(() => prepareSubmittedScriptCheck({...input, files}), /integrity mismatch/);
 });
 
-test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 60000}, async t => {
+test('distinct accounts isolate keys and reproduce registered source observations', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 60000}, async t => {
   assert.equal(process.getuid(), 0);
   const root = await mkdtemp(join(tmpdir(), 'isolated-sample-'));
   t.after(() => rm(root, {recursive: true, force: true}));
@@ -665,6 +665,18 @@ test('distinct accounts isolate keys and re-parse Go and TypeScript samples', {s
   await runAdapter(sampleAssuranceAdapter(programId), programId, {}, {
     ...mixedProgram, path: 'submitted-javascript-typescript.json'
   }, {reportStatus: 'BOUNDED'});
+  for (const [language, path, positive, fault] of [
+    ['yaml', 'fixture.yaml', 'key: &base value\nalias: *base\n', 'key: *unbound\n'],
+    ['dockerfile', 'Dockerfile', 'FROM alpine AS base\nFROM base\n',
+      'FROM alpine AS base\nCOPY --from=base /a /b\n'],
+  ]) {
+    const adapterName = language + '-static-configuration';
+    for (const [text, reportStatus] of [[positive, 'ANALYZED'], [fault, 'INVALID']]) {
+      await runAdapter(sampleAssuranceAdapter(adapterName), adapterName, {}, {
+        path, revisionSha256: digest(language + reportStatus), source: Buffer.from(text),
+      }, {reportStatus, observationStatus: reportStatus === 'ANALYZED' ? 'PASSED' : 'FAILED'});
+    }
+  }
   const goBinary = process.env.TESTLAB_GO_SYNTAX;
   if (goBinary) {
     await runAdapter(goSyntaxSampleAdapter({binary: goBinary}), 'go-syntax', {binary: goBinary}, sample);
