@@ -403,3 +403,16 @@ The Go worker's separate control-flow mode records bounded statement successors 
 The Go worker's separate package-initialization mode records source order for constants, initialized variables and package `init` functions in one file. An inherited constant spec is included. A variable without an expression, a method named `init`, and ordinary functions are not initialization steps. Values are not evaluated, imports are not followed, and dependency initialization is not observed. More than 400 steps clears the list. The syntax and control-flow reports do not include this observation.
 
 A whole-system property can link a formal catalog receipt and independently reviewed runtime reports for multiple named tests on the same component and exact revision. Each runtime reference binds its own test ID and report digest. Swapping two valid reports leaves both test observations unverified. The legacy single-reference format remains supported. The property assurance status remains `NOT_ASSURED`.
+
+## Bounded C, C++, Rust, Java and shell front ends
+
+`backend/src/systems-language-frontends.js` adds separate single-file adapters for the registered C, C++, Rust, Java and shell families. Each adapter identifies only the extensions declared for that language. Source language version stays `NOT_DETERMINED`. The adapters record declarations and symbols, syntactic control-flow successors, and syntactic may-reaching reads. Reaching definitions stay `NOT_DECIDED`. Catalog `semanticAnalysis` stays `NOT_IMPLEMENTED`.
+
+Preprocessor directives, Rust `use`/`mod`/`extern` items, Java `package`/`import` declarations, and shell command substitution, pipes, redirection and external commands are rejected or left unsupported. Those dependencies are not followed and no target file is read. A `break` or `continue` outside a loop clears the control-flow graph. Registered integer fixtures exercise the bounded model for positive and negative cases, including overflow refusal and a step budget. The model is not native execution. `executedCustomerSource` stays false. The shell program is not started.
+
+`backend/src/systems-language-compiler.js` can send an already-parsed eligible file to a trusted host `gcc`, `g++`, `javac` or `rustc` binary under the existing bounded process output and timeout limits. It uses syntax-only or metadata/class output in a private directory that is removed afterwards. It does not pass an executable output path and it does not run the compiler product. A rejected source never reaches the compiler. Shell has no compiler invocation. This comparison is not semantic analysis, not a proof, and not production qualification.
+
+The language catalog records these profiles as `PARTIAL` with `runStatus: NOT_EXECUTED` and `independentQualification: NOT_QUALIFIED`. They are not fixture-qualified until a CI run id exists. Isolated sample adapters `c-bounded-syntax`, `cpp-bounded-syntax`, `rust-bounded-syntax`, `java-bounded-syntax` and `shell-bounded-syntax` reproduce the bounded report through the existing worker and reviewer decision path. Agreement is not certification. Production readiness stays false.
+
+LANG-01 through LANG-50 remain open. These adapters do not close universal semantic intelligence, whole-system assurance, or any owner product release.
+
