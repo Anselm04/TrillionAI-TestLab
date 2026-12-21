@@ -2,6 +2,9 @@ import { IMPLEMENTED_CHECKS } from './capability-registry.js';
 import { listLanguageCatalog } from './language-intelligence.js';
 import { systemsLanguageCatalogProfiles } from './systems-language-frontends.js';
 import { scriptingLanguageCatalogProfiles } from './scripting-language-frontends.js';
+import { configurationLanguageCatalogProfiles } from './configuration-frontends.js';
+import { webLanguageCatalogProfiles } from './web-static-dependencies.js';
+import { wasmLanguageCatalogProfile } from './wasm-module-validation.js';
 import { queryLanguageCatalogProfiles } from './query-language-frontends.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
@@ -1184,6 +1187,12 @@ for (const [language, profile] of Object.entries(queryProfiles)) {
   dataFlowProfiles.set(language, profile.dataFlow);
   dependencyProfiles.set(language, profile.dependencies);
 }
+
+const staticProfiles = {...configurationLanguageCatalogProfiles(), ...webLanguageCatalogProfiles()};
+for (const [language, parsing] of Object.entries(staticProfiles)) {
+  parsingProfiles.set(language, parsing);
+}
+parsingProfiles.set('webassembly', wasmLanguageCatalogProfile);
 
 function assertClosed(value, label) {
   if (value?.runStatus !== undefined && value.runStatus !== 'NOT_EXECUTED') {

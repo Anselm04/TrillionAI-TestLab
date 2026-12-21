@@ -41,7 +41,7 @@ jobs:
           PY
           )"
           printf 'Z3 %s %s\n' "$TESTLAB_Z3_VERSION" "$TESTLAB_Z3_SHA256"
-          node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js backend/test/formal-device-leases.test.js backend/test/formal-plan-admission.test.js backend/test/mathematical-toolchain-gate.test.js backend/test/whole-system-workflow.test.js
+          node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js backend/test/formal-device-leases.test.js backend/test/formal-execution-credits.test.js backend/test/formal-plan-admission.test.js backend/test/mathematical-toolchain-gate.test.js backend/test/whole-system-workflow.test.js
   systems-language-frontends:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -98,7 +98,7 @@ jobs:
           export TESTLAB_TLC_JAVA="$(realpath "$(command -v java)")"
           export TESTLAB_TLC_LIBRARY="$RUNNER_TEMP/tla2tools.jar"
           "$TESTLAB_TLC_JAVA" -version
-          node --test backend/test/tlc-formal-verification.test.js backend/test/formal-device-leases.test.js
+          node --test backend/test/tlc-formal-verification.test.js backend/test/formal-device-leases.test.js backend/test/formal-execution-credits.test.js
   cbmc-bounded-fixture:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
