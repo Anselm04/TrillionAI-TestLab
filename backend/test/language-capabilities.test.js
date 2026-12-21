@@ -241,7 +241,7 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.syntacticControlFlow.runStatus, 'NOT_EXECUTED');
       assert.equal(coverage.syntacticDataFlow.runStatus, 'NOT_EXECUTED');
       assert.equal(coverage.submittedDependencies.runStatus, 'NOT_EXECUTED');
-    } else if (id === 'yaml' || id === 'dockerfile') {
+    } else if (['yaml', 'dockerfile', 'html', 'css'].includes(id)) {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');
       assert.deepEqual(coverage.executionProfiles, []);
