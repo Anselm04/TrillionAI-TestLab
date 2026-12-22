@@ -511,7 +511,7 @@ The cloud fixture used TestLab main `f50393bc003f2651dd072bb1cd5fca95ea1482c1` w
 
 ## Native compiler fixture diagnostics
 
-The existing native checks now record the compiler binary digest and structured source diagnostics for registered C, C++, Rust and Java fixtures. GCC and Rust findings carry byte ranges when the compiler supplies them. Java diagnostics retain the compiler's line and column. A cancelled, truncated or unavailable observation is inconclusive, so the frontend does not report it as a source rejection. The hosted systems job uses its installed Rust toolchain and records the exact binary digest. The local C and C++ positives and structured negative controls passed. Rust and Java controls are enrolled in hosted CI.
+The existing native checks now record the compiler binary digest and structured source diagnostics for registered C, C++, Rust and Java fixtures. GCC and Rust findings carry byte ranges when the compiler supplies them. Java diagnostics retain the compiler's line and column. A cancelled, truncated or unavailable observation is inconclusive, so the frontend does not report it as a source rejection. The hosted systems job uses its installed Rust toolchain and records the exact binary digest. Rust metadata emission is allowed 30 seconds because rustc 1.100.1 exceeded the previous 8-second budget on a cold runner and that timeout stayed `COMPILER_OBSERVATION_UNCONFIRMED`. The local C and C++ positives and structured negative controls passed. Rust and Java controls are enrolled in hosted CI.
 
 ## Integrated qualification checkpoint
 

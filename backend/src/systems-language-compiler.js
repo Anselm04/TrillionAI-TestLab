@@ -47,6 +47,8 @@ const compilers = {
     ],
     filename: () => 'unit.rs',
     args: filename => ['--edition', '2021', '--error-format=json', '--crate-type', 'lib', '--emit', 'metadata', '-o', 'unit.rmeta', '--cap-lints', 'allow', filename],
+    versionTimeoutMs: 15000,
+    timeoutMs: 30000,
   },
   java: {
     candidates: ['/usr/bin/javac'],
@@ -146,10 +148,10 @@ export async function observeNativeSyntax(language, source, path, options = {}) 
     if (language === 'java') await mkdir(join(directory, 'classes'), {mode: 0o700});
     const compilerSha256 = await binaryDigest(binary);
     const version = await runBoundedProcess({
-      binary, args: language === 'java' ? ['-version'] : ['--version'], cwd: directory, timeoutMs: 5000, outputLimit: 4000, signal: options.signal,
+      binary, args: language === 'java' ? ['-version'] : ['--version'], cwd: directory, timeoutMs: spec.versionTimeoutMs ?? 5000, outputLimit: 4000, signal: options.signal,
     });
     const compiled = await runBoundedProcess({
-      binary, args: spec.args(filename), cwd: directory, timeoutMs: 8000, outputLimit: 16000, signal: options.signal,
+      binary, args: spec.args(filename), cwd: directory, timeoutMs: spec.timeoutMs ?? 8000, outputLimit: 16000, signal: options.signal,
     });
     const completed = compiled.terminationConfirmed && !compiled.outputTruncated && Number.isInteger(compiled.exitCode) &&
       ['COMMAND_SUCCEEDED', 'COMMAND_FAILED'].includes(compiled.status);
