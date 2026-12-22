@@ -18,9 +18,10 @@ const validPath = path => typeof path === 'string' && path.length <= 4096 && pat
 function readSchema(source, tokenize) {
   const tokens = tokenize(source);
   const header = [];
+  const imports = [];
   let depth = 0;
   let count = 0;
-  let last;
+  let pending = null;
   for (let token = tokens.next(); token !== null; token = tokens.next()) {
     count += 1;
     if (count > maxTokens || depth > 48) return {code: 'SCHEMA_LIMIT', line: tokens.line};
@@ -29,22 +30,43 @@ function readSchema(source, tokenize) {
       const text = tokens.next();
       const end = tokens.next();
       if (header.length <= 4) header.push(text, end);
-      if (end !== token) return {code: 'UNTERMINATED_STRING', line: tokens.line};
+      if (end !== token || typeof text !== 'string') return {code: 'UNTERMINATED_STRING', line: tokens.line};
       count += 2;
-      last = null;
+      if (pending === 'modifier' || pending === 'public' || pending === 'weak') {
+        if (!validPath(text)) return {code: 'NONCANONICAL_IMPORT', line: tokens.line};
+        imports.push({path: text, mode: pending === 'modifier' ? 'DIRECT' : pending.toUpperCase()});
+        pending = 'semicolon';
+      }
       continue;
     }
-    if (token === '{') depth += 1;
-    if (token === '}') depth -= 1;
-    if (depth === 0 && last === 'import' && ['public', 'weak', 'option'].includes(token)) {
-      return {code: 'IMPORT_MODE_UNSUPPORTED', line: tokens.line};
+    if (pending === 'semicolon') {
+      if (token !== ';') return {code: 'PROTO_PARSE_ERROR', line: tokens.line};
+      pending = null;
+      continue;
     }
-    last = token;
+    if (pending === 'public' || pending === 'weak' || pending === 'modifier') {
+      if (pending === 'modifier' && (token === 'public' || token === 'weak')) {
+        pending = token;
+        continue;
+      }
+      return {code: pending === 'modifier' ? 'IMPORT_MODE_UNSUPPORTED' : 'PROTO_PARSE_ERROR', line: tokens.line};
+    }
+    if (token === '{') depth += 1;
+    else if (token === '}') depth -= 1;
+    else if (depth === 0 && token === 'import') pending = 'modifier';
   }
+  if (pending) return {code: 'PROTO_PARSE_ERROR', line: tokens.line};
   if (header[0] !== 'syntax' || header[1] !== '=' || header[3] !== 'proto3' || header[5] !== ';') {
     return {code: 'PROTO3_REQUIRED', line: 1};
   }
-  return null;
+  if (new Set(imports.map(edge => edge.path)).size !== imports.length) return {code: 'DUPLICATE_IMPORT', line: 1};
+  return {imports};
+}
+
+function scanStatus(code) {
+  if (code === 'SCHEMA_LIMIT') return 'LIMIT';
+  if (['UNTERMINATED_STRING', 'DUPLICATE_IMPORT', 'PROTO_PARSE_ERROR', 'PARSER_IMPORT_DISAGREEMENT'].includes(code)) return 'INVALID';
+  return 'UNSUPPORTED';
 }
 
 function parseFailure(error) {
@@ -89,18 +111,26 @@ export function analyzeProtobufSchema(path, source) {
     schemaVersion: 1, sourcePath: path, sourceSha256: digest(source), toolchain: 'protobufjs@8.8.1',
     executed: false, generatedCode: false,
   };
-  const blocked = (status, diagnostic) => ({...base, status, declarations: [], imports: [], diagnostics: [diagnostic]});
+  const blocked = (status, diagnostic) => ({
+    ...base, status, declarations: [], imports: [], importEdges: [], diagnostics: [diagnostic],
+  });
   let parsed;
+  let importEdges;
   try {
-    const rejected = readSchema(source, protobuf.tokenize);
-    if (rejected) {
-      const status = rejected.code === 'SCHEMA_LIMIT' ? 'LIMIT' :
-        rejected.code === 'UNTERMINATED_STRING' ? 'INVALID' : 'UNSUPPORTED';
-      return blocked(status, rejected);
-    }
+    const scanned = readSchema(source, protobuf.tokenize);
+    if (scanned.code) return blocked(scanStatus(scanned.code), scanned);
+    importEdges = scanned.imports;
     parsed = protobuf.parse(source, {keepCase: true});
   } catch (error) {
     return blocked(error instanceof RangeError ? 'LIMIT' : 'INVALID', parseFailure(error));
+  }
+  const parsedImports = parsed.imports ?? [];
+  const parsedWeak = parsed.weakImports ?? [];
+  const scannedImports = importEdges.filter(edge => edge.mode !== 'WEAK').map(edge => edge.path);
+  const scannedWeak = importEdges.filter(edge => edge.mode === 'WEAK').map(edge => edge.path);
+  if (JSON.stringify(scannedImports) !== JSON.stringify(parsedImports) ||
+      JSON.stringify(scannedWeak) !== JSON.stringify(parsedWeak)) {
+    return blocked('INVALID', {code: 'PARSER_IMPORT_DISAGREEMENT'});
   }
   const declarations = declarationsOf(parsed.root, protobuf);
   for (const item of declarations) {
@@ -117,9 +147,33 @@ export function analyzeProtobufSchema(path, source) {
       return blocked('INVALID', {code: 'PROTO3_ENUM_REQUIRES_ZERO_FIRST', declaration: item.name});
     }
   }
-  const imports = [...new Set(parsed.imports ?? [])];
-  if (imports.some(path => !validPath(path))) return blocked('UNSUPPORTED', {code: 'NONCANONICAL_IMPORT'});
-  return {...base, status: 'PARSED', syntax: 'proto3', package: parsed.package ?? null, declarations, imports, diagnostics: []};
+  return {
+    ...base, status: 'PARSED', syntax: 'proto3', package: parsed.package ?? null, declarations,
+    imports: importEdges.map(edge => edge.path), importEdges, diagnostics: [],
+  };
+}
+
+function filesExposedBy(path, byPath) {
+  const exposed = new Set();
+  const pending = [path];
+  while (pending.length) {
+    const current = pending.pop();
+    if (exposed.has(current)) continue;
+    const report = byPath.get(current);
+    if (report?.status !== 'PARSED') continue;
+    exposed.add(current);
+    for (const edge of report.importEdges) if (edge.mode === 'PUBLIC') pending.push(edge.path);
+  }
+  return exposed;
+}
+
+function visibleFiles(path, report, byPath) {
+  const visible = new Set([path]);
+  for (const edge of report.importEdges) {
+    if (byPath.get(edge.path)?.status !== 'PARSED') continue;
+    for (const exposed of filesExposedBy(edge.path, byPath)) visible.add(exposed);
+  }
+  return visible;
 }
 
 function resolveType(type, scope, symbols, prefixes) {
@@ -166,25 +220,29 @@ export function analyzeSubmittedProtobuf({revisionSha256, files} = {}) {
     }
   }
   const graph = new Map([...byPath].map(([path, report]) =>
-    [path, new Set(report.imports.filter(imported => byPath.has(imported)))]));
+    [path, new Set((report.importEdges ?? []).map(edge => edge.path).filter(imported => byPath.has(imported)))]));
   for (const paths of cyclicDependencyGroups(graph)) diagnostics.push({code: 'IMPORT_CYCLE', paths});
 
   for (const [path, report] of byPath) {
-    const allowed = new Set([path, ...report.imports]);
-    for (const imported of report.imports) {
-      const dependency = byPath.get(imported);
-      if (dependency?.status !== 'PARSED') diagnostics.push({
-        code: dependency ? 'INVALID_IMPORTED_SCHEMA' : 'EXTERNAL_IMPORT_UNRESOLVED', path, imported,
+    if (report.status !== 'PARSED') continue;
+    const visible = visibleFiles(path, report, byPath);
+    for (const edge of report.importEdges) {
+      const dependency = byPath.get(edge.path);
+      if (dependency?.status === 'PARSED') continue;
+      diagnostics.push({
+        code: !dependency && edge.mode === 'WEAK' ? 'WEAK_IMPORT_ABSENT' :
+          dependency ? 'INVALID_IMPORTED_SCHEMA' : 'EXTERNAL_IMPORT_UNRESOLVED',
+        path, imported: edge.path, mode: edge.mode,
       });
     }
 
     const add = (owner, member, role, type, scope) => {
       if (role === 'FIELD' && scalar.has(type)) return;
       const symbol = resolveType(type, scope, symbols, prefixes);
-      const visible = symbol && allowed.has(symbol.path);
+      const visibleSymbol = symbol && visible.has(symbol.path);
       const kindAllowed = symbol?.kind === 'MESSAGE' || (role === 'FIELD' && symbol?.kind === 'ENUM');
-      const status = !symbol ? 'UNRESOLVED_TYPE' : !visible ? 'IMPORT_REQUIRED' : !kindAllowed ? 'WRONG_DECLARATION_KIND' : 'RESOLVED';
-      references.push({path, owner, member, role, type, targetPath: visible && kindAllowed ? symbol.path : null, status});
+      const status = !symbol ? 'UNRESOLVED_TYPE' : !visibleSymbol ? 'IMPORT_REQUIRED' : !kindAllowed ? 'WRONG_DECLARATION_KIND' : 'RESOLVED';
+      references.push({path, owner, member, role, type, targetPath: visibleSymbol && kindAllowed ? symbol.path : null, status});
       if (status !== 'RESOLVED') diagnostics.push({code: status, path, owner, member, role, type});
     };
     for (const item of report.declarations) {
@@ -197,7 +255,7 @@ export function analyzeSubmittedProtobuf({revisionSha256, files} = {}) {
     }
   }
   return {
-    schemaVersion: 1, revisionSha256, scope: 'DIRECT_SUBMITTED_PROTO3_IMPORTS',
+    schemaVersion: 1, revisionSha256, scope: 'SUBMITTED_PROTO3_DIRECT_PUBLIC_AND_WEAK_IMPORTS',
     status: diagnostics.length ? 'UNRESOLVED' : 'DECLARATIONS_RESOLVED',
     files: [...byPath.values()], references, diagnostics, generatedCode: false, executed: false,
   };
@@ -249,12 +307,12 @@ export function compareProtobufDeclarations(before, after) {
 
 export const protobufLanguageCatalogProfile = {
   qualification: 'PARTIAL', runStatus: 'NOT_EXECUTED', scope: 'SINGLE_FILE',
-  capabilities: ['DECLARATIONS', 'SYMBOLS', 'IMPORTS'],
-  limitations: ['Proto3 declarations and direct submitted-file imports. External schema loading and code generation are not performed.'],
+  capabilities: ['DECLARATIONS', 'SYMBOLS', 'IMPORTS', 'PUBLIC_REEXPORTS'],
+  limitations: ['Proto3 declarations, direct imports and public re-export visibility inside one submitted set. A weak import is classified, but a missing target stays unresolved and no external provider is loaded.'],
   profiles: [{
     id: 'protobuf-proto3-static-declarations', qualification: 'PARTIAL', platform: 'engineering',
     toolchains: ['protobufjs@8.8.1'],
-    limitations: ['No generated clients, wire compatibility verdict, editions or public and weak imports.'],
+    limitations: ['No generated clients, wire compatibility verdict, editions, proto2 or external schema providers. semanticAnalysis stays NOT_IMPLEMENTED.'],
     evidence: {independentQualification: 'NOT_QUALIFIED', fixtures: ['backend/test/protobuf-schema-analysis.test.js']},
   }],
 };
