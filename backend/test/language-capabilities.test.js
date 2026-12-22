@@ -257,6 +257,7 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');
       assert.deepEqual(coverage.executionProfiles, []);
       assert.ok(coverage.parsing.capabilities.includes('IMPORTS'));
+      assert.ok(coverage.parsing.capabilities.includes('PUBLIC_REEXPORTS'));
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',
