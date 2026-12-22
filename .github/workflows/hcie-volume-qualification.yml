@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'backend/src/hcie-evidence-volume.js'
+      - 'backend/src/hcie-reduction-store.js'
+      - 'backend/test/hcie-reduction-store.test.js'
+      - 'backend/test/hcie-repository-qualification.mjs'
       - 'backend/test/hcie-evidence-volume.test.js'
       - 'scripts/acceptance/hcie-volume-loopback.sh'
       - '.github/workflows/hcie-volume-qualification.yml'
@@ -11,6 +14,9 @@ on:
     branches: [main]
     paths:
       - 'backend/src/hcie-evidence-volume.js'
+      - 'backend/src/hcie-reduction-store.js'
+      - 'backend/test/hcie-reduction-store.test.js'
+      - 'backend/test/hcie-repository-qualification.mjs'
       - 'backend/test/hcie-evidence-volume.test.js'
       - 'scripts/acceptance/hcie-volume-loopback.sh'
       - '.github/workflows/hcie-volume-qualification.yml'
@@ -30,3 +36,22 @@ jobs:
           node-version: 22
       - name: Qualify hard filesystem capacity, ENOSPC pause/recovery and remount persistence
         run: bash scripts/acceptance/hcie-volume-loopback.sh
+
+
+  repository-source-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Independently replay every chunk from the archived TestLab tree
+        run: |
+          set -euo pipefail
+          qualification_root="$(mktemp -d "$RUNNER_TEMP/testlab-hcie.XXXXXX")"
+          mkdir "$qualification_root/source"
+          git archive --format=tar HEAD > "$qualification_root/source.tar"
+          archive_digest="$(sha256sum "$qualification_root/source.tar" | cut -d' ' -f1)"
+          tar -xf "$qualification_root/source.tar" -C "$qualification_root/source"
+          node backend/test/hcie-repository-qualification.mjs "$qualification_root/source" "$qualification_root/results" "$archive_digest" 419430400 --full-replay

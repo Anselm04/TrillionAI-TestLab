@@ -58,3 +58,40 @@ test('multi-group reduction matches single-group root across level boundaries',t
   assert.deepEqual(single.getNode(a.rootId),batch.getNode(b.rootId));
  }finally{single.close();batch.close();}
 });
+
+test('full reduction replay revisits every sealed leaf and stops on rejection or cancelled review',async t=>{
+ const f=fixture(t);let store=new HcieReductionStore(f.db,f.options);
+ try{
+  while(store.ingest({queue:f.queue}).status!=='READY_TO_SEAL'){}
+  store.seal();
+  let report;
+  do{report=store.reduceStep();}while(report.status==='PROGRESS');
+  store.close();
+  store=new HcieReductionStore(f.db,f.options);
+  const visited=[];
+  const complete=await store.verifyCoverage(report.rootId,{
+   checkCapacity:()=>true,
+   reviewLeaf:async node=>{visited.push(node.taskId);return true;}
+  });
+  assert.deepEqual(visited,f.rows.map(row=>row.taskId));
+  assert.equal(complete.analyzed,8);
+  assert.equal(complete.incomplete,1);
+  assert.match(complete.outcomeSha256,/^[a-f0-9]{64}$/);
+
+  const rejected=[];
+  await assert.rejects(store.verifyCoverage(report.rootId,{
+   checkCapacity:()=>true,
+   reviewLeaf:node=>{rejected.push(node.taskId);return rejected.length<3;}
+  }),/leaf review refused/);
+  assert.deepEqual(rejected,visited.slice(0,3));
+
+  const stop=new AbortController();
+  await assert.rejects(store.verifyCoverage(report.rootId,{
+   checkCapacity:()=>true,signal:stop.signal,
+   reviewLeaf:(_node,signal)=>{assert.equal(signal,stop.signal);stop.abort();return true;}
+  }),/leaf review refused/);
+  await assert.rejects(store.verifyCoverage(report.rootId,{
+   maxNodes:1,checkCapacity:()=>true,reviewLeaf:()=>true
+  }),/Coverage review paused/);
+ }finally{store.close();}
+});

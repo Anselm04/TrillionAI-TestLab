@@ -88,9 +88,10 @@ export class HcieReductionStore {
   });
  }
  getNode(id){if(!valid(id))throw Error('Invalid node identity');const r=this.#db.prepare('SELECT * FROM reduce_nodes WHERE id=?').get(id);return r?this.#decode(r):null;}
- async verifyCoverage(rootId,{checkCapacity,signal,maxNodes=2000}={}){
+ async verifyCoverage(rootId,{checkCapacity,signal,maxNodes=2000,reviewLeaf}={}){
   const meta=this.#meta();
   if(!valid(rootId)||meta.root!==rootId||!meta.sealed||!integer(maxNodes,1,20000)||
+     (reviewLeaf!==undefined&&typeof reviewLeaf!=='function')||
      typeof checkCapacity!=='function')throw Error('Sealed reduction root required');
   const pending=[rootId],seen=new Set(),taskHash=createHash('sha256');
   const outcomes=createHash('sha256');
@@ -104,11 +105,13 @@ export class HcieReductionStore {
    if(node?.kind==='GROUP'&&Array.isArray(node.children)&&node.children.length>0&&node.children.length<=this.#fanout){
     pending.push(...[...node.children].reverse());
    }else if(node?.kind==='LEAF'&&valid(node.taskId)&&['ANALYZED','INCOMPLETE'].includes(node.status)){
+    if(reviewLeaf&&(await reviewLeaf(Object.freeze(node),signal)!==true||signal?.aborted))throw Error('Reduction leaf review refused');
     taskHash.update(node.taskId+'\n');
     outcomes.update(JSON.stringify([node.taskId,node.status,node.summary])+'\n');
     if(node.status==='ANALYZED')analyzed++;else incomplete++;
    }else throw Error('Invalid reduction node');
   }
+  if(reviewLeaf&&(signal?.aborted||await checkCapacity()!==true||signal?.aborted))throw Error('Coverage review paused');
   const root=this.getNode(rootId);
   if(!root||root.analyzed!==analyzed||root.incomplete!==incomplete||analyzed+incomplete!==this.#expectedCount||
      taskHash.digest('hex')!==this.#expectedDigest)throw Error('Reduction task coverage mismatch');
