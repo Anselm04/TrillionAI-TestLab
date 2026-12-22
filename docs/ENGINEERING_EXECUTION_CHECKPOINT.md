@@ -141,13 +141,11 @@ Not executed: Flutter tests, Docker end-to-end, Testkube, and a second full-suit
 
 ## Next engineering task
 
-After this unit is on `main`, rebase and qualify:
+Main `202b2fdbe77efeb1a3580557a999374fa4fff913` contains the qualified trees of [PR #358](https://github.com/Anselm04/TrillionAI-TestLab/pull/358) and [PR #359](https://github.com/Anselm04/TrillionAI-TestLab/pull/359). Do not repeat those batches.
 
-1. `engineering/account-retention-inventory` (#139)
-2. `engineering/account-deletion-intake` (#142)
-3. `engineering/formal-result-inspection` (#141)
+The following proto3 batch is the current source change: public re-export visibility and weak-import classification in `backend/src/protobuf-schema-analysis.js`. It does not establish wire compatibility, proto2, editions, external providers or source-ranged ASTs.
 
-Then implement uncertain cancellation during partial cleanup without releasing a hold that may have been consumed.
+After that batch is on `main`, continue with exact source ranges for the registered proto3 declarations, still without claiming semantic analysis or wire compatibility. Languages in the identification catalog that still have no parser profile remain separately unsupported. Do not resume the historical account-retention branches listed below; those were superseded by later merged work.
 
 ## Resume commands
 
