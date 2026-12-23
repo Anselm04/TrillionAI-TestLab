@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {cyclicDependencyGroups} from './dependency-cycles.js';
+import {bindProto3SourceRanges} from './protobuf-source-ranges.js';
 
 const require = createRequire(import.meta.url);
 const maxBytes = 32 * 1024;
@@ -12,6 +13,14 @@ const scalar = new Set([
 ]);
 const mapKey = new Set([...scalar].filter(type => !['double', 'float', 'bytes'].includes(type)));
 const digest = item => createHash('sha256').update(item).digest('hex');
+const fieldContract = field => ({
+  name: field.name, number: field.number, type: field.type, mapKey: field.mapKey,
+  cardinality: field.cardinality, oneof: field.oneof,
+});
+const methodContract = method => method && ({
+  name: method.name, request: method.request, response: method.response,
+  requestStream: method.requestStream, responseStream: method.responseStream,
+});
 const validPath = path => typeof path === 'string' && path.length <= 4096 && path.endsWith('.proto') &&
   !/[\\\x00-\x1f\x7f]/.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..');
 
@@ -88,7 +97,10 @@ function declarationsOf(root, protobuf) {
           })),
         });
       } else if (node instanceof protobuf.Enum) {
-        declarations.push({kind: 'ENUM', name: node.fullName, values: Object.entries(node.values).map(([name, number]) => ({name, number}))});
+        declarations.push({
+        kind: 'ENUM', name: node.fullName, reserved: node.reserved ?? [],
+        values: Object.entries(node.values).map(([name, number]) => ({name, number})),
+      });
       } else if (node instanceof protobuf.Service) {
         declarations.push({kind: 'SERVICE', name: node.fullName, methods: node.methodsArray.map(method => ({
           name: method.name, request: method.requestType, response: method.responseType,
@@ -147,9 +159,16 @@ export function analyzeProtobufSchema(path, source) {
       return blocked('INVALID', {code: 'PROTO3_ENUM_REQUIRES_ZERO_FIRST', declaration: item.name});
     }
   }
+  const bound = bindProto3SourceRanges(source, {
+    packageName: parsed.package ?? null, imports: importEdges, declarations,
+  });
+  const recorded = bound.sourceRanges.status === 'RECORDED';
   return {
-    ...base, status: 'PARSED', syntax: 'proto3', package: parsed.package ?? null, declarations,
-    imports: importEdges.map(edge => edge.path), importEdges, diagnostics: [],
+    ...base, status: 'PARSED', syntax: 'proto3', package: parsed.package ?? null,
+    declarations: recorded ? bound.declarations : declarations,
+    imports: importEdges.map(edge => edge.path),
+    importEdges: recorded ? bound.imports : importEdges,
+    diagnostics: [], sourceRanges: bound.sourceRanges,
   };
 }
 
@@ -288,7 +307,7 @@ export function compareProtobufDeclarations(before, after) {
           Array.isArray(range) && range[0] <= field.number && range[1] >= field.number)) {
           finding('REMOVED_FIELD_WITHOUT_FULL_RESERVATION', field.name);
         }
-      } else if (JSON.stringify(field) !== JSON.stringify(nextField)) {
+      } else if (JSON.stringify(fieldContract(field)) !== JSON.stringify(fieldContract(nextField))) {
         finding('FIELD_CONTRACT_CHANGED_AT_NUMBER', field.name);
       }
     }
@@ -298,7 +317,7 @@ export function compareProtobufDeclarations(before, after) {
     }
     const methods = new Map(replacement.methods?.map(method => [method.name, method]));
     for (const method of item.methods ?? []) {
-      if (JSON.stringify(method) !== JSON.stringify(methods.get(method.name))) finding('RPC_CONTRACT_CHANGED', method.name);
+      if (JSON.stringify(methodContract(method)) !== JSON.stringify(methodContract(methods.get(method.name)))) finding('RPC_CONTRACT_CHANGED', method.name);
     }
   }
   result.status = result.findings.length ? 'CHANGES_REVIEW_REQUIRED' : 'NO_MODELED_CHANGES';
@@ -307,12 +326,16 @@ export function compareProtobufDeclarations(before, after) {
 
 export const protobufLanguageCatalogProfile = {
   qualification: 'PARTIAL', runStatus: 'NOT_EXECUTED', scope: 'SINGLE_FILE',
-  capabilities: ['DECLARATIONS', 'SYMBOLS', 'IMPORTS', 'PUBLIC_REEXPORTS'],
-  limitations: ['Proto3 declarations, direct imports and public re-export visibility inside one submitted set. A weak import is classified, but a missing target stays unresolved and no external provider is loaded.'],
+  capabilities: ['DECLARATIONS', 'SYMBOLS', 'IMPORTS', 'PUBLIC_REEXPORTS', 'DECLARATION_RANGES'],
+  limitations: [
+    'Proto3 declarations, direct imports and public re-export visibility inside one submitted set. A weak import is classified, but a missing target stays unresolved and no external provider is loaded.',
+    'Exact UTF-8 declaration ranges are recorded only when a separate bounded span model agrees with the Protobuf.js declarations. A disagreement or an unmodeled construct leaves the spans unrecorded.',
+    'semanticAnalysis stays NOT_IMPLEMENTED. Ranges are not type resolution, execution, or a proof.',
+  ],
   profiles: [{
     id: 'protobuf-proto3-static-declarations', qualification: 'PARTIAL', platform: 'engineering',
     toolchains: ['protobufjs@8.8.1'],
-    limitations: ['No generated clients, wire compatibility verdict, editions, proto2 or external schema providers. semanticAnalysis stays NOT_IMPLEMENTED.'],
+    limitations: ['No generated clients, wire compatibility verdict, editions, proto2, external schema providers, or a parent-linked token AST. semanticAnalysis stays NOT_IMPLEMENTED.'],
     evidence: {independentQualification: 'NOT_QUALIFIED', fixtures: ['backend/test/protobuf-schema-analysis.test.js']},
   }],
 };

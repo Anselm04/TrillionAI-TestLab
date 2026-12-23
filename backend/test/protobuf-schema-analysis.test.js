@@ -19,6 +19,43 @@ const service = file('service.proto', 'package api; import "common.proto";\n' +
   'service Gateway { rpc Load(Input) returns (stream Output); }');
 const enrolled = schema('enrolled', [common, service]);
 
+function protoSpan(range) {
+  return range.endLine === range.startLine
+    ? [range.startLine - 1, range.startColumn, range.endColumn]
+    : [range.startLine - 1, range.startColumn, range.endLine - 1, range.endColumn];
+}
+
+function assertBufDeclarationSpans(source, descriptorFile) {
+  const report = analyzeProtobufSchema(descriptorFile.name, source);
+  assert.equal(report.sourceRanges.status, 'RECORDED');
+  const locations = descriptorFile.sourceCodeInfo.location;
+  const spanAt = (path) => locations.find(item => JSON.stringify(item.path ?? []) === JSON.stringify(path))?.span;
+  const check = (label, path, range) => assert.deepEqual(spanAt(path), protoSpan(range), label);
+  check('syntax', [12], report.sourceRanges.syntax);
+  check('package', [2], report.sourceRanges.package);
+  const children = (parent, kind) => report.declarations.filter(item =>
+    item.kind === kind && item.name.slice(0, item.name.lastIndexOf('.')) === parent);
+  const walk = (parent, messagePath) => {
+    children(parent, 'MESSAGE').forEach((message, index) => {
+      const path = messagePath ? [...messagePath, 3, index] : [4, index];
+      check(message.name, path, message.range);
+      message.fields.forEach((field, fieldIndex) => check(`${message.name}.${field.name}`, [...path, 2, fieldIndex], field.range));
+      walk(message.name, path);
+    });
+    children(parent, 'ENUM').forEach((item, index) => {
+      const path = messagePath ? [...messagePath, 4, index] : [5, index];
+      check(item.name, path, item.range);
+      item.values.forEach((value, valueIndex) => check(`${item.name}.${value.name}`, [...path, 2, valueIndex], value.range));
+    });
+  };
+  const packageParent = `.${report.package}`;
+  walk(packageParent, null);
+  children(packageParent, 'SERVICE').forEach((item, index) => {
+    check(item.name, [6, index], item.range);
+    item.methods.forEach((method, methodIndex) => check(method.name, [6, index, 2, methodIndex], method.range));
+  });
+}
+
 test('proto3 descriptors preserve field numbers, cardinality and RPC stream direction', () => {
   const report = analyzeSubmittedProtobuf(enrolled);
   assert.equal(report.status, 'DECLARATIONS_RESOLVED');
@@ -73,7 +110,7 @@ test('protobuf public re-exports are visible and ordinary imports are not', () =
   const exposed = analyzeSubmittedProtobuf(schema('public-reexport', [base, mid, top]));
   assert.equal(exposed.status, 'DECLARATIONS_RESOLVED');
   assert.equal(exposed.generatedCode, false);
-  assert.deepEqual(exposed.files.find(item => item.sourcePath === 'mid.proto').importEdges, [
+  assert.deepEqual(exposed.files.find(item => item.sourcePath === 'mid.proto').importEdges.map(({path, mode}) => ({path, mode})), [
     {path: 'base.proto', mode: 'PUBLIC'},
   ]);
   assert.equal(exposed.references.find(item => item.member === 'item').targetPath, 'base.proto');
@@ -99,7 +136,7 @@ test('protobuf weak imports stay unresolved when the target was not submitted', 
   const present = file('user.proto', 'import weak "opt.proto"; message User { Optional item = 1; }');
   const resolved = analyzeSubmittedProtobuf(schema('weak-present', [optional, present]));
   assert.equal(resolved.status, 'DECLARATIONS_RESOLVED');
-  assert.deepEqual(resolved.files.find(item => item.sourcePath === 'user.proto').importEdges, [
+  assert.deepEqual(resolved.files.find(item => item.sourcePath === 'user.proto').importEdges.map(({path, mode}) => ({path, mode})), [
     {path: 'opt.proto', mode: 'WEAK'},
   ]);
   assert.equal(resolved.references.find(item => item.member === 'item').targetPath, 'opt.proto');
@@ -132,6 +169,72 @@ test('protobuf retest reports field and RPC contract changes without inferring w
   assert.equal(result.status, 'CHANGES_REVIEW_REQUIRED');
 });
 
+function sourceText(source, range) {
+  return Buffer.from(source).subarray(range.startByte, range.endByte).toString('utf8');
+}
+
+test('proto3 declaration ranges are exact UTF-8 spans and are not a contract or semantic verdict', () => {
+  const body = [
+    'package api;',
+    '// café note',
+    'import public "base.proto";',
+    'message Outer {',
+    '  message Inner { string id = 1; }',
+    '  map<string, Inner> items = 2;',
+    '  optional int32 count = 3;',
+    '  oneof choice { string left = 4; bytes right = 5; }',
+    '  reserved 6, 10 to 12;',
+    '  reserved "gone";',
+    '}',
+    'enum Mode { ZERO = 0; NEG = -1; reserved 2 to max; }',
+    'service Gateway { rpc Load(stream Outer.Inner) returns (Outer); }',
+    '',
+  ].join('\n');
+  const base = file('base.proto', 'message Base { string id = 1; }');
+  const sample = file('service.proto', body);
+  const report = analyzeSubmittedProtobuf(schema('ranges', [base, sample]));
+  assert.equal(report.status, 'DECLARATIONS_RESOLVED');
+  assert.equal(report.executed, false);
+  const parsed = report.files.find(item => item.sourcePath === 'service.proto');
+  assert.equal(parsed.sourceRanges.status, 'RECORDED');
+  assert.equal(sourceText(sample.source, parsed.sourceRanges.syntax), 'syntax = "proto3";');
+  assert.equal(sourceText(sample.source, parsed.sourceRanges.package), 'package api;');
+  assert.equal(sourceText(sample.source, parsed.importEdges[0].range), 'import public "base.proto";');
+  const outer = parsed.declarations.find(item => item.name === '.api.Outer');
+  const inner = parsed.declarations.find(item => item.name === '.api.Outer.Inner');
+  const mode = parsed.declarations.find(item => item.name === '.api.Mode');
+  const gateway = parsed.declarations.find(item => item.name === '.api.Gateway');
+  assert.equal(sourceText(sample.source, outer.range).startsWith('message Outer {'), true);
+  assert.equal(sourceText(sample.source, outer.range).endsWith('}'), true);
+  assert.equal(sourceText(sample.source, inner.range), 'message Inner { string id = 1; }');
+  assert.ok(inner.range.startByte > outer.range.startByte && inner.range.endByte < outer.range.endByte);
+  assert.equal(sourceText(sample.source, outer.fields.find(field => field.name === 'items').range), 'map<string, Inner> items = 2;');
+  assert.equal(outer.fields.find(field => field.name === 'count').cardinality, 'OPTIONAL');
+  assert.equal(sourceText(sample.source, outer.oneofs[0].range).startsWith('oneof choice {'), true);
+  assert.deepEqual(outer.reserved, [[6, 6], [10, 12], 'gone']);
+  assert.equal(sourceText(sample.source, mode.values.find(value => value.name === 'NEG').range), 'NEG = -1;');
+  assert.deepEqual(mode.reserved, [[2, 2147483647]]);
+  assert.equal(sourceText(sample.source, gateway.methods[0].range), 'rpc Load(stream Outer.Inner) returns (Outer);');
+  assert.equal(gateway.methods[0].requestStream, true);
+  assert.equal(gateway.methods[0].responseStream, false);
+  const marker = sample.source.indexOf('message Outer');
+  assert.notEqual(outer.range.startByte, marker);
+  assert.equal(outer.range.startByte, Buffer.byteLength(sample.source.slice(0, marker)));
+
+  const commented = file('service.proto', `// café\n${body}`);
+  const shifted = compareProtobufDeclarations(schema('ranges-before', [base, sample]), schema('ranges-after', [base, commented]));
+  assert.equal(shifted.status, 'NO_MODELED_CHANGES');
+  assert.equal(shifted.compatibility, 'NOT_ESTABLISHED');
+
+  const extended = file('extend.proto', 'extend Missing { string extra = 1; }');
+  const unmodeled = analyzeProtobufSchema(extended.path, extended.source);
+  assert.equal(unmodeled.status, 'PARSED');
+  assert.deepEqual(unmodeled.declarations, []);
+  assert.equal(unmodeled.sourceRanges.status, 'NOT_RECORDED');
+  assert.equal(unmodeled.sourceRanges.reason, 'UNMODELED_CONSTRUCT');
+  assert.equal(unmodeled.executed, false);
+});
+
 test('pinned Buf compiler independently reproduces declaration and invalid-field controls',
   {skip: process.env.TESTLAB_PROTOBUF_REFERENCE !== '1', timeout: 30000}, async t => {
     const root = await mkdtemp(join(tmpdir(), 'testlab-proto-fixture-'));
@@ -154,6 +257,30 @@ test('pinned Buf compiler independently reproduces declaration and invalid-field
     }
     const rpc = reference.get('service.proto').service[0].method[0];
     assert.deepEqual([rpc.name, rpc.inputType, rpc.outputType, rpc.serverStreaming], ['Load', '.api.Input', '.api.Output', true]);
+
+    const spanRoot = await mkdtemp(join(tmpdir(), 'testlab-proto-spans-'));
+    t.after(() => rm(spanRoot, {recursive: true, force: true}));
+    const spanned = [
+      'syntax = "proto3";',
+      'package api;',
+      '// café',
+      'message Outer {',
+      '  message Inner { string id = 1; }',
+      '  map<string, Inner> items = 2;',
+      '  optional int32 count = 3;',
+      '  oneof choice { string left = 4; bytes right = 5; }',
+      '}',
+      'enum Mode { ZERO = 0; NEG = -1; }',
+      'service Gateway { rpc Load(stream Outer.Inner) returns (Outer); }',
+      '',
+    ].join('\n');
+    await writeFile(join(spanRoot, 'span.proto'), spanned, {flag: 'wx'});
+    const spanBuild = spawnSync('buf', ['build', '--as-file-descriptor-set', '-o', '-#format=json'], {
+      cwd: spanRoot, encoding: 'utf8', timeout: 12000, maxBuffer: 512 * 1024,
+    });
+    assert.equal(spanBuild.status, 0, spanBuild.error?.message ?? spanBuild.stderr);
+    const spanFile = JSON.parse(spanBuild.stdout).file.find(item => item.name === 'span.proto');
+    assertBufDeclarationSpans(spanned, spanFile);
 
     const publicRoot = await mkdtemp(join(tmpdir(), 'testlab-proto-public-'));
     t.after(() => rm(publicRoot, {recursive: true, force: true}));

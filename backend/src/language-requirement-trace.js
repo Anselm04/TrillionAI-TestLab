@@ -12,8 +12,8 @@ if (inventory.length !== ids.length || ids.some(id => !definitions.has(id))) {
 const rules = {
   'LANG-03': {
     profiles: ['parsing'],
-    eligible: profile => profile.capabilities.some(capability => ['AST', 'AST_RANGES'].includes(capability)),
-    limit: 'Ranges apply to the adapter AST or its emitted subset.',
+    eligible: profile => profile.capabilities.some(capability => ['AST', 'AST_RANGES', 'DECLARATION_RANGES'].includes(capability)),
+    limit: 'Ranges apply to an adapter AST or to the declared source subset. A declaration span is not a full syntax tree, semantic analysis, or a proof.',
   },
   'LANG-05': {profiles: ['submittedTypeCheck'], limit: 'Submitted-set checks are scoped to the enrolled type environments.'},
   'LANG-06': {

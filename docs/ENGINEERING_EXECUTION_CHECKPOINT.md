@@ -141,11 +141,11 @@ Not executed: Flutter tests, Docker end-to-end, Testkube, and a second full-suit
 
 ## Next engineering task
 
-Main `202b2fdbe77efeb1a3580557a999374fa4fff913` contains the qualified trees of [PR #358](https://github.com/Anselm04/TrillionAI-TestLab/pull/358) and [PR #359](https://github.com/Anselm04/TrillionAI-TestLab/pull/359). Do not repeat those batches.
+Main `a17e253502f30de753cb2408fdb53a5840247a9b` contains the qualified tree of [PR #360](https://github.com/Anselm04/TrillionAI-TestLab/pull/360). Do not repeat the public-import or weak-import batch.
 
-The following proto3 batch is the current source change: public re-export visibility and weak-import classification in `backend/src/protobuf-schema-analysis.js`. It does not establish wire compatibility, proto2, editions, external providers or source-ranged ASTs.
+Proto3 declaration spans are the current source change in `backend/src/protobuf-source-ranges.js`. They are exact UTF-8 ranges for the declarations Protobuf.js already reports. They are not a parent-linked token AST, not semantic analysis, not execution and not a wire-compatibility verdict. `extend` stays unrecorded.
 
-After that batch is on `main`, continue with exact source ranges for the registered proto3 declarations, still without claiming semantic analysis or wire compatibility. Languages in the identification catalog that still have no parser profile remain separately unsupported. Do not resume the historical account-retention branches listed below; those were superseded by later merged work.
+After that batch is on `main`, continue with a real bounded parser for the next registered language whose syntax requirement is still `NOT_IMPLEMENTED`. The requirement trace uses Dart as the missing-parser control. Do not mark a language parsed without a pinned toolchain and an independent observed failure. Do not resume the historical account-retention branches listed below; those were superseded by later merged work.
 
 ## Resume commands
 
