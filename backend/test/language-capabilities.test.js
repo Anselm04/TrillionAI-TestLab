@@ -258,6 +258,8 @@ test('language execution coverage is separate from source identification and run
       assert.deepEqual(coverage.executionProfiles, []);
       assert.ok(coverage.parsing.capabilities.includes('IMPORTS'));
       assert.ok(coverage.parsing.capabilities.includes('PUBLIC_REEXPORTS'));
+      assert.ok(coverage.parsing.capabilities.includes('DECLARATION_RANGES'));
+      assert.ok(coverage.parsing.limitations.some(limit => /semanticAnalysis stays NOT_IMPLEMENTED/.test(limit)));
     } else {
       assert.deepEqual(coverage, {
         qualification: 'UNSUPPORTED',
