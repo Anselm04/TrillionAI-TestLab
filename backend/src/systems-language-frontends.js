@@ -411,9 +411,9 @@ function parseRust(source) {
         return {status: parser.peek().value === 'use' || parser.peek().value === 'mod' || parser.peek().value === 'extern'
           ? 'REJECTED' : 'UNSUPPORTED', message: 'Item is outside the bounded subset and was not followed', at: parser.peek().start, dependency: true};
       }
-      parser.eat('keyword', 'fn');
+      const fnToken = parser.eat('keyword', 'fn');
       const name = parser.eat('ident');
-      const start = name.start;
+      const start = fnToken.start;
       parser.eat('(');
       const params = [];
       if (!parser.at(')')) {
@@ -427,6 +427,7 @@ function parseRust(source) {
       }
       parser.eat(')');
       let returnType = 'void';
+      let signatureEnd = parser.tokens[parser.i - 1].end;
       if (parser.at('op', '->') || parser.at('-')) {
         if (parser.at('op', '->')) parser.eat('op', '->');
         else {
@@ -434,11 +435,12 @@ function parseRust(source) {
           parser.eat('>');
         }
         returnType = rustType();
+        signatureEnd = parser.tokens[parser.i - 1].end;
       }
       const body = parseBlock(parser, statement);
       if (seen.has(name.value)) return {status: 'SYNTAX_ERROR', message: 'Duplicate function', at: name.start};
       seen.add(name.value);
-      functions.push({name: name.value, returnType, params, body, start, end: body.end});
+      functions.push({name: name.value, returnType, params, body, start, end: body.end, signatureStart: start, signatureEnd});
     }
   } catch (error) {
     return {status: 'SYNTAX_ERROR', message: error.message, at: error.at ?? 0};
@@ -826,6 +828,7 @@ function finish(language, path, source, parsed) {
     symbols: symbolsOf(parsed, language),
     functions: parsed.functions.map(fn => ({
       name: fn.name, returnType: fn.returnType, startByte: fn.start, endByte: fn.end,
+      signatureStartByte: fn.signatureStart ?? fn.start, signatureEndByte: fn.signatureEnd ?? fn.start,
       parameters: fn.params.map(param => ({name: param.name, type: param.type, startByte: param.start, endByte: param.end})),
     })),
     nodes: flow.nodes,

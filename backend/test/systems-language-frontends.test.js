@@ -60,6 +60,15 @@ test('C++ Rust Java and shell adapters stay language-specific and reproduce regi
   assert.equal(rust.status, 'PARSED');
   assert.equal(rust.functions[0].parameters.map(item => item.name).join(','), 'left,right');
   assert.ok(edges(rust, 'ENTER').length >= 1);
+  // Exact signature spans bind to the source text and are not semantic ranges.
+  const src = 'fn add(left: i32, right: i32) -> i32 {\n  let sum = left + right;\n  sum\n}\n';
+  const spanObserved = analyzeSystemsSource('rust', src, 'add.rs');
+  assert.equal(spanObserved.status, "PARSED");
+  const fn = spanObserved.functions[0];
+  const sig = src.slice(fn.signatureStartByte, fn.signatureEndByte);
+  assert.match(sig, /^fn add\(left: i32, right: i32\) -> i32/);
+  assert.equal(src.slice(fn.parameters[0].startByte, fn.parameters[0].endByte), 'left: i32');
+
   const java = systemsSampleObservation('java', 'public class Sample {\n  public static int add(int left, int right) {\n    return left + right;\n  }\n}\n', 'Sample.java');
   assert.equal(java.status, 'PARSED');
   assert.equal(java.className, 'Sample');
