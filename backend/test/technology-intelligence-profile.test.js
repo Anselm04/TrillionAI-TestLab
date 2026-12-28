@@ -7,6 +7,7 @@ import {test} from 'node:test';
 import {DurableExecution} from '../src/durable-execution.js';
 import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
 import {executeSignatureControls} from '../src/security-signature-controls.js';
+import {executeDefensiveAssurance} from '../src/security-defensive-controls.js';
 import {createTechnologyIntelligenceProfile} from '../src/technology-intelligence-profile.js';
 import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 
@@ -19,6 +20,9 @@ const baseline = value => Math.max(0, value);
 const candidate = value => value < 0 ? 0 : value;
 const defective = value => value;
 const verify = value => Number.isInteger(value) && value >= 0;
+
+const defensiveFixture = executeDefensiveAssurance();
+if (!defensiveFixture.defensiveControlsPassed) throw new Error('Defensive fixture did not execute');
 
 const experiments = [
   {
@@ -64,6 +68,17 @@ const experiments = [
         : observation);
     },
   },
+  {
+    requirementId: 'TI-09-DEFENSIVE',
+    fixtures: defensiveFixture.cases,
+    execute: (caseIds, mode) => {
+      const {observations} = executeDefensiveAssurance();
+      assert.deepEqual(observations.map(({id}) => id), caseIds);
+      return observations.map(observation => observation.id === 'out-of-bounds-write' && mode !== 'correct'
+        ? {...observation, actual: mode === 'missing' ? 'INFRASTRUCTURE_ERROR' : 'ACCEPT'}
+        : observation);
+    },
+  },
 ];
 
 test('whole-system journal replays blinded testing quality and signature controls', async t => {
@@ -95,7 +110,7 @@ test('whole-system journal replays blinded testing quality and signature control
   const requirements = profiles.map(({id}) => ({id, title: id}));
   const registry = createReviewedCapabilityRegistry({revisionSha256, registrations: profiles.map(profile => ({
     profile, testId: profile.id, componentId: profile.id, environmentId,
-    domain: profile.id === 'TI-09-SIGNATURE' ? 'security' : 'testing-quality',
+    domain: profile.id.startsWith('TI-09') ? 'security' : 'testing-quality',
     revisionSha256, requirementIds: [profile.id],
   }))});
   const input = {
@@ -122,6 +137,9 @@ test('whole-system journal replays blinded testing quality and signature control
     const signature = journal.historyPage().entries.find(entry => entry.profileId === 'TI-09-SIGNATURE');
     assert.deepEqual(journal.get(signature.runId).result.observation.report.missingDomains,
       ['ROTATION', 'SUPPLY_CHAIN', 'MEMORY_SAFETY', 'ISOLATED_SCENARIO']);
+    const defensive = journal.historyPage().entries.find(entry => entry.profileId === 'TI-09-DEFENSIVE');
+    assert.deepEqual(journal.get(defensive.runId).result.observation.report.missingDomains, []);
+    assert.equal(journal.get(defensive.runId).result.observation.report.status, 'SECURITY_ASSURANCE_RECORDED');
     journal.close();
     journal = new DurableExecution(path, {profiles: registry.profiles});
     assert.equal((await run('controls')).execution.attempts, 0);
