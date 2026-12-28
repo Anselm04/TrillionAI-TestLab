@@ -24,17 +24,19 @@ async function observeControl(dir, spec) {
   const recordPath = join(dir, 'record.json');
   const exportPath = join(dir, 'export.json');
   if (spec.document) await writeFile(document, 'retention policy\n');
+  let expectedDigest;
   if (spec.record) {
     const body = {id: spec.id, revision: spec.revision ?? revision};
     if (spec.complete !== false) body.scope = 'local-export';
-    await writeFile(recordPath, JSON.stringify(body));
-    if (spec.export) {
-      await writeFile(exportPath, await readFile(recordPath));
-      if (spec.corrupt) {
-        const bytes = await readFile(exportPath);
-        bytes[0] ^= 1;
-        await writeFile(exportPath, bytes);
-      }
+    const enrolled = Buffer.from(JSON.stringify(body));
+    expectedDigest = hash(enrolled);
+    await writeFile(recordPath, enrolled);
+    if (spec.export) await writeFile(exportPath, await readFile(recordPath));
+    if (spec.corrupt) {
+      // Identical edited copies still disagree with the enrolled record.
+      const tampered = JSON.stringify({...body, scope: 'altered-export'});
+      await writeFile(recordPath, tampered);
+      await writeFile(exportPath, tampered);
     }
     if (spec.stale) {
       const old = new Date(Date.now() - 48 * 60 * 60 * 1000);
@@ -50,12 +52,13 @@ async function observeControl(dir, spec) {
   const complete = parsed.id === spec.id && parsed.revision === (spec.revision ?? revision) && parsed.scope === 'local-export';
   const revisionBound = parsed.revision === revision;
   const info = await stat(recordPath);
-  const fresh = Number.isFinite(info.mtimeMs) && Date.now() - info.mtimeMs <= windowMs;
+  const ageMs = Date.now() - Math.floor(info.mtimeMs);
+  const fresh = Number.isFinite(ageMs) && ageMs >= 0 && ageMs <= windowMs;
   const exportPresent = await isFile(exportPath);
-  let intact = true;
-  if (exportPresent) intact = hash(await readFile(exportPath)) === hash(Buffer.from(raw));
+  const exportVerified = exportPresent && hash(await readFile(exportPath)) === expectedDigest;
+  const intact = hash(Buffer.from(raw)) === expectedDigest && (!exportPresent || exportVerified);
   return {
-    id: spec.id, documentPresent, independentlyTested: true, revisionBound, intact, fresh, complete, exportVerified: exportPresent,
+    id: spec.id, documentPresent, independentlyTested: true, revisionBound, intact, fresh, complete, exportVerified,
   };
 }
 
