@@ -12,6 +12,7 @@ import { zigLanguageCatalogProfiles } from './zig-bounded-syntax.js';
 import { adaLanguageCatalogProfiles } from './ada-bounded-syntax.js';
 import { assemblyLanguageCatalogProfiles } from './assembly-bounded-syntax.js';
 import { kotlinLanguageCatalogProfiles } from './kotlin-bounded-syntax.js';
+import { csharpLanguageCatalogProfiles } from './csharp-bounded-syntax.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
 const observedRevision = '2d7ee8f39f59feb975c1465fdbe2ee6345ae3873';
@@ -1228,6 +1229,14 @@ for (const [language, profile] of Object.entries(assemblyProfiles)) {
 
 const kotlinProfiles = kotlinLanguageCatalogProfiles();
 for (const [language, profile] of Object.entries(kotlinProfiles)) {
+  parsingProfiles.set(language, profile.parsing);
+  controlFlowProfiles.set(language, profile.controlFlow);
+  dataFlowProfiles.set(language, profile.dataFlow);
+  dependencyProfiles.set(language, profile.dependencies);
+}
+
+const csharpProfiles = csharpLanguageCatalogProfiles();
+for (const [language, profile] of Object.entries(csharpProfiles)) {
   parsingProfiles.set(language, profile.parsing);
   controlFlowProfiles.set(language, profile.controlFlow);
   dataFlowProfiles.set(language, profile.dataFlow);

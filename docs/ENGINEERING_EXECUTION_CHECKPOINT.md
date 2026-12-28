@@ -1,5 +1,19 @@
 # Engineering execution checkpoint
 
+## Batch 8 — bounded C# subset
+
+Source is Batch 7 head `a7488294ec8e6057c43fd44476b6dc31acec88b8`. This is not C# language qualification, a compiler, execution, or a release.
+
+The bounded C# frontend parses one file of methods, explicit `int` and `bool` parameters and locals, `if` and `return`. Declaration ranges are byte offsets in that subset. `using` and `namespace` are rejected and are not loaded. Classes, calls, loops, member access and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. Reaching definitions stay `NOT_DECIDED`. The independent sample review reproduces one report and blocks a changed rerun. That agreement is not certification and not fixture qualification of C#. Scala is now the registered language in the requirement trace with no parser.
+
+Pull request 371 head `2fd311cc54188774572fbe84637dd3826fd3aeb1` now has successful CI [52397231370](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52397231370) and VM qualification [52397231374](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52397231374). `isolated-node-execution` job `162076370980` completed the step `Qualify verified customer submission worker and independent review in real VMs`. This section does not record a merge. The next integration step is to merge 371, then rebase 372 onto that main without replaying `2fd311cc54188774572fbe84637dd3826fd3aeb1`.
+
+Local verification on Node v22.24.0:
+
+- `node --test backend/test/csharp-bounded-syntax.test.js backend/test/kotlin-bounded-syntax.test.js backend/test/language-capabilities.test.js backend/test/language-requirement-trace.test.js`: 13 passed, 0 failed.
+
+Next checkpoint: Scala remains the missing-parser control. Do not describe this subset as the C# language, semantic analysis, or execution.
+
 ## Batch 7 — bounded Kotlin subset
 
 Source is Batch 6 head `b0588e89ca3ee6d653ad2ab1c06c595933bb90b5`. The Kotlin subset implementation is `d41e301d2e39c08779dd00cba385097ae66addaf`. This is not Kotlin language qualification, a compiler, execution, or a release.
