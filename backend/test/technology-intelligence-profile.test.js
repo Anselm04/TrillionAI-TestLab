@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 import {DurableExecution} from '../src/durable-execution.js';
 import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
+import {executeSignatureControls} from '../src/security-signature-controls.js';
 import {createTechnologyIntelligenceProfile} from '../src/technology-intelligence-profile.js';
 import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 
@@ -47,9 +48,25 @@ const experiments = [
         mode === 'defect' || verify(inputs.get(id)) ? 'ACCEPT' : 'REJECT',
     })),
   },
+  {
+    requirementId: 'TI-09-SIGNATURE',
+    fixtures: [
+      {id: 'valid-signature', expected: 'ACCEPT', domain: 'SIGNATURE'},
+      {id: 'modified-payload', expected: 'REJECT', domain: 'SIGNATURE'},
+      {id: 'wrong-key', expected: 'REJECT', domain: 'SIGNATURE'},
+      {id: 'modified-signature', expected: 'REJECT', domain: 'SIGNATURE'},
+    ],
+    execute: (caseIds, mode) => {
+      const {observations} = executeSignatureControls();
+      assert.deepEqual(observations.map(({id}) => id), caseIds);
+      return observations.map(observation => observation.id === 'modified-payload' && mode !== 'correct'
+        ? {...observation, actual: mode === 'missing' ? 'INFRASTRUCTURE_ERROR' : 'ACCEPT'}
+        : observation);
+    },
+  },
 ];
 
-test('whole-system journal executes blinded TI-01, TI-02 and TI-03 fixtures with independent reproduction', async t => {
+test('whole-system journal replays blinded testing quality and signature controls', async t => {
   const root = await mkdtemp(join(tmpdir(), 'testlab-ti-profile-'));
   t.after(() => rm(root, {recursive: true, force: true}));
   let mode = 'correct';
@@ -58,7 +75,7 @@ test('whole-system journal executes blinded TI-01, TI-02 and TI-03 fixtures with
   const calls = [];
   const profiles = experiments.map(({execute, ...experiment}) => {
     const runner = role => async ({caseIds, ...scope}) => {
-      assert.deepEqual(caseIds, ['a', 'b']);
+      assert.deepEqual(caseIds, experiment.fixtures.map(({id}) => id));
       assert.equal(scope.fixtures, undefined);
       assert.equal(scope.definitionSha256, undefined);
       calls.push({role, runId: scope.runId});
@@ -78,7 +95,8 @@ test('whole-system journal executes blinded TI-01, TI-02 and TI-03 fixtures with
   const requirements = profiles.map(({id}) => ({id, title: id}));
   const registry = createReviewedCapabilityRegistry({revisionSha256, registrations: profiles.map(profile => ({
     profile, testId: profile.id, componentId: profile.id, environmentId,
-    domain: 'testing-quality', revisionSha256, requirementIds: [profile.id],
+    domain: profile.id === 'TI-09-SIGNATURE' ? 'security' : 'testing-quality',
+    revisionSha256, requirementIds: [profile.id],
   }))});
   const input = {
     catalogSemanticAnalysis: 'NOT_IMPLEMENTED',
@@ -98,27 +116,30 @@ test('whole-system journal executes blinded TI-01, TI-02 and TI-03 fixtures with
     assert.equal(paused.execution.attempts, 0);
     assert.equal(calls.length, 0);
     const controls = await run('controls');
-    assert.deepEqual(statuses(controls), Array(3).fill('DECLARED_CHECKS_REVIEWED'));
-    assert.equal(calls.filter(call => call.role === 'collect').length, 3);
-    assert.equal(calls.filter(call => call.role === 'review').length, 3);
+    assert.deepEqual(statuses(controls), Array(profiles.length).fill('DECLARED_CHECKS_REVIEWED'));
+    assert.equal(calls.filter(call => call.role === 'collect').length, profiles.length);
+    assert.equal(calls.filter(call => call.role === 'review').length, profiles.length);
+    const signature = journal.historyPage().entries.find(entry => entry.profileId === 'TI-09-SIGNATURE');
+    assert.deepEqual(journal.get(signature.runId).result.observation.report.missingDomains,
+      ['ROTATION', 'SUPPLY_CHAIN', 'MEMORY_SAFETY', 'ISOLATED_SCENARIO']);
     journal.close();
     journal = new DurableExecution(path, {profiles: registry.profiles});
     assert.equal((await run('controls')).execution.attempts, 0);
-    assert.equal(calls.filter(call => call.role === 'collect').length, 3);
-    assert.equal(calls.filter(call => call.role === 'review').length, 6);
+    assert.equal(calls.filter(call => call.role === 'collect').length, profiles.length);
+    assert.equal(calls.filter(call => call.role === 'review').length, 2 * profiles.length);
 
     mode = 'defect';
     const findings = await run('findings');
-    assert.deepEqual(statuses(findings), Array(3).fill('REVIEWED_FINDING'));
+    assert.deepEqual(statuses(findings), Array(profiles.length).fill('REVIEWED_FINDING'));
     assert.equal(findings.wholeSystem, 'NOT_ASSURED');
     mode = 'missing';
-    assert.equal((await run('incomplete')).unresolvedRequirements.length, 3);
+    assert.equal((await run('incomplete')).unresolvedRequirements.length, profiles.length);
     mode = 'correct';
     reviewerMode = 'defect';
-    assert.equal((await run('disagreement')).unresolvedRequirements.length, 3);
+    assert.equal((await run('disagreement')).unresolvedRequirements.length, profiles.length);
     reviewerMode = undefined;
     receiptReplay = true;
-    assert.equal((await run('replay')).unresolvedRequirements.length, 3);
+    assert.equal((await run('replay')).unresolvedRequirements.length, profiles.length);
   } finally {
     journal.close();
   }
