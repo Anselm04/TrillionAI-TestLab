@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {DurableExecution} from '../src/durable-execution.js';
-import {executeLocalWorkspaceControls} from '../src/remote-workspace-execution.js';
+import {executeLocalWorkspaceControls, confirmWorkspaceRemoval} from '../src/remote-workspace-execution.js';
 import {createTechnologyIntelligenceProfile} from '../src/technology-intelligence-profile.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -62,4 +62,24 @@ test('reviewed TI-10 profile replays the local workspace and rejects disagreemen
   } finally {
     journal.close();
   }
+});
+
+test('workspace removal accepts only a verified absence', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'testlab-workspace-absence-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const present = await confirmWorkspaceRemoval(root);
+  assert.equal(present.conclusive, true);
+  assert.equal(present.cleanedUp, false);
+  assert.equal(present.reason, 'PRESENT');
+  const absent = await confirmWorkspaceRemoval(join(root, 'missing'));
+  assert.deepEqual(absent, {cleanedUp: true, conclusive: true, reason: 'ENOENT'});
+  const io = Error('stat failed');
+  io.code = 'EIO';
+  const inconclusive = await confirmWorkspaceRemoval(root, async () => { throw io; });
+  assert.equal(inconclusive.conclusive, false);
+  assert.equal(inconclusive.cleanedUp, false);
+  assert.equal(inconclusive.reason, 'INCONCLUSIVE');
+  const controls = await executeLocalWorkspaceControls();
+  assert.equal(controls.observations.every(item => item.cleanupEvidence === 'ENOENT' || item.id === 'cleanup-incomplete'), true);
+  assert.equal(controls.reports.find(report => report.id === 'contained').reason, 'CONTAINED');
 });

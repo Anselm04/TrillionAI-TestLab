@@ -1,8 +1,9 @@
 import {runMobileJob} from './mobile-jobs.js';
 // The trusted host supplies discovery and profile execution functions. A worker
-// may only poll its own platform. Heartbeats continue during test execution.
-export async function runMobileWorkerOnce({client,platform,discover,execute}){
- if(!['android','ios'].includes(platform)||typeof discover!=='function'||typeof execute!=='function'||!['heartbeat','poll','complete','claim','finish'].every(k=>typeof client?.[k]==='function'))throw Error('Invalid worker configuration');
+// may only poll its own platform. Heartbeats continue during test execution and
+// abort the operation when the lease is lost. Cleanup stays with the executor.
+export async function runMobileWorkerOnce({client,platform,discover,execute,heartbeatIntervalMs=10000}){
+ if(!['android','ios'].includes(platform)||typeof discover!=='function'||typeof execute!=='function'||!['heartbeat','poll','complete','claim','finish'].every(k=>typeof client?.[k]==='function')||!Number.isInteger(heartbeatIntervalMs)||heartbeatIntervalMs<10||heartbeatIntervalMs>60000)throw Error('Invalid worker configuration');
  const beat=async()=>{
   const devices=await discover();
   if(!Array.isArray(devices)||devices.some(d=>d?.platform!==platform))throw Error('Invalid worker inventory');
@@ -11,15 +12,15 @@ export async function runMobileWorkerOnce({client,platform,discover,execute}){
  await beat();
  const {job}=await client.poll(platform);
  if(!job)return {status:'IDLE'};
+ const controller=new AbortController();
  let lost=false,pending=Promise.resolve();
- const timer=setInterval(()=>{pending=pending.then(async()=>{try{await beat();}catch{lost=true;}});},10000);
- timer.unref?.();
+ const timer=setInterval(()=>{pending=pending.then(async()=>{try{await beat();}catch{lost=true;controller.abort();}});},heartbeatIntervalMs);
  let result;
  try{
   result=await runMobileJob({job,rackClient:client,execute:async context=>{
-   if(lost)throw Error('Worker heartbeat lost');
-   const report=await execute(context);
-   if(lost)throw Error('Worker heartbeat lost');
+   if(lost||controller.signal.aborted)throw Error('Worker heartbeat lost');
+   const report=await execute(context,controller.signal);
+   if(lost||controller.signal.aborted)throw Error('Worker heartbeat lost');
    return report;
   }});
  }catch{result={status:'BLOCKED',rackReleased:false};}

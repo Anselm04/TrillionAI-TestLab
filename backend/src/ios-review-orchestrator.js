@@ -10,6 +10,7 @@ export function createIosReviewOrchestrator({supervisor,store,workerPrivateKey,r
   let report;
   try{
    report=await supervisor.smoke(input);
+   if(input.signal?.aborted)return blocked('Execution cancelled',report);
    const e=report?.execution,m=e?.evidenceManifest,deviceId='ios:'+input.deviceId;
    if(report?.status!=='SMOKE_OBSERVED'||report.cleanupVerified!==true||report.leaseReleased!==true||report.deviceId!==input.deviceId||report.artifactSha256!==input.artifactSha256||e?.status!=='COMMAND_SUCCEEDED'||e.evidenceStatus!=='CHECKSUM_VERIFIED'||e.deviceId!==input.deviceId||e.artifactSha256!==input.artifactSha256||e.testRunSha256!==testRunSha256||!m||m.reviewChallengeId!==input.reviewChallengeId)return blocked('Incomplete execution or mismatched challenge',report);
    const expected={runId:m.runId,deviceId,buildSha256:input.artifactSha256,flowSha256:testRunSha256};

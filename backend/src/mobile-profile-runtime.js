@@ -63,7 +63,7 @@ export async function createMobileProfileRuntime({platform,approvedDevices,profi
     const challenge=await issueChallenge({...context,...(journalRunId===undefined?{}:{challengeId:journalRunId})});
     signal?.throwIfAborted();
     if(!challenge||Object.entries(context).some(([k,v])=>challenge[k]!==v)||(journalRunId!==undefined&&challenge.challengeId!==journalRunId))throw Error('Review challenge mismatch');
-    return p.run({deviceId,reviewChallengeId:challenge.challengeId,isolationConfirmed:true});
+    return p.run({deviceId,reviewChallengeId:challenge.challengeId,isolationConfirmed:true,signal});
    },
    close(){leases.close();}
   };

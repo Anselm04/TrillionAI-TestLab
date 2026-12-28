@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, access } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -9,6 +10,29 @@ const reports = await mkdtemp(join(tmpdir(), 'testlab-reports-'));
 const token = process.env.TESTLAB_TOKEN;
 assert.ok(token?.length >= 24);
 const port = 18787;
+async function classifiedRun(extraEnv) {
+  const reportRoot = await mkdtemp(join(tmpdir(), 'testlab-reports-'));
+  const apiPort = 18788;
+  const child = spawn(process.execPath, ['backend/src/server.js'], {
+    env: {...process.env, TESTLAB_WORKSPACE_ROOT: resolve('examples'), TESTLAB_REPORT_ROOT: reportRoot, PORT: String(apiPort), ...extraEnv},
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  try {
+    let ready = false;
+    for (let i = 0; i < 50; i++) {
+      try { if ((await fetch('http://127.0.0.1:' + apiPort + '/health')).ok) { ready = true; break; } } catch {}
+      await delay(100);
+    }
+    assert.ok(ready, 'Docker classification API did not start');
+    const response = await fetch('http://127.0.0.1:' + apiPort + '/runs', {
+      method: 'POST',
+      headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+      body: JSON.stringify({project: 'node-sample'}),
+    });
+    assert.equal(response.status, 200);
+    return await response.json();
+  } finally { child.kill('SIGTERM'); }
+}
 const server = spawn(process.execPath, ['backend/src/server.js'], {
   env: { ...process.env, TESTLAB_WORKSPACE_ROOT: resolve('examples'), TESTLAB_REPORT_ROOT: reports, PORT: String(port) },
   stdio: ['ignore','pipe','pipe']
@@ -149,6 +173,23 @@ try {
   assert.ok(template.requirements.every(r=>r.status==='NOT_EXECUTED'));
   assert.equal(template.deploymentAuthorized,false);
 
+  const untrusted = await classifiedRun({TESTLAB_DOCKER_BINARY: '/tmp/docker'});
+  assert.equal(untrusted.status, 'INFRASTRUCTURE_ERROR');
+  assert.match(untrusted.observations[0].reason, /Untrusted Docker executable/);
+  assert.equal(untrusted.execution.cleanupVerified, false);
+  assert.doesNotMatch(untrusted.observations[0].reason, /cleanup unconfirmed/);
+  const absent = [];
+  for (const candidate of ['/usr/bin/docker', '/usr/local/bin/docker']) {
+    try { await access(candidate, constants.X_OK); } catch { absent.push(candidate); }
+  }
+  if (absent.length) {
+    const missingBinary = await classifiedRun({TESTLAB_DOCKER_BINARY: absent[0]});
+    assert.equal(missingBinary.status, 'INFRASTRUCTURE_ERROR');
+    assert.match(missingBinary.observations[0].reason, /Docker executable unavailable/);
+    assert.equal(missingBinary.execution.cleanupVerified, false);
+    assert.doesNotMatch(missingBinary.observations[0].reason, /cleanup unconfirmed/);
+  }
+
   assert.equal((await fetch('http://127.0.0.1:'+port+'/runs',{method:'POST'})).status,401);
   const response = await fetch('http://127.0.0.1:'+port+'/runs',{
     method:'POST',
@@ -158,6 +199,13 @@ try {
   assert.equal(response.status,200);
   const report = await response.json();
   assert.equal(report.status,'PASSED',JSON.stringify(report));
+  const observed = report.observations[0];
+  assert.equal(observed.command, 'node --test --test-reporter=tap');
+  assert.equal(observed.evidence.nodeSuite, true);
+  assert.equal(observed.evidence.nodeCases.state, 'parsed');
+  assert.ok(observed.evidence.nodeCases.pass > 0);
+  assert.equal(observed.evidence.nodeCases.fail, 0);
+  assert.equal(observed.exitCode, 0);
   assert.equal(report.execution.cleanupVerified,true,'Container removal must be verified');
   assert.equal(JSON.parse(await readFile(join(reports,report.id+'.json'),'utf8')).integrity.digest,report.integrity.digest);
   const retrieved = await fetch('http://127.0.0.1:'+port+'/runs/'+report.id,{headers:{Authorization:'Bearer '+token}});

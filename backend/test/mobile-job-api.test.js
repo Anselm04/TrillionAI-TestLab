@@ -23,3 +23,22 @@ test('authenticated worker polls queued profile and completes reviewed fixture',
  assert.equal(jobs.get(submitted.jobId).state,'REVIEWED');
  assert.equal((await runMobileWorkerOnce({client,platform:'ios',discover,execute})).status,'IDLE');
 });
+
+test('lost worker heartbeat aborts the running device operation',async()=>{
+ let beats=0;
+ const job={jobId:'job-1',profileId:'smoke',platform:'android',host:'worker',token:'lease-token'};
+ const client={
+  heartbeat:async()=>({accepted:++beats===1}),
+  poll:async()=>({job}),
+  complete:async()=>({accepted:true}),
+  claim:async()=>({lease:{...job,deviceId:'device-1'}}),
+  finish:async()=>({accepted:false}),
+ };
+ let stopped=false;
+ const execute=(_context,signal)=>new Promise((_resolve,reject)=>{
+  signal.addEventListener('abort',()=>{stopped=true;reject(Error('stopped'));},{once:true});
+ });
+ const result=await runMobileWorkerOnce({client,platform:'android',discover:async()=>[{id:'device-1',platform:'android'}],execute,heartbeatIntervalMs:20});
+ assert.equal(stopped,true);
+ assert.equal(result.status,'BLOCKED');
+});

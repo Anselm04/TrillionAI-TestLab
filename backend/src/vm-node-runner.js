@@ -4,7 +4,7 @@ import {lstat,realpath,writeFile} from 'node:fs/promises';
 import {isAbsolute,join} from 'node:path';
 import {withImmutableSource} from './immutable-node-runner.js';
 import {runGuestProcess} from './guest-sandbox.js';
-import {makeObservation,sealReport} from './evidence.js';
+import {makeObservation,sealReport,readNodeTapSummary} from './evidence.js';
 import {persistReport} from './core.js';
 const sha=/^[a-f0-9]{64}$/;
 const pathSafe=p=>typeof p==='string'&&isAbsolute(p)&&!/[\r\n,=\0]/.test(p);
@@ -67,7 +67,8 @@ export async function executeVmNodeRun(options={}){
   const raw=await runner('/usr/bin/qemu-system-x86_64',args,{timeoutMs,outputLimit:131072,signal});
   const guestMilliseconds=Math.max(1,Math.ceil(performance.now()-bootStarted));
   const result=parseNodeGuestResult(raw,{challenge,revisionSha256});
-  const observation=makeObservation({checkId:'node-built-in-tests',command:'node --test --test-reporter=tap',runnerResult:result,
+  const nodeCases=result.outputTruncated===true?{state:'truncated'}:readNodeTapSummary(typeof result.output==='string'?result.output:'');
+  const observation=makeObservation({checkId:'node-built-in-tests',command:'node --test --test-reporter=tap',runnerResult:{...result,nodeSuite:true,nodeCases},
    environment:{engine:'qemu-node-v1',kernelSha256,initrdSha256,acceleration,network:'none',sourceReadOnly:true,childUid:1000,memoryMiB:1024,cpus:1,nodeVersion:result.nodeVersion??null}});
   return {schemaVersion:1,id,project,profile:'node-built-in-tests',sourceRevision,startedAt,finishedAt:new Date().toISOString(),status:observation.status,
    checks:[{name:'VM Node.js built-in test suite',status:observation.status,exitCode:observation.exitCode}],

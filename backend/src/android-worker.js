@@ -35,7 +35,7 @@ export class AndroidWorker {
     if (this.#quarantined.has(id)) return 'QUARANTINED';
     return this.#active.has(id) ? 'BUSY' : 'IDLE';
   }
-  async smoke({ deviceId, packageName, apkPath, apkSha256, signerSha256, journey, reviewChallengeId, recordVideo=false, engine='maestro', isolationConfirmed = false }) {
+  async smoke({ deviceId, packageName, apkPath, apkSha256, signerSha256, journey, reviewChallengeId, recordVideo=false, engine='maestro', isolationConfirmed = false, signal } = {}) {
     if (this.status(deviceId)!=='IDLE') throw new Error('Device unavailable or not authorized');
     if (isolationConfirmed !== true) throw new Error('Dedicated isolated test host required');
     if (typeof packageName!=='string'||!packagePattern.test(packageName)||packageName.length>200 || typeof apkSha256!=='string'||!digestPattern.test(apkSha256)||typeof apkPath!=='string') throw new Error('Invalid artifact declaration');
@@ -47,8 +47,10 @@ export class AndroidWorker {
     const observations=[];
     let journeyReport=null;
     let dir, installed=false, touched=false, cleanupVerified=false, error=null;
-    const execute=async (checkId,args,timeoutMs=15000)=>{
-      const r=await this.#runner('adb',['-s',deviceId,...args],{timeoutMs,outputLimit:64000});
+    const execute=async (checkId,args,timeoutMs=15000,options={})=>{
+      if(!options.cleanup && signal?.aborted) throw new Error('Device execution cancelled');
+      const r=await this.#runner('adb',['-s',deviceId,...args],{timeoutMs,outputLimit:64000,cleanup:options.cleanup===true,signal:options.cleanup?undefined:signal});
+      if(!options.cleanup && signal?.aborted) throw new Error('Late device observation fenced');
       observations.push({checkId,status:ok(r)?'PASSED':'INFRASTRUCTURE_ERROR',exitCode:r?.exitCode??null,timedOut:r?.timedOut===true,outputDigest:hash(typeof r?.output==='string'?r.output:'')});
       return r;
     };
@@ -85,15 +87,15 @@ export class AndroidWorker {
       const path=await execute('package-presence',['shell','pm','path',packageName]);
       if(!ok(path)||!/^package:\//m.test(path.output)) throw new Error('Declared package not confirmed');
       if(plan){
-        journeyReport=await runMaestroJourney({journey:plan,deviceId,packageName,buildSha256:apkSha256,runner:this.#runner,evidenceStore:this.#evidenceStore,reviewChallengeId,recordVideo:recordVideo===true,appiumExecutor:engine==='appium'?this.#appiumExecutor:undefined});
+        journeyReport=await runMaestroJourney({journey:plan,deviceId,packageName,buildSha256:apkSha256,runner:this.#runner,evidenceStore:this.#evidenceStore,reviewChallengeId,recordVideo:recordVideo===true,appiumExecutor:engine==='appium'?this.#appiumExecutor:undefined,signal});
         if(journeyReport.status!=='COMMAND_SUCCEEDED'||(this.#evidenceStore&&journeyReport.evidenceStatus!=='CHECKSUM_VERIFIED'))throw new Error('Journey execution not successful');
       }
     } catch(e) { error=String(e?.message??e); }
     finally {
       if(installed) {
         try {
-          const uninstall=await execute('apk-uninstall',['uninstall',packageName],30000);
-          const after=await execute('package-cleanup',['shell','pm','list','packages',packageName]);
+          const uninstall=await execute('apk-uninstall',['uninstall',packageName],30000,{cleanup:true});
+          const after=await execute('package-cleanup',['shell','pm','list','packages',packageName],15000,{cleanup:true});
           cleanupVerified=ok(uninstall)&&/^Success$/m.test(uninstall.output)&&ok(after)&&after.output.trim()==='';
         } catch { cleanupVerified=false; }
       }

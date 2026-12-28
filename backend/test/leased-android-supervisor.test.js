@@ -126,3 +126,51 @@ test('leased journey optionally captures video and verifies all evidence',async 
  assert.deepEqual(report.journeyReport.evidenceManifest.artifacts.map(x=>x.kind),['log','screenshot','video']);
  assert.equal(await evidenceStore.verify(report.journeyReport.evidenceManifest),true);
 });
+
+test('cancellation and lost heartbeat stop the journey and block the next lease',async t=>{
+ const f=await fixture(t),base=fake(),calls=[];
+ let release;
+ const started=new Promise(resolve=>{release=resolve;});
+ const controller=new AbortController();
+ const s=new LeasedAndroidSupervisor({leases:f.a,approvedDevices:['device-1'],runner:async(binary,args,options={})=>{
+  calls.push([binary,...args]);
+  if(binary==='maestro'){
+   release();
+   await new Promise(resolve=>options.signal?.aborted?resolve():options.signal?.addEventListener('abort',resolve,{once:true}));
+   return success('late success');
+  }
+  return base(binary,args);
+ }});
+ const journey={id:'welcome',packageName:'com.test.app',steps:[{action:'launch'},{action:'assertVisible',text:'Welcome'},{action:'stop'}]};
+ const pending=s.smoke({...f.input,journey,signal:controller.signal});
+ await started;
+ controller.abort();
+ controller.abort();
+ const report=await pending;
+ assert.equal(report.status,'BLOCKED');
+ assert.equal(report.leaseReleased,false);
+ assert.equal(report.observationFenced,true);
+ assert.equal(report.journeyReport?.status==='COMMAND_SUCCEEDED',false);
+ assert.equal(report.cleanupVerified,true);
+ assert.ok(calls.some(call=>call[0]==='adb'&&call[3]==='uninstall'&&call[4]==='com.test.app'));
+ assert.equal(f.b.status('device-1'),'QUARANTINED');
+ assert.equal((await s.smoke(f.input)).status,'BLOCKED');
+ assert.equal(f.b.status('device-1'),'QUARANTINED');
+});
+
+test('a lost heartbeat aborts the running command before its result is accepted',async t=>{
+ const f=await fixture(t),base=fake();
+ const s=new LeasedAndroidSupervisor({leases:f.a,approvedDevices:['device-1'],runner:async(binary,args,options={})=>{
+  if(args.includes('get-state')){
+   f.advance(300001);
+   await new Promise(resolve=>options.signal?.addEventListener('abort',resolve,{once:true}));
+   return success('device\n');
+  }
+  return base(binary,args);
+ }});
+ const report=await s.smoke(f.input);
+ assert.equal(report.status,'BLOCKED');
+ assert.equal(report.leaseReleased,false);
+ assert.equal(f.b.status('device-1'),'QUARANTINED');
+ assert.equal((await s.smoke(f.input)).reason,'Device not available');
+});

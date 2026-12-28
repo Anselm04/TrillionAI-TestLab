@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash, generateKeyPairSync} from 'node:crypto';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -10,6 +10,7 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {createIosReviewOrchestrator} from '../src/ios-review-orchestrator.js';
 import {MobileEvidenceStore} from '../src/mobile-evidence.js';
 import {createMobileJourneyExecutionProfile} from '../src/mobile-journey-execution-profile.js';
+import {createMobileProfileRuntime} from '../src/mobile-profile-runtime.js';
 import {compileMaestro} from '../src/mobile-journey.js';
 import {MobileReviewOrchestrator} from '../src/mobile-review-orchestrator.js';
 import {createReplayProtectedReviewer, ReviewChallengeStore} from '../src/review-challenges.js';
@@ -139,3 +140,93 @@ test('AppForge requirement journal consumes sealed Android and iOS fixture recei
     challenges.close();
   }
 });
+
+test('profile fences a late verdict after cancellation', async () => {
+  const controller = new AbortController();
+  const buildSha256 = hash('build');
+  const flowSha256 = hash('flow');
+  const profile = createMobileJourneyExecutionProfile({
+    profileId: 'android', runtimeProfileId: 'android-fixture', testId: 'AF-001-fixture',
+    environmentId: 'android-offline', revisionSha256, platform: 'android', deviceId: 'emulator-5554',
+    buildSha256, flowSha256, workerPublicKey: worker.publicKey, reviewerPublicKey: reviewer.publicKey,
+    evidenceStore: {verify: async () => true},
+    verifyArtifactBinding: async () => true,
+    runtime: {async execute(_request, signal) {
+      assert.equal(signal, controller.signal);
+      controller.abort();
+      return {status: 'EVIDENCE_REVIEWED', report: {cleanupVerified: true, leaseReleased: true}};
+    }},
+  });
+  await assert.rejects(profile.execute({
+    profileId: 'android', revisionSha256, definitionSha256: profile.definitionSha256,
+    runId: '00000000-0000-4000-8000-000000000010',
+  }, controller.signal), /cleanup unconfirmed/);
+});
+
+test('mobile runtime forwards cancellation into the leased Android driver', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'testlab-mobile-cancel-'));
+  const apkPath = join(root, 'app.apk');
+  const bytes = Buffer.from('fixture');
+  await writeFile(apkPath, bytes);
+  const apkSha256 = hash(bytes);
+  const journey = {id: 'welcome', packageName: 'com.test.app', steps: [
+    {action: 'launch'}, {action: 'assertVisible', text: 'Welcome'}, {action: 'stop'},
+  ]};
+  let release;
+  const started = new Promise(resolve => { release = resolve; });
+  const controller = new AbortController();
+  let present = false;
+  const calls = [];
+  const success = output => ({exitCode: 0, output, timedOut: false});
+  const runner = async (binary, args, options = {}) => {
+    calls.push([binary, ...args]);
+    if (binary === 'apksigner') return success('Signer #1 certificate SHA-256 digest: ' + 'a'.repeat(64) + '\n');
+    if (binary === 'aapt2') return success("package: name='com.test.app' versionCode='1'\n");
+    if (binary === 'maestro') {
+      release();
+      await new Promise(resolve => options.signal?.aborted ? resolve() : options.signal?.addEventListener('abort', resolve, {once: true}));
+      return success('late success');
+    }
+    const command = args.slice(2).join(' ');
+    if (command === 'get-state') return success('device\n');
+    if (command === 'shell pm list packages com.test.app') return success(present ? 'package:com.test.app\n' : '');
+    if (command.startsWith('install ')) { present = true; return success('Success\n'); }
+    if (command === 'shell pm path com.test.app') return success('package:/data/app/base.apk\n');
+    if (command === 'uninstall com.test.app') { present = false; return success('Success\n'); }
+    throw Error('Unexpected command ' + binary);
+  };
+  let reviewed = false;
+  const runtime = await createMobileProfileRuntime({
+    platform: 'android', approvedDevices: ['device-1'], isolationConfirmed: true, runner,
+    leasePath: join(root, 'leases.db'), evidenceRoot: join(root, 'evidence'),
+    workerPrivateKey: worker.privateKey, reviewerPublicKey: reviewer.publicKey,
+    issueChallenge: async request => request,
+    review: async () => { reviewed = true; throw Error('review must not accept a cancelled journey'); },
+    profiles: [{id: 'journey', platform: 'android', apkPath, apkSha256, signerSha256: ['a'.repeat(64)], packageName: 'com.test.app', journey, engine: 'maestro'}],
+  });
+  t.after(() => { runtime.close(); return rm(root, {recursive: true, force: true}); });
+  const pending = runtime.execute({
+    profileId: 'journey', platform: 'android', deviceId: 'device-1',
+    journalRunId: '00000000-0000-4000-8000-000000000011', expectedBuildSha256: apkSha256,
+  }, controller.signal);
+  await started;
+  controller.abort();
+  controller.abort();
+  const first = await pending;
+  assert.equal(reviewed, false);
+  assert.equal(first.status, 'BLOCKED');
+  assert.equal(first.reason, 'Execution cancelled');
+  assert.equal(first.report?.observationFenced, true);
+  assert.equal(first.report?.leaseReleased, false);
+  assert.equal(first.report?.cleanupVerified, true);
+  assert.notEqual(first.report?.journeyReport?.status, 'COMMAND_SUCCEEDED');
+  assert.ok(calls.some(call => call[0] === 'adb' && call[3] === 'uninstall' && call[4] === 'com.test.app'));
+  const blocked = await runtime.execute({
+    profileId: 'journey', platform: 'android', deviceId: 'device-1',
+    journalRunId: '00000000-0000-4000-8000-000000000012', expectedBuildSha256: apkSha256,
+  });
+  assert.equal(blocked.status, 'BLOCKED');
+  assert.equal(blocked.report?.reason, 'Device not available');
+  assert.equal(reviewed, false);
+});
+
