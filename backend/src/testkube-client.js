@@ -9,21 +9,25 @@ export function createTestkubeClient({origin, approvedTests, timeoutMs=10000}={}
   if(!Array.isArray(approvedTests)||!approvedTests.length||approvedTests.some(x=>typeof x!=='string'||!namePattern.test(x))) throw Error('Approved test names required');
   if(!Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>30000) throw Error('Invalid request deadline');
   const names=new Set(approvedTests);
-  async function request(path,method='GET',body) {
-    const response=await fetch(url.origin+'/v1'+path,{method,redirect:'error',signal:AbortSignal.timeout(timeoutMs),headers:{'accept':'application/json',...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  async function requestBytes(path, method, body, signal, accept) {
+    const deadline = AbortSignal.timeout(timeoutMs);
+    const response=await fetch(url.origin+'/v1'+path,{method,redirect:'error',signal:signal ? AbortSignal.any([deadline,signal]) : deadline,headers:{accept,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
     if(!response.ok){await response.body?.cancel();throw Error('Testkube HTTP request failed');}
     const reader=response.body.getReader();let length=0;const chunks=[];
     try{for(;;){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>1048576)throw Error('Response limit');chunks.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});}
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return Buffer.concat(chunks);
+  }
+  async function request(path,method='GET',body,signal) {
+    return JSON.parse((await requestBytes(path,method,body,signal,'application/json')).toString('utf8'));
   }
   function result(value,expectedName,expectedId,executionName) {
     const status=value?.executionResult?.status;
     if(typeof value?.id!=='string'||!idPattern.test(value.id)||value.testName!==expectedName||(!Number.isSafeInteger(value.number)||value.number<1||value.name!==`${executionName}-${value.number}`)||(expectedId&&value.id!==expectedId)||!Object.hasOwn(statuses,status)) throw Error('Unverified execution response');
     return {engine:'testkube-v1.16.0',executionId:value.id,testName:expectedName,executionName,engineExecutionName:value.name,executionNumber:value.number,status:statuses[status],engineStatus:status,observedAt:new Date().toISOString(),productionReady:false,independentlyVerified:false};
   }
-  async function inspect({testName,executionId,executionName,executionNumber,engineExecutionName}){
+  async function inspect({testName,executionId,executionName,executionNumber,engineExecutionName},signal){
     if(!names.has(testName)||typeof executionId!=='string'||!idPattern.test(executionId)||typeof executionName!=='string'||!executionPattern.test(executionName))throw Error('Invalid execution reference');
-    const observed=result(await request('/executions/'+executionId),testName,executionId,executionName);
+    const observed=result(await request('/executions/'+executionId,'GET',undefined,signal),testName,executionId,executionName);
     if(observed.executionNumber!==executionNumber||observed.engineExecutionName!==engineExecutionName)throw Error('Execution identity changed');
     return observed;
   }
@@ -34,6 +38,16 @@ export function createTestkubeClient({origin, approvedTests, timeoutMs=10000}={}
       return result(await request('/tests/'+testName+'/executions','POST',{name:executionName}),testName,null,executionName);
     },
     inspect,
+    async readVitestReport(reference, scope, signal) {
+      if (reference?.testName !== scope?.testName || reference?.engine !== 'testkube-v1.16.0' ||
+          !['ENGINE_REPORTED_PASS','ENGINE_REPORTED_FAIL'].includes(reference.status)) {
+        throw Error('Invalid Vitest execution reference');
+      }
+      const verified = await inspect(reference,signal);
+      if (verified.status !== reference.status) throw Error('Vitest execution verdict changed');
+      return requestBytes('/executions/'+verified.executionId+'/artifacts/vitest-report.json',
+        'GET',undefined,signal,'application/json, application/octet-stream');
+    },
     async abort(reference) {
       const current = await inspect(reference);
       if (!['QUEUED','RUNNING'].includes(current.status)) return current;
