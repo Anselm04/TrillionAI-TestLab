@@ -50,8 +50,13 @@ test('native execution and binary validation map only to their registered langua
 
 test('missing registered parser and unreconciled evidence remain distinct', () => {
   const [dart] = languageRequirementTrace({languageId: 'dart'}).languages;
-  assert.equal(dart.requirements[1].status, 'NOT_IMPLEMENTED');
-  assert.equal(dart.requirements[2].status, 'UNASSESSED');
+  assert.equal(dart.requirements[1].status, 'PARTIALLY_IMPLEMENTED');
+  assert.equal(dart.requirements[1].evidence[0].profileId, 'dart-bounded-subset-syntax');
+  assert.equal(dart.requirements[2].status, 'PARTIALLY_IMPLEMENTED');
+  assert.equal(dart.requirements[6].status, 'PARTIALLY_IMPLEMENTED');
+  const [zig] = languageRequirementTrace({languageId: 'zig'}).languages;
+  assert.equal(zig.requirements[1].status, 'NOT_IMPLEMENTED');
+  assert.equal(zig.requirements[2].status, 'UNASSESSED');
   assert.throws(() => languageRequirementTrace({languageId: 'unknown'}), /Unregistered language/);
   dart.requirements[1].scope = 'modified';
   assert.notEqual(languageRequirementTrace({languageId: 'dart'}).languages[0].requirements[1].scope, 'modified');

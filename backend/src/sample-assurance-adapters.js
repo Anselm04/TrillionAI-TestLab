@@ -16,6 +16,7 @@ import {systemsSampleObservation} from './systems-language-frontends.js';
 import {scriptingSampleObservation} from './scripting-language-frontends.js';
 import {configurationSampleAdapter} from './configuration-frontends.js';
 import {querySampleObservation} from './query-language-frontends.js';
+import {dartSampleObservation} from './dart-bounded-syntax.js';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -1420,6 +1421,7 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'lua-bounded-syntax') return scriptingSyntaxSampleAdapter('lua');
   if (id === 'sql-bounded-syntax') return querySyntaxSampleAdapter('sql');
   if (id === 'graphql-bounded-syntax') return querySyntaxSampleAdapter('graphql');
+  if (id === 'dart-bounded-syntax') return dartSyntaxSampleAdapter();
   if (id === 'yaml-static-configuration') return configurationSampleAdapter('yaml');
   if (id === 'dockerfile-static-configuration') return configurationSampleAdapter('dockerfile');
   throw Error('Unregistered sample adapter');
@@ -1529,6 +1531,51 @@ function scriptingSyntaxSampleAdapter(language) {
     },
     async observe(bound) {
       return scriptingSampleObservation(language, new TextDecoder('utf-8', {fatal: true}).decode(bound.source), bound.path);
+    },
+  };
+}
+
+function dartSyntaxSampleAdapter() {
+  return {
+    id: 'isolated-dart-bounded-syntax',
+    language: 'dart',
+    mode: 'single-file-bounded-syntax',
+    toolchain: 'testlab-bounded-frontend',
+    passingStatuses: Object.freeze(['PARSED']),
+    bind(sample) {
+      const source = sample?.source;
+      const path = sample?.path;
+      if (typeof path !== 'string' || !path.endsWith('.dart') || path.length > 4096 || path.includes('\\') || path.includes('\0') ||
+          path.split('/').some(part => !part || part === '.' || part === '..') ||
+          typeof sample?.revisionSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sample.revisionSha256) ||
+          !(source instanceof Uint8Array) || source.length < 1 || source.length > 64 * 1024) {
+        throw Error('Invalid immutable Dart sample');
+      }
+      const bytes = Buffer.from(source);
+      new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+      return Object.freeze({path, revisionSha256: sample.revisionSha256, sourceSha256: digest(bytes), source: bytes});
+    },
+    canonicalize(report, bound) {
+      if (!report || report.schemaVersion !== 1 || report.executed !== false || report.nativeExecution !== 'NOT_PERFORMED' ||
+          report.semanticAnalysis !== 'NOT_IMPLEMENTED' || report.language !== 'dart' || report.languageVersion !== 'NOT_DETERMINED' ||
+          report.proof !== 'NOT_A_PROOF' || report.implementationLinked !== false || report.reachingDefinitions !== 'NOT_DECIDED' ||
+          report.sourcePath !== bound.path || report.sourceSha256 !== bound.sourceSha256 || report.sourceBytes !== bound.source.length ||
+          !['PARSED', 'SYNTAX_ERROR', 'REJECTED', 'UNSUPPORTED'].includes(report.status) ||
+          !report.controlFlow || !report.dataFlow || !report.dependencies || !Array.isArray(report.symbols) || !Array.isArray(report.functions)) {
+        return null;
+      }
+      return {
+        schemaVersion: 1, status: report.status, language: report.language, languageVersion: 'NOT_DETERMINED',
+        dialect: report.dialect, sourcePath: report.sourcePath, sourceSha256: report.sourceSha256, sourceBytes: report.sourceBytes,
+        semanticAnalysis: 'NOT_IMPLEMENTED', executed: false, nativeExecution: 'NOT_PERFORMED', proof: 'NOT_A_PROOF',
+        implementationLinked: false, reachingDefinitions: 'NOT_DECIDED', diagnostics: report.diagnostics,
+        symbols: report.symbols, functions: report.functions, nodes: report.nodes,
+        controlFlow: report.controlFlow, dataFlow: report.dataFlow, dependencies: report.dependencies,
+        completedCapabilities: report.completedCapabilities,
+      };
+    },
+    async observe(bound) {
+      return dartSampleObservation(new TextDecoder('utf-8', {fatal: true}).decode(bound.source), bound.path);
     },
   };
 }

@@ -42,6 +42,21 @@ const classifiers = {
       counts.missing + counts.notExecuted + counts.inconclusive + counts.timeout + counts.infrastructureError === 0,
     pass: report => report.counts.falseAccept + report.counts.falseReject === 0,
   },
+  'TI-09-DEFENSIVE': {
+    assess: assessSecurityAssurance,
+    validate(fixtures) {
+      assessSecurityAssurance(fixtures, []);
+      const domains = new Set(fixtures.map(fixture => fixture.domain));
+      for (const domain of ['ROTATION', 'SIGNATURE', 'SUPPLY_CHAIN', 'MEMORY_SAFETY', 'ISOLATED_SCENARIO']) {
+        if (!domains.has(domain)) throw Error('Defensive profile requires every security domain');
+      }
+    },
+    complete: report => report.missingDomains.length === 0 &&
+      report.counts.missing + report.counts.notExecuted + report.counts.inconclusive +
+      report.counts.timeout + report.counts.infrastructureError === 0,
+    pass: report => report.status === 'SECURITY_ASSURANCE_RECORDED' &&
+      report.counts.falseAccept + report.counts.falseReject === 0,
+  },
 };
 
 // Register trusted execution callbacks backed by separate isolation boundaries.

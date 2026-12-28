@@ -141,11 +141,15 @@ Not executed: Flutter tests, Docker end-to-end, Testkube, and a second full-suit
 
 ## Next engineering task
 
-Main `a17e253502f30de753cb2408fdb53a5840247a9b` contains the qualified tree of [PR #360](https://github.com/Anselm04/TrillionAI-TestLab/pull/360). Do not repeat the public-import or weak-import batch.
+Main `8b7e08cee3bec901b4ae9ce081d91f8839bd9c81` is the starting revision for the defensive-assurance and Dart subset batch. Do not repeat the signature-only TI-09 profile or the Vitest and measured-route batches already merged through PR #367.
 
-Proto3 declaration spans are the current source change in `backend/src/protobuf-source-ranges.js`. They are exact UTF-8 ranges for the declarations Protobuf.js already reports. They are not a parent-linked token AST, not semantic analysis, not execution and not a wire-compatibility verdict. `extend` stays unrecorded.
+`backend/src/security-defensive-controls.js` executes disposable rotation, supply-chain, bounded-memory and process-policy controls. `TI-09-DEFENSIVE` enrolls all five TI-09 domains in the existing technology-intelligence journal. The signature-only profile still leaves the other four domains missing. Bounded memory execution is not a sanitizer or a proof. Process-policy execution is not container, VM, device or cross-tenant isolation. External vulnerability databases, production key custody and paid providers stay out of scope.
 
-After that batch is on `main`, continue with a real bounded parser for the next registered language whose syntax requirement is still `NOT_IMPLEMENTED`. The requirement trace uses Dart as the missing-parser control. Do not mark a language parsed without a pinned toolchain and an independent observed failure. Do not resume the historical account-retention branches listed below; those were superseded by later merged work.
+`backend/src/dart-bounded-syntax.js` parses one bounded Dart function subset, records UTF-8 declaration ranges, and rejects imports rather than loading them. Catalog semantic analysis stays `NOT_IMPLEMENTED`. Zig remains the missing-parser control in the language requirement trace. Do not describe the Dart subset as the Dart language, a Dart analyzer, or execution.
+
+Reference knowledge used for this batch, without copying those repositories into TestLab: the existing TestLab supply-chain envelope and sandbox policy; Node.js `node:crypto` Ed25519; the owner's Grype, OSV-Scanner and Trivy reference repositories for why a signed critical finding must stay a finding rather than a pass; the owner's OWASP ZAP reference only as a reminder that isolated security scenarios need an explicit policy boundary. No third-party source was vendored.
+
+After this batch is on main, continue with a real bounded parser for the next registered language whose syntax requirement is still `NOT_IMPLEMENTED`. Zig is the current missing-parser control. Do not mark a language parsed without an independent observed failure. TI-10, TI-11 and TI-12 still classify supplied observations and still need executable profiles. Do not resume the historical account-retention branches listed below; those were superseded by later merged work.
 
 ## Resume commands
 
