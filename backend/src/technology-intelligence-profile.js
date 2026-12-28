@@ -5,6 +5,8 @@ import {assessMutationOutcomes} from './mutation-outcome-accounting.js';
 import {assessVerifierCalibration} from './verifier-calibration-accounting.js';
 import {assessSecurityAssurance} from './security-assurance-accounting.js';
 import {assessWorkspaceExecutions} from './remote-workspace-execution.js';
+import {assessComponentExecutions} from './component-contract-execution.js';
+import {assessComplianceExecutions} from './compliance-evidence-execution.js';
 
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha = /^[a-f0-9]{64}$/;
@@ -63,6 +65,18 @@ const classifiers = {
     validate: fixtures => assessWorkspaceExecutions(fixtures, []),
     complete: report => report.status !== 'WORKSPACE_INCOMPLETE',
     pass: report => report.status === 'WORKSPACE_RECORDED' && report.remoteSessionOpened === false,
+  },
+  'TI-11': {
+    assess: assessComponentExecutions,
+    validate: fixtures => assessComponentExecutions(fixtures, []),
+    complete: report => report.status !== 'COMPONENT_INCOMPLETE',
+    pass: report => report.status === 'COMPONENT_RECORDED' && report.integratedProduct === 'NOT_TESTED',
+  },
+  'TI-12': {
+    assess: assessComplianceExecutions,
+    validate: fixtures => assessComplianceExecutions(fixtures, []),
+    complete: report => report.status !== 'EVIDENCE_INCOMPLETE',
+    pass: report => report.status === 'EVIDENCE_RECORDED' && report.effectivenessClaim === false && report.documentsAreNotControls === true,
   },
 };
 

@@ -544,3 +544,7 @@ Local Node 22.24.0 evidence is in the execution checkpoint. The approved Docker 
 
 Baseline remains `7f87f0f6b86e296ee27b47318ba222d063adc8e0`. This batch starts from Batch 1 head `2f68ae716f1adbde880c1c036a60fa849c63272d`, which is not on main yet. `reviewSubmittedNodeExecution` is an operator composition: immutable intake, two private workspace copies, the existing durable worker, an independent reviewer rerun, and one failure retest. It does not boot QEMU, accept an upload, or authorize deployment. A passing review is not eligible for the failure retest. Disagreement and lost capacity do not publish a retest. PHP and Ruby no longer treat a bare exit 0 as syntax acceptance; Lua still accepts only silent success. The local Node 22.24.0 regression is in the execution checkpoint. Hosted CI for this batch is not recorded here. The submission VM fixture was not run on this host.
 
+## Batch 3 — local component and compliance evidence
+
+Source is Batch 2 head `2645cc363dea8bf26b85389f451ed1bdebc37931`. TI-11 reads local component files and compares them with the existing contract classifier. TI-12 reads local compliance files and keeps a present document distinct from an independent check. Neither result is an integrated product test or a compliance certification. The focused Node 22.24.0 regression passed 12 tests. Hosted CI for this batch is not recorded here.
+
