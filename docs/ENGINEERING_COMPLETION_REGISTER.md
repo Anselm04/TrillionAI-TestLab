@@ -552,3 +552,8 @@ Source is Batch 2 head `2645cc363dea8bf26b85389f451ed1bdebc37931`. TI-11 reads l
 
 The Zig adapter parses a single-file subset of functions, parameters, locals, `if` and `return`. It records declaration byte ranges and syntactic successors. `@import` is rejected and not loaded. Structs, loops, calls and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. The language trace now uses Ada, not Zig, as the registered language with no parser. Independent review of one sample is not certification and not fixture qualification of Zig. The focused Node 22.24.0 regression passed 14 tests. Hosted CI for this batch is not recorded here.
 
+## Batch 5 — bounded Ada subset
+
+The Ada adapter parses a single-file subset of functions, parameters, locals, `if` and `return`. It records declaration byte ranges and syntactic successors. `with` and `use` are rejected and not loaded. Packages, calls, loops and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. The language trace now uses Assembly, not Ada, as the registered language with no parser. Independent review of one sample is not certification and not fixture qualification of Ada. The focused Node 22.24.0 regression passed 10 tests. Hosted CI for this batch is not recorded here. The iOS simulator qualification remains the open Batch 1 gate: the first attempt was cancelled by hosted macOS runner acquisition, not by a local build failure.
+
+
