@@ -4,6 +4,7 @@ import {assessSpecificationDifferential} from './specification-differential.js';
 import {assessMutationOutcomes} from './mutation-outcome-accounting.js';
 import {assessVerifierCalibration} from './verifier-calibration-accounting.js';
 import {assessSecurityAssurance} from './security-assurance-accounting.js';
+import {assessWorkspaceExecutions} from './remote-workspace-execution.js';
 
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha = /^[a-f0-9]{64}$/;
@@ -56,6 +57,12 @@ const classifiers = {
       report.counts.timeout + report.counts.infrastructureError === 0,
     pass: report => report.status === 'SECURITY_ASSURANCE_RECORDED' &&
       report.counts.falseAccept + report.counts.falseReject === 0,
+  },
+  'TI-10': {
+    assess: assessWorkspaceExecutions,
+    validate: fixtures => assessWorkspaceExecutions(fixtures, []),
+    complete: report => report.status !== 'WORKSPACE_INCOMPLETE',
+    pass: report => report.status === 'WORKSPACE_RECORDED' && report.remoteSessionOpened === false,
   },
 };
 
