@@ -2,7 +2,7 @@
 
 ## Batch 1 — execution verdicts, cancellation, and resource handling
 
-Baseline main was `7f87f0f6b86e296ee27b47318ba222d063adc8e0`, tree `2fb11a9e50a1203855fca18368f3395fbf3de2d8`. Live main matched that SHA and there were no open pull requests to reconcile. This is not production readiness, device qualification, or whole-system completion.
+Baseline main was `7f87f0f6b86e296ee27b47318ba222d063adc8e0`, tree `2fb11a9e50a1203855fca18368f3395fbf3de2d8`. The Batch 1 implementation commit is `ee33023d77812253ac575805aace3f64e77acd3d`. Live main matched the baseline and there were no open pull requests to reconcile. This is not production readiness, device qualification, or whole-system completion.
 
 - Node Docker and VM observations now require the trusted TAP reporter. Process exit and the suite verdict stay distinct. Zero discovered cases, skip-only, and todo-only runs are `INCONCLUSIVE` even when Node exits 0. Truncated case evidence is `INFRASTRUCTURE_ERROR`. Missing, malformed, or inconsistent case evidence is `INCONCLUSIVE`. A nonzero exit with failing cases stays `FAILED`. Observations without `nodeSuite` still classify from the exit code, so historical reports remain readable and their checksums still validate. The Flutter report and comparison parsers accept `INCONCLUSIVE` without treating it as a pass.
 - The Docker CLI is resolved only from `TESTLAB_DOCKER_BINARY` or the documented paths `/usr/bin/docker` and `/usr/local/bin/docker`. Callers and submitted projects cannot choose the binary. A missing or untrusted executable is `INFRASTRUCTURE_ERROR` and does not attempt container removal. `Docker cleanup unconfirmed` remains only when a launch may have started and scoped removal was not verified.
