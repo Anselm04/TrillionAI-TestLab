@@ -2,7 +2,7 @@
 
 ## Batch 8 — bounded C# subset
 
-Source is Batch 7 head `a7488294ec8e6057c43fd44476b6dc31acec88b8`. This is not C# language qualification, a compiler, execution, or a release.
+Source is Batch 7 head `a7488294ec8e6057c43fd44476b6dc31acec88b8`. The C# subset implementation is `b0bab40bd35844039969ddc3c59e29122d763584`. This is not C# language qualification, a compiler, execution, or a release.
 
 The bounded C# frontend parses one file of methods, explicit `int` and `bool` parameters and locals, `if` and `return`. Declaration ranges are byte offsets in that subset. `using` and `namespace` are rejected and are not loaded. Classes, calls, loops, member access and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. Reaching definitions stay `NOT_DECIDED`. The independent sample review reproduces one report and blocks a changed rerun. That agreement is not certification and not fixture qualification of C#. Scala is now the registered language in the requirement trace with no parser.
 
