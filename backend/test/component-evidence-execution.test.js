@@ -4,6 +4,7 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
+import {assessComponentContract} from '../src/component-contract-accounting.js';
 import {executeComponentContractControls} from '../src/component-contract-execution.js';
 import {executeComplianceEvidenceControls} from '../src/compliance-evidence-execution.js';
 import {createTechnologyIntelligenceProfile} from '../src/technology-intelligence-profile.js';
@@ -16,6 +17,15 @@ test('local component files produce every contract outcome and do not test a pro
   assert.equal(result.integratedProduct, 'NOT_TESTED');
   assert.equal(result.productionReady, false);
   assert.equal(result.deploymentAuthorized, false);
+  const changed = result.observations.find(item => item.id === 'changed');
+  const changedEvidence = result.fixtureEvidence.find(item => item.id === 'changed');
+  assert.notEqual(changed.baseline.behaviorDigest, changed.candidate.behaviorDigest);
+  assert.equal(changedEvidence.candidate.rollbackDigest, changed.baseline.behaviorDigest);
+  assert.equal(changed.candidate.rollbackAvailable, true);
+  const budget = result.fixtureEvidence.find(item => item.id === 'resource-not-compared');
+  assert.ok(budget.candidate.componentBytes > budget.candidate.byteBudget);
+  const baselineWithCoercedVersion = {...changed.baseline, version: [changed.baseline.version]};
+  assert.throws(() => assessComponentContract(changed.contract, baselineWithCoercedVersion, changed.candidate), /Invalid component/);
   assert.deepEqual(result.reports.map(report => [report.id, report.category]), [
     ['recorded', 'recorded'],
     ['substituted', 'substituted'],
@@ -39,6 +49,11 @@ test('local compliance files keep a document distinct from a tested control', as
   assert.equal(category('document-only'), 'documentOnly');
   assert.equal(category('missing'), 'missing');
   assert.equal(category('integrity'), 'integrityFailure');
+  const tampered = result.observations.find(item => item.id === 'integrity');
+  assert.equal(tampered.intact, false);
+  assert.equal(tampered.exportVerified, false);
+  const recorded = result.observations.find(item => item.id === 'recorded');
+  assert.equal(recorded.exportVerified, true);
   assert.equal(category('stale'), 'incomplete');
   assert.equal(category('export-missing'), 'incomplete');
   assert.equal(category('incomplete-record'), 'incomplete');

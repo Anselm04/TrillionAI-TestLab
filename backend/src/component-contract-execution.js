@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {mkdtemp, mkdir, readFile, rm, stat, writeFile} from 'node:fs/promises';
+import {copyFile, mkdtemp, mkdir, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {assessComponentContract} from './component-contract-accounting.js';
@@ -8,6 +8,8 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 const behavior = Buffer.from('component-behavior-v2');
 const changed = Buffer.from('component-behavior-changed');
 const expectedDigest = hash(behavior);
+const expectedInterface = 'interface';
+const componentByteBudget = 65536;
 const contract = {id: 'ledger', toVersion: '2.0.0', expectedBehaviorDigest: expectedDigest};
 const categories = ['recorded', 'substituted', 'missingProvenance', 'baselineMismatch', 'changed', 'notComposed', 'rollbackMissing', 'resourceNotCompared'];
 
@@ -21,49 +23,57 @@ async function isFile(path) {
 }
 
 // Flags come from files written in this directory, not from a caller label.
-async function writeSide(dir, spec) {
+async function writeSide(dir, spec, rollbackBytes = spec.bytes) {
   await mkdir(dir, {recursive: true, mode: 0o700});
   const componentPath = join(dir, spec.substituted ? 'other.bin' : 'component.bin');
   await writeFile(componentPath, spec.bytes);
-  if (spec.composed) await writeFile(join(dir, 'interface.txt'), 'interface');
-  if (spec.measure) await writeFile(join(dir, 'measure.bin'), Buffer.from('measure'));
+  if (spec.composed) await writeFile(join(dir, 'interface.txt'), expectedInterface);
   await writeFile(join(dir, 'manifest.json'), JSON.stringify({version: spec.version}));
   const component = await readFile(componentPath);
   const behaviorDigest = hash(component);
   let provenance = 'MISSING';
   if (spec.substituted) provenance = 'SUBSTITUTED';
   else if (spec.provenance === 'pinned') {
-    const line = `PINNED ${behaviorDigest}\n`;
+    const line = `PINNED ${hash(spec.bytes)}\n`;
     await writeFile(join(dir, 'provenance.txt'), line);
-    provenance = await readFile(join(dir, 'provenance.txt'), 'utf8') === line ? 'PINNED' : 'MISSING';
+    provenance = await readFile(join(dir, 'provenance.txt'), 'utf8') === `PINNED ${behaviorDigest}\n` ? 'PINNED' : 'MISSING';
   }
-  const composed = await isFile(join(dir, 'component.bin')) && await isFile(join(dir, 'interface.txt'));
-  let rollbackAvailable = false;
+  const interfacePath = join(dir, 'interface.txt');
+  const composed = await isFile(join(dir, 'component.bin')) && await isFile(interfacePath) &&
+    await readFile(interfacePath, 'utf8') === expectedInterface;
+  let rollbackDigest = null;
   if (spec.rollback) {
     const rollback = join(dir, 'rollback.bin');
-    await writeFile(rollback, component);
-    rollbackAvailable = hash(await readFile(rollback)) === behaviorDigest;
+    await writeFile(rollback, rollbackBytes);
+    await copyFile(rollback, componentPath);
+    const restored = await readFile(componentPath);
+    await writeFile(componentPath, component);
+    if (hash(await readFile(componentPath)) !== behaviorDigest) {
+      throw Error('Component fixture could not reapply the candidate after rollback');
+    }
+    rollbackDigest = hash(restored);
   }
-  let resourceCompared = false;
-  if (await isFile(join(dir, 'measure.bin'))) {
-    const info = await stat(join(dir, 'measure.bin'));
-    resourceCompared = info.isFile() && info.size > 0 && info.size <= 65536;
-  }
+  const info = await stat(componentPath);
+  const byteBudget = spec.byteBudget ?? componentByteBudget;
+  const resourceCompared = info.isFile() && info.size === component.length &&
+    info.size > 0 && info.size <= byteBudget;
+  const rollbackAvailable = rollbackDigest !== null && rollbackDigest === hash(rollbackBytes);
   const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'));
   return {
-    version: manifest.version, behaviorDigest, provenance, composed, resourceCompared, rollbackAvailable,
+    observation: {version: manifest.version, behaviorDigest, provenance, composed, resourceCompared, rollbackAvailable},
+    evidence: {componentBytes: info.size, byteBudget, rollbackDigest},
   };
 }
 
 const plans = [
-  ['recorded', 'recorded', {bytes: behavior, version: '2.0.0', composed: true, provenance: 'pinned', rollback: true, measure: true, baselineBytes: behavior}],
-  ['substituted', 'substituted', {bytes: behavior, version: '2.0.0', composed: true, provenance: 'pinned', rollback: true, measure: true, substituted: true, baselineBytes: behavior}],
-  ['missing-provenance', 'missingProvenance', {bytes: behavior, version: '2.0.0', composed: true, provenance: 'missing', rollback: true, measure: true, baselineBytes: behavior}],
-  ['baseline-mismatch', 'baselineMismatch', {bytes: behavior, version: '2.0.0', composed: true, provenance: 'pinned', rollback: true, measure: true, baselineBytes: changed}],
-  ['changed', 'changed', {bytes: changed, version: '2.0.0', composed: true, provenance: 'pinned', rollback: true, measure: true, baselineBytes: behavior}],
-  ['not-composed', 'notComposed', {bytes: behavior, version: '2.0.0', composed: false, provenance: 'pinned', rollback: true, measure: true, baselineBytes: behavior}],
-  ['rollback-missing', 'rollbackMissing', {bytes: behavior, version: '2.0.0', composed: true, provenance: 'pinned', rollback: false, measure: true, baselineBytes: behavior}],
-  ['resource-not-compared', 'resourceNotCompared', {bytes: behavior, version: '2.0.0', composed: true, provenance: 'pinned', rollback: true, measure: false, baselineBytes: behavior}],
+  ['recorded', 'recorded', {bytes: behavior, version: '2.0.0', composed: true, provenance: 'pinned', rollback: true, baselineBytes: behavior}],
+  ['substituted', 'substituted', {bytes: behavior, version: '2.0.0', composed: true, provenance: 'pinned', rollback: true, substituted: true, baselineBytes: behavior}],
+  ['missing-provenance', 'missingProvenance', {bytes: behavior, version: '2.0.0', composed: true, provenance: 'missing', rollback: true, baselineBytes: behavior}],
+  ['baseline-mismatch', 'baselineMismatch', {bytes: behavior, version: '2.0.0', composed: true, provenance: 'pinned', rollback: true, baselineBytes: changed}],
+  ['changed', 'changed', {bytes: changed, version: '2.0.0', composed: true, provenance: 'pinned', rollback: true, baselineBytes: behavior}],
+  ['not-composed', 'notComposed', {bytes: behavior, version: '2.0.0', composed: false, provenance: 'pinned', rollback: true, baselineBytes: behavior}],
+  ['rollback-missing', 'rollbackMissing', {bytes: behavior, version: '2.0.0', composed: true, provenance: 'pinned', rollback: false, baselineBytes: behavior}],
+  ['resource-not-compared', 'resourceNotCompared', {bytes: behavior, version: '2.0.0', composed: true, provenance: 'pinned', rollback: true, byteBudget: 1, baselineBytes: behavior}],
 ];
 
 // Local component bytes only. This is not a registry, upgrade, or product test.
@@ -71,18 +81,21 @@ export async function executeComponentContractControls() {
   const root = await mkdtemp(join(tmpdir(), 'testlab-component-'));
   try {
     const observations = [];
+    const fixtureEvidence = [];
     for (const [id, , spec] of plans) {
       const base = join(root, id);
-      const baseline = await writeSide(join(base, 'baseline'), {...spec, bytes: spec.baselineBytes, version: '1.0.0', substituted: false});
-      const candidate = await writeSide(join(base, 'candidate'), spec);
-      observations.push({id, contract, baseline, candidate});
+      const baseline = await writeSide(join(base, 'baseline'), {...spec, bytes: spec.baselineBytes, version: '1.0.0', substituted: false, byteBudget: componentByteBudget});
+      const rollbackBytes = await readFile(join(base, 'baseline', 'component.bin'));
+      const candidate = await writeSide(join(base, 'candidate'), spec, rollbackBytes);
+      observations.push({id, contract, baseline: baseline.observation, candidate: candidate.observation});
+      fixtureEvidence.push({id, baseline: baseline.evidence, candidate: candidate.evidence});
     }
     const cases = plans.map(([id, expected]) => ({id, expected}));
     const reports = observations.map(item => ({id: item.id, ...assessComponentContract(item.contract, item.baseline, item.candidate)}));
     return {
       schemaVersion: 1,
       scope: 'Local component files. Not an integrated product test or package registry.',
-      cases, observations, reports,
+      cases, observations, reports, fixtureEvidence,
       componentControlsPassed: reports.every(report => report.category === cases.find(item => item.id === report.id).expected),
       integratedProduct: 'NOT_TESTED',
       productionReady: false,

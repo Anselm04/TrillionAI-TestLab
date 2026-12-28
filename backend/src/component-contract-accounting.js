@@ -5,7 +5,8 @@ const sideFields = ['behaviorDigest', 'composed', 'provenance', 'resourceCompare
 
 function side(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join() !== sideFields.join()) return false;
-  return version.test(value.version) && digest.test(value.behaviorDigest) &&
+  return typeof value.version === 'string' && version.test(value.version) &&
+    typeof value.behaviorDigest === 'string' && digest.test(value.behaviorDigest) &&
     ['PINNED', 'MISSING', 'SUBSTITUTED'].includes(value.provenance) &&
     [value.composed, value.resourceCompared, value.rollbackAvailable].every(item => typeof item === 'boolean');
 }
@@ -14,7 +15,8 @@ function side(value) {
 // A recorded component is not an integrated product test.
 export function assessComponentContract(contract, baseline, candidate) {
   if (!contract || typeof contract !== 'object' || Array.isArray(contract) || Object.keys(contract).sort().join() !== 'expectedBehaviorDigest,id,toVersion' ||
-      typeof contract.id !== 'string' || !idPattern.test(contract.id) || !version.test(contract.toVersion) ||
+      typeof contract.id !== 'string' || !idPattern.test(contract.id) ||
+      typeof contract.toVersion !== 'string' || !version.test(contract.toVersion) ||
       typeof contract.expectedBehaviorDigest !== 'string' || !digest.test(contract.expectedBehaviorDigest) ||
       !side(baseline) || !side(candidate)) {
     throw new Error('Invalid component contract observation');
