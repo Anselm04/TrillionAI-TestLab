@@ -1,5 +1,19 @@
 # Engineering execution checkpoint
 
+## Batch 7 — bounded Kotlin subset
+
+Source is Batch 6 head `b0588e89ca3ee6d653ad2ab1c06c595933bb90b5`. This is not Kotlin language qualification, a compiler, execution, or a release.
+
+The bounded Kotlin frontend parses one file of functions, explicit `Int` and `Boolean` parameters and locals, `if` and `return`. Declaration ranges are byte offsets in that subset. `import` and `package` are rejected and are not loaded. Classes, calls, loops, member access and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. Reaching definitions stay `NOT_DECIDED`. The independent sample review reproduces one report and blocks a changed rerun. That agreement is not certification and not fixture qualification of Kotlin. C# is now the registered language in the requirement trace with no parser.
+
+Pull request 371 CI [52397231370](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52397231370) succeeded on `2fd311cc54188774572fbe84637dd3826fd3aeb1`. VM qualification [52397231374](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52397231374) was still in progress when this section was written: `isolated-node-execution` and `isolated-python-ast-execution` had not finished. Do not merge 371 until that VM run succeeds. Pull request 372 head `62376f0bbf758328f045282d5475a5ef37367988` has its own successful CI [52397274516](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52397274516) and VM [52397274486](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52397274486). On that head, `isolated-node-execution` job `162076508304` completed the step `Qualify verified customer submission worker and independent review in real VMs`. That does not qualify 371's head and does not survive a later rebase unchanged. This host has no QEMU guest.
+
+Local verification on Node v22.24.0:
+
+- `node --test backend/test/kotlin-bounded-syntax.test.js backend/test/assembly-bounded-syntax.test.js backend/test/language-capabilities.test.js backend/test/language-requirement-trace.test.js`: 13 passed, 0 failed.
+
+Next checkpoint: C# remains the missing-parser control. Do not describe this subset as the Kotlin language, semantic analysis, or execution. Merge 371 only after VM run 52397231374 succeeds, then rebase 372 onto that main without replaying the already merged commit.
+
 ## Batch 6 — bounded assembly subset
 
 Source is Batch 5 head `95d6aa5a24c42ff4599c784f6cad4abfffaebd68`. The assembly subset implementation is `98e5d6ffd8b632d1b846e57f0daafd8aa3956b0f`. This is not an assembler, an architecture, execution, or a release.
