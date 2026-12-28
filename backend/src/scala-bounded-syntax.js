@@ -289,16 +289,17 @@ export function analyzeSubmittedScala(files) {
     }
     function declare(scope, symbol) {
       if (scope.has(symbol.name)) issue(symbol, 'DUPLICATE_BINDING');
-      else scope.set(symbol.name, symbol);
+      else scope.set(symbol.name, {symbol, initialized: false});
     }
     function visit(node, scopes) {
       if (node.kind === 'literal') return node.type;
       if (node.kind === 'block') {
         const local = new Map();
         const nested = [local, ...scopes];
+        for (const symbol of node.locals) declare(local, symbol);
         for (const symbol of node.locals) {
           requireType(symbol, visit(symbol.initializer, nested), symbol.declaredType);
-          declare(local, symbol);
+          local.get(symbol.name).initialized = true;
         }
         return visit(node.result, nested);
       }
@@ -306,7 +307,9 @@ export function analyzeSubmittedScala(files) {
         requireType(node.condition, visit(node.condition, scopes), 'Boolean');
         const left = visit(node.whenTrue, scopes);
         const right = visit(node.whenFalse, scopes);
-        if (left !== null) requireType(node.whenFalse, right, left);
+        if (left !== null && right !== null && left !== right) {
+          issue(node, 'UNSUPPORTED_BRANCH_TYPE_JOIN');
+        }
         return left === right ? left : null;
       }
       if (node.kind === 'not') {
@@ -317,7 +320,9 @@ export function analyzeSubmittedScala(files) {
         const left = visit(node.left, scopes);
         const right = visit(node.right, scopes);
         if (['==', '!='].includes(node.operator)) {
-          if (left !== null) requireType(node.right, right, left);
+          if (left !== null && right !== null && left !== right) {
+            issue(node, 'UNSUPPORTED_MIXED_EQUALITY');
+          }
           return 'Boolean';
         }
         const boolean = ['&&', '||'].includes(node.operator);
@@ -332,8 +337,12 @@ export function analyzeSubmittedScala(files) {
           issue(node, 'UNRESOLVED_VALUE');
           return null;
         }
-        bindings.push({read: location(node), declaration: location(local)});
-        return local.declaredType;
+        if (!local.initialized) {
+          issue(node, 'UNSUPPORTED_UNINITIALIZED_BINDING');
+          return null;
+        }
+        bindings.push({read: location(node), declaration: location(local.symbol)});
+        return local.symbol.declaredType;
       }
       const args = node.args.map(arg => visit(arg, scopes));
       const target = global.get(node.name);
@@ -353,7 +362,10 @@ export function analyzeSubmittedScala(files) {
       return target.returnType;
     }
     const parameters = new Map();
-    for (const parameter of fn.parameters) declare(parameters, parameter);
+    for (const parameter of fn.parameters) {
+      declare(parameters, parameter);
+      parameters.get(parameter.name).initialized = true;
+    }
     requireType(fn.body, visit(fn.body, [parameters]), fn.returnType);
   }
   return report(diagnostics.length ? 'DIAGNOSTICS' : 'ANALYZED');

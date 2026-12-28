@@ -31,12 +31,17 @@ test('submitted Scala resolves calls and lexical definitions across the file bou
   assert.equal(nextRead.declaration.startByte, application.source.indexOf('next'));
 });
 
-test('Scala resolves an initializer in the outer scope before introducing its local', () => {
-  const source = 'def f(x: Int): Int = { val x: Int = x + 1; x }';
+test('Scala resolves nested shadowing and refuses self and forward initialization', () => {
+  const source = 'def f(x: Int): Int = { val first: Int = x; { val x: Int = first + 1; x } }';
   const result = analyzeSubmittedScala([{path: 'main.scala', source}]);
   assert.equal(result.status, 'ANALYZED');
   assert.equal(result.bindings[0].declaration.startByte, source.indexOf('x'));
-  assert.equal(result.bindings[1].declaration.startByte, source.indexOf('x', source.indexOf('val')));
+  assert.equal(result.bindings.at(-1).declaration.startByte, source.indexOf('x:', source.lastIndexOf('val')));
+  for (const initializer of ['val x: Int = x;', 'val x: Int = y; val y: Int = 1;']) {
+    const blocked = analyzeSubmittedScala([{path: 'main.scala', source: 'def f(x: Int): Int = { ' + initializer + ' x }'}]);
+    assert.equal(blocked.status, 'DIAGNOSTICS');
+    assert.equal(blocked.diagnostics[0].code, 'UNSUPPORTED_UNINITIALIZED_BINDING');
+  }
 });
 
 test('Scala surfaces type failures, unresolved dependencies and ambiguous declarations', () => {
