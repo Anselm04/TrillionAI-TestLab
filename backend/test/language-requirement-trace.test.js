@@ -27,6 +27,27 @@ test('fixture qualification stays evidence for a scoped observation', () => {
   assert.equal(query('LANG-50').status, 'UNASSESSED');
 });
 
+test('serialized language traces preserve the registered classification', () => {
+  const {languages} = JSON.parse(JSON.stringify(languageRequirementTrace()));
+  assert.deepEqual(
+    languages.map(({id, family}) => ({id, family})),
+    listLanguageCatalog().map(({id, kind}) => ({id, family: kind})),
+  );
+});
+
+test('native execution and binary validation map only to their registered language evidence', () => {
+  const row = (languageId, id) => languageRequirementTrace({languageId}).languages[0]
+    .requirements.find(requirement => requirement.id === id);
+  assert.deepEqual(row('javascript', 'LANG-04').evidence.map(({profileId}) => profileId), [
+    'node.builtin-test', 'qemu-node',
+  ]);
+  assert.equal(row('python', 'LANG-04').evidence[0].profileId, 'python-runtime-fixture');
+  assert.equal(row('webassembly', 'LANG-26').evidence[0].profileId, 'webassembly-core-module-validation');
+  assert.equal(row('webassembly', 'LANG-26').status, 'PARTIALLY_IMPLEMENTED');
+  assert.equal(row('webassembly', 'LANG-04').status, 'UNASSESSED');
+  assert.equal(row('dart', 'LANG-26').status, 'UNASSESSED');
+});
+
 test('missing registered parser and unreconciled evidence remain distinct', () => {
   const [dart] = languageRequirementTrace({languageId: 'dart'}).languages;
   assert.equal(dart.requirements[1].status, 'NOT_IMPLEMENTED');

@@ -12,14 +12,7 @@ on:
       - '.github/workflows/hcie-volume-qualification.yml'
   push:
     branches: [main]
-    paths:
-      - 'backend/src/hcie-evidence-volume.js'
-      - 'backend/src/hcie-reduction-store.js'
-      - 'backend/test/hcie-reduction-store.test.js'
-      - 'backend/test/hcie-repository-qualification.mjs'
-      - 'backend/test/hcie-evidence-volume.test.js'
-      - 'scripts/acceptance/hcie-volume-loopback.sh'
-      - '.github/workflows/hcie-volume-qualification.yml'
+    # Retain quota recovery and source replay evidence for every main revision.
   workflow_dispatch:
 
 permissions:
