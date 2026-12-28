@@ -3,6 +3,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {assessSpecificationDifferential} from './specification-differential.js';
 import {assessMutationOutcomes} from './mutation-outcome-accounting.js';
 import {assessVerifierCalibration} from './verifier-calibration-accounting.js';
+import {assessSecurityAssurance} from './security-assurance-accounting.js';
 
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha = /^[a-f0-9]{64}$/;
@@ -15,19 +16,31 @@ const classifiers = {
     validate: fixtures => assessSpecificationDifferential(fixtures, {}, {}),
     complete: report => report.results.some(item => item.required) &&
       report.results.every(item => !item.required || item.category !== 'unsupported'),
-    pass: 'DIFFERENTIAL_PASSED',
+    pass: report => report.status === 'DIFFERENTIAL_PASSED',
   },
   'TI-02': {
     assess: assessMutationOutcomes,
     validate: fixtures => assessMutationOutcomes(fixtures, []),
     complete: report => report.counts.timeout + report.counts.infrastructureError + report.counts.missing === 0,
-    pass: 'MUTATION_ACCOUNTED',
+    pass: report => report.status === 'MUTATION_ACCOUNTED',
   },
   'TI-03': {
     assess: assessVerifierCalibration,
     validate: fixtures => assessVerifierCalibration(fixtures, []),
     complete: report => report.status !== 'CALIBRATION_INCOMPLETE',
-    pass: 'CALIBRATION_PASSED',
+    pass: report => report.status === 'CALIBRATION_PASSED',
+  },
+  'TI-09-SIGNATURE': {
+    assess: assessSecurityAssurance,
+    validate(fixtures) {
+      assessSecurityAssurance(fixtures, []);
+      if (fixtures.some(fixture => fixture.domain !== 'SIGNATURE')) {
+        throw Error('Signature profile requires signature controls');
+      }
+    },
+    complete: ({counts}) =>
+      counts.missing + counts.notExecuted + counts.inconclusive + counts.timeout + counts.infrastructureError === 0,
+    pass: report => report.counts.falseAccept + report.counts.falseReject === 0,
   },
 };
 
@@ -75,7 +88,7 @@ export function createTechnologyIntelligenceProfile({
     const report = classifier.assess(enrolled, observations);
     if (!classifier.complete(report)) throw Error('Incomplete technology intelligence observations');
     return {
-      ...scope, status: report.status === classifier.pass ? 'PASSED' : 'FAILED',
+      ...scope, status: classifier.pass(report) ? 'PASSED' : 'FAILED',
       evidenceId: receipt.evidenceId, report, observations,
     };
   }
