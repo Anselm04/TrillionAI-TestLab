@@ -1,5 +1,17 @@
 # Engineering execution checkpoint
 
+## Batch 4 — bounded Zig subset
+
+Source is Batch 3 head `870436b905f1bbd2fa6113015257e844cc9c8dd0`. The Zig subset implementation is `2191c9bf323333069cbb2bf9630fc6744708ece3`. This is not Zig language qualification, execution, or a release.
+
+The bounded Zig frontend parses one file of functions, parameters, `const` and `var` locals, `if` and `return`. Declaration ranges are byte offsets in that subset. `@import` is rejected and is not loaded. Structs, loops, calls and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. Reaching definitions stay `NOT_DECIDED`. The independent sample review reproduces one report and blocks a changed rerun. That agreement is not certification and not fixture qualification of the Zig language. Ada is now the registered language in the requirement trace with no parser.
+
+Local verification on Node v22.24.0:
+
+- `node --test backend/test/zig-bounded-syntax.test.js backend/test/dart-bounded-syntax.test.js backend/test/language-capabilities.test.js backend/test/language-requirement-trace.test.js`: 14 passed, 0 failed.
+
+Next checkpoint: Ada remains the missing-parser control. Do not describe this subset as the Zig language or as execution. Batch 1 is not merged while `ios-simulator` has not executed. Hosted VM qualification succeeded on `2f68ae716f1adbde880c1c036a60fa849c63272d`.
+
 ## Batch 3 — local component and compliance evidence
 
 Source is Batch 2 head `2645cc363dea8bf26b85389f451ed1bdebc37931`. Main is still `7f87f0f6b86e296ee27b47318ba222d063adc8e0`. This is not package-registry qualification, a compliance certification, or a release.
@@ -12,7 +24,7 @@ Local verification on Node v22.24.0:
 
 - `node --test backend/test/component-evidence-execution.test.js backend/test/technology-intelligence-profile.test.js backend/test/component-contract-accounting.test.js backend/test/compliance-evidence-accounting.test.js`: 12 passed, 0 failed.
 
-Next checkpoint: the next registered language whose syntax requirement is still unimplemented. Zig remains the missing-parser control until a bounded parser records an independent failure. Batch 1 is not merged: hosted VM qualification succeeded on `2f68ae716f1adbde880c1c036a60fa849c63272d`, and `ios-simulator` was still queued with no steps. That queued job is not a pass.
+Next checkpoint: Ada is the registered language whose syntax requirement is still unimplemented. Batch 1 hosted VM qualification succeeded on `2f68ae716f1adbde880c1c036a60fa849c63272d`. `ios-simulator` had not executed when this batch was written. That queued job is not a pass.
 
 ## Batch 2 — staged intake, independent review, and script syntax evidence
 

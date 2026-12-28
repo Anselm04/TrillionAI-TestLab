@@ -548,3 +548,7 @@ Baseline remains `7f87f0f6b86e296ee27b47318ba222d063adc8e0`. This batch starts f
 
 Source is Batch 2 head `2645cc363dea8bf26b85389f451ed1bdebc37931`. TI-11 reads local component files and compares them with the existing contract classifier. TI-12 reads local compliance files and keeps a present document distinct from an independent check. Neither result is an integrated product test or a compliance certification. The focused Node 22.24.0 regression passed 12 tests. Hosted CI for this batch is not recorded here.
 
+## Batch 4 — bounded Zig subset
+
+The Zig adapter parses a single-file subset of functions, parameters, locals, `if` and `return`. It records declaration byte ranges and syntactic successors. `@import` is rejected and not loaded. Structs, loops, calls and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. The language trace now uses Ada, not Zig, as the registered language with no parser. Independent review of one sample is not certification and not fixture qualification of Zig. The focused Node 22.24.0 regression passed 14 tests. Hosted CI for this batch is not recorded here.
+
