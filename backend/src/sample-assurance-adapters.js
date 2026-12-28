@@ -22,6 +22,7 @@ import {adaSampleObservation} from './ada-bounded-syntax.js';
 import {assemblySampleObservation} from './assembly-bounded-syntax.js';
 import {kotlinSampleObservation} from './kotlin-bounded-syntax.js';
 import {csharpSampleObservation} from './csharp-bounded-syntax.js';
+import {scalaSampleObservation} from './scala-bounded-syntax.js';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -1432,6 +1433,7 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'assembly-bounded-syntax') return assemblySyntaxSampleAdapter();
   if (id === 'kotlin-bounded-syntax') return kotlinSyntaxSampleAdapter();
   if (id === 'csharp-bounded-syntax') return csharpSyntaxSampleAdapter();
+  if (id === 'scala-bounded-syntax') return scalaSyntaxSampleAdapter();
   if (id === 'yaml-static-configuration') return configurationSampleAdapter('yaml');
   if (id === 'dockerfile-static-configuration') return configurationSampleAdapter('dockerfile');
   throw Error('Unregistered sample adapter');
@@ -1816,6 +1818,45 @@ function csharpSyntaxSampleAdapter() {
     },
     async observe(bound) {
       return csharpSampleObservation(new TextDecoder('utf-8', {fatal: true}).decode(bound.source), bound.path);
+    },
+  };
+}
+
+function scalaSyntaxSampleAdapter() {
+  const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
+  return {
+    id: 'isolated-scala-bounded-syntax',
+    language: 'scala',
+    mode: 'single-file-bounded-syntax',
+    toolchain: 'testlab-bounded-frontend',
+    passingStatuses: Object.freeze(['PARSED']),
+    bind(sample) {
+      const {path, source, revisionSha256} = sample ?? {};
+      if (typeof path !== 'string' || !path.endsWith('.scala') || path.length > 4096 ||
+          path.includes('\\') || path.includes('\0') || path.split('/').some(part => !part || part === '.' || part === '..') ||
+          typeof revisionSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(revisionSha256) ||
+          !(source instanceof Uint8Array) || source.length < 1 || source.length > 64 * 1024) {
+        throw Error('Invalid immutable Scala sample');
+      }
+      const bytes = Buffer.from(source);
+      decoder.decode(bytes);
+      return Object.freeze({path, revisionSha256, sourceSha256: digest(bytes), source: bytes});
+    },
+    canonicalize(report, bound) {
+      if (!report || report.schemaVersion !== 1 || report.language !== 'scala' ||
+          report.languageVersion !== 'NOT_DETERMINED' || report.dialect !== 'bounded-scala-3-top-level-1' ||
+          !['PARSED', 'SYNTAX_ERROR', 'REJECTED', 'UNSUPPORTED'].includes(report.status) ||
+          report.executed !== false || report.nativeExecution !== 'NOT_PERFORMED' || report.proof !== 'NOT_A_PROOF' ||
+          report.semanticAnalysis !== 'NOT_IMPLEMENTED' || report.sourcePath !== bound.path ||
+          report.sourceSha256 !== bound.sourceSha256 || report.sourceBytes !== bound.source.length ||
+          !Array.isArray(report.declarations) || !Array.isArray(report.diagnostics)) return null;
+      const {schemaVersion, language, languageVersion, dialect, status, sourcePath, sourceSha256, sourceBytes,
+        diagnostics, declarations, semanticAnalysis, executed, nativeExecution, proof} = report;
+      return {schemaVersion, language, languageVersion, dialect, status, sourcePath, sourceSha256, sourceBytes,
+        diagnostics, declarations, semanticAnalysis, executed, nativeExecution, proof};
+    },
+    async observe(bound) {
+      return scalaSampleObservation(decoder.decode(bound.source), bound.path);
     },
   };
 }
