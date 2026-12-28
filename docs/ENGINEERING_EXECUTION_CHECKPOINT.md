@@ -1,5 +1,19 @@
 # Engineering execution checkpoint
 
+## Batch 8 — bounded C# subset
+
+Source is the rebased Batch 7 head `53bf6179170f8336b564d9248c31b1089ecc5a8b`. The C# subset commit on this branch is `03eef5a4500c731b71033ba83e7ef4a21fc94bc7`. It was replayed from `b0bab40bd35844039969ddc3c59e29122d763584` and the branch tree is `a3f1ca4d35b7ac99a378073ffa10389f26183358`. This is not C# language qualification, a compiler, execution, or a release.
+
+The bounded C# frontend parses one file of methods, explicit `int` and `bool` parameters and locals, `if` and `return`. Declaration ranges are byte offsets in that subset. `using` and `namespace` are rejected and are not loaded. Classes, calls, loops, member access and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. Reaching definitions stay `NOT_DECIDED`. The independent sample review reproduces one report and blocks a changed rerun. That agreement is not certification and not fixture qualification of C#. Scala is now the registered language in the requirement trace with no parser.
+
+Pull request 371 merged at `38a9d01c26122c2147f9c3d6183bec807454452a`. Its tree equals `2fd311cc54188774572fbe84637dd3826fd3aeb1`: `1fcbe547cd547267661d7a70f4b05b9aae6258d2`. CI [52397231370](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52397231370) and VM qualification [52397231374](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52397231374) succeeded on that head. `isolated-node-execution` job `162076370980` completed `Qualify verified customer submission worker and independent review in real VMs`. Pull request 372 was rebased onto that main as `7e70d79fd850cb28e9885bcc3e32ec8af1bdbb32`, tree `a655769a9c0fcbb8c36caee3ad8bfbf65e3b32da`, the same tree as the previously qualified `62376f0bbf758328f045282d5475a5ef37367988`. The replay cancelled the first workflows on the new SHA. Live runs [52399005802](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52399005802) and [52399005884](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52399005884) were queued and are not a pass. Later branches were replayed with unchanged trees: 373 `3129a70bd7255ac545507e9f04a995563e2dcca4`, 374 `2fb4ac702110e95e76bad47709c38f6910ecf6d1`, 375 `d2885dab66717102285e8d6549e5f2e4b4983782`, 376 `53bf6179170f8336b564d9248c31b1089ecc5a8b`. Do not merge 372 until those live runs succeed on `7e70d79fd850cb28e9885bcc3e32ec8af1bdbb32`.
+
+Local verification on Node v22.24.0:
+
+- `node --test backend/test/csharp-bounded-syntax.test.js backend/test/kotlin-bounded-syntax.test.js backend/test/language-capabilities.test.js backend/test/language-requirement-trace.test.js`: 13 passed, 0 failed.
+
+Next checkpoint: Scala remains the missing-parser control. Do not describe this subset as the C# language, semantic analysis, or execution.
+
 ## Batch 7 — bounded Kotlin subset
 
 Source is Batch 6 head `b0588e89ca3ee6d653ad2ab1c06c595933bb90b5`. The Kotlin subset implementation is `d41e301d2e39c08779dd00cba385097ae66addaf`. This is not Kotlin language qualification, a compiler, execution, or a release.
