@@ -2,7 +2,7 @@
 
 ## Batch 6 — bounded assembly subset
 
-Source is Batch 5 head `95d6aa5a24c42ff4599c784f6cad4abfffaebd68`. This is not an assembler, an architecture, execution, or a release.
+Source is Batch 5 head `95d6aa5a24c42ff4599c784f6cad4abfffaebd68`. The assembly subset implementation is `98e5d6ffd8b632d1b846e57f0daafd8aa3956b0f`. This is not an assembler, an architecture, execution, or a release.
 
 The bounded assembly frontend parses one file of `.text`, `.globl`, labels, `nop` and `ret`. Declaration ranges are byte offsets in that subset. `#include` and `.include` are rejected and are not loaded. Other directives, mnemonics and operands stay outside the subset. `architecture` and `languageVersion` stay `NOT_DETERMINED`. `semanticAnalysis` stays `NOT_IMPLEMENTED`. Reaching definitions stay `NOT_DECIDED`. The independent sample review reproduces one report and blocks a changed rerun. That agreement is not certification and not fixture qualification of assembly. Kotlin is now the registered language in the requirement trace with no parser.
 
