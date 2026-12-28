@@ -2,7 +2,7 @@
 
 ## Batch 7 — bounded Kotlin subset
 
-Source is Batch 6 head `b0588e89ca3ee6d653ad2ab1c06c595933bb90b5`. This is not Kotlin language qualification, a compiler, execution, or a release.
+Source is Batch 6 head `b0588e89ca3ee6d653ad2ab1c06c595933bb90b5`. The Kotlin subset implementation is `d41e301d2e39c08779dd00cba385097ae66addaf`. This is not Kotlin language qualification, a compiler, execution, or a release.
 
 The bounded Kotlin frontend parses one file of functions, explicit `Int` and `Boolean` parameters and locals, `if` and `return`. Declaration ranges are byte offsets in that subset. `import` and `package` are rejected and are not loaded. Classes, calls, loops, member access and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. Reaching definitions stay `NOT_DECIDED`. The independent sample review reproduces one report and blocks a changed rerun. That agreement is not certification and not fixture qualification of Kotlin. C# is now the registered language in the requirement trace with no parser.
 
