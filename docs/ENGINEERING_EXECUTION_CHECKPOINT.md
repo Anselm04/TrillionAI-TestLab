@@ -149,7 +149,9 @@ Main `8b7e08cee3bec901b4ae9ce081d91f8839bd9c81` is the starting revision for the
 
 Reference knowledge used for this batch, without copying those repositories into TestLab: the existing TestLab supply-chain envelope and sandbox policy; Node.js `node:crypto` Ed25519; the owner's Grype, OSV-Scanner and Trivy reference repositories for why a signed critical finding must stay a finding rather than a pass; the owner's OWASP ZAP reference only as a reminder that isolated security scenarios need an explicit policy boundary. No third-party source was vendored.
 
-After this batch is on main, continue with a real bounded parser for the next registered language whose syntax requirement is still `NOT_IMPLEMENTED`. Zig is the current missing-parser control. Do not mark a language parsed without an independent observed failure. TI-10, TI-11 and TI-12 still classify supplied observations and still need executable profiles. Do not resume the historical account-retention branches listed below; those were superseded by later merged work.
+After the defensive-assurance batch, `executeLocalWorkspaceControls` and the `TI-10` profile execute a disposable local directory: bounded write, secret refusal, over-budget refusal, failed cleanup observed before deletion, and a wrong token. That is not a remote desktop, device farm, or hosted workspace.
+
+After this batch is on main, continue with a real bounded parser for the next registered language whose syntax requirement is still `NOT_IMPLEMENTED`. Zig is the current missing-parser control. Do not mark a language parsed without an independent observed failure. TI-11 and TI-12 still classify supplied observations and still need executable profiles. Do not resume the historical account-retention branches listed below; those were superseded by later merged work.
 
 ## Resume commands
 
