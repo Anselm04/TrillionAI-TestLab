@@ -231,7 +231,22 @@ test('language execution coverage is separate from source identification and run
       assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
       assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /unresolved/i.test(limit)));
       assert.equal(coverage.semanticAnalysis, undefined);
-    } else if (['c', 'cpp', 'rust', 'java', 'shell', 'php', 'ruby', 'lua', 'sql', 'graphql', 'dart', 'zig', 'ada', 'assembly', 'kotlin', 'csharp', 'scala'].includes(id)) {
+    } else if (id === 'scala') {
+      assert.equal(coverage.qualification, 'PARTIAL');
+      assert.equal(coverage.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.executionProfiles, []);
+      assert.equal(coverage.parsing.qualification, 'PARTIAL');
+      assert.ok(coverage.parsing.capabilities.includes('DECLARATION_RANGES'));
+      assert.equal(coverage.parsing.profiles[0].evidence.independentQualification, 'NOT_QUALIFIED');
+      for (const key of ['submittedTypeCheck', 'submittedSymbols', 'submittedCalls']) {
+        assert.equal(coverage[key].qualification, 'PARTIAL');
+        assert.equal(coverage[key].scope, 'SUBMITTED_SET');
+        assert.equal(coverage[key].runStatus, 'NOT_EXECUTED');
+      }
+      for (const key of ['syntacticControlFlow', 'syntacticDataFlow', 'submittedDependencies']) {
+        assert.equal(coverage[key], undefined);
+      }
+    } else if (['c', 'cpp', 'rust', 'java', 'shell', 'php', 'ruby', 'lua', 'sql', 'graphql', 'dart', 'zig', 'ada', 'assembly', 'kotlin', 'csharp'].includes(id)) {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');
       assert.deepEqual(coverage.executionProfiles, []);
@@ -241,7 +256,7 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.syntacticControlFlow.runStatus, 'NOT_EXECUTED');
       assert.equal(coverage.syntacticDataFlow.runStatus, 'NOT_EXECUTED');
       assert.equal(coverage.submittedDependencies.runStatus, 'NOT_EXECUTED');
-      if (['dart', 'zig', 'ada', 'assembly', 'kotlin', 'csharp', 'scala'].includes(id)) assert.ok(coverage.parsing.capabilities.includes('DECLARATION_RANGES'));
+      if (['dart', 'zig', 'ada', 'assembly', 'kotlin', 'csharp'].includes(id)) assert.ok(coverage.parsing.capabilities.includes('DECLARATION_RANGES'));
     } else if (['yaml', 'dockerfile', 'html', 'css'].includes(id)) {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');
