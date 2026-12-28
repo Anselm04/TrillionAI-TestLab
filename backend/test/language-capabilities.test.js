@@ -231,7 +231,7 @@ test('language execution coverage is separate from source identification and run
       assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
       assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /unresolved/i.test(limit)));
       assert.equal(coverage.semanticAnalysis, undefined);
-    } else if (['c', 'cpp', 'rust', 'java', 'shell', 'php', 'ruby', 'lua', 'sql', 'graphql', 'dart', 'zig', 'ada'].includes(id)) {
+    } else if (['c', 'cpp', 'rust', 'java', 'shell', 'php', 'ruby', 'lua', 'sql', 'graphql', 'dart', 'zig', 'ada', 'assembly'].includes(id)) {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');
       assert.deepEqual(coverage.executionProfiles, []);
@@ -241,7 +241,7 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.syntacticControlFlow.runStatus, 'NOT_EXECUTED');
       assert.equal(coverage.syntacticDataFlow.runStatus, 'NOT_EXECUTED');
       assert.equal(coverage.submittedDependencies.runStatus, 'NOT_EXECUTED');
-      if (id === 'dart' || id === 'zig' || id === 'ada') assert.ok(coverage.parsing.capabilities.includes('DECLARATION_RANGES'));
+      if (id === 'dart' || id === 'zig' || id === 'ada' || id === 'assembly') assert.ok(coverage.parsing.capabilities.includes('DECLARATION_RANGES'));
     } else if (['yaml', 'dockerfile', 'html', 'css'].includes(id)) {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');
