@@ -1,5 +1,19 @@
 # Engineering execution checkpoint
 
+## Batch 3 — local component and compliance evidence
+
+Source is Batch 2 head `2645cc363dea8bf26b85389f451ed1bdebc37931`. Main is still `7f87f0f6b86e296ee27b47318ba222d063adc8e0`. This is not package-registry qualification, a compliance certification, or a release.
+
+- TI-11 now executes local component files. Provenance, composition, rollback, and the resource measurement are read back from those files. The recorded outcomes cover a matching candidate, substitution, missing provenance, baseline mismatch, a behavior change, a missing companion, a missing rollback, and a missing measurement. `integratedProduct` stays `NOT_TESTED`.
+- TI-12 now executes local compliance files. A document without the independent byte check stays document-only. A matching export can be recorded. A flipped export fails integrity. A stale timestamp, a missing export, and a record without its scope stay incomplete. `documentsAreNotControls` stays true and `effectivenessClaim` stays false.
+- Both profiles replay through the existing technology-intelligence reviewer. A changed component digest is `COMPONENT_MISMATCH` and is not a pass. `productionReady` and `deploymentAuthorized` stay false.
+
+Local verification on Node v22.24.0:
+
+- `node --test backend/test/component-evidence-execution.test.js backend/test/technology-intelligence-profile.test.js backend/test/component-contract-accounting.test.js backend/test/compliance-evidence-accounting.test.js`: 12 passed, 0 failed.
+
+Next checkpoint: the next registered language whose syntax requirement is still unimplemented. Zig remains the missing-parser control until a bounded parser records an independent failure. Batch 1 is not merged: hosted VM qualification succeeded on `2f68ae716f1adbde880c1c036a60fa849c63272d`, and `ios-simulator` was still queued with no steps. That queued job is not a pass.
+
 ## Batch 2 — staged intake, independent review, and script syntax evidence
 
 Source for this batch is Batch 1 head `2f68ae716f1adbde880c1c036a60fa849c63272d`. Main is still `7f87f0f6b86e296ee27b47318ba222d063adc8e0`. This is not guest qualification, production readiness, or a release.
