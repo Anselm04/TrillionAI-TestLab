@@ -2,6 +2,6 @@
   "name": "testlab-vitest-reference",
   "private": true,
   "dependencies": {
-    "vitest": "5.0.4"
+    "vitest": "5.1.2"
   }
 }

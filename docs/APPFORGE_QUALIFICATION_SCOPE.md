@@ -32,9 +32,12 @@ separately authorized `readVitestReport` clients. Both reads must return the
 same bytes and the independently witnessed workload exit must agree with the
 complete case inventory. The journal retains counts and digests. Missing,
 skipped, duplicate and inconsistent cases leave the requirement unresolved.
-The disposable reporter fixture covers this contract. AppForge revision
-admission and its PostgreSQL, Redis, browser and provider fixtures still
-require their own acceptance evidence.
+The disposable reporter fixture uses Vitest 5.1.2, the version locked by
+[AppForge revision `7782bb7`](https://github.com/Anselm04/AppForge./blob/7782bb7176f192ace6744ad58e905504e34dd97d/package-lock.json).
+The source-only customer-flow contract on that revision ran separately with
+the same reporter and passed 17 tests after the standard pipeline assembly.
+AppForge revision admission and its PostgreSQL, Redis, browser and provider
+fixtures still require their own acceptance evidence.
 
 The examined backend authenticates directly against Supabase, verifies email
 confirmation, and binds the verified external subject to an AppForge account.
