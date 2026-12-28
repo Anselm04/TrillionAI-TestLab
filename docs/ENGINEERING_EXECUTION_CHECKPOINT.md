@@ -2,7 +2,7 @@
 
 ## Batch 4 — bounded Zig subset
 
-Source is Batch 3 head `870436b905f1bbd2fa6113015257e844cc9c8dd0`. This is not Zig language qualification, execution, or a release.
+Source is Batch 3 head `870436b905f1bbd2fa6113015257e844cc9c8dd0`. The Zig subset implementation is `2191c9bf323333069cbb2bf9630fc6744708ece3`. This is not Zig language qualification, execution, or a release.
 
 The bounded Zig frontend parses one file of functions, parameters, `const` and `var` locals, `if` and `return`. Declaration ranges are byte offsets in that subset. `@import` is rejected and is not loaded. Structs, loops, calls and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. Reaching definitions stay `NOT_DECIDED`. The independent sample review reproduces one report and blocks a changed rerun. That agreement is not certification and not fixture qualification of the Zig language. Ada is now the registered language in the requirement trace with no parser.
 
