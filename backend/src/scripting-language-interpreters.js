@@ -5,6 +5,16 @@ import {join} from 'node:path';
 import {runBoundedProcess} from './bounded-process.js';
 import {analyzeScriptSource} from './scripting-language-frontends.js';
 
+export function scriptSyntaxAccepted(language, checked) {
+  if (checked?.status !== 'COMMAND_SUCCEEDED' || checked.exitCode !== 0 || checked.outputTruncated === true || typeof checked.output !== 'string') return false;
+  // Exit 0 is not acceptance. PHP and Ruby must report their syntax result.
+  // Lua's syntax-only compiler is accepted only when it reports nothing.
+  if (language === 'php') return checked.output.includes('No syntax errors detected');
+  if (language === 'ruby') return checked.output.includes('Syntax OK');
+  if (language === 'lua') return checked.output.trim() === '';
+  return false;
+}
+
 const hash = value => createHash('sha256').update(value).digest('hex');
 
 const interpreters = {
@@ -67,7 +77,7 @@ export async function observeScriptSyntax(language, source, path, options = {}) 
     const checked = await runBoundedProcess({
       binary, args: spec.syntaxArgs, cwd: directory, timeoutMs: 8000, outputLimit: 16000,
     });
-    const accepted = checked.status === 'COMMAND_SUCCEEDED' && checked.exitCode === 0 && !checked.outputTruncated;
+    const accepted = scriptSyntaxAccepted(language, checked);
     return {
       ...base,
       invoked: true,

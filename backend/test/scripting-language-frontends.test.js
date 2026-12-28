@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {attestSample, reviewSample, verifySampleDecision} from '../src/isolated-sample-assurance.js';
 import {sampleAssuranceAdapter} from '../src/sample-assurance-adapters.js';
 import {catalogLanguageCapabilities} from '../src/language-capabilities.js';
-import {observeScriptSyntax} from '../src/scripting-language-interpreters.js';
+import {observeScriptSyntax, scriptSyntaxAccepted} from '../src/scripting-language-interpreters.js';
 import {analyzeScriptSource, canonicalScriptReport, executeRegisteredScriptModel, scriptingSampleObservation} from '../src/scripting-language-frontends.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -161,6 +161,19 @@ test('independent sample review reproduces the PHP report and rejects a changed 
     rerun: async () => ({...report, functions: []}),
   });
   assert.equal(blocked.decision.body.decision, 'BLOCKED');
+});
+
+test('script syntax acceptance requires the interpreter result, not exit 0 alone', () => {
+  const succeeded = output => ({status: 'COMMAND_SUCCEEDED', exitCode: 0, outputTruncated: false, output});
+  assert.equal(scriptSyntaxAccepted('php', succeeded('No syntax errors detected in unit.php\n')), true);
+  assert.equal(scriptSyntaxAccepted('php', succeeded('')), false);
+  assert.equal(scriptSyntaxAccepted('ruby', succeeded('Syntax OK\n')), true);
+  assert.equal(scriptSyntaxAccepted('ruby', succeeded('')), false);
+  assert.equal(scriptSyntaxAccepted('lua', succeeded('')), true);
+  assert.equal(scriptSyntaxAccepted('lua', succeeded('luac: unit.lua:1: syntax error\n')), false);
+  assert.equal(scriptSyntaxAccepted('php', {status: 'COMMAND_SUCCEEDED', exitCode: 0, outputTruncated: true, output: 'No syntax errors detected'}), false);
+  assert.equal(scriptSyntaxAccepted('php', {status: 'COMMAND_FAILED', exitCode: 1, outputTruncated: false, output: 'No syntax errors detected'}), false);
+  assert.equal(scriptSyntaxAccepted('perl', succeeded('Syntax OK\n')), false);
 });
 
 test('host interpreters syntax-check an eligible file and do not execute it', {skip: process.env.TESTLAB_SCRIPT_INTERPRETERS !== '1'}, async () => {
