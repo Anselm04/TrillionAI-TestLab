@@ -19,6 +19,10 @@ jobs:
           node-version: '22'
       - run: cd backend && npm ci --ignore-scripts
       - run: cd backend && npm test
+      - name: Qualify the reviewed Vitest profile with the actual JSON reporter
+        run: |
+          npm ci --prefix backend/test/fixtures/vitest-reference --ignore-scripts --no-audit --no-fund
+          TESTLAB_VITEST_NODE_MODULES="$PWD/backend/test/fixtures/vitest-reference/node_modules" node --test backend/test/vitest-testkube-profile.test.js
       - name: Replay registered keyboard routes in sandboxed Chrome
         run: |
           export TESTLAB_CHROMIUM_BINARY="$(command -v google-chrome)"

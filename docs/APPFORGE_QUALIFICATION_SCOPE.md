@@ -23,6 +23,22 @@ command. AppForge's Vitest, database, Redis and browser paths require
 separately qualified adapters and isolated service fixtures.
 [AppForge manifest](https://github.com/Anselm04/AppForge./blob/b9916e59bfb22c858908cc13987bbc8f4e1558e9/package.json)
 
+The reviewed Vitest profile uses the existing supervised Testkube queue and
+AppForge qualification plan. Register the immutable workload fixture and suite
+manifest, and bind unique full case names to the selected requirements. The
+approved workload writes `vitest-report.json` with the Vitest JSON reporter
+and uploads it as an execution artifact. The operator and reviewer can use
+separately authorized `readVitestReport` clients. Both reads must return the
+same bytes and the independently witnessed workload exit must agree with the
+complete case inventory. The journal retains counts and digests. Missing,
+skipped, duplicate and inconsistent cases leave the requirement unresolved.
+The disposable reporter fixture uses Vitest 5.1.2, the version locked by
+[AppForge revision `7782bb7`](https://github.com/Anselm04/AppForge./blob/7782bb7176f192ace6744ad58e905504e34dd97d/package-lock.json).
+The source-only customer-flow contract on that revision ran separately with
+the same reporter and passed 17 tests after the standard pipeline assembly.
+AppForge revision admission and its PostgreSQL, Redis, browser and provider
+fixtures still require their own acceptance evidence.
+
 The examined backend authenticates directly against Supabase, verifies email
 confirmation, and binds the verified external subject to an AppForge account.
 Ordinary customer routes and owner routes use different checks. Enterprise
