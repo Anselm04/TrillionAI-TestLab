@@ -63,7 +63,7 @@ test('Dart imports, classes, calls and broken syntax stay outside semantic analy
   assert.equal(analyzeDartSource('int f() { return 1; }\n', 'f.js').status, 'UNSUPPORTED');
 });
 
-test('catalog records the partial Dart adapter and leaves Zig unparsed', () => {
+test('catalog records the partial Dart adapter and the partial Zig subset', () => {
   const dart = catalogLanguageCapabilities().languages.find(language => language.id === 'dart').coverage;
   assert.equal(dart.qualification, 'PARTIAL');
   assert.equal(dart.runStatus, 'NOT_EXECUTED');
@@ -75,7 +75,9 @@ test('catalog records the partial Dart adapter and leaves Zig unparsed', () => {
   assert.equal(dart.syntacticDataFlow.qualification, 'PARTIAL');
   assert.equal(dart.submittedDependencies.qualification, 'PARTIAL');
   const zig = catalogLanguageCapabilities().languages.find(language => language.id === 'zig').coverage;
-  assert.equal(zig.parsing.qualification, 'UNSUPPORTED');
+  assert.equal(zig.qualification, 'PARTIAL');
+  assert.equal(zig.parsing.qualification, 'PARTIAL');
+  assert.equal(zig.parsing.profiles[0].evidence.independentQualification, 'NOT_QUALIFIED');
   assert.equal(catalogLanguageCapabilities().semanticAnalysis, 'NOT_IMPLEMENTED');
   assert.equal(catalogLanguageCapabilities().productionReady, false);
 });
