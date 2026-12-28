@@ -17,11 +17,11 @@ const rules = {
   },
   'LANG-05': {profiles: ['submittedTypeCheck'], limit: 'Submitted-set checks are scoped to the enrolled type environments.'},
   'LANG-06': {
-    profiles: ['intraFileBindings', 'lexicalScopes', 'sameScopeLoads', 'submittedSymbols', 'submittedCalls'],
+    profiles: ['intraFileBindings', 'lexicalScopes', 'sameScopeLoads', 'submittedSymbols', 'submittedCalls', 'submittedMethodCalls'],
     limit: 'Bindings and symbol observations cover the stated analysis profile.',
   },
   'LANG-07': {
-    profiles: ['syntacticControlFlow', 'syntacticReachability', 'syntacticDataFlow', 'boundedFlow'],
+    profiles: ['syntacticControlFlow', 'syntacticReachability', 'syntacticDataFlow', 'boundedFlow', 'exceptionFlow'],
     limit: 'Structural flow evidence covers each declared abstraction.',
   },
   'LANG-08': {
@@ -40,6 +40,10 @@ const pythonRuntime = {
   fixtures: ['backend/test/python-runtime-vm-e2e.mjs'],
 };
 const explicitRows = new Map([
+  ['python:LANG-04', {
+    scope: 'The pinned CPython guest executed one immutable operator-approved runtime fixture.',
+    evidence: [{profileId: 'python-runtime-fixture', qualification: 'FIXTURE_QUALIFIED', evidence: pythonRuntime}],
+  }],
   ['python:LANG-16', {
     scope: 'One immutable operator-approved CPython runtime fixture.',
     evidence: [{profileId: 'python-runtime-fixture', qualification: 'FIXTURE_QUALIFIED', evidence: pythonRuntime}],
@@ -98,6 +102,16 @@ function requirementRow(language, id) {
   }
   const explicit = explicitRows.get(language.id + ':' + id);
   if (explicit) return {id, status: 'PARTIALLY_IMPLEMENTED', ...explicit};
+  if (id === 'LANG-04' && language.id === 'javascript') return {
+    id, status: 'PARTIALLY_IMPLEMENTED',
+    scope: 'The enrolled Docker and QEMU fixtures execute Node.js on bounded, operator-approved inputs.',
+    evidence: evidenceFrom(language.coverage, {profiles: ['executionProfiles']}),
+  };
+  if (id === 'LANG-26' && language.id === 'webassembly') return {
+    id, status: 'PARTIALLY_IMPLEMENTED',
+    scope: 'Single-module binary validation, version identification and import/export inspection. Modules are not instantiated or executed.',
+    evidence: evidenceFrom(language.coverage, {profiles: ['parsing']}),
+  };
   const rule = rules[id];
   const evidence = rule ? evidenceFrom(language.coverage, rule) : [];
   if (evidence.length) return {id, status: 'PARTIALLY_IMPLEMENTED', scope: rule.limit, evidence};
@@ -112,7 +126,7 @@ export function languageRequirementTrace({languageId} = {}) {
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',
     requirements: ids.map(id => definitions.get(id)),
     languages: selected.map(language => ({
-      id: language.id, family: language.family, customerRunStatus: 'NOT_EXECUTED',
+      id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
       requirements: ids.map(id => requirementRow(language, id)),
     })),
     productionReady: false,
