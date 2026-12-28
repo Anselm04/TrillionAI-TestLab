@@ -73,6 +73,16 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SYSTEMS_COMPILERS=1
           node --test backend/test/systems-language-frontends.test.js
+      - name: Compare approved Scala fixtures with the pinned Scala compiler
+        run: |
+          mkdir -p "$RUNNER_TEMP/testlab-scala"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 90 \
+            --output "$RUNNER_TEMP/testlab-scala.tar.gz" https://github.com/scala/scala3/releases/download/3.3.8/scala3-3.3.8.tar.gz
+          printf '%s  %s\n' '17a03dd9c2a790b4230a7d03b741cdedca6514096e50e7189bc5e2d299db250a' "$RUNNER_TEMP/testlab-scala.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/testlab-scala.tar.gz" -C "$RUNNER_TEMP/testlab-scala"
+          export TESTLAB_SCALA_JAVA="$(realpath "$(command -v java)")"
+          export TESTLAB_SCALA_DISTRIBUTION="$RUNNER_TEMP/testlab-scala/scala3-3.3.8"
+          node backend/test/scala-compiler-qualification.mjs
   scripting-language-frontends:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
