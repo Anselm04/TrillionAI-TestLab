@@ -1,5 +1,21 @@
 # Engineering execution checkpoint
 
+## Batch 2 — staged intake, independent review, and script syntax evidence
+
+Source for this batch is Batch 1 head `2f68ae716f1adbde880c1c036a60fa849c63272d`. Main is still `7f87f0f6b86e296ee27b47318ba222d063adc8e0`. This is not guest qualification, production readiness, or a release.
+
+- `prepareSubmittedNodeExecution` copies one immutable staged submission into separate worker and reviewer workspaces and binds one execution request. Mismatched guest policy, a shared workspace, lost capacity, and cancellation do not publish that binding.
+- `reviewSubmittedNodeExecution` sends that binding through the existing durable worker, `reviewNodeReport`, and execution journal. The caller supplies the two executors. This module does not boot a guest and does not add a customer upload route. A verified `FAILED` observation is retested once. A verified `PASSED` observation stays `NOT_ELIGIBLE` for that failure retest. Reviewer disagreement blocks the journal and does not schedule a retest. Capacity lost after provisioning pauses before either executor starts. `productionReady` and `deploymentAuthorized` stay false.
+- The local review regression injects sealed reports. It is not a QEMU run. `backend/test/submission-vm-e2e.mjs` remains the guest path and was not executed: this host has no VM kernel or initrd.
+- PHP and Ruby syntax acceptance requires the interpreter's own result text (`No syntax errors detected`, `Syntax OK`). Lua syntax acceptance requires exit 0 and no diagnostic text. Empty PHP or Ruby output is not `INTERPRETER_ACCEPTED`. Truncation and a nonzero exit stay rejected.
+
+Local verification on Node v22.24.0:
+
+- `node --test backend/test/submitted-review-workflow.test.js`: 5 passed, 0 failed.
+- `node --test backend/test/scripting-language-frontends.test.js`: 7 passed, 1 skipped. The skipped test is the host PHP, Ruby, and Lua observation. Those binaries are not installed here. `TESTLAB_SCRIPT_INTERPRETERS` was not set.
+
+Next checkpoint: continue the approved technology-intelligence and language-coverage batches that are still source work. Do not treat this review composition as the submission VM end-to-end fixture. Physical devices, a Docker daemon on a supported CLI path, Flutter, the protected-backup storage floor, and the Python VM toolchain remain external to this host.
+
 ## Batch 1 — execution verdicts, cancellation, and resource handling
 
 Baseline main was `7f87f0f6b86e296ee27b47318ba222d063adc8e0`, tree `2fb11a9e50a1203855fca18368f3395fbf3de2d8`. The Batch 1 implementation commit is `ee33023d77812253ac575805aace3f64e77acd3d`. Live main matched the baseline and there were no open pull requests to reconcile. This is not production readiness, device qualification, or whole-system completion.
@@ -21,7 +37,7 @@ Local verification on Node v22.24.0:
 - The Flutter SDK is not installed here. `flutter pub get`, `flutter analyze --no-fatal-infos`, and `flutter test` were not run. The Dart parser change is limited to accepting `INCONCLUSIVE` in `RunReportSnapshot` and `ReportComparison`, with a unit test in `frontend/test/dashboard_workflow_test.dart`.
 - Hosted [testlab-ci](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52385053539) and [VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52385053379) succeeded on `f558d20245a889f27fcfd54062fa40b283755744`, including `docker-end-to-end`, `flutter-tests`, and `isolated-python-ast-execution`. `testlab-platform-builds` completed Linux and web/Android, then cancelled `ios-simulator` before any step ran. That cancelled job was rerun. This fixture correction is a later commit and does not yet have its own hosted result.
 
-Next checkpoint: Batch 2, connecting an approved product workflow from immutable intake through independent review and retest, after this batch is on its own commit. Physical devices, a Docker daemon on a supported CLI path, Flutter, and the protected-backup storage floor remain external to this host.
+Batch 2 continues from this head in the section above. Physical devices, a Docker daemon on a supported CLI path, Flutter, and the protected-backup storage floor remain external to this host.
 
 ## Whole-system journal composition
 

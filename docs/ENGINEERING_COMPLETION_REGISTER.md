@@ -540,3 +540,7 @@ Baseline `7f87f0f6b86e296ee27b47318ba222d063adc8e0`. Implementation commit `ee33
 
 Local Node 22.24.0 evidence is in the execution checkpoint. The approved Docker fixture did not run because this host has no Docker CLI at either documented path. Flutter checks were not run because the SDK is absent. Hosted CI, VM qualification, physical devices, and production acceptance are not established by this batch.
 
+## Batch 2 — staged review and script syntax evidence
+
+Baseline remains `7f87f0f6b86e296ee27b47318ba222d063adc8e0`. This batch starts from Batch 1 head `2f68ae716f1adbde880c1c036a60fa849c63272d`, which is not on main yet. `reviewSubmittedNodeExecution` is an operator composition: immutable intake, two private workspace copies, the existing durable worker, an independent reviewer rerun, and one failure retest. It does not boot QEMU, accept an upload, or authorize deployment. A passing review is not eligible for the failure retest. Disagreement and lost capacity do not publish a retest. PHP and Ruby no longer treat a bare exit 0 as syntax acceptance; Lua still accepts only silent success. The local Node 22.24.0 regression is in the execution checkpoint. Hosted CI for this batch is not recorded here. The submission VM fixture was not run on this host.
+
