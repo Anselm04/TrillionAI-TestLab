@@ -1,20 +1,36 @@
 # Engineering execution checkpoint
 
+## Batch 6 — bounded assembly subset
+
+Source is Batch 5 head `95d6aa5a24c42ff4599c784f6cad4abfffaebd68`. This is not an assembler, an architecture, execution, or a release.
+
+The bounded assembly frontend parses one file of `.text`, `.globl`, labels, `nop` and `ret`. Declaration ranges are byte offsets in that subset. `#include` and `.include` are rejected and are not loaded. Other directives, mnemonics and operands stay outside the subset. `architecture` and `languageVersion` stay `NOT_DETERMINED`. `semanticAnalysis` stays `NOT_IMPLEMENTED`. Reaching definitions stay `NOT_DECIDED`. The independent sample review reproduces one report and blocks a changed rerun. That agreement is not certification and not fixture qualification of assembly. Kotlin is now the registered language in the requirement trace with no parser.
+
+Batch 1 is on main. Merge `f57aab57657e32b8994013fb4b230f4f8660e354` has the same tree as `2f68ae716f1adbde880c1c036a60fa849c63272d`: `32ae76c151f7b9f112a342888ee56c3f6c45c4a3`. `ios-simulator` attempt 2 on [run 52388016737](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52388016737), job `162073793120`, completed successfully. Attempt 1, job `162045136978`, never acquired a runner. The job was not removed.
+
+Pull request 371 head `2fd311cc54188774572fbe84637dd3826fd3aeb1` is the post-rebase source. Its earlier green checks were on `2645cc363dea8bf26b85389f451ed1bdebc37931` and do not qualify this head. [CI 52397231370](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52397231370) was queued and [VM qualification 52397231374](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52397231374) was in progress when this section was written, including `isolated-node-execution`. That job is the submission VM fixture. It is not a pass until it completes on this head. This host has no QEMU guest, so `backend/test/submission-vm-e2e.mjs` was not repeated locally.
+
+Local verification on Node v22.24.0:
+
+- `node --test backend/test/assembly-bounded-syntax.test.js backend/test/language-capabilities.test.js backend/test/language-requirement-trace.test.js`: 10 passed, 0 failed.
+
+Next checkpoint: Kotlin remains the missing-parser control. Do not describe this subset as assembly language support, an assembler, semantic analysis, or execution. Do not merge pull request 371 until CI run 52397231370 and VM run 52397231374 succeed on `2fd311cc54188774572fbe84637dd3826fd3aeb1`.
+
 ## Batch 5 — bounded Ada subset
 
 Source is Batch 4 head `eb152c44b0efb51d94f27a86693725648497126f`. This is not Ada language qualification, execution, or a release.
 
 The bounded Ada frontend parses one file of functions, parameters, locals, `if` and `return`. Declaration ranges are byte offsets in that subset. A `with` or `use` context clause is rejected and is not loaded. Packages, calls, loops and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. Reaching definitions stay `NOT_DECIDED`. The independent sample review reproduces one report and blocks a changed rerun. That agreement is not certification and not fixture qualification of Ada. Assembly is now the registered language in the requirement trace with no parser.
 
-`ios-simulator` on [run 52388016737](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52388016737) did not fail a build. Attempt 1 stayed queued for about 15 minutes, never received a runner (`runner_id` 0, no steps), and was cancelled. The check annotation is `The job was not acquired by Runner of type hosted even after multiple attempts`, with the notice `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.` That is not the workflow concurrency cancellation, not `timeout-minutes`, and not a reason to drop the iOS job. The same `macos-15` label completed on 20 December 2026. Attempt 2 was rerun once and was still in progress when this section was written. It is not a pass until its steps complete.
+`ios-simulator` on [run 52388016737](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52388016737) did not fail a build. Attempt 1, job `162045136978`, stayed queued, never received a runner (`runner_id` 0, no steps), and was cancelled. The check annotation is `The job was not acquired by Runner of type hosted even after multiple attempts`, with the notice `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.` That is not the workflow concurrency cancellation, not `timeout-minutes`, and not a reason to drop the iOS job. The same `macos-15` label completed on 20 December 2026. Attempt 2, job `162073793120`, later completed successfully, and pull request 370 was merged. See Batch 6 for the merge commit. This paragraph is the historical diagnosis, not an open gate.
 
-Hosted `isolated-node-execution` already runs `backend/test/submission-vm-e2e.mjs` after building the pinned guest. That job passed on the current heads of pull requests 370, 371, 372 and 373. This host still has no QEMU guest, so that fixture was not repeated locally.
+Hosted `isolated-node-execution` runs `backend/test/submission-vm-e2e.mjs` after building the pinned guest. That job had passed on the pre-rebase heads of pull requests 370, 371, 372 and 373. After those branches were rebased onto main `f57aab57657e32b8994013fb4b230f4f8660e354`, those earlier green runs do not qualify the new heads. Batch 6 records the runs that were still open. This host still has no QEMU guest, so that fixture was not repeated locally.
 
 Local verification on Node v22.24.0:
 
 - `node --test backend/test/ada-bounded-syntax.test.js backend/test/language-capabilities.test.js backend/test/language-requirement-trace.test.js`: 10 passed, 0 failed.
 
-Next checkpoint: Assembly remains the missing-parser control. Do not describe this subset as the Ada language, semantic analysis, or execution. Do not merge Batch 1 until the rerun `ios-simulator` job executes its steps successfully.
+Next checkpoint at the time of this section: Assembly was the missing-parser control, and Batch 1 was not merged until the rerun `ios-simulator` job executed its steps. Both of those later changed. Batch 6 is the live checkpoint.
 
 ## Batch 4 — bounded Zig subset
 

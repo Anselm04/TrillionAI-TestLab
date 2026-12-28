@@ -63,8 +63,12 @@ test('missing registered parser and unreconciled evidence remain distinct', () =
   assert.equal(ada.requirements[1].evidence[0].profileId, 'ada-bounded-subset-syntax');
   assert.equal(ada.requirements[2].status, 'PARTIALLY_IMPLEMENTED');
   const [assembly] = languageRequirementTrace({languageId: 'assembly'}).languages;
-  assert.equal(assembly.requirements[1].status, 'NOT_IMPLEMENTED');
-  assert.equal(assembly.requirements[2].status, 'UNASSESSED');
+  assert.equal(assembly.requirements[1].status, 'PARTIALLY_IMPLEMENTED');
+  assert.equal(assembly.requirements[1].evidence[0].profileId, 'assembly-bounded-subset-syntax');
+  assert.equal(assembly.requirements[2].status, 'PARTIALLY_IMPLEMENTED');
+  const [kotlin] = languageRequirementTrace({languageId: 'kotlin'}).languages;
+  assert.equal(kotlin.requirements[1].status, 'NOT_IMPLEMENTED');
+  assert.equal(kotlin.requirements[2].status, 'UNASSESSED');
   assert.throws(() => languageRequirementTrace({languageId: 'unknown'}), /Unregistered language/);
   dart.requirements[1].scope = 'modified';
   assert.notEqual(languageRequirementTrace({languageId: 'dart'}).languages[0].requirements[1].scope, 'modified');
