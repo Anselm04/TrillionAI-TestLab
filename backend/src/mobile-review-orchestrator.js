@@ -22,6 +22,7 @@ export class MobileReviewOrchestrator {
   let report;
   try{
    report=await this.#supervisor.smoke({...input,journey:plan});
+   if(input.signal?.aborted)return blocked('Execution cancelled',report);
    const j=report?.journeyReport,m=j?.evidenceManifest;
    if(report?.status!=='SMOKE_OBSERVED'||report.leaseReleased!==true||report.cleanupVerified!==true||j?.status!=='COMMAND_SUCCEEDED'||j.evidenceStatus!=='CHECKSUM_VERIFIED'||!m)return blocked('Execution or evidence incomplete',report);
    if(j.deviceId!==input.deviceId||j.buildSha256!==input.apkSha256||j.flowSha256!==flowSha256||(j.engine??'maestro')!==engine||j.journeyId!==plan.id||m.reviewChallengeId!==challengeId)return blocked('Execution context mismatch',report);

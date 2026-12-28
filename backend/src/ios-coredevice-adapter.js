@@ -23,12 +23,14 @@ export function createIosCoreDeviceAdapter({teamId,execute,runner=runProcess,hos
  const validate=c=>{
   if(typeof c?.deviceId!=='string'||!serial.test(c.deviceId)||typeof c.bundleId!=='string'||!bundle.test(c.bundleId))throw Error('Invalid device context');
  };
- async function invoke(c,args,timeoutMs){
+ async function invoke(c,args,timeoutMs,signal){
   validate(c);
+  if(signal?.aborted)throw Error('Device execution cancelled');
   const dir=await mkdtemp(join(tmpdir(),'testlab-coredevice-'));
   try{
    const path=join(dir,'result.json');
-   const r=await runner('xcrun',['devicectl',...args,'--json-output',path],{timeoutMs,outputLimit:64000});
+   const r=await runner('xcrun',['devicectl',...args,'--json-output',path],{timeoutMs,outputLimit:64000,signal});
+   if(signal?.aborted)throw Error('Late device observation fenced');
    if(!ok(r))throw Error('CoreDevice command failed');
    const info=await stat(path);
    if(!info.isFile()||info.size>4194304)throw Error('Invalid CoreDevice output');
@@ -37,24 +39,25 @@ export function createIosCoreDeviceAdapter({teamId,execute,runner=runProcess,hos
    return doc;
   }finally{await rm(dir,{recursive:true,force:true});}
  }
- async function isInstalled(c){
-  const doc=await invoke(c,['device','info','apps','--device',c.deviceId],30000);
+ async function isInstalled(c,signal){
+  const doc=await invoke(c,['device','info','apps','--device',c.deviceId],30000,signal);
   return parseInstalledApps(doc).has(c.bundleId);
  }
- const verifyArtifact=c=>verifyIosArtifact({...c,teamId,runner,hostPlatform});
+ const verifyArtifact=(c,signal)=>verifyIosArtifact({...c,teamId,runner:(binary,args,options)=>runner(binary,args,{...options,signal}),hostPlatform});
  return {
   verifyArtifact,isInstalled,
-  async install(c){
-   if(!await verifyArtifact(c)||await isInstalled(c)!==false)return false;
-   await invoke(c,['device','install','app','--device',c.deviceId,c.artifactPath],120000);
-   return await isInstalled(c)===true;
+  async install(c,signal){
+   if(signal?.aborted)throw Error('Device execution cancelled');
+   if(!await verifyArtifact(c,signal)||await isInstalled(c,signal)!==false)return false;
+   await invoke(c,['device','install','app','--device',c.deviceId,c.artifactPath],120000,signal);
+   return await isInstalled(c,signal)===true;
   },
-  async uninstall(c){
+  async uninstall(c,signal){
    // Caller must own the lease and have established absence before installation.
-   if(await isInstalled(c)===false)return true;
-   await invoke(c,['device','uninstall','app','--device',c.deviceId,c.bundleId],60000);
-   return await isInstalled(c)===false;
+   if(await isInstalled(c,signal)===false)return true;
+   await invoke(c,['device','uninstall','app','--device',c.deviceId,c.bundleId],60000,signal);
+   return await isInstalled(c,signal)===false;
   },
-  async execute(c){validate(c);return execute(c);}
+  async execute(c,signal){validate(c);if(signal?.aborted)throw Error('Device execution cancelled');return execute(c,signal);}
  };
 }

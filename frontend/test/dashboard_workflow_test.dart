@@ -38,6 +38,21 @@ Future<void> fill(WidgetTester tester, String label, String value) async {
 }
 
 void main() {
+  test('inconclusive node evidence stays visible and historical reports still parse', () {
+    final historical = reportFixture();
+    expect(RunReportSnapshot.parse(historical).status, 'FAILED');
+    final inconclusive = reportFixture();
+    inconclusive['status'] = 'INCONCLUSIVE';
+    inconclusive['observations'] = [{'status': 'INCONCLUSIVE'}];
+    expect(RunReportSnapshot.parse(inconclusive).status, 'INCONCLUSIVE');
+    final compared = comparisonFixture();
+    compared['before']['status'] = 'INCONCLUSIVE';
+    compared['after']['status'] = 'PASSED';
+    final comparison = ReportComparison.parse(compared, beforeId: earlier, afterId: later);
+    expect(comparison.beforeStatus, 'INCONCLUSIVE');
+    expect(comparison.afterStatus, 'PASSED');
+  });
+
   testWidgets('device inventory filters platforms and clears stale data after an unavailable refresh', (tester) async {
     var attempts = 0;
     final client = MockClient((request) async {

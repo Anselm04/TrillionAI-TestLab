@@ -6,6 +6,18 @@ import {assessRemoteWorkspace} from './remote-workspace-accounting.js';
 
 const byteLimit = 64 * 1024;
 
+// Definite absence is a verified ENOENT for the expected path.
+// Any other stat failure stays inconclusive and is not disappearance.
+export async function confirmWorkspaceRemoval(path, statImpl = stat) {
+  try {
+    await statImpl(path);
+    return {cleanedUp: false, conclusive: true, reason: 'PRESENT'};
+  } catch (error) {
+    if (error?.code === 'ENOENT') return {cleanedUp: true, conclusive: true, reason: 'ENOENT'};
+    return {cleanedUp: false, conclusive: false, reason: 'INCONCLUSIVE'};
+  }
+}
+
 // Local disposable directory only. This does not open a remote desktop,
 // device session, or production workspace.
 export async function executeLocalWorkspaceControls() {
@@ -18,9 +30,14 @@ export async function executeLocalWorkspaceControls() {
     ['bad-token', 'UNAUTHENTICATED'],
   ];
   const observations = [];
-  for (const [id] of plan) observations.push({id, observation: await observeWorkspace(id, token)});
+  for (const [id] of plan) {
+    const observed = await observeWorkspace(id, token);
+    observations.push({id, observation: observed.observation, cleanupEvidence: observed.cleanupEvidence});
+  }
   const cases = plan.map(([id, expected]) => ({id, expected}));
-  const reports = observations.map(item => ({id: item.id, ...assessRemoteWorkspace(item.observation)}));
+  const reports = observations.map(item => item.cleanupEvidence === 'INCONCLUSIVE'
+    ? {id: item.id, schemaVersion: 1, status: 'WORKSPACE_INCONCLUSIVE', reason: 'CLEANUP_INCONCLUSIVE', sessionOpened: false, productionReady: false, deploymentAuthorized: false}
+    : {id: item.id, ...assessRemoteWorkspace(item.observation)});
   return {
     schemaVersion: 1,
     scope: 'Local disposable workspace directory. Not a remote, device, or production session.',
@@ -43,6 +60,7 @@ async function observeWorkspace(id, token) {
   let withinResourceBounds = true;
   let cleanedUp = false;
   let reconnected = false;
+  let cleanupEvidence = 'PRESENT';
   try {
     if (authenticated && id === 'secret-refused') {
       productionSecretsPresent = true;
@@ -59,19 +77,17 @@ async function observeWorkspace(id, token) {
       const info = await stat(root);
       reconnected = info.isDirectory();
       cleanedUp = false;
+      cleanupEvidence = 'PRESENT';
       await rm(root, {recursive: true, force: true});
     } else {
       await rm(root, {recursive: true, force: true});
-      try {
-        await stat(root);
-        cleanedUp = false;
-      } catch {
-        cleanedUp = true;
-        reconnected = true;
-      }
+      const removal = await confirmWorkspaceRemoval(root);
+      cleanedUp = removal.cleanedUp;
+      reconnected = removal.conclusive;
+      cleanupEvidence = removal.reason;
     }
   }
-  return observation({authenticated, productionSecretsPresent, withinResourceBounds, cleanedUp, reconnected});
+  return {observation: observation({authenticated, productionSecretsPresent, withinResourceBounds, cleanedUp, reconnected}), cleanupEvidence};
 }
 
 function observation(flags) {

@@ -534,3 +534,9 @@ Each listed PR head completed both hosted gates. The fetched main commit after e
 
 The Dart adapter parses a single-file subset of typed functions, locals, `if` and `return`. It records UTF-8 byte ranges for modeled declarations, syntactic successors and a function-wide may-set of reads. Imports are rejected and not loaded. Classes, calls, async and string interpolation stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. The language trace now uses Zig, not Dart, as the registered language with no parser. Agreement between the worker and reviewer on one sample is not certification and not fixture qualification of the Dart language.
 
+## Batch 1 execution verdicts
+
+Baseline `7f87f0f6b86e296ee27b47318ba222d063adc8e0`. Implementation commit `ee33023d77812253ac575805aace3f64e77acd3d`. The legacy Node runner no longer treats an empty, skipped, or todo-only `node --test` process as a passed suite. Case evidence comes from `node --test --test-reporter=tap`. Historical reports that have no `nodeSuite` field still seal from their exit code. Docker executable resolution is limited to the two documented Linux paths, and a launch that never started is not described as uncertain cleanup. Leased Android and iOS work observes cancellation and lease loss, fences a late result, and blocks the next lease while cleanup is unresolved or the device is quarantined. Appium enforces its response budget before JSON parsing. TI-10 cleanup accepts only a definite `ENOENT`.
+
+Local Node 22.24.0 evidence is in the execution checkpoint. The approved Docker fixture did not run because this host has no Docker CLI at either documented path. Flutter checks were not run because the SDK is absent. Hosted CI, VM qualification, physical devices, and production acceptance are not established by this batch.
+

@@ -12,7 +12,7 @@ export function runBoundedProcess({binary,args=[],cwd,timeoutMs=30000,outputLimi
   let child;
   try{child=spawn(binary,args,{cwd,detached:true,shell:false,stdio:['ignore','pipe','pipe'],env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8'}});}
   catch{return resolve({status:'INFRASTRUCTURE_ERROR',exitCode:null,output:'',outputTruncated:false,terminationConfirmed:false,elapsedMs:Math.ceil(performance.now()-start)});}
-  const chunks=[];let size=0,truncated=false,reason=null,done=false,timer,watchdog,killFailed=false;
+  const chunks=[];let size=0,truncated=false,reason=null,done=false,timer,watchdog,killFailed=false,launchError=null;
   function collect(chunk){
    const remaining=outputLimit-size;
    if(chunk.length>remaining)truncated=true;
@@ -21,7 +21,7 @@ export function runBoundedProcess({binary,args=[],cwd,timeoutMs=30000,outputLimi
   child.stdout.on('data',collect);child.stderr.on('data',collect);
   function finish(status,code,confirmed){
    if(done)return;done=true;clearTimeout(timer);clearTimeout(watchdog);signal?.removeEventListener('abort',cancel);
-   resolve({status,exitCode:code,output:Buffer.concat(chunks,size).toString('utf8'),outputTruncated:truncated,terminationConfirmed:confirmed,elapsedMs:Math.ceil(performance.now()-start)});
+   resolve({status,exitCode:code,output:Buffer.concat(chunks,size).toString('utf8'),outputTruncated:truncated,terminationConfirmed:confirmed,elapsedMs:Math.ceil(performance.now()-start),launchError});
   }
   function killGroup(){
    if(!child.pid)return;
@@ -32,7 +32,7 @@ export function runBoundedProcess({binary,args=[],cwd,timeoutMs=30000,outputLimi
    watchdog=setTimeout(()=>{killGroup();child.stdout.destroy();child.stderr.destroy();child.unref();finish('CLEANUP_UNCONFIRMED',null,false);},5000);
   }
   function cancel(){stop('CANCELLED');}
-  child.once('error',()=>finish('INFRASTRUCTURE_ERROR',null,false));
+  child.once('error',err=>{launchError=err?.code||'SPAWN_ERROR';finish('INFRASTRUCTURE_ERROR',null,false);});
   child.once('exit',()=>killGroup());
   child.once('close',code=>{
    // An exit/close confirms only the direct child and its streams, not

@@ -2,7 +2,7 @@ import { realpath, mkdir, open, link, unlink } from 'node:fs/promises';
 import { join, relative, isAbsolute, resolve, sep } from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { makeObservation, sealReport, verifyReportChecksum } from './evidence.js';
+import { makeObservation, sealReport, verifyReportChecksum, readNodeTapSummary } from './evidence.js';
 import { runDockerLifecycle } from './docker-lifecycle.js';
 
 export const MAX_REPORT_BYTES=4*1024*1024;
@@ -92,7 +92,7 @@ export async function executeRun({ workspaceRoot, reportRoot, project, runner = 
     '--pids-limit', '128', '--cpus', '1', '--memory', '512m',
     '--user', '1000:1000', '--tmpfs', '/tmp:rw,nosuid,nodev,size=64m',
     '--mount', 'type=bind,source=' + projectPath + ',target=/workspace,readonly',
-    '--workdir', '/workspace', image, 'node', '--test'
+    '--workdir', '/workspace', image, 'node', '--test', '--test-reporter=tap'
   ];
   let result;
   try {
@@ -101,7 +101,12 @@ export async function executeRun({ workspaceRoot, reportRoot, project, runner = 
     result = {exitCode:null,error:'Runner execution interrupted'};
   }
   if (!result || typeof result !== 'object' || Array.isArray(result)) result = {exitCode:null,error:'Runner did not return an execution record'};
-  const observation = makeObservation({ checkId: 'node-built-in-tests', command: 'node --test', runnerResult: result, environment: { image, network: 'none', readOnlyRoot: true } });
+  const nodeCases = result.outputTruncated === true ? {state:'truncated'} : readNodeTapSummary(typeof result.output === 'string' ? result.output : '');
+  const observation = makeObservation({
+    checkId: 'node-built-in-tests', command: 'node --test --test-reporter=tap',
+    runnerResult: {...result, nodeSuite: true, nodeCases},
+    environment: { image, network: 'none', readOnlyRoot: true }
+  });
   const status = observation.status;
   const report = sealReport({
     schemaVersion: 1, id, project:displayProject??project, profile: 'node-built-in-tests',

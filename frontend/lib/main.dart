@@ -137,7 +137,7 @@ class RunReportSnapshot {
     if (value is! Map<String, dynamic> || value['schemaVersion'] != 1 ||
         value['id'] is! String || value['project'] is! String ||
         value['productionReady'] != false ||
-        !['PASSED', 'FAILED', 'TIMEOUT', 'INFRASTRUCTURE_ERROR', 'NOT_EXECUTED'].contains(value['status']) ||
+        !['PASSED', 'FAILED', 'TIMEOUT', 'INFRASTRUCTURE_ERROR', 'NOT_EXECUTED', 'INCONCLUSIVE'].contains(value['status']) ||
         value['observations'] is! List) {
       throw const FormatException('Invalid run report');
     }
@@ -198,7 +198,7 @@ class ReportComparison {
     }
     Map<String, dynamic> outcome(Object? item, String id) {
       if (item is! Map<String, dynamic> || item['id'] != id ||
-          !['PASSED', 'FAILED', 'TIMEOUT', 'INFRASTRUCTURE_ERROR', 'NOT_EXECUTED'].contains(item['status']) ||
+          !['PASSED', 'FAILED', 'TIMEOUT', 'INFRASTRUCTURE_ERROR', 'NOT_EXECUTED', 'INCONCLUSIVE'].contains(item['status']) ||
           (item['exitCode'] != null && item['exitCode'] is! int) ||
           item['integrityDigest'] is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(item['integrityDigest'] as String)) {
         throw const FormatException('Invalid comparison outcome');
