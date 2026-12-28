@@ -9,6 +9,7 @@ import { protobufLanguageCatalogProfile } from './protobuf-schema-analysis.js';
 import { queryLanguageCatalogProfiles } from './query-language-frontends.js';
 import { dartLanguageCatalogProfiles } from './dart-bounded-syntax.js';
 import { zigLanguageCatalogProfiles } from './zig-bounded-syntax.js';
+import { adaLanguageCatalogProfiles } from './ada-bounded-syntax.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
 const observedRevision = '2d7ee8f39f59feb975c1465fdbe2ee6345ae3873';
@@ -1201,6 +1202,14 @@ for (const [language, profile] of Object.entries(dartProfiles)) {
 
 const zigProfiles = zigLanguageCatalogProfiles();
 for (const [language, profile] of Object.entries(zigProfiles)) {
+  parsingProfiles.set(language, profile.parsing);
+  controlFlowProfiles.set(language, profile.controlFlow);
+  dataFlowProfiles.set(language, profile.dataFlow);
+  dependencyProfiles.set(language, profile.dependencies);
+}
+
+const adaProfiles = adaLanguageCatalogProfiles();
+for (const [language, profile] of Object.entries(adaProfiles)) {
   parsingProfiles.set(language, profile.parsing);
   controlFlowProfiles.set(language, profile.controlFlow);
   dataFlowProfiles.set(language, profile.dataFlow);

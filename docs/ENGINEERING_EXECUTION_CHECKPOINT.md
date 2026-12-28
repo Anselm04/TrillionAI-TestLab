@@ -1,5 +1,21 @@
 # Engineering execution checkpoint
 
+## Batch 5 — bounded Ada subset
+
+Source is Batch 4 head `eb152c44b0efb51d94f27a86693725648497126f`. This is not Ada language qualification, execution, or a release.
+
+The bounded Ada frontend parses one file of functions, parameters, locals, `if` and `return`. Declaration ranges are byte offsets in that subset. A `with` or `use` context clause is rejected and is not loaded. Packages, calls, loops and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. Reaching definitions stay `NOT_DECIDED`. The independent sample review reproduces one report and blocks a changed rerun. That agreement is not certification and not fixture qualification of Ada. Assembly is now the registered language in the requirement trace with no parser.
+
+`ios-simulator` on [run 52388016737](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52388016737) did not fail a build. Attempt 1 stayed queued for about 15 minutes, never received a runner (`runner_id` 0, no steps), and was cancelled. The check annotation is `The job was not acquired by Runner of type hosted even after multiple attempts`, with the notice `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.` That is not the workflow concurrency cancellation, not `timeout-minutes`, and not a reason to drop the iOS job. The same `macos-15` label completed on 20 December 2026. Attempt 2 was rerun once and was still in progress when this section was written. It is not a pass until its steps complete.
+
+Hosted `isolated-node-execution` already runs `backend/test/submission-vm-e2e.mjs` after building the pinned guest. That job passed on the current heads of pull requests 370, 371, 372 and 373. This host still has no QEMU guest, so that fixture was not repeated locally.
+
+Local verification on Node v22.24.0:
+
+- `node --test backend/test/ada-bounded-syntax.test.js backend/test/language-capabilities.test.js backend/test/language-requirement-trace.test.js`: 10 passed, 0 failed.
+
+Next checkpoint: Assembly remains the missing-parser control. Do not describe this subset as the Ada language, semantic analysis, or execution. Do not merge Batch 1 until the rerun `ios-simulator` job executes its steps successfully.
+
 ## Batch 4 — bounded Zig subset
 
 Source is Batch 3 head `870436b905f1bbd2fa6113015257e844cc9c8dd0`. The Zig subset implementation is `2191c9bf323333069cbb2bf9630fc6744708ece3`. This is not Zig language qualification, execution, or a release.
