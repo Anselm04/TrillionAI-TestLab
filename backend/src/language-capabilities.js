@@ -14,7 +14,7 @@ import { assemblyLanguageCatalogProfiles } from './assembly-bounded-syntax.js';
 import { kotlinLanguageCatalogProfiles } from './kotlin-bounded-syntax.js';
 import { csharpLanguageCatalogProfiles } from './csharp-bounded-syntax.js';
 import { grammarSyntaxCatalogProfiles } from './grammar-syntax.js';
-import { scalaLanguageCatalogProfile, scalaSubmittedCatalogProfile } from './scala-bounded-syntax.js';
+import { scalaFlowCatalogProfiles, scalaLanguageCatalogProfile, scalaSubmittedCatalogProfile } from './scala-bounded-syntax.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
 const observedRevision = '2d7ee8f39f59feb975c1465fdbe2ee6345ae3873';
@@ -1252,6 +1252,10 @@ for (const [language, parsing] of Object.entries(staticProfiles)) {
 parsingProfiles.set('webassembly', wasmLanguageCatalogProfile);
 parsingProfiles.set('protobuf', protobufLanguageCatalogProfile);
 parsingProfiles.set('scala', scalaLanguageCatalogProfile());
+const scalaFlow = scalaFlowCatalogProfiles();
+controlFlowProfiles.set('scala', scalaFlow.controlFlow);
+dataFlowProfiles.set('scala', scalaFlow.dataFlow);
+dependencyProfiles.set('scala', scalaFlow.dependencies);
 for (const [language, profile] of Object.entries(grammarSyntaxCatalogProfiles())) parsingProfiles.set(language, profile);
 submittedTypeCheckProfiles.set('scala', scalaSubmittedCatalogProfile('scala-bounded-submitted-types'));
 submittedSymbolProfiles.set('scala', scalaSubmittedCatalogProfile('scala-bounded-submitted-bindings'));

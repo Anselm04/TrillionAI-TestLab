@@ -89,6 +89,11 @@ function parse(tokens) {
     return items;
   }
   function primary(depth) {
+    const start = peek().startByte;
+    const node = primaryNode(depth);
+    return {...node, expressionStartByte: start, expressionEndByte: tokens[cursor - 1].endByte};
+  }
+  function primaryNode(depth) {
     const token = peek();
     if (take('(')) {
       const result = expression(depth + 1);
@@ -140,7 +145,8 @@ function parse(tokens) {
       if (++chain > maxDepth) fail('Scala expression budget exceeded', 'UNSUPPORTED');
       const operator = consume();
       const right = expression(depth + 1, precedence.get(operator.value) + 1);
-      left = {kind: 'binary', startByte: operator.startByte, operator: operator.value, left, right};
+      left = {kind: 'binary', startByte: operator.startByte, operator: operator.value, left, right,
+        expressionStartByte: left.expressionStartByte, expressionEndByte: right.expressionEndByte};
     }
     return left;
   }
@@ -156,8 +162,10 @@ function parse(tokens) {
     expect(':');
     const returnType = type();
     expect('=');
+    const bodyStartByte = peek().startByte;
     const body = expression(0);
-    functions.push({...symbol, parameters, returnType, body});
+    const bodyEndByte = tokens[cursor - 1].endByte;
+    functions.push({...symbol, parameters, returnType, bodyStartByte, bodyEndByte, body});
     if (!take(';') && peek().kind !== 'end' && !peek().separator) fail('Expected a declaration separator');
   }
   if (!functions.length) fail('Expected a function');
@@ -182,6 +190,25 @@ function parseFile(source, path) {
 export function scalaSampleObservation(source, path) {
   const {status, diagnostics, functions} = parseFile(source, path);
   const declarations = functions.map(({body, ...declaration}) => declaration);
+  const expressionRanges = [];
+  let owner = null;
+  function collect(node, parentId = null, role = 'FUNCTION_BODY', index = null) {
+    const id = expressionRanges.length;
+    expressionRanges.push({id, parentId, role, index, owner, kind: node.kind, startByte: node.expressionStartByte, endByte: node.expressionEndByte,
+      ...(node.operator ? {operator: node.operator} : {}), ...(node.name ? {name: node.name} : {}), ...(node.type ? {literalType: node.type} : {})});
+    for (const [role, child] of [['LEFT_OPERAND', node.left], ['RIGHT_OPERAND', node.right],
+      ['OPERAND', node.operand], ['CONDITION', node.condition], ['TRUE_BRANCH', node.whenTrue],
+      ['FALSE_BRANCH', node.whenFalse]]) {
+      if (child) collect(child, id, role);
+    }
+    (node.locals ?? []).forEach((local, index) => collect(local.initializer, id, 'LOCAL_INITIALIZER', index));
+    if (node.result) collect(node.result, id, 'BLOCK_RESULT');
+    (node.args ?? []).forEach((arg, index) => collect(arg, id, 'CALL_ARGUMENT', index));
+  }
+  for (const [index, fn] of functions.entries()) {
+    owner = {index, name: fn.name, startByte: fn.startByte, endByte: fn.endByte};
+    collect(fn.body);
+  }
   return {
     schemaVersion: 1,
     language: 'scala',
@@ -193,6 +220,7 @@ export function scalaSampleObservation(source, path) {
     sourceBytes: Buffer.byteLength(source),
     diagnostics,
     declarations,
+    expressionRanges,
     semanticAnalysis: 'NOT_IMPLEMENTED',
     executed: false,
     nativeExecution: 'NOT_PERFORMED',
@@ -210,7 +238,7 @@ export function scalaLanguageCatalogProfile() {
     qualification: 'PARTIAL',
     scope: 'SINGLE_FILE',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES'],
+    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES', 'FUNCTION_BODY_RANGES', 'EXPRESSION_RANGES', 'EXPRESSION_PARENT_LINKS', 'EXPRESSION_EDGE_ROLES', 'EXPRESSION_FUNCTION_OWNERSHIP', 'EXPRESSION_TOKEN_METADATA'],
     limitations,
     profiles: [{
       id: 'scala-bounded-subset-syntax',
@@ -227,6 +255,7 @@ export function scalaSubmittedCatalogProfile(id) {
   const limitations = [
     'Up to sixteen submitted files in the same unnamed package',
     'Explicit Int and Boolean types, lexical reads and unqualified direct calls',
+    'Bounded expression type observations and binding evidence are withheld on any submitted diagnostic',
     'Overloads, imports, external definitions and implicit resolution are outside the profile',
     'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
   ];
@@ -262,8 +291,10 @@ export function analyzeSubmittedScala(files) {
   })));
   const bindings = [];
   const calls = [];
+  const expressionTypes = [];
   const report = status => ({
-    status, diagnostics, bindings, calls, executed: false,
+    status, diagnostics, bindings: status === 'ANALYZED' ? bindings : [], calls: status === 'ANALYZED' ? calls : [],
+    expressionTypes: status === 'ANALYZED' ? expressionTypes : [], executed: false,
     sources: program.map(({path, sourceSha256}) => ({path, sourceSha256})),
     semanticAnalysis: 'BOUNDED_SUBMITTED_SCALA', reachability: 'NOT_DECIDED', proof: 'NOT_A_PROOF',
   });
@@ -292,6 +323,11 @@ export function analyzeSubmittedScala(files) {
       else scope.set(symbol.name, {symbol, initialized: false});
     }
     function visit(node, scopes) {
+      const type = infer(node, scopes);
+      if (type !== null) expressionTypes.push({path, functionName: fn.name, startByte: node.expressionStartByte, endByte: node.expressionEndByte, kind: node.kind, type});
+      return type;
+    }
+    function infer(node, scopes) {
       if (node.kind === 'literal') return node.type;
       if (node.kind === 'block') {
         const local = new Map();
@@ -369,4 +405,137 @@ export function analyzeSubmittedScala(files) {
     requireType(fn.body, visit(fn.body, [parameters]), fn.returnType);
   }
   return report(diagnostics.length ? 'DIAGNOSTICS' : 'ANALYZED');
+}
+
+const maxFlowNodes = 512;
+
+function emptyFlow(source, path, status, diagnostics, dependencyStatus) {
+  return {
+    schemaVersion: 1,
+    language: 'scala',
+    languageVersion: 'NOT_DETERMINED',
+    status,
+    sourcePath: path,
+    sourceSha256: sourceDigest(source),
+    sourceBytes: Buffer.byteLength(source),
+    diagnostics,
+    nodes: [],
+    controlFlow: {status: 'NOT_RECORDED', successors: []},
+    dataFlow: {status: 'NOT_RECORDED', reads: [], reachingDefinitions: 'NOT_DECIDED'},
+    dependencies: {status: dependencyStatus, edges: []},
+    semanticAnalysis: 'NOT_IMPLEMENTED',
+    reachability: 'NOT_DECIDED',
+    executed: false,
+    proof: 'NOT_A_PROOF',
+  };
+}
+
+export function analyzeScalaFlow(source, path) {
+  const parsed = parseFile(source, path);
+  const dependencyStatus = parsed.status === 'REJECTED' ? 'REJECTED'
+    : parsed.status === 'PARSED' ? 'NO_EXTERNAL_DEPENDENCY' : 'NOT_RECORDED';
+  if (parsed.status !== 'PARSED') return emptyFlow(source, path, parsed.status, parsed.diagnostics, dependencyStatus);
+  const nodes = [];
+  const successors = [];
+  const reads = [];
+  function add(kind, startByte, endByte) {
+    if (nodes.length >= maxFlowNodes) throw new ParseIssue('UNSUPPORTED', 'Scala flow budget exceeded', startByte);
+    const node = {id: 'n' + nodes.length, kind, startByte, endByte};
+    nodes.push(node);
+    return node;
+  }
+  function link(from, to, edge) {
+    successors.push({from: from.id, to: to.id, edge});
+  }
+  function walk(node, functionName) {
+    if (node.kind === 'literal') return add('LITERAL', node.expressionStartByte, node.expressionEndByte);
+    if (node.kind === 'read') {
+      reads.push({name: node.name, function: functionName, startByte: node.startByte, endByte: node.endByte});
+      return add('READ', node.expressionStartByte, node.expressionEndByte);
+    }
+    if (node.kind === 'not') {
+      const self = add('NOT', node.expressionStartByte, node.expressionEndByte);
+      link(self, walk(node.operand, functionName), 'OPERAND');
+      return self;
+    }
+    if (node.kind === 'binary') {
+      const self = add('BINARY', node.expressionStartByte, node.expressionEndByte);
+      link(self, walk(node.left, functionName), 'LEFT');
+      link(self, walk(node.right, functionName), 'RIGHT');
+      return self;
+    }
+    if (node.kind === 'call') {
+      const self = add('CALL', node.expressionStartByte, node.expressionEndByte);
+      for (const arg of node.args) link(self, walk(arg, functionName), 'ARGUMENT');
+      return self;
+    }
+    if (node.kind === 'if') {
+      const self = add('IF', node.expressionStartByte, node.expressionEndByte);
+      link(self, walk(node.condition, functionName), 'CONDITION');
+      link(self, walk(node.whenTrue, functionName), 'THEN');
+      link(self, walk(node.whenFalse, functionName), 'ELSE');
+      return self;
+    }
+    if (node.kind === 'block') {
+      const self = add('BLOCK', node.expressionStartByte, node.expressionEndByte);
+      let previous = null;
+      for (const local of node.locals) {
+        const init = walk(local.initializer, functionName);
+        const localNode = add('LOCAL', local.startByte, local.endByte);
+        link(previous ?? self, localNode, previous ? 'NEXT' : 'ENTER');
+        link(localNode, init, 'INIT');
+        previous = localNode;
+      }
+      link(previous ?? self, walk(node.result, functionName), 'RESULT');
+      return self;
+    }
+    throw new ParseIssue('UNSUPPORTED', 'Scala expression is outside the flow subset', node?.startByte ?? 0);
+  }
+  try {
+    for (const fn of parsed.functions) {
+      const entry = add('FUNCTION', fn.startByte, fn.bodyEndByte);
+      link(entry, walk(fn.body, fn.name), 'BODY');
+    }
+  } catch (error) {
+    if (!(error instanceof ParseIssue)) throw error;
+    return emptyFlow(source, path, error.status, [{message: error.message, startByte: error.startByte}], 'NOT_RECORDED');
+  }
+  return {
+    ...emptyFlow(source, path, 'PARSED', [], 'NO_EXTERNAL_DEPENDENCY'),
+    nodes,
+    controlFlow: {status: 'SYNTACTIC_SUCCESSORS', successors},
+    dataFlow: {status: 'SYNTACTIC_MAY_REACHING', reads, reachingDefinitions: 'NOT_DECIDED'},
+  };
+}
+
+function scalaFlowProfile(id) {
+  const limitations = [
+    'Syntactic structure of the bounded Scala expression subset only',
+    'Successor edges are not an execution trace and reads are not reaching definitions',
+    'A rejected import is not recorded as a dependency edge',
+    'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+    'Not fixture-qualified and not a compiler',
+  ];
+  return {
+    qualification: 'PARTIAL',
+    scope: 'SINGLE_FILE',
+    runStatus: 'NOT_EXECUTED',
+    limitations,
+    profiles: [{
+      id,
+      qualification: 'PARTIAL',
+      platform: 'engineering',
+      toolchains: ['TestLab bounded frontend'],
+      limitations,
+      evidence: {independentQualification: 'NOT_QUALIFIED', fixtures: ['backend/test/scala-bounded-analysis.test.js']},
+    }],
+  };
+}
+
+export function scalaFlowCatalogProfiles() {
+  return {
+    controlFlow: scalaFlowProfile('scala-bounded-subset-control-flow'),
+    dataFlow: scalaFlowProfile('scala-bounded-subset-syntactic-data-flow'),
+    dependencies: scalaFlowProfile('scala-bounded-subset-dependencies'),
+  };
 }

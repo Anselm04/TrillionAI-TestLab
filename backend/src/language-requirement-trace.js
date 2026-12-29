@@ -118,17 +118,40 @@ function requirementRow(language, id) {
   return {id, status: 'UNASSESSED', scope: 'Requirement-specific evidence has not been reconciled for this language.', evidence: []};
 }
 
+function summarizeRequirements(languages) {
+  const counts = Object.fromEntries([
+    'FULLY_IMPLEMENTED_VERIFIED', 'PARTIALLY_IMPLEMENTED', 'NOT_IMPLEMENTED',
+    'IMPLEMENTED_UNVERIFIED', 'UNASSESSED', 'NOT_APPLICABLE', 'EXTERNALLY_BLOCKED',
+  ].map(status => [status, 0]));
+  let total = 0;
+  for (const language of languages) {
+    for (const row of language.requirements) {
+      if (!Object.hasOwn(counts, row.status)) throw new Error('Unknown requirement status: ' + row.status);
+      counts[row.status]++;
+      total++;
+    }
+  }
+  const applicable = total - counts.NOT_APPLICABLE;
+  return {
+    total, applicable, counts,
+    assessed: {numerator: total - counts.UNASSESSED, denominator: total},
+    implemented: {numerator: counts.FULLY_IMPLEMENTED_VERIFIED + counts.IMPLEMENTED_UNVERIFIED, denominator: applicable},
+    verified: {numerator: counts.FULLY_IMPLEMENTED_VERIFIED, denominator: applicable},
+  };
+}
+
 export function languageRequirementTrace({languageId} = {}) {
   const catalog = catalogLanguageCapabilities();
   const selected = languageId === undefined ? catalog.languages : catalog.languages.filter(language => language.id === languageId);
   if (!selected.length) throw new TypeError('Unregistered language');
+  const languages = selected.map(language => ({
+    id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
+    requirements: ids.map(id => requirementRow(language, id)),
+  }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',
     requirements: ids.map(id => definitions.get(id)),
-    languages: selected.map(language => ({
-      id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-      requirements: ids.map(id => requirementRow(language, id)),
-    })),
+    languages, summary: summarizeRequirements(languages),
     productionReady: false,
   });
 }

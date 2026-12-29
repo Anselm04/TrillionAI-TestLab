@@ -256,8 +256,14 @@ test('language execution coverage is separate from source identification and run
         assert.equal(coverage[key].runStatus, 'NOT_EXECUTED');
       }
       for (const key of ['syntacticControlFlow', 'syntacticDataFlow', 'submittedDependencies']) {
-        assert.equal(coverage[key], undefined);
+        assert.equal(coverage[key].qualification, 'PARTIAL');
+        assert.equal(coverage[key].scope, 'SINGLE_FILE');
+        assert.equal(coverage[key].runStatus, 'NOT_EXECUTED');
+        assert.equal(coverage[key].profiles[0].evidence.independentQualification, 'NOT_QUALIFIED');
       }
+      assert.equal(coverage.syntacticControlFlow.profiles[0].id, 'scala-bounded-subset-control-flow');
+      assert.equal(coverage.syntacticDataFlow.profiles[0].id, 'scala-bounded-subset-syntactic-data-flow');
+      assert.equal(coverage.submittedDependencies.profiles[0].id, 'scala-bounded-subset-dependencies');
     } else if (['c', 'cpp', 'rust', 'java', 'shell', 'php', 'ruby', 'lua', 'sql', 'graphql', 'dart', 'zig', 'ada', 'assembly', 'kotlin', 'csharp'].includes(id)) {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');

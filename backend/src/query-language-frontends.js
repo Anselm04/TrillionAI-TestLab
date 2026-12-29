@@ -298,7 +298,7 @@ function lexGraphql(source) {
       const start = i;
       let text = '';
       i += 1;
-      while (i < source.length && source[i] !== '\n') { text += source[i]; i += 1; }
+      while (i < source.length && source[i] !== '\n' && source[i] !== '\r') { text += source[i]; i += 1; }
       if (/^\s*import\b/i.test(text)) push('rejected', '#import', start, 'GraphQL import is not followed');
       continue;
     }
@@ -307,7 +307,7 @@ function lexGraphql(source) {
       i += 1;
       let value = '';
       while (i < source.length && source[i] !== '"') {
-        if (source[i] === '\\' || source[i] === '\n') return {error: {message: 'String escape is outside the bounded subset', at: start}};
+        if (source[i] === '\\' || source[i] === '\n' || source[i] === '\r') return {error: {message: 'String escape is outside the bounded subset', at: start}};
         value += source[i];
         i += 1;
       }
@@ -374,23 +374,22 @@ function parseGraphqlSelection(parser) {
     const args = [];
     if (parser.at('op', '(')) {
       parser.eat('op', '(');
-      if (!parser.at('op', ')')) {
-        while (true) {
-          const arg = parser.eat('ident');
-          parser.eat('op', ':');
-          const value = parseGraphqlValue(parser);
-          args.push({name: arg.value, value, start: arg.start, end: value.end});
-          if (parser.at('op', ',')) { parser.eat('op', ','); continue; }
-          break;
-        }
-      }
+      do {
+        const arg = parser.eat('ident');
+        parser.eat('op', ':');
+        const value = parseGraphqlValue(parser);
+        args.push({name: arg.value, value, start: arg.start, end: value.end});
+        if (!parser.at('op', ',')) break;
+        parser.eat('op', ',');
+      } while (!parser.at('op', ')'));
       parser.eat('op', ')');
     }
     const selection = parser.at('op', '{') ? parseGraphqlSelection(parser) : [];
-    fields.push({name: name.value, args, selection, start: name.start, end: selection.at(-1)?.end ?? name.end});
+    fields.push({name: name.value, args, selection, start: name.start, end: parser.tokens[parser.i - 1].end});
   }
-  const close = parser.eat('op', '}');
-  return fields.map(field => ({...field, end: field.end || close.end}));
+  parser.eat('op', '}');
+  if (!fields.length) throw Object.assign(new Error('A selection is required'), {at: open.start});
+  return fields;
 }
 
 function parseGraphql(source) {
@@ -403,9 +402,8 @@ function parseGraphql(source) {
     const keyword = parser.eat('keyword', 'query');
     const name = parser.at('ident') ? parser.eat('ident') : null;
     const selection = parseGraphqlSelection(parser);
-    if (!selection.length) return {status: 'SYNTAX_ERROR', message: 'A selection is required', at: keyword.start};
     if (!parser.at('eof')) return {status: 'SYNTAX_ERROR', message: 'Only one query operation is accepted', at: parser.peek().start};
-    return {status: 'PARSED', name, selection, start: keyword.start, end: selection.at(-1).end};
+    return {status: 'PARSED', name, selection, start: keyword.start, end: parser.tokens[parser.i - 1].end};
   } catch (error) {
     return {status: 'SYNTAX_ERROR', message: error.message, at: error.at ?? 0};
   }
@@ -705,7 +703,7 @@ export function queryLanguageCatalogProfiles() {
       }],
     };
     profiles[language] = {
-      parsing: {...base, capabilities: ['DECLARATIONS', 'SYMBOLS'], profiles: [{...base.profiles[0], id: id + '-syntax'}]},
+      parsing: {...base, capabilities: language === 'graphql' ? ['DECLARATIONS', 'SYMBOLS', 'DECLARATION_RANGES'] : ['DECLARATIONS', 'SYMBOLS'], profiles: [{...base.profiles[0], id: id + '-syntax'}]},
       controlFlow: {...base, profiles: [{...base.profiles[0], id: id + '-control-flow'}]},
       dataFlow: {...base, profiles: [{...base.profiles[0], id: id + '-syntactic-data-flow'}]},
       dependencies: {...base, profiles: [{...base.profiles[0], id: id + '-dependencies'}]},
