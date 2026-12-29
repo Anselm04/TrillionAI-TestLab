@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {analyzeSubmittedScala, scalaSampleObservation} from '../src/scala-bounded-syntax.js';
+import {analyzeScalaFlow, analyzeSubmittedScala, scalaSampleObservation} from '../src/scala-bounded-syntax.js';
 
 const library = {path: 'lib.scala', source: '// λ\ndef increment(value: Int): Int = value + 1'};
 const application = {
@@ -78,4 +78,42 @@ test('Scala rejects external syntax and incomplete inputs without an observable 
   }
   assert.throws(() => analyzeSubmittedScala([library, library]), /Duplicate/);
   assert.throws(() => scalaSampleObservation('def f(): Int = 1', '../f.scala'), /relative path/);
+});
+
+test('Scala records syntactic successors and both branch reads without deciding reachability', () => {
+  const source = 'def pick(active: Boolean, left: Int, right: Int): Int = if active then left + 1 else right';
+  const report = analyzeScalaFlow(source, 'pick.scala');
+  assert.equal(report.status, 'PARSED');
+  assert.equal(report.executed, false);
+  assert.equal(report.semanticAnalysis, 'NOT_IMPLEMENTED');
+  assert.equal(report.reachability, 'NOT_DECIDED');
+  assert.equal(report.dataFlow.reachingDefinitions, 'NOT_DECIDED');
+  assert.equal(report.controlFlow.status, 'SYNTACTIC_SUCCESSORS');
+  assert.equal(report.dataFlow.status, 'SYNTACTIC_MAY_REACHING');
+  assert.equal(report.dependencies.status, 'NO_EXTERNAL_DEPENDENCY');
+  assert.deepEqual(report.dependencies.edges, []);
+  const edges = report.controlFlow.successors.map(item => item.edge);
+  for (const edge of ['BODY', 'CONDITION', 'THEN', 'ELSE', 'LEFT', 'RIGHT']) assert.equal(edges.includes(edge), true, edge);
+  assert.deepEqual(report.dataFlow.reads.map(item => item.name), ['active', 'left', 'right']);
+  const call = analyzeScalaFlow('def use(value: Int): Int = increment(value)', 'use.scala');
+  assert.equal(call.controlFlow.successors.some(item => item.edge === 'ARGUMENT'), true);
+  assert.deepEqual(call.dataFlow.reads.map(item => item.name), ['value']);
+  const block = analyzeScalaFlow('def f(x: Int): Int = { val y: Int = x; y }', 'block.scala');
+  const blockEdges = block.controlFlow.successors.map(item => item.edge);
+  for (const edge of ['ENTER', 'INIT', 'RESULT']) assert.equal(blockEdges.includes(edge), true, edge);
+  assert.equal(block.dataFlow.reads.filter(item => item.name === 'x').length, 1);
+});
+
+test('Scala flow stays empty when the subset is rejected or incomplete', () => {
+  const rejected = analyzeScalaFlow('import external.Loader\ndef f(): Int = 1', 'rejected.scala');
+  assert.equal(rejected.status, 'REJECTED');
+  assert.equal(rejected.dependencies.status, 'REJECTED');
+  assert.deepEqual(rejected.controlFlow.successors, []);
+  assert.deepEqual(rejected.dataFlow.reads, []);
+  const broken = analyzeScalaFlow('def f(): Int = if true then 1', 'broken.scala');
+  assert.equal(broken.status, 'SYNTAX_ERROR');
+  assert.equal(broken.controlFlow.status, 'NOT_RECORDED');
+  assert.equal(broken.dependencies.status, 'NOT_RECORDED');
+  assert.deepEqual(broken.nodes, []);
+  assert.throws(() => analyzeScalaFlow('def f(): Int = 1', '../f.scala'), /relative path/);
 });

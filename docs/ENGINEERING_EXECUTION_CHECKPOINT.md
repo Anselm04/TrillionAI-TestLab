@@ -1,6 +1,21 @@
 # Engineering execution checkpoint
 
+## Current — Scala syntactic flow, 2026-12-29
+
+Live main before this batch: `678b6ca4715144eaaf231965dd80c1628abeaf57`. There are no open pull requests. Push CI [52420369639](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52420369639), HCIE volume [52420369615](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52420369615) and VM qualification [52420369437](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52420369437) succeeded on that revision. The platform-build workflow on the parent `d8707d2ecf5c5c74b4555801309ac6f7dad0b972` cancelled `ios-simulator` before a runner acquired it; web/Android and Linux desktop succeeded. That cancellation is not a Scala defect.
+
+`analyzeScalaFlow` records syntactic successors and identifier occurrences for the existing bounded Scala subset. `if` keeps both branches. A block sequences locals and then its result. A rejected import produces no edges. Reaching definitions stay `NOT_DECIDED`. `semanticAnalysis` stays `NOT_IMPLEMENTED`. The new catalog profiles are `PARTIAL` and `NOT_QUALIFIED`. This is not Scala language qualification, a compiler, or execution.
+
+The sections below through Batch 8 are historical. Scala parsing, submitted types, bindings and calls, the twenty native grammar profiles, reviewed native HCIE partitions and the Flutter VM recovery follow are already on `678b6ca4715144eaaf231965dd80c1628abeaf57`. Do not repeat them.
+
+Local verification on this host, Node v22.24.0, after `npm ci --ignore-scripts` in `backend`:
+
+- `node --test backend/test/scala-bounded-analysis.test.js backend/test/scala-sample-assurance.test.js backend/test/language-capabilities.test.js backend/test/language-requirement-trace.test.js`: 15 passed, 0 failed.
+
+Next software after this batch merges: a bounded syntactic-flow observation for one grammar-syntax language that currently has only a CST or AST range profile, still without claiming semantic analysis. Physical devices, production capacity, seL4/l4v and owner-product release stay outside this batch.
+
 ## Batch 8 — bounded C# subset
+
 
 Source is the rebased Batch 7 head `53bf6179170f8336b564d9248c31b1089ecc5a8b`. The C# subset commit on this branch is `03eef5a4500c731b71033ba83e7ef4a21fc94bc7`. It was replayed from `b0bab40bd35844039969ddc3c59e29122d763584` and the branch tree is `a3f1ca4d35b7ac99a378073ffa10389f26183358`. This is not C# language qualification, a compiler, execution, or a release.
 
