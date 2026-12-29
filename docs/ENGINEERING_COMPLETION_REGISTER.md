@@ -569,3 +569,6 @@ The Kotlin adapter parses a single-file subset of functions, explicit parameters
 The C# adapter parses a single-file subset of methods, explicit parameters and locals, `if` and `return`. It records declaration byte ranges and syntactic successors. `using` and `namespace` are rejected and not loaded. Classes, calls, loops and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. The language trace now uses Scala, not C#, as the registered language with no parser. Independent review of one sample is not certification and not fixture qualification of C#. The focused Node 22.24.0 regression passed 13 tests. Hosted CI for this batch is not recorded here. Pull request 371 later merged at `38a9d01c26122c2147f9c3d6183bec807454452a` after VM run 52397231374, including submission VM job 162076370980. Pull request 372 was replayed as `7e70d79fd850cb28e9885bcc3e32ec8af1bdbb32` with the same tree as `62376f0bbf758328f045282d5475a5ef37367988` and was not merged from this batch.
 
 
+
+## Scala submitted binding evidence containment (LANG-05/06)
+Partial: the submitted Scala analyzer withholds all binding and call observations if any diagnostic remains in the submitted set. Positive and faulty cross-file fixtures check the boundary and unchanged source digest. Catalog limitations updated; hosted and independent qualification remain pending.
