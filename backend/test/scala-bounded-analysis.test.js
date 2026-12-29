@@ -119,3 +119,19 @@ test('Scala expression parent links form a deterministic forest within source bo
   assert.deepEqual(scalaSampleObservation(source, 'forest.scala').expressionRanges, report.expressionRanges);
   assert.deepEqual(scalaSampleObservation(source + '; def bad(): Int = (', 'forest.scala').expressionRanges, []);
 });
+
+
+test('Scala expression edges distinguish syntactic roles and argument order', () => {
+  const source = 'def f(x: Int): Int = { val y: Int = x + 1; if !false then g(y, x) else 0 }';
+  const report = scalaSampleObservation(source, 'roles.scala');
+  assert.equal(report.status, 'PARSED');
+  assert.deepEqual(report.expressionRanges.map(n => [n.role, n.index]), [
+    ['FUNCTION_BODY',null], ['LOCAL_INITIALIZER',0], ['LEFT_OPERAND',null], ['RIGHT_OPERAND',null],
+    ['BLOCK_RESULT',null], ['CONDITION',null], ['OPERAND',null], ['TRUE_BRANCH',null],
+    ['CALL_ARGUMENT',0], ['CALL_ARGUMENT',1], ['FALSE_BRANCH',null],
+  ]);
+  assert.equal(report.semanticAnalysis, 'NOT_IMPLEMENTED');
+  const broken = scalaSampleObservation('def f(): Int = g(1,)', 'bad.scala');
+  assert.notEqual(broken.status, 'PARSED');
+  assert.deepEqual(broken.expressionRanges, []);
+});
