@@ -84,6 +84,13 @@ test('missing registered parser and unreconciled evidence remain distinct', () =
   assert.deepEqual(scala.requirements.find(row => row.id === 'LANG-06').evidence.map(item => item.profileId), [
     'scala-bounded-submitted-bindings', 'scala-bounded-submitted-calls',
   ]);
+  for (const languageId of ['swift', 'terraform', 'systemverilog', 'vyper']) {
+    const [language] = languageRequirementTrace({languageId}).languages;
+    assert.equal(language.requirements[1].status, 'PARTIALLY_IMPLEMENTED');
+    assert.equal(language.requirements[1].evidence[0].profileId, 'grammar-syntax:' + languageId);
+    assert.equal(language.requirements[2].status, 'PARTIALLY_IMPLEMENTED');
+    assert.equal(language.requirements.find(row => row.id === 'LANG-05').status, 'UNASSESSED');
+  }
   assert.throws(() => languageRequirementTrace({languageId: 'unknown'}), /Unregistered language/);
   dart.requirements[1].scope = 'modified';
   assert.notEqual(languageRequirementTrace({languageId: 'dart'}).languages[0].requirements[1].scope, 'modified');

@@ -83,6 +83,20 @@ jobs:
           export TESTLAB_SCALA_JAVA="$(realpath "$(command -v java)")"
           export TESTLAB_SCALA_DISTRIBUTION="$RUNNER_TEMP/testlab-scala/scala3-3.3.8"
           node backend/test/scala-compiler-qualification.mjs
+      - name: Verify byte ranges and recovery for the native grammar catalogue
+        run: |
+          toolchain="$RUNNER_TEMP/testlab-native-grammars"
+          bash backend/tools/tree-sitter-syntax/provision-linux.sh "$toolchain"
+          TESTLAB_GRAMMAR_TOOLCHAIN="$toolchain" node backend/test/grammar-syntax-qualification.mjs
+      - name: Reproduce grammar verdicts on separate worker and reviewer accounts
+        run: |
+          stage=$(mktemp -d /tmp/testlab-grammar-review.XXXXXXXX)
+          trap 'sudo rm -rf "$stage"' EXIT
+          cp -a backend "$stage/backend"
+          cp -a "$RUNNER_TEMP/testlab-native-grammars" "$stage/toolchain"
+          chmod -R a+rX "$stage"
+          sudo env TESTLAB_GRAMMAR_TOOLCHAIN="$stage/toolchain" TESTLAB_GRAMMAR_ROLE_REPLAY=1 \
+            "$(command -v node)" "$stage/backend/test/grammar-syntax-qualification.mjs"
   scripting-language-frontends:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

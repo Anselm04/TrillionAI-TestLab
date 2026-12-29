@@ -231,6 +231,18 @@ test('language execution coverage is separate from source identification and run
       assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /NOT_IMPLEMENTED/i.test(limit)));
       assert.ok(coverage.submittedTypeCheck.limitations.some(limit => /unresolved/i.test(limit)));
       assert.equal(coverage.semanticAnalysis, undefined);
+    } else if ([
+      'julia', 'r', 'matlab', 'powershell', 'swift', 'objective-c', 'haskell', 'elixir', 'erlang', 'ocaml',
+      'fsharp', 'clojure', 'terraform', 'solidity', 'vyper', 'fortran', 'cobol', 'verilog', 'vhdl', 'systemverilog',
+    ].includes(id)) {
+      assert.equal(coverage.qualification, 'PARTIAL');
+      assert.equal(coverage.runStatus, 'NOT_EXECUTED');
+      assert.deepEqual(coverage.executionProfiles, []);
+      assert.equal(coverage.parsing.qualification, 'PARTIAL');
+      assert.equal(coverage.parsing.profiles[0].id, 'grammar-syntax:' + id);
+      assert.equal(coverage.parsing.profiles[0].evidence.independentQualification, 'NOT_QUALIFIED');
+      assert.deepEqual(coverage.parsing.capabilities, [id === 'vyper' ? 'AST_RANGES' : 'CST_RANGES']);
+      assert.equal(coverage.submittedTypeCheck, undefined);
     } else if (id === 'scala') {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');
