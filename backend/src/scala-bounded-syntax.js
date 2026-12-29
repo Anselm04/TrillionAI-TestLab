@@ -228,6 +228,7 @@ export function scalaSubmittedCatalogProfile(id) {
     'Up to sixteen submitted files in the same unnamed package',
     'Explicit Int and Boolean types, lexical reads and unqualified direct calls',
     'Overloads, imports, external definitions and implicit resolution are outside the profile',
+    'Binding and call observations are withheld when any submitted diagnostic remains',
     'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
   ];
   return {
@@ -263,7 +264,7 @@ export function analyzeSubmittedScala(files) {
   const bindings = [];
   const calls = [];
   const report = status => ({
-    status, diagnostics, bindings, calls, executed: false,
+    status, diagnostics, bindings: status === 'ANALYZED' ? bindings : [], calls: status === 'ANALYZED' ? calls : [], executed: false,
     sources: program.map(({path, sourceSha256}) => ({path, sourceSha256})),
     semanticAnalysis: 'BOUNDED_SUBMITTED_SCALA', reachability: 'NOT_DECIDED', proof: 'NOT_A_PROOF',
   });
