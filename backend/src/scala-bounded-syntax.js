@@ -156,8 +156,10 @@ function parse(tokens) {
     expect(':');
     const returnType = type();
     expect('=');
+    const bodyStartByte = peek().startByte;
     const body = expression(0);
-    functions.push({...symbol, parameters, returnType, body});
+    const bodyEndByte = tokens[cursor - 1].endByte;
+    functions.push({...symbol, parameters, returnType, bodyStartByte, bodyEndByte, body});
     if (!take(';') && peek().kind !== 'end' && !peek().separator) fail('Expected a declaration separator');
   }
   if (!functions.length) fail('Expected a function');
@@ -210,7 +212,7 @@ export function scalaLanguageCatalogProfile() {
     qualification: 'PARTIAL',
     scope: 'SINGLE_FILE',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES'],
+    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES', 'FUNCTION_BODY_RANGES'],
     limitations,
     profiles: [{
       id: 'scala-bounded-subset-syntax',
