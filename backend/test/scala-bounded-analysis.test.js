@@ -102,3 +102,20 @@ test('Scala expression ranges preserve UTF-8 grouping and nested operands', () =
     assert.deepEqual(rejected.expressionRanges, []);
   }
 });
+
+
+test('Scala expression parent links form a deterministic forest within source bounds', () => {
+  const source = '// λ\ndef f(x: Int): Int = (x + 1) * 2; def g(): Int = 3';
+  const report = scalaSampleObservation(source, 'forest.scala');
+  assert.equal(report.status, 'PARSED');
+  assert.deepEqual(report.expressionRanges.map(n => [n.id, n.parentId]), [[0,null],[1,0],[2,1],[3,1],[4,0],[5,null]]);
+  for (const n of report.expressionRanges) {
+    assert.ok(n.startByte < n.endByte && n.endByte <= Buffer.byteLength(source));
+    if (n.parentId !== null) {
+      const parent = report.expressionRanges[n.parentId];
+      assert.ok(parent.id < n.id && parent.startByte <= n.startByte && n.endByte <= parent.endByte);
+    }
+  }
+  assert.deepEqual(scalaSampleObservation(source, 'forest.scala').expressionRanges, report.expressionRanges);
+  assert.deepEqual(scalaSampleObservation(source + '; def bad(): Int = (', 'forest.scala').expressionRanges, []);
+});
