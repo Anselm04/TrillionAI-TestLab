@@ -4,18 +4,25 @@ import {createHcieIncrementalReuse} from './hcie-incremental-reuse.js';
 import {reviewMapObservation} from './hcie-map-review.js';
 import {createHcieWorkerAdmission} from './hcie-worker-admission.js';
 import {createHcieWorkerService} from './hcie-worker-transport.js';
+import {createReviewedGrammarPolicy} from './reviewed-grammar-policy.js';
 
 // The supervisor supplies dedicated, operator-owned stores for one tenant and
 // revision. Forward the loopback listener only through a trusted tunnel.
 export function createHcieDistributedRun({
  runId, coordinatorPath, options, inventory, store, chunks, queue, workers, runAdmission, incremental, dependencyTrust,
- review, checkCapacity, maxActive = 32, leaseMs, maxAttemptMs, maxRequests
+ review, checkCapacity, maxActive = 32, leaseMs, maxAttemptMs, maxRequests, reviewedGrammar
 } = {}) {
  const policy = {...options, runId, maxTasks: options?.maxTasks ?? 1000000, workerMode: 'remote'};
  if (typeof review !== 'function' || typeof checkCapacity !== 'function' || typeof runAdmission?.reserve !== 'function') {
   throw Error('Distributed run requires review, admission, and capacity policies');
  }
  queue.assertWorkerScope(policy);
+ if (reviewedGrammar !== undefined) {
+  if (policy.grammarEvidence !== undefined) throw Error('Conflicting reviewed grammar policies');
+  policy.grammarEvidence = createReviewedGrammarPolicy({
+   ...reviewedGrammar, store, tenantId: policy.tenantId, revisionSha256: policy.revisionSha256
+  });
+ }
 
  const retrieve = async (task, signal) => {
   const source = await readVerifiedChunk({
