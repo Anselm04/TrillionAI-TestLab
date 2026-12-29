@@ -89,3 +89,16 @@ test('Scala function body ranges include delimiters and exclude trailing trivia'
   assert.equal(broken.status, 'SYNTAX_ERROR');
   assert.deepEqual(broken.declarations, []);
 });
+
+
+test('Scala expression ranges preserve UTF-8 grouping and nested operands', () => {
+  const source = '// λ\ndef f(x: Int): Int = (x + 1) * 2';
+  const report = scalaSampleObservation(source, 'ranges.scala');
+  assert.equal(report.status, 'PARSED');
+  assert.deepEqual(report.expressionRanges.map(r => Buffer.from(source).subarray(r.startByte, r.endByte).toString()), ['(x + 1) * 2', '(x + 1)', 'x', '1', '2']);
+  for (const bad of ['def f(): Int = (1 + )', 'def f(): Int = 1 +']) {
+    const rejected = scalaSampleObservation(bad, 'bad.scala');
+    assert.notEqual(rejected.status, 'PARSED');
+    assert.deepEqual(rejected.expressionRanges, []);
+  }
+});
