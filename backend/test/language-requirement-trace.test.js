@@ -101,3 +101,21 @@ test('missing registered parser and unreconciled evidence remain distinct', () =
   dart.requirements[1].scope = 'modified';
   assert.notEqual(languageRequirementTrace({languageId: 'dart'}).languages[0].requirements[1].scope, 'modified');
 });
+
+test('matrix accounting preserves all cells and does not count partial evidence as completion', () => {
+  const matrix = languageRequirementTrace();
+  const {summary} = matrix;
+  assert.equal(summary.total, 2350);
+  assert.equal(summary.applicable, 2350);
+  assert.equal(Object.values(summary.counts).reduce((a, b) => a + b, 0), 2350);
+  for (const [status, count] of Object.entries(summary.counts)) {
+    assert.equal(count, matrix.languages.flatMap(language => language.requirements)
+      .filter(row => row.status === status).length);
+  }
+  assert.deepEqual(summary.assessed, {numerator: 2350 - summary.counts.UNASSESSED, denominator: 2350});
+  assert.deepEqual(summary.implemented, {numerator: 0, denominator: 2350});
+  assert.deepEqual(summary.verified, {numerator: 0, denominator: 2350});
+  const scoped = languageRequirementTrace({languageId: 'scala'}).summary;
+  assert.equal(scoped.total, 50);
+  assert.equal(scoped.verified.denominator, 50);
+});
