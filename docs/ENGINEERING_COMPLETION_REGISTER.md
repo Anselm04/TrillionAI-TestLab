@@ -578,3 +578,7 @@ The bounded ASCII query frontend records complete field spans including argument
 The bounded frontend reports UTF-8 body and expression ranges, ordered relationships, token metadata and declaration ownership. Type observations use the same expression spans. Any diagnostic in the submitted set withholds all bindings, calls and types. Flow records syntactic successors and identifier reads and clears all observations on budget exhaustion. Full semantics, reaching definitions, execution and independent qualification remain open.
 
 The trace reports assessed, implemented and verified counts with explicit denominators. Partial profiles do not count as completed requirements.
+
+## Vyper statement successors (LANG-07)
+
+The Vyper projection consumes verified native parser bundles for function-only modules. It records function entry, branches, assignment and pass continuations, and terminal returns and raises. Unsupported statements prevent publication of the entire graph. Review checks the source bundle again and binds the projection digest. This is partial syntax evidence. Expression evaluation, loops, reachability, runtime behaviour and independent language qualification remain open.
