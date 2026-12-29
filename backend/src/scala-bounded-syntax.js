@@ -191,13 +191,17 @@ export function scalaSampleObservation(source, path) {
   const {status, diagnostics, functions} = parseFile(source, path);
   const declarations = functions.map(({body, ...declaration}) => declaration);
   const expressionRanges = [];
-  function collect(node, parentId = null) {
+  function collect(node, parentId = null, role = 'FUNCTION_BODY', index = null) {
     const id = expressionRanges.length;
-    expressionRanges.push({id, parentId, kind: node.kind, startByte: node.expressionStartByte, endByte: node.expressionEndByte});
-    for (const child of [node.left, node.right, node.operand, node.condition, node.whenTrue, node.whenFalse,
-      ...(node.locals ?? []).map(local => local.initializer), node.result, ...(node.args ?? [])]) {
-      if (child) collect(child, id);
+    expressionRanges.push({id, parentId, role, index, kind: node.kind, startByte: node.expressionStartByte, endByte: node.expressionEndByte});
+    for (const [role, child] of [['LEFT_OPERAND', node.left], ['RIGHT_OPERAND', node.right],
+      ['OPERAND', node.operand], ['CONDITION', node.condition], ['TRUE_BRANCH', node.whenTrue],
+      ['FALSE_BRANCH', node.whenFalse]]) {
+      if (child) collect(child, id, role);
     }
+    (node.locals ?? []).forEach((local, index) => collect(local.initializer, id, 'LOCAL_INITIALIZER', index));
+    if (node.result) collect(node.result, id, 'BLOCK_RESULT');
+    (node.args ?? []).forEach((arg, index) => collect(arg, id, 'CALL_ARGUMENT', index));
   }
   for (const fn of functions) collect(fn.body);
   return {
@@ -229,7 +233,7 @@ export function scalaLanguageCatalogProfile() {
     qualification: 'PARTIAL',
     scope: 'SINGLE_FILE',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES', 'FUNCTION_BODY_RANGES', 'EXPRESSION_RANGES', 'EXPRESSION_PARENT_LINKS'],
+    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES', 'FUNCTION_BODY_RANGES', 'EXPRESSION_RANGES', 'EXPRESSION_PARENT_LINKS', 'EXPRESSION_EDGE_ROLES'],
     limitations,
     profiles: [{
       id: 'scala-bounded-subset-syntax',
