@@ -135,3 +135,24 @@ test('Scala expression edges distinguish syntactic roles and argument order', ()
   assert.notEqual(broken.status, 'PARSED');
   assert.deepEqual(broken.expressionRanges, []);
 });
+
+
+test('Scala integrated syntax and type evidence associates expressions with their owning function', () => {
+  const source = '// λ\ndef f(x: Int): Int = x + 1; def g(): Boolean = f(2) > 0';
+  const syntax = scalaSampleObservation(source, 'integrated.scala');
+  assert.equal(syntax.status, 'PARSED');
+  for (const n of syntax.expressionRanges) {
+    assert.equal(Buffer.from(source).subarray(n.owner.startByte, n.owner.endByte).toString(), n.owner.name);
+    if (n.parentId !== null) assert.deepEqual(n.owner, syntax.expressionRanges[n.parentId].owner);
+  }
+  const report = analyzeSubmittedScala([{path:'integrated.scala',source}]);
+  assert.equal(report.status, 'ANALYZED');
+  assert.ok(report.expressionTypes.some(n => n.functionName === 'f' && n.kind === 'binary' && n.type === 'Int'));
+  assert.ok(report.expressionTypes.some(n => n.functionName === 'g' && n.kind === 'binary' && n.type === 'Boolean'));
+  for (const n of report.expressionTypes) assert.ok(syntax.expressionRanges.some(e => e.owner.name === n.functionName && e.startByte === n.startByte && e.endByte === n.endByte && e.kind === n.kind));
+  const broken = analyzeSubmittedScala([{path:'integrated.scala',source:source.replace('f(2)', 'f(true)')}]);
+  assert.equal(broken.status, 'DIAGNOSTICS');
+  assert.deepEqual(broken.expressionTypes, []);
+  assert.deepEqual(broken.bindings, []);
+  assert.deepEqual(broken.calls, []);
+});
