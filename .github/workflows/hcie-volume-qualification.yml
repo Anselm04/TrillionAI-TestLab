@@ -3,6 +3,7 @@ name: hcie-volume-qualification
 on:
   pull_request:
     paths:
+      - 'backend/src/hcie-coverage-profile.js'
       - 'backend/src/hcie-distributed-run.js'
       - 'backend/src/hcie-evidence-volume.js'
       - 'backend/src/hcie-reduction-store.js'

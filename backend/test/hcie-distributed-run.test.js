@@ -185,7 +185,16 @@ test('coverage registration binds both independent runs to the same reviewed gra
  reviewer.reviewedGrammar = {policySha256: '2'.repeat(64), lookup: () => null};
  assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
  reviewer.reviewedGrammar.policySha256 = collector.reviewedGrammar.policySha256;
- assert.notEqual(createHcieCoverageProfile(registration).definitionSha256, plain.definitionSha256);
+ const enrolled = createHcieCoverageProfile(registration);
+ assert.notEqual(enrolled.definitionSha256, plain.definitionSha256);
+ delete collector.reviewedGrammar;
+ collector.options.grammarEvidence = {policySha256: '1'.repeat(64), resolve: () => null};
+ assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
+ delete reviewer.reviewedGrammar;
+ reviewer.options.grammarEvidence = {...collector.options.grammarEvidence};
+ const custom = createHcieCoverageProfile(registration);
+ assert.notEqual(custom.definitionSha256, plain.definitionSha256);
+ assert.notEqual(custom.definitionSha256, enrolled.definitionSha256);
 });
 
 test('whole-system journal independently verifies distributed repository coverage', async t => {

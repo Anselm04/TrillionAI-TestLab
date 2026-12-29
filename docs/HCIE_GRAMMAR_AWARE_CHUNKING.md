@@ -43,7 +43,10 @@ isolated parser runtime, stored observation, and request. Select these from
 the supplied tenant's enrollment. Parser signatures bind the original run
 and source, while tenant enrollment belongs to the trusted supervisor.
 Coverage profiles bind the grammar policy digest into the definition and
-require the collector and reviewer to use the same digest. Return `null` to
+require the collector and reviewer to use the same policy type and digest.
+This includes custom grammar resolvers supplied through coordinator options.
+Re-register existing custom-grammar coverage profiles using the new definition
+digest. Existing byte-only profile definitions keep their digest. Return `null` to
 explicitly select byte partitioning for an unenrolled file. A failed lookup,
 stale observation, or file mismatch prevents indexing and leaves the coordinator
 cursor available for retry. Enrolled files must fit the parser's 64 KiB bound.
