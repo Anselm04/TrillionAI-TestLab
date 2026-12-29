@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 import {grammarSyntaxCatalogProfiles} from '../src/grammar-syntax.js';
 import {createIsolatedSampleRuntime, sampleKeyId} from '../src/isolated-sample-assurance.js';
-import {createReviewedNativeGrammarEvidence} from '../src/reviewed-native-grammar-evidence.js';
+import {createReviewedNativeGrammarEvidence, createReviewedVyperFlow} from '../src/reviewed-native-grammar-evidence.js';
 import {HcieChunkStore} from '../src/hcie-chunk-store.js';
 import {HcieSourceStore} from '../src/hcie-source-store.js';
 import {sampleAssuranceAdapter} from '../src/sample-assurance-adapters.js';
@@ -150,7 +150,11 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
       await chown(config, role.uid, role.uid);
       return config;
     }));
-    for (const [source, status] of [[positive, 'PASSED'], [negative, 'FAILED']]) {
+    const cases = [[positive, 'PASSED'], [negative, 'FAILED']];
+    if (language === 'vyper') cases.push([
+      '@external\ndef pick(x: bool) -> uint256:\n    if x:\n        return 1\n    return 0\n', 'PASSED',
+    ]);
+    for (const [source, status] of cases) {
       const sample = {path, revisionSha256, source: Buffer.from(source)};
       const runtime = await createIsolatedSampleRuntime({
         adapter, sample, identities, workerConfig: paths[0], reviewerConfig: paths[1],
@@ -171,11 +175,31 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
       const reviewed = {runtime, observation, expected, source: sample.source};
       if (status === 'FAILED') {
         await assert.rejects(createReviewedNativeGrammarEvidence(reviewed), /Reviewed native grammar/);
+        await assert.rejects(createReviewedVyperFlow(reviewed), /Reviewed native grammar/);
         continue;
       }
       await assert.rejects(createReviewedNativeGrammarEvidence({
         ...reviewed, source: Buffer.concat([sample.source, Buffer.from(' ')]),
       }), /Reviewed native grammar/);
+      if (language === 'vyper') {
+        const flow = await createReviewedVyperFlow(reviewed);
+        const {nodes, successors} = flow.parserEvidence;
+        if (source === positive) {
+          assert.deepEqual(nodes.map(n => n.kind), ['FunctionDef', 'Return']);
+          assert.deepEqual(successors.map(e => e.edge), ['ENTRY', 'RETURN']);
+        } else {
+          assert.deepEqual(nodes.map(n => n.kind), ['FunctionDef', 'If', 'Return', 'Return']);
+          assert.deepEqual(successors.map(e => e.edge), ['ENTRY', 'THEN', 'ELSE', 'RETURN', 'RETURN']);
+          assert.equal(successors[1].to, nodes[2].id);
+          assert.equal(successors[2].to, nodes[3].id);
+        }
+        const parserEvidence = flow.parserEvidence;
+        const parserEvidenceSha256 = createHash('sha256').update(JSON.stringify(parserEvidence)).digest('hex');
+        assert.equal((await flow.verifyParserEvidence({parserEvidence, parserEvidenceSha256})).accepted, true);
+      } else {
+        await assert.rejects(createReviewedVyperFlow(reviewed), /Unsupported reviewed Vyper/);
+      }
+      if (source !== positive) continue;
       const grammar = await createReviewedNativeGrammarEvidence(reviewed);
       assert.ok(grammar.parserEvidence.topLevelNodes.length);
       const input = join(work, language + '-source');

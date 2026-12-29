@@ -119,3 +119,11 @@ test('matrix accounting preserves all cells and does not count partial evidence 
   assert.equal(scoped.total, 50);
   assert.equal(scoped.verified.denominator, 50);
 });
+
+test('reviewed Vyper successors contribute only partial structural evidence', () => {
+  const [language] = languageRequirementTrace({languageId: 'vyper'}).languages;
+  const flow = language.requirements.find(row => row.id === 'LANG-07');
+  assert.equal(flow.status, 'PARTIALLY_IMPLEMENTED');
+  assert.deepEqual(flow.evidence.map(item => item.profileId), ['vyper-reviewed-statement-flow']);
+  assert.equal(flow.evidence[0].evidence.independentQualification, 'NOT_QUALIFIED');
+});

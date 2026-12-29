@@ -1257,6 +1257,21 @@ controlFlowProfiles.set('scala', scalaFlow.controlFlow);
 dataFlowProfiles.set('scala', scalaFlow.dataFlow);
 dependencyProfiles.set('scala', scalaFlow.dependencies);
 for (const [language, profile] of Object.entries(grammarSyntaxCatalogProfiles())) parsingProfiles.set(language, profile);
+const vyperLimits = [
+  'Requires a verified Vyper AST bundle for a function-only module',
+  'Statement successors for assignments, pass, if, return and raise only',
+  'No expression flow, loop handling, execution or reachability decision',
+];
+controlFlowProfiles.set('vyper', {
+  qualification: 'PARTIAL', scope: 'SINGLE_FILE', runStatus: 'NOT_EXECUTED', limitations: vyperLimits,
+  profiles: [{
+    id: 'vyper-reviewed-statement-flow', platform: 'linux-x64', qualification: 'PARTIAL',
+    toolchains: ['Vyper 0.4.3 unannotated AST'], limitations: vyperLimits,
+    evidence: {independentQualification: 'NOT_QUALIFIED', fixtures: [
+      'backend/test/reviewed-vyper-flow.test.js', 'backend/test/grammar-syntax-qualification.mjs',
+    ]},
+  }],
+});
 submittedTypeCheckProfiles.set('scala', scalaSubmittedCatalogProfile('scala-bounded-submitted-types'));
 submittedSymbolProfiles.set('scala', scalaSubmittedCatalogProfile('scala-bounded-submitted-bindings'));
 submittedCallProfiles.set('scala', scalaSubmittedCatalogProfile('scala-bounded-submitted-calls'));
