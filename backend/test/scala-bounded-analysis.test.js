@@ -135,3 +135,26 @@ test('Scala expression edges distinguish syntactic roles and argument order', ()
   assert.notEqual(broken.status, 'PARSED');
   assert.deepEqual(broken.expressionRanges, []);
 });
+
+
+test('Scala integrated evidence associates expression trees with declarations and token metadata', () => {
+  const source = '// λ\ndef f(x: Int): Int = x + 1; def g(): Int = f(2)';
+  const report = scalaSampleObservation(source, 'integrated.scala');
+  assert.equal(report.status, 'PARSED');
+  assert.deepEqual(report.expressionRanges.map(n => n.owner), [0,0,0,1,1]);
+  assert.equal(report.expressionRanges[0].operator, '+');
+  assert.equal(report.expressionRanges[1].name, 'x');
+  assert.equal(report.expressionRanges[2].literalType, 'Int');
+  assert.equal(report.expressionRanges[3].name, 'f');
+  for (const n of report.expressionRanges) {
+    const d = report.declarations[n.owner];
+    assert.ok(d.bodyStartByte <= n.startByte && n.endByte <= d.bodyEndByte);
+  }
+  const valid = analyzeSubmittedScala([{path: 'integrated.scala', source}]);
+  assert.equal(valid.status, 'ANALYZED');
+  assert.equal(valid.calls.length, 1);
+  const invalid = analyzeSubmittedScala([{path: 'integrated.scala', source: source.replace('f(2)', 'f(true)')}]);
+  assert.equal(invalid.status, 'DIAGNOSTICS');
+  assert.deepEqual(invalid.calls, []);
+  assert.deepEqual(invalid.bindings, []);
+});
