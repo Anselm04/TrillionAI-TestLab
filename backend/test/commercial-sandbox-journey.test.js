@@ -52,7 +52,13 @@ function listen(t, defect, collectToken) {
       customers.set(token, customer);
       response.writeHead(status, {'content-type': 'application/json'}).end(JSON.stringify(document));
     };
-    if (route.endsWith('/register')) return reply(201, {state: 'ACCOUNT_CREATED'});
+    if (route.endsWith('/register')) {
+      if (defect === 'upgrade') {
+        response.writeHead(101, {connection: 'Upgrade', upgrade: 'fixture'}).end();
+        return;
+      }
+      return reply(201, {state: 'ACCOUNT_CREATED'});
+    }
     if (route.endsWith('/verify')) return reply(200, {state: 'ACCOUNT_VERIFIED'});
     if (route.endsWith('/session')) return reply(200, {state: 'SIGNED_IN'});
     if (route.endsWith('/plans')) return reply(200, {state: 'PLANS_LISTED', amountMinor: 2500});
@@ -230,6 +236,12 @@ test('response budget and redirects stop the journey with an explicit verified f
     assert.equal(report.steps[index].issues[0].rule, rule);
     assert.ok(report.steps.slice(index + 1).every(step => !step.executed && step.reason === 'PRIOR_STEP_FAILED'));
   }
+});
+
+test('an HTTP fixture protocol upgrade closes the socket and blocks the durable run', {timeout: 5000}, async t => {
+  const record = await run(profileFor(t, 'upgrade'));
+  assert.equal(record.state, 'BLOCKED');
+  assert.equal(record.result.reason, 'EXECUTION_OR_VERIFICATION_FAILED');
 });
 
 test('registration rejects an oversized refund, a reordered journey and an unbound execution', async t => {

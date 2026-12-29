@@ -143,6 +143,10 @@ async function walk(origin, steps, token, priceMinor, refundMinor, signal, check
         headers: {accept: 'application/json', ...(step.method === 'POST' ? {'content-type': 'application/json'} : {})},
       }, resolve);
       req.once('error', reject);
+      req.once('upgrade', (_response, socket) => {
+        socket.destroy();
+        reject(Error('Commercial sandbox fixture protocol upgrade refused'));
+      });
       req.end(step.method === 'POST' ? JSON.stringify(payload) : undefined);
     });
     const status = response.statusCode;
