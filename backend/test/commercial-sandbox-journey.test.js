@@ -165,14 +165,13 @@ test('ambient Node proxy configuration cannot route fixture requests to a differ
   await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => proxy.close(resolve)));
   const proxyUrl = 'http://127.0.0.1:' + proxy.address().port;
+  const env = {...process.env, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxyUrl, http_proxy: proxyUrl,
+    NO_PROXY: '', no_proxy: ''};
+  delete env.NODE_TEST_CONTEXT;
   const {stdout} = await promisify(execFile)(process.execPath, [
-    '--test', '--test-name-pattern', '^a sandbox commercial journey records',
+    '--test', '--test-reporter=tap', '--test-name-pattern', '^a sandbox commercial journey records',
     fileURLToPath(import.meta.url),
-  ], {
-    env: {...process.env, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxyUrl, http_proxy: proxyUrl,
-      NO_PROXY: '', no_proxy: ''},
-    timeout: 30000,
-  });
+  ], {env, timeout: 30000});
   assert.match(stdout, /a sandbox commercial journey records registration through cancellation/);
   assert.equal(proxyRequests, 0);
 });
