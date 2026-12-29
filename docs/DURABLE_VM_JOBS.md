@@ -117,3 +117,9 @@ separate reviewer process/VM, including cross-tenant denial and cached review.
 These fixtures are not signed physical-device acceptance, production credentials,
 commercial entitlements, protected-host deployment or separate OS-account proof.
 The existing production readiness record retains those unfulfilled gates.
+
+## Controller restart fencing
+
+The reviewed Node API acquires a nonblocking OS-backed SQLite lock beside its canonical journal before it runs interruption recovery. A second process opening the same journal is refused while the active controller holds the lock. A normal shutdown waits for the current pump before releasing ownership. Process exit releases the lock and permits the next controller to recover the journal. Interrupted dispatch remains blocked until the existing independent receipt review accepts its evidence.
+
+Keep the journal and adjacent supervisor lock in the same operator-owned directory on the supported local SQLite filesystem. Each worker fleet can retain its own protected journal. The coordinator lock does not grant deployment or execution authority.

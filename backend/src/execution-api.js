@@ -16,11 +16,16 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
  }
  if(projects.size!==profiles.length)throw Error('One registered profile per project required');
  let active=false,stopping=false,pending=null,recoveryController=null,recoveryCursor=null;
- journal.recoverInterrupted();
- for(const admission of resources.pendingExecutions()){
-  const recovered=journal.get(admission.jobId);
-  if(!recovered||!recovered.integrity||recovered.state==='BLOCKED')resources.blockExecution(admission.jobId,{unconfirmed:!recovered||!recovered.integrity||recovered.result?.executionStarted!==false});
- }
+ const mayStart=async()=>!stopping&&await checkCapacity()===true&&!stopping;
+ const releaseSupervisor=journal.acquireSupervisor();
+ try{
+  resources.configureExecutionCredits(creditMode);
+  journal.recoverInterrupted();
+  for(const admission of resources.pendingExecutions()){
+   const recovered=journal.get(admission.jobId);
+   if(!recovered||!recovered.integrity||recovered.state==='BLOCKED')resources.blockExecution(admission.jobId,{unconfirmed:!recovered||!recovered.integrity||recovered.result?.executionStarted!==false});
+  }
+ }catch(error){releaseSupervisor();throw error;}
  function account(admission,completed,bundle,{recovered=false}={}){
   // The signed bundle, raw worker report and journal metadata are charged
   // against the existing storage reservation.
@@ -31,7 +36,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
  async function reconcile(){
   const admission=resources.nextReconciliation(recoveryCursor);
   if(!admission||typeof runtime.recover!=='function')return;
-  if(await checkCapacity()!==true||stopping)return;
+  if(!await mayStart())return;
   // Spend at most one recovery budget per pump. An unverified job retains
   // its hold while later jobs can be considered on subsequent pumps.
   recoveryCursor=admission;
@@ -72,7 +77,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
      resources.blockExecution(admission.jobId,{unconfirmed:!job||!job.integrity||job.state==='BLOCKED'&&job.result?.executionStarted!==false});continue;
     }
     if(job.state==='QUEUED'){
-     if(await checkCapacity()!==true)break;
+     if(!await mayStart())break;
      // This authorization deadline bounds queued and running intent. No
      // customer bearer tokens are stored in the journal or worker evidence.
      const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),Math.max(1,admission.expiresAt-now()));
@@ -80,7 +85,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
      let outcome;
      try {
       outcome=await journal.runNext({expectedRunId:job.runId,signal:controller.signal,async checkCapacity(){
-       if (await checkCapacity()!==true) return false;
+       if (!await mayStart()) return false;
        const project=byId.get(job.profileId)?.project;
        const authority=resources.executionAuthority(job.runId);
        if (mayDispatch && (!project || !authority || await mayDispatch(authority,project)!==true ||
@@ -88,7 +93,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
         denied=true;
         return false;
        }
-       return admission.expiresAt>now();
+       return !stopping&&admission.expiresAt>now();
       }});
      } finally {clearTimeout(timer);}
      if ((denied || admission.expiresAt<=now()) && journal.get(job.runId)?.state==='QUEUED') {
@@ -147,7 +152,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     const prior=resources.findCreditExecution(principal.tenantId,credit);
     if(prior)return submitted(prior);
    }
-   if(stopping||resources.hasUnconfirmedExecution()||await checkCapacity()!==true)throw new AccessError(503,'EXECUTION_PAUSED');
+   if(resources.hasUnconfirmedExecution()||!await mayStart()||resources.hasUnconfirmedExecution())throw new AccessError(503,'EXECUTION_PAUSED');
    const expiresAt=Math.min(now()+240000,principal.expiresAt??Number.MAX_SAFE_INTEGER);
    if(expiresAt<=now()+1000)throw new AccessError(401,'SESSION_EXPIRING');
    let job;
@@ -179,11 +184,19 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    if(!resources.owns('execution',jobId,principal.tenantId))return null;
    const job=journal.get(jobId),profile=byId.get(job?.profileId);
    if(!profile)return null;authorizeProfile(principal,profile,'runs:submit');
+   if(stopping)throw new AccessError(503,'EXECUTION_PAUSED');
    const result=journal.cancel(jobId);
    if(result.status!=='ALREADY_TERMINAL')resources.blockExecution(jobId,{unconfirmed:result.status==='CANCEL_REQUESTED'});
    return result;
   },wake,
-  async stop(){stopping=true;recoveryController?.abort();for(const job of resources.pendingExecutions())if(journal.get(job.jobId)?.state==='RUNNING')journal.cancel(job.jobId);await pending;},
+  async stop(){
+   if(!stopping){
+    stopping=true;
+    recoveryController?.abort();
+    for(const job of resources.pendingExecutions())if(journal.get(job.jobId)?.state==='RUNNING')journal.cancel(job.jobId);
+   }
+   try{await pending;}finally{releaseSupervisor();}
+  },
   pump
  };
  function submitted(jobId){
