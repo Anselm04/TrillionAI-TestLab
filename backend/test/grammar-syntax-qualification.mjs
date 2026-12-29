@@ -7,6 +7,9 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 import {grammarSyntaxCatalogProfiles} from '../src/grammar-syntax.js';
 import {createIsolatedSampleRuntime, sampleKeyId} from '../src/isolated-sample-assurance.js';
+import {createReviewedNativeGrammarEvidence} from '../src/reviewed-native-grammar-evidence.js';
+import {HcieChunkStore} from '../src/hcie-chunk-store.js';
+import {HcieSourceStore} from '../src/hcie-source-store.js';
 import {sampleAssuranceAdapter} from '../src/sample-assurance-adapters.js';
 
 const fixtures = [
@@ -108,7 +111,7 @@ if (!replay) test('grammar evidence refuses invalid assets, sample paths and ove
   await assert.rejects(broken.observe(sample), /digest mismatch/);
 });
 
-if (replay) test('separate OS accounts reproduce native grammar and Vyper verdicts', async t => {
+if (replay) test('separate OS accounts reproduce native syntax and supply durable chunk boundaries', async t => {
   assert.equal(process.getuid(), 0);
   const work = await mkdtemp(join(tmpdir(), 'testlab-grammar-review-'));
   t.after(() => rm(work, {recursive: true, force: true}));
@@ -165,6 +168,43 @@ if (replay) test('separate OS accounts reproduce native grammar and Vyper verdic
       assert.equal(evidence.decision.body.productionReady, false);
       assert.deepEqual(evidence.independentReport, evidence.report);
       assert.equal(await runtime.verifyStored({...observation, reportSha256: '0'.repeat(64)}, expected), false);
+      const reviewed = {runtime, observation, expected, source: sample.source};
+      if (status === 'FAILED') {
+        await assert.rejects(createReviewedNativeGrammarEvidence(reviewed), /Reviewed native grammar/);
+        continue;
+      }
+      await assert.rejects(createReviewedNativeGrammarEvidence({
+        ...reviewed, source: Buffer.concat([sample.source, Buffer.from(' ')]),
+      }), /Reviewed native grammar/);
+      const grammar = await createReviewedNativeGrammarEvidence(reviewed);
+      assert.ok(grammar.parserEvidence.topLevelNodes.length);
+      const input = join(work, language + '-source');
+      await writeFile(input, sample.source);
+      const store = new HcieSourceStore(join(work, 'objects'));
+      const entry = {...await store.capture(input), path, status: 'INDEXED'};
+      const chunkPath = join(work, language + '-chunks.sqlite');
+      let chunks = new HcieChunkStore(chunkPath, {revisionSha256});
+      try {
+        const options = {store, entry, maxChunkBytes: 64, checkCapacity: async () => true, ...grammar};
+        const first = await chunks.index(options);
+        assert.ok(first.grammarBoundaryChunks);
+        assert.equal(first.bytes, sample.source.length);
+        assert.equal(first.analysisComplete, false);
+        assert.equal(first.testingComplete, false);
+        chunks.close();
+        chunks = new HcieChunkStore(chunkPath, {revisionSha256});
+        const restored = await chunks.index(options);
+        assert.equal(restored.chunkManifestSha256, first.chunkManifestSha256);
+        const page = chunks.page({path});
+        assert.equal(page.entries[0].grammarSha256, evidence.report.toolchainSha256);
+        assert.equal(page.entries[0].parserReviewerId, reviewer.keyId);
+        const changed = structuredClone(grammar.parserEvidence);
+        changed.topLevelNodes[0].kind = 'changed';
+        await assert.rejects(chunks.index({...options, parserEvidence: changed}), /Independent parser evidence review rejected/);
+      } finally {
+        chunks.close();
+      }
+
     }
   }
 });

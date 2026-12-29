@@ -25,6 +25,8 @@ download "$pack/GRAMMAR_NOTICES-2.3.0.md" GRAMMAR_NOTICES.md \
   fe0dd7d49752f7983b636ebdcc7e605bfc1c4cff59a0eed1213e724fe3832803
 download 'https://github.com/vyperlang/vyper/releases/download/v0.4.3/vyper.0.4.3%2Bcommit.bff19ea2.linux' vyper \
   c986ec370f18d20ee8f8607b25c504c2795d73211662a05c3a1114a6320db0db
+download 'https://raw.githubusercontent.com/vyperlang/vyper/bff19ea204059290da652854cd634abef10f6c43/LICENSE' VYPER_LICENSE \
+  ba0081957be6d4c459e66c07891761bec9e37c95bc618081cc265673604eb07b
 
 git init -q "$stage/core"
 git -C "$stage/core" fetch -q --depth=1 https://github.com/tree-sitter/tree-sitter.git "$tree_revision"
@@ -40,6 +42,7 @@ done
 tar --zstd -xf "$stage/pack.tar.zst" --no-same-owner --no-same-permissions -C "$stage/out/grammars" "${members[@]}"
 chmod 0644 "$stage/out/grammars/"*.so
 install -m 0755 "$stage/vyper" "$stage/out/vyper"
+install -m 0644 "$stage/VYPER_LICENSE" "$stage/out/VYPER_LICENSE"
 install -m 0644 "$stage/GRAMMAR_NOTICES.md" "$stage/out/GRAMMAR_NOTICES.md"
 install -m 0644 "$stage/core/LICENSE" "$stage/out/TREE_SITTER_LICENSE"
 cc -std=c11 -O2 -D_DEFAULT_SOURCE -I"$stage/core/lib/include" -I"$stage/core/lib/src" \

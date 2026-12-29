@@ -27,3 +27,9 @@ Run:
 cd backend
 node --test test/hcie-grammar-chunks.test.js
 ```
+
+## Reviewed native syntax
+
+Use `createReviewedNativeGrammarEvidence` with an accepted stored native syntax observation and its exact source bytes. It projects the direct children of the parser root into byte and line boundaries, uses the approved toolchain fingerprint for grammar identity, and revalidates the stored worker and reviewer evidence before partitioning. Source substitutions, changed boundaries and syntax failures cannot be used as reviewed grammar boundaries.
+
+The hosted fixture exercises Julia and Vyper from parser collection and independent reproduction through sealed chunk indexing and SQLite reopen. The projection provides partition boundaries and keeps the existing source accounting, resource checks and byte fallback. It records no program behavior or test verdict.
