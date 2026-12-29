@@ -191,11 +191,12 @@ export function scalaSampleObservation(source, path) {
   const {status, diagnostics, functions} = parseFile(source, path);
   const declarations = functions.map(({body, ...declaration}) => declaration);
   const expressionRanges = [];
-  function collect(node) {
-    expressionRanges.push({kind: node.kind, startByte: node.expressionStartByte, endByte: node.expressionEndByte});
+  function collect(node, parentId = null) {
+    const id = expressionRanges.length;
+    expressionRanges.push({id, parentId, kind: node.kind, startByte: node.expressionStartByte, endByte: node.expressionEndByte});
     for (const child of [node.left, node.right, node.operand, node.condition, node.whenTrue, node.whenFalse,
       ...(node.locals ?? []).map(local => local.initializer), node.result, ...(node.args ?? [])]) {
-      if (child) collect(child);
+      if (child) collect(child, id);
     }
   }
   for (const fn of functions) collect(fn.body);
@@ -228,7 +229,7 @@ export function scalaLanguageCatalogProfile() {
     qualification: 'PARTIAL',
     scope: 'SINGLE_FILE',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES', 'FUNCTION_BODY_RANGES', 'EXPRESSION_RANGES'],
+    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES', 'FUNCTION_BODY_RANGES', 'EXPRESSION_RANGES', 'EXPRESSION_PARENT_LINKS'],
     limitations,
     profiles: [{
       id: 'scala-bounded-subset-syntax',
