@@ -387,10 +387,11 @@ function parseGraphqlSelection(parser) {
       parser.eat('op', ')');
     }
     const selection = parser.at('op', '{') ? parseGraphqlSelection(parser) : [];
-    fields.push({name: name.value, args, selection, start: name.start, end: selection.at(-1)?.end ?? name.end});
+    fields.push({name: name.value, args, selection, start: name.start, end: parser.tokens[parser.i - 1].end});
   }
-  const close = parser.eat('op', '}');
-  return fields.map(field => ({...field, end: field.end || close.end}));
+  parser.eat('op', '}');
+  if (!fields.length) throw Object.assign(new Error('A selection is required'), {at: open.start});
+  return fields;
 }
 
 function parseGraphql(source) {
@@ -405,7 +406,7 @@ function parseGraphql(source) {
     const selection = parseGraphqlSelection(parser);
     if (!selection.length) return {status: 'SYNTAX_ERROR', message: 'A selection is required', at: keyword.start};
     if (!parser.at('eof')) return {status: 'SYNTAX_ERROR', message: 'Only one query operation is accepted', at: parser.peek().start};
-    return {status: 'PARSED', name, selection, start: keyword.start, end: selection.at(-1).end};
+    return {status: 'PARSED', name, selection, start: keyword.start, end: parser.tokens[parser.i - 1].end};
   } catch (error) {
     return {status: 'SYNTAX_ERROR', message: error.message, at: error.at ?? 0};
   }
@@ -705,7 +706,7 @@ export function queryLanguageCatalogProfiles() {
       }],
     };
     profiles[language] = {
-      parsing: {...base, capabilities: ['DECLARATIONS', 'SYMBOLS'], profiles: [{...base.profiles[0], id: id + '-syntax'}]},
+      parsing: {...base, capabilities: language === 'graphql' ? ['DECLARATIONS', 'SYMBOLS', 'DECLARATION_RANGES'] : ['DECLARATIONS', 'SYMBOLS'], profiles: [{...base.profiles[0], id: id + '-syntax'}]},
       controlFlow: {...base, profiles: [{...base.profiles[0], id: id + '-control-flow'}]},
       dataFlow: {...base, profiles: [{...base.profiles[0], id: id + '-syntactic-data-flow'}]},
       dependencies: {...base, profiles: [{...base.profiles[0], id: id + '-dependencies'}]},
