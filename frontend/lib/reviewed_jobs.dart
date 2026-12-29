@@ -4,6 +4,78 @@ import 'package:flutter/material.dart';
 
 typedef JobRequest = Future<Object?> Function(String path, {Map<String, String>? body, int expectedStatus});
 final _id = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+final _revision = RegExp(r'^[0-9a-f]{64}$');
+const _pollDelay = Duration(seconds: 3);
+const _reviewPollLimit = 5;
+const _pendingReviewMessages = {
+  'CANCEL_REQUESTED': 'Cancellation requested. Independent review is pending.',
+  'INTERRUPTED_EXECUTION_REQUIRES_REVIEW':
+      'Execution interrupted. Independent recovery review is pending.',
+  'EXECUTION_OR_VERIFICATION_FAILED':
+      'Execution blocked. Independently verified evidence is unavailable.',
+};
+
+class _ReviewedJob {
+  const _ReviewedJob(this.id, this.state, this.revision, this.outcome, this.reason);
+
+  final String id;
+  final String state;
+  final String? revision;
+  final String? outcome;
+  final String? reason;
+
+  bool get running => state == 'QUEUED' || state == 'RUNNING';
+  bool get awaitingReview =>
+      state == 'BLOCKED' && _pendingReviewMessages.containsKey(reason);
+
+  String get message {
+    if (outcome != null) return 'Independently observed result: $outcome';
+    if (state == 'BLOCKED') {
+      if (reason == 'CANCELLED_BEFORE_EXECUTION') {
+        return 'Cancelled before execution.';
+      }
+      return _pendingReviewMessages[reason] ?? 'Job state: BLOCKED';
+    }
+    return 'Job state: $state';
+  }
+
+  static _ReviewedJob parse(Object? data, {String? expected}) {
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Invalid execution job');
+    }
+    final id = data['runId'];
+    final state = data['state'];
+    final revision = data['revisionSha256'];
+    if (id is! String || !_id.hasMatch(id) ||
+        (expected != null && id != expected) ||
+        !['QUEUED', 'RUNNING', 'VERIFIED', 'BLOCKED'].contains(state) ||
+        (revision != null && (revision is! String || !_revision.hasMatch(revision))) ||
+        data['productionReady'] != false || data['deploymentAuthorized'] != false) {
+      throw const FormatException('Invalid execution job');
+    }
+    final result = data['result'];
+    String? outcome;
+    if (state == 'VERIFIED') {
+      final observation = result is Map ? result['observation'] : null;
+      final observed = observation is Map ? observation['status'] : null;
+      final review = data['review'];
+      final reviewBody = review is Map ? review['body'] : null;
+      final report = data['report'];
+      if (data['integrity'] != true ||
+          (observed != 'PASSED' && observed != 'FAILED') ||
+          reviewBody is! Map || reviewBody['decision'] != 'EVIDENCE_ACCEPTED' ||
+          reviewBody['status'] != observed || reviewBody['runId'] != id ||
+          report is! Map || report['status'] != observed) {
+        throw const FormatException('Missing independent review');
+      }
+      outcome = observed as String;
+    }
+    final reason = data['integrity'] == true && result is Map ? result['reason'] : null;
+    return _ReviewedJob(id, state as String, revision as String?, outcome,
+      reason is String ? reason : null);
+  }
+}
+
 
 class ReviewedJobs extends StatefulWidget {
   const ReviewedJobs({super.key, required this.request, this.discoverMetering});
@@ -20,47 +92,35 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
   int generation = 0;
   bool busy = false;
   String status = 'No independently reviewed job selected.';
-  Map<String, dynamic>? job;
+  _ReviewedJob? job;
+  bool cancellationPending = false;
+  int remainingReviewPolls = 0;
   final pendingRequestIds = <String, String>{};
 
-  Map<String, dynamic> parse(Object? data, {String? expected}) {
-    if (data is! Map<String, dynamic> || data['runId'] is! String ||
-        !_id.hasMatch(data['runId'] as String) ||
-        (expected != null && data['runId'] != expected) ||
-        !['QUEUED', 'RUNNING', 'VERIFIED', 'BLOCKED'].contains(data['state']) ||
-        data['productionReady'] != false || data['deploymentAuthorized'] != false) {
-      throw const FormatException('Invalid execution job');
-    }
-    if (data['state'] == 'VERIFIED') {
-      final result = data['result'], review = data['review'], report = data['report'];
-      if (data['integrity'] != true || result is! Map || result['observation'] is! Map ||
-          !['PASSED', 'FAILED'].contains(result['observation']['status']) ||
-          review is! Map || review['body'] is! Map ||
-          review['body']['decision'] != 'EVIDENCE_ACCEPTED' ||
-          review['body']['status'] != result['observation']['status'] ||
-          review['body']['runId'] != data['runId'] ||
-          report is! Map || report['status'] != result['observation']['status']) {
-        throw const FormatException('Missing independent review');
-      }
-    }
-    return data;
-  }
+  bool get preventsSubmission =>
+      job?.running == true || job?.awaitingReview == true || cancellationPending;
 
-  void display(Map<String, dynamic> value) {
+  void display(_ReviewedJob value) {
     timer?.cancel();
+    if (value.awaitingReview && (job?.id != value.id || job?.awaitingReview != true)) {
+      remainingReviewPolls = _reviewPollLimit;
+    }
     setState(() {
-      job = value; jobId.text = value['runId'] as String;
-      status = value['state'] == 'VERIFIED'
-          ? 'Independently observed result: ${value['result']['observation']['status']}'
-          : 'Job state: ${value['state']}';
+      job = value;
+      jobId.text = value.id;
+      status = value.message;
+      cancellationPending = false;
     });
-    if (['QUEUED', 'RUNNING'].contains(value['state'])) {
-      timer = Timer(const Duration(seconds: 3), refresh);
+    if (value.running) {
+      timer = Timer(_pollDelay, refresh);
+    } else if (value.awaitingReview && remainingReviewPolls > 0) {
+      remainingReviewPolls--;
+      timer = Timer(_pollDelay, refresh);
     }
   }
 
   Future<void> start() async {
-    if (busy) return;
+    if (busy || preventsSubmission) return;
     timer?.cancel(); final current = ++generation;
     setState(() { busy = true; job = null; status = 'Submitting approved project...'; });
     try {
@@ -71,7 +131,7 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
         final random = Random.secure();
         return List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
       }) : null;
-      final value = parse(await widget.request('/execution-jobs',
+      final value = _ReviewedJob.parse(await widget.request('/execution-jobs',
           body: {'project': selected, if (requestId != null) 'requestId': requestId}, expectedStatus: 202));
       pendingRequestIds.remove(selected);
       if (mounted && current == generation) display(value);
@@ -88,15 +148,19 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
     setState(() => busy = true);
     try {
       if (!_id.hasMatch(selected)) throw const FormatException('Invalid job');
-      final value = parse(await widget.request('/execution-jobs/$selected', expectedStatus: 200), expected: selected);
+      final value = _ReviewedJob.parse(await widget.request('/execution-jobs/$selected', expectedStatus: 200), expected: selected);
       if (mounted && current == generation) display(value);
     } catch (_) {
-      if (mounted && current == generation) setState(() { job = null; status = 'Job unavailable or unauthorized. Refresh to retry.'; });
+      if (mounted && current == generation) setState(() {
+        cancellationPending = preventsSubmission;
+        job = null;
+        status = 'Job unavailable or unauthorized. Refresh to retry.';
+      });
     } finally { if (mounted && current == generation) setState(() => busy = false); }
   }
 
   Future<void> cancel() async {
-    if (busy) return;
+    if (busy || cancellationPending || (job != null && !job!.running)) return;
     timer?.cancel(); final current = ++generation, selected = jobId.text.trim();
     setState(() => busy = true);
     try {
@@ -106,11 +170,20 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
           !['CANCELLED_BEFORE_EXECUTION', 'CANCEL_REQUESTED', 'ALREADY_TERMINAL'].contains(response['status'])) {
         throw const FormatException('Invalid cancellation');
       }
-      if (mounted && current == generation) setState(() {
-        job = null;
-        status = response['status'] == 'CANCELLED_BEFORE_EXECUTION'
-            ? 'Cancelled before execution.' : 'Cancellation response: ${response['status']}. Process termination is not confirmed by this response.';
-      });
+      if (mounted && current == generation) {
+        final outcome = response['status'];
+        setState(() {
+          job = null;
+          cancellationPending = outcome == 'CANCEL_REQUESTED';
+          status = switch (outcome) {
+            'CANCELLED_BEFORE_EXECUTION' => 'Cancelled before execution.',
+            'CANCEL_REQUESTED' =>
+              'Cancellation requested. Process termination is not confirmed.',
+            _ => 'The job is already terminal. Refresh to view its evidence.',
+          };
+        });
+        if (cancellationPending) timer = Timer(_pollDelay, refresh);
+      }
     } catch (_) {
       if (mounted && current == generation) setState(() => status = 'Cancellation unconfirmed. Refresh the job.');
     } finally { if (mounted && current == generation) setState(() => busy = false); }
@@ -122,15 +195,24 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     Text('Independently reviewed VM tests', style: Theme.of(context).textTheme.headlineSmall),
     TextField(controller: project, enabled: !busy, decoration: const InputDecoration(labelText: 'Approved VM project')),
-    FilledButton(onPressed: busy || ['QUEUED', 'RUNNING'].contains(job?['state']) ? null : start, child: const Text('Start reviewed job')),
-    TextField(controller: jobId, enabled: !busy, onChanged: (_) { generation++; timer?.cancel(); setState(() => job = null); }, decoration: const InputDecoration(labelText: 'Execution job ID')),
+    FilledButton(onPressed: busy || preventsSubmission ? null : start, child: const Text('Start reviewed job')),
+    TextField(controller: jobId, enabled: !busy, onChanged: (_) {
+      generation++;
+      timer?.cancel();
+      setState(() {
+        job = null;
+        cancellationPending = false;
+        status = 'Refresh to view the selected job.';
+      });
+    }, decoration: const InputDecoration(labelText: 'Execution job ID')),
     Wrap(spacing: 12, runSpacing: 8, children: [
       OutlinedButton(onPressed: busy ? null : refresh, child: const Text('Refresh job')),
-      OutlinedButton(onPressed: busy ? null : cancel, child: const Text('Cancel job')),
+      OutlinedButton(onPressed: busy || cancellationPending || (job != null && !job!.running)
+          ? null : cancel, child: const Text('Cancel job')),
     ]),
     if (busy) const LinearProgressIndicator(),
     SelectableText(status),
-    if (job?['revisionSha256'] != null) SelectableText('Source revision: ${job!['revisionSha256']}'),
+    if (job?.revision != null) SelectableText('Source revision: ${job!.revision}'),
     const Text('The API verifies signatures from separate worker and reviewer keys. Matching named test results are not product certification.'),
   ]);
 }
