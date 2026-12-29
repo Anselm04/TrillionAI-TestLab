@@ -185,3 +185,31 @@ test('worker HTTP submission persists only fenced results with coordinator revie
  assert.equal(q.page().entries[1].result.summary, escapedSummary);
  assert.equal(q.page().entries[1].result.reviewEvidence, null);
 });
+
+test('damaged queue descriptors and completed receipts are fenced across reopen', async t => {
+ const {q,db,input,options}=await fixture(t);
+ const sql=new DatabaseSync(db);
+ const write=sql.prepare('UPDATE map_tasks SET descriptor=? WHERE id=?');
+ try{
+  q.enqueue({...input,limit:1});
+  const row=sql.prepare('SELECT id,descriptor FROM map_tasks').get();
+  const damaged=JSON.stringify({...JSON.parse(row.descriptor),path:'changed-input'});
+  write.run(damaged,row.id);
+  assert.throws(()=>q.claim(),/Stored map integrity mismatch/);
+  assert.equal(sql.prepare('SELECT attempt FROM map_tasks').get().attempt,0);
+  write.run(row.descriptor,row.id);
+  const task=q.claim();
+  const receipt='c'.repeat(64);
+  write.run(damaged,row.id);
+  assert.throws(()=>q.complete({...task,result:result(task),receipt}),/Stored map integrity mismatch/);
+  assert.equal(q.hasSubmissionReceipt(row.id,receipt),false);
+  write.run(row.descriptor,row.id);
+  assert.equal(q.complete({...task,result:result(task),receipt}),true);
+  const reopened=new HcieMapQueue(db,options);
+  try{
+   assert.equal(reopened.hasSubmissionReceipt(row.id,receipt),true);
+   sql.prepare('UPDATE map_tasks SET result=? WHERE id=?').run('{}',row.id);
+   assert.throws(()=>reopened.hasSubmissionReceipt(row.id,receipt),/Stored map integrity mismatch/);
+  }finally{reopened.close();}
+ }finally{sql.close();q.close();}
+});

@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import {randomUUID} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {DatabaseSync} from 'node:sqlite';
 import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
@@ -64,6 +66,7 @@ test('idempotent commercial admission, exact verified settlement and bounded ref
 
  // Crash between journal verification and settlement, past dispatch expiry.
  await journal.runNext({checkCapacity:()=>true,expectedRunId:job.runId});
+ await api.stop();
  const reopened=new ApiResources(join(root,'resources.sqlite'));
  try{
   assert.throws(()=>reopened.configureExecutionCredits(false),/credit enforcement required/);
@@ -311,7 +314,8 @@ test('durable admission refuses mismatched authority tenants before binding or r
 });
 
 test('reviewed capability reporting exposes only registered runtime profiles with tenant and project read grants',async t=>{
- const {journal,resources}=await fixture(t);
+ const {api:original,journal,resources}=await fixture(t);
+ await original.stop();
  const enroll=(id,project,tenantId)=>({id,project,tenantId,revisionSha256:'a'.repeat(64),privatePath:'/protected/fixture'});
  const entries=[enroll('suite','fixture'),enroll('submission-private','private','tenant-a'),
   enroll('other','other'),enroll('missing','missing')];
@@ -330,4 +334,64 @@ test('reviewed capability reporting exposes only registered runtime profiles wit
  assert.equal(catalog.deploymentAuthorized,false);
  assert.deepEqual(journal.historyPage().entries,[]);
  await api.stop();
+});
+
+test('a live controller fences startup recovery until its process actually exits', {timeout:10000}, async t => {
+ const {api,root,journal,resources,runtime}=await fixture(t);
+ const a=principal('tenant-a');
+ const job=await api.submit(a,'fixture');
+ await api.stop();
+
+ const module=new URL('../src/durable-execution.js',import.meta.url).href;
+ const child=spawn(process.execPath,['--input-type=module','-e',`
+  import {DurableExecution} from ${JSON.stringify(module)};
+  const profile=${JSON.stringify(profile)};
+  const journal=new DurableExecution(process.argv[1],{profiles:[{...profile,verify:async()=>true,
+   execute:async()=>{console.log('running'); await new Promise(resolve=>setTimeout(resolve,5000));}}]});
+  const release=journal.acquireSupervisor();
+  try{await journal.runNext({checkCapacity:()=>true});}finally{release();journal.close();}
+ `,join(root,'journal.sqlite')],{stdio:['ignore','pipe','pipe']});
+ const exit=once(child,'exit');
+ t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await exit;});
+ const started=Promise.race([
+  once(child.stdout,'data').then(([bytes])=>String(bytes)),
+  exit.then(([code])=>{throw Error('Controller exited: '+code);}),
+ ]);
+ assert.equal((await started).trim(),'running');
+ assert.equal(journal.get(job.runId).state,'RUNNING');
+ const deps={journal,resources,runtime,profiles:[profile],checkCapacity:()=>true,schedule:()=>{}};
+ assert.throws(()=>createExecutionApi(deps),/Execution coordinator lock unavailable/);
+ assert.throws(()=>createExecutionApi(deps),/Execution coordinator lock unavailable/);
+ assert.equal(journal.get(job.runId).state,'RUNNING');
+ assert.equal(resources.executionJob(job.runId).state,'PENDING');
+
+ assert.equal(child.kill('SIGKILL'),true);
+ assert.equal((await exit)[1],'SIGKILL');
+ const recovered=createExecutionApi(deps);
+ try{
+  assert.equal(journal.get(job.runId).result.reason,'INTERRUPTED_EXECUTION_REQUIRES_REVIEW');
+  assert.equal(recovered.paused,true);
+  await assert.rejects(recovered.submit(a,'fixture'),/EXECUTION_PAUSED/);
+  await recovered.pump();
+  assert.equal(journal.get(job.runId).state,'BLOCKED');
+  assert.equal(journal.historyPage().entries.length,1);
+ }finally{await recovered.stop();}
+});
+
+test('shutdown fences admission waiting for capacity before supervisor takeover', async t => {
+ let reached,allow;
+ const waiting=new Promise(resolve=>{reached=resolve;});
+ const capacity=new Promise(resolve=>{allow=resolve;});
+ const {api,journal,resources,runtime}=await fixture(t,{checkCapacity:()=>{reached();return capacity;}});
+ const staged=api.submit(principal('tenant-a'),'fixture');
+ await waiting;
+ await api.stop();
+ const restarted=createExecutionApi({journal,resources,runtime,profiles:[profile],checkCapacity:()=>true,schedule:()=>{}});
+ try{
+  allow(true);
+  await assert.rejects(staged,/EXECUTION_PAUSED/);
+  assert.deepEqual(journal.historyPage().entries,[]);
+  const job=await restarted.submit(principal('tenant-a'),'fixture');
+  assert.equal(job.state,'QUEUED');
+ }finally{await restarted.stop();}
 });

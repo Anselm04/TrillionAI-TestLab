@@ -3,6 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {deriveSchedulingManifest} from './hcie-scheduling-manifest.js';
 import {runMapWorkerOnce} from './hcie-map-worker.js';
 import {HcieReductionStore} from './hcie-reduction-store.js';
+import {holdSqliteSupervisor} from './sqlite-supervisor.js';
 const sha=/^[a-f0-9]{64}$/;
 const valid=v=>typeof v==='string'&&sha.test(v);
 const integer=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
@@ -34,21 +35,14 @@ export class HcieCoordinator {
   this.#db=new DatabaseSync(path);
   try{
    if (workerMode === 'remote') {
-    // A separate SQLite file keeps the supervisor lock independent of the
-    // run's transactions. The OS releases the lock after process death.
-    this.#supervisorLock = new DatabaseSync(path + '.supervisor-lock');
-    try {
-     this.#supervisorLock.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE;');
-    } catch (error) {
-     throw Error('Remote coordinator lock unavailable', {cause: error});
-    }
+    this.#supervisorLock = holdSqliteSupervisor(path, 'Remote coordinator lock unavailable');
    }
    this.#db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS coordinator(id INTEGER PRIMARY KEY CHECK(id=1),binding TEXT NOT NULL,phase TEXT NOT NULL,cursor TEXT NOT NULL DEFAULT '',ordinal INTEGER NOT NULL DEFAULT -1,manifest TEXT,report TEXT);`);
    const binding=JSON.stringify(this.#binding);
    this.#db.prepare("INSERT OR IGNORE INTO coordinator(id,binding,phase) VALUES(1,?,'INDEX')").run(binding);
    if(this.#state().binding!==binding)throw Error('Coordinator policy mismatch');
-  }catch(e){this.#supervisorLock?.close();this.#db.close();throw e;}
+  }catch(e){this.#supervisorLock?.();this.#db.close();throw e;}
  }
  #state(){return this.#db.prepare('SELECT * FROM coordinator WHERE id=1').get();}
  #advance(phase,cursor='',ordinal=-1){this.#db.prepare('UPDATE coordinator SET phase=?,cursor=?,ordinal=? WHERE id=1').run(phase,cursor,ordinal);}
@@ -173,5 +167,5 @@ export class HcieCoordinator {
    }finally{reduction.close();}
   }finally{this.#busy=false;}
  }
- close(){if(this.#busy)throw Error('Coordinator busy');this.#db.close();this.#supervisorLock?.close();}
+ close(){if(this.#busy)throw Error('Coordinator busy');this.#db.close();this.#supervisorLock?.();}
 }

@@ -128,7 +128,6 @@ if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
   ...workerOptions,reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey),
   review:createNodeReviewClient({port:config.reviewerPort,token:config.controllerToken}),checkCapacity});
  executionJournal=new DurableExecution(config.database,{profiles:runtime.profiles});
- resources.configureExecutionCredits(creditMode);
  executionApi=createExecutionApi({journal:executionJournal,runtime,resources,profiles:config.profiles,
   checkCapacity,mayDispatch,creditMode});
 }else resources?.configureExecutionCredits(false);
