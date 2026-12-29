@@ -89,6 +89,11 @@ function parse(tokens) {
     return items;
   }
   function primary(depth) {
+    const start = peek().startByte;
+    const node = primaryNode(depth);
+    return {...node, expressionStartByte: start, expressionEndByte: tokens[cursor - 1].endByte};
+  }
+  function primaryNode(depth) {
     const token = peek();
     if (take('(')) {
       const result = expression(depth + 1);
@@ -140,7 +145,8 @@ function parse(tokens) {
       if (++chain > maxDepth) fail('Scala expression budget exceeded', 'UNSUPPORTED');
       const operator = consume();
       const right = expression(depth + 1, precedence.get(operator.value) + 1);
-      left = {kind: 'binary', startByte: operator.startByte, operator: operator.value, left, right};
+      left = {kind: 'binary', startByte: operator.startByte, operator: operator.value, left, right,
+        expressionStartByte: left.expressionStartByte, expressionEndByte: right.expressionEndByte};
     }
     return left;
   }
@@ -184,6 +190,15 @@ function parseFile(source, path) {
 export function scalaSampleObservation(source, path) {
   const {status, diagnostics, functions} = parseFile(source, path);
   const declarations = functions.map(({body, ...declaration}) => declaration);
+  const expressionRanges = [];
+  function collect(node) {
+    expressionRanges.push({kind: node.kind, startByte: node.expressionStartByte, endByte: node.expressionEndByte});
+    for (const child of [node.left, node.right, node.operand, node.condition, node.whenTrue, node.whenFalse,
+      ...(node.locals ?? []).map(local => local.initializer), node.result, ...(node.args ?? [])]) {
+      if (child) collect(child);
+    }
+  }
+  for (const fn of functions) collect(fn.body);
   return {
     schemaVersion: 1,
     language: 'scala',
@@ -195,6 +210,7 @@ export function scalaSampleObservation(source, path) {
     sourceBytes: Buffer.byteLength(source),
     diagnostics,
     declarations,
+    expressionRanges,
     semanticAnalysis: 'NOT_IMPLEMENTED',
     executed: false,
     nativeExecution: 'NOT_PERFORMED',
@@ -212,7 +228,7 @@ export function scalaLanguageCatalogProfile() {
     qualification: 'PARTIAL',
     scope: 'SINGLE_FILE',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES', 'FUNCTION_BODY_RANGES'],
+    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES', 'FUNCTION_BODY_RANGES', 'EXPRESSION_RANGES'],
     limitations,
     profiles: [{
       id: 'scala-bounded-subset-syntax',
