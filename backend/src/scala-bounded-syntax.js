@@ -191,9 +191,11 @@ export function scalaSampleObservation(source, path) {
   const {status, diagnostics, functions} = parseFile(source, path);
   const declarations = functions.map(({body, ...declaration}) => declaration);
   const expressionRanges = [];
+  let owner = null;
   function collect(node, parentId = null, role = 'FUNCTION_BODY', index = null) {
     const id = expressionRanges.length;
-    expressionRanges.push({id, parentId, role, index, kind: node.kind, startByte: node.expressionStartByte, endByte: node.expressionEndByte});
+    expressionRanges.push({id, parentId, role, index, owner, kind: node.kind, startByte: node.expressionStartByte, endByte: node.expressionEndByte,
+      ...(node.operator ? {operator: node.operator} : {}), ...(node.name ? {name: node.name} : {}), ...(node.type ? {literalType: node.type} : {})});
     for (const [role, child] of [['LEFT_OPERAND', node.left], ['RIGHT_OPERAND', node.right],
       ['OPERAND', node.operand], ['CONDITION', node.condition], ['TRUE_BRANCH', node.whenTrue],
       ['FALSE_BRANCH', node.whenFalse]]) {
@@ -203,7 +205,10 @@ export function scalaSampleObservation(source, path) {
     if (node.result) collect(node.result, id, 'BLOCK_RESULT');
     (node.args ?? []).forEach((arg, index) => collect(arg, id, 'CALL_ARGUMENT', index));
   }
-  for (const fn of functions) collect(fn.body);
+  for (const fn of functions) {
+    owner = {name: fn.name, startByte: fn.startByte, endByte: fn.endByte};
+    collect(fn.body);
+  }
   return {
     schemaVersion: 1,
     language: 'scala',
@@ -233,7 +238,7 @@ export function scalaLanguageCatalogProfile() {
     qualification: 'PARTIAL',
     scope: 'SINGLE_FILE',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES', 'FUNCTION_BODY_RANGES', 'EXPRESSION_RANGES', 'EXPRESSION_PARENT_LINKS', 'EXPRESSION_EDGE_ROLES'],
+    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES', 'FUNCTION_BODY_RANGES', 'EXPRESSION_RANGES', 'EXPRESSION_PARENT_LINKS', 'EXPRESSION_EDGE_ROLES', 'EXPRESSION_FUNCTION_OWNERSHIP'],
     limitations,
     profiles: [{
       id: 'scala-bounded-subset-syntax',
@@ -250,6 +255,7 @@ export function scalaSubmittedCatalogProfile(id) {
   const limitations = [
     'Up to sixteen submitted files in the same unnamed package',
     'Explicit Int and Boolean types, lexical reads and unqualified direct calls',
+    'Bounded expression type observations and binding evidence are withheld on any submitted diagnostic',
     'Overloads, imports, external definitions and implicit resolution are outside the profile',
     'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
   ];
@@ -285,8 +291,10 @@ export function analyzeSubmittedScala(files) {
   })));
   const bindings = [];
   const calls = [];
+  const expressionTypes = [];
   const report = status => ({
-    status, diagnostics, bindings, calls, executed: false,
+    status, diagnostics, bindings: status === 'ANALYZED' ? bindings : [], calls: status === 'ANALYZED' ? calls : [],
+    expressionTypes: status === 'ANALYZED' ? expressionTypes : [], executed: false,
     sources: program.map(({path, sourceSha256}) => ({path, sourceSha256})),
     semanticAnalysis: 'BOUNDED_SUBMITTED_SCALA', reachability: 'NOT_DECIDED', proof: 'NOT_A_PROOF',
   });
@@ -315,6 +323,11 @@ export function analyzeSubmittedScala(files) {
       else scope.set(symbol.name, {symbol, initialized: false});
     }
     function visit(node, scopes) {
+      const type = infer(node, scopes);
+      if (type !== null) expressionTypes.push({path, functionName: fn.name, startByte: node.expressionStartByte, endByte: node.expressionEndByte, kind: node.kind, type});
+      return type;
+    }
+    function infer(node, scopes) {
       if (node.kind === 'literal') return node.type;
       if (node.kind === 'block') {
         const local = new Map();
