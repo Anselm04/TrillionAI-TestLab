@@ -292,3 +292,18 @@ git fetch origin
 git checkout engineering/interrupted-recovery-linkage
 node --test backend/test/interrupted-recovery.test.js backend/test/interrupted-recovery-security.test.js
 ```
+
+## Commercial sandbox journey recovery
+
+The operator-enrolled commercial fixture now runs registration through
+subscription cancellation in the durable execution journal. Independent
+review opens a separate loopback fixture and reproduces the sanitized report.
+The report records expected fixture values, fixed issue codes and the
+unexecuted suffix after a failure. The subscription response must explicitly
+confirm sandbox payment. This scope is local fixture evidence. The AppForge
+qualification and live provider acceptance keep their existing gates.
+
+Run `node --test backend/test/commercial-sandbox-journey.test.js` on a host
+with loopback access. Rust signature-range recovery is on main through PR #398 at
+`b3881328b1f53fbc328e44f02301730c90464809`. Next, enroll independently
+reviewed fixtures for sign-out and prepaid balance continuity.
