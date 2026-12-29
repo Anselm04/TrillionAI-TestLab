@@ -185,20 +185,22 @@ export function createCommercialSandboxJourney({
   const bound = context => context?.profileId === profileId && valid(context.runId, id) &&
     context.revisionSha256 === revisionSha256 && context.definitionSha256 === definitionSha256;
 
-  async function collect(context, halt, open) {
+  async function collect(context, halt, role, open) {
     const limit = AbortSignal.timeout(10000);
     const signal = halt ? AbortSignal.any([limit, halt]) : limit;
     signal.throwIfAborted();
     if (await checkCapacity() !== true) throw Error('Commercial sandbox capacity unavailable');
     signal.throwIfAborted();
-    const fixture = await open({profileId, runId: context.runId, revisionSha256, definitionSha256,
+    // Each trusted opener provisions separate backing state for its role.
+    const fixture = await open({profileId, runId: context.runId, role, revisionSha256, definitionSha256,
       environmentId, fixtureSha256}, signal);
     try {
       if (fixture?.revisionSha256 !== revisionSha256 || fixture.fixtureSha256 !== fixtureSha256 ||
           fixture.environmentId !== environmentId || typeof fixture.close !== 'function') {
         throw Error('Commercial sandbox fixture binding mismatch');
       }
-      const steps = await walk(localOrigin(fixture.origin), config, hash(context.runId), priceMinor, refundMinor,
+      const journeyToken = hash(['commercial-sandbox-journey-v1', definitionSha256, context.runId, role]);
+      const steps = await walk(localOrigin(fixture.origin), config, journeyToken, priceMinor, refundMinor,
         signal, checkCapacity);
       signal.throwIfAborted();
       return {environmentId, fixtureSha256, paymentMode: 'SANDBOX_NOT_LIVE', priceMinor, refundMinor, steps};
@@ -213,7 +215,7 @@ export function createCommercialSandboxJourney({
     id: profileId, definitionSha256,
     async execute(context, signal) {
       if (!bound(context)) throw Error('Unregistered commercial sandbox journey');
-      const report = await collect(context, signal, openFixture);
+      const report = await collect(context, signal, 'collector', openFixture);
       return {runId: context.runId, profileId, revisionSha256, definitionSha256,
         testId: profileId, environmentId, status: status(report), report,
         evidenceId: hash({runId: context.runId, report})};
@@ -226,7 +228,7 @@ export function createCommercialSandboxJourney({
             observation.report.priceMinor !== priceMinor || observation.report.refundMinor !== refundMinor ||
             observation.evidenceId !== hash({runId: context.runId, report: observation.report}) ||
             observation.status !== status(observation.report)) return false;
-        const review = await collect(context, signal, openReviewer);
+        const review = await collect(context, signal, 'reviewer', openReviewer);
         return status(review) === observation.status && hash(review) === hash(observation.report);
       } catch {
         return false;

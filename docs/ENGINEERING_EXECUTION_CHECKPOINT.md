@@ -298,6 +298,8 @@ node --test backend/test/interrupted-recovery.test.js backend/test/interrupted-r
 The operator-enrolled commercial fixture now runs registration through
 subscription cancellation in the durable execution journal. Independent
 review opens a separate loopback fixture and reproduces the sanitized report.
+Trusted fixture openers must provision separate backing state for the
+collector and reviewer. Their transactions use distinct stable tokens.
 The report records expected fixture values, fixed issue codes and the
 unexecuted suffix after a failure. The subscription response must explicitly
 confirm sandbox payment. This scope is local fixture evidence. The AppForge

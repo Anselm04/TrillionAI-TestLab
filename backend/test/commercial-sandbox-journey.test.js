@@ -21,7 +21,7 @@ const steps = [
   {id: 'cancel', method: 'POST', route: '/sandbox/cancel'}
 ];
 
-function listen(t, defect) {
+function listen(t, defect, collectToken) {
   const customers = new Map();
   let followed = false;
   const server = createServer(async (request, response) => {
@@ -38,6 +38,7 @@ function listen(t, defect) {
       body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     }
     const token = body.journeyToken ?? url.searchParams.get('journeyToken');
+    collectToken?.(token);
     if (body.paymentInstrument && body.paymentInstrument !== 'SANDBOX') {
       response.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify({paymentInstrument: body.paymentInstrument}));
       return;
@@ -114,7 +115,20 @@ async function run(profile) {
 }
 
 test('a sandbox commercial journey records registration through cancellation without live payment data', async t => {
-  const record = await run(profileFor(t));
+  const collectorTokens = new Set();
+  const reviewerTokens = new Set();
+  const record = await run(createCommercialSandboxJourney({
+    ...scope, priceMinor: 2500, refundMinor: 500, steps,
+    openFixture: request => {
+      assert.equal(request.role, 'collector');
+      return listen(t, undefined, token => collectorTokens.add(token));
+    },
+    openReviewer: request => {
+      assert.equal(request.role, 'reviewer');
+      return listen(t, undefined, token => reviewerTokens.add(token));
+    },
+    checkCapacity: () => true,
+  }));
   assert.equal(record.state, 'VERIFIED');
   const observation = record.result.observation;
   assert.equal(observation.status, 'PASSED');
@@ -124,6 +138,9 @@ test('a sandbox commercial journey records registration through cancellation wit
   assert.equal(observation.report.steps.find(step => step.id === 'subscribe').paymentInstrument, 'SANDBOX');
   assert.equal(observation.report.steps.find(step => step.id === 'deliver').amountMinor, null);
   assert.doesNotMatch(JSON.stringify(observation), /4242424242424242|sbx_/);
+  assert.equal(collectorTokens.size, 1);
+  assert.equal(reviewerTokens.size, 1);
+  assert.notEqual([...collectorTokens][0], [...reviewerTokens][0]);
 });
 
 test('refund, invoice, entitlement and unpaid defects stay failed and do not verify a disagreeing replay', async t => {
