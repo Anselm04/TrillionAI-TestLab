@@ -79,3 +79,17 @@ test('Scala rejects external syntax and incomplete inputs without an observable 
   assert.throws(() => analyzeSubmittedScala([library, library]), /Duplicate/);
   assert.throws(() => scalaSampleObservation('def f(): Int = 1', '../f.scala'), /relative path/);
 });
+
+test('Scala submitted evidence is withheld on a later faulty function', () => {
+  const good = {path: 'good.scala', source: '// λ\ndef f(x: Int): Int = x'};
+  const valid = analyzeSubmittedScala([good, {path: 'caller.scala', source: 'def g(): Int = f(1)'}]);
+  assert.equal(valid.status, 'ANALYZED');
+  assert.equal(valid.bindings.length, 1);
+  assert.equal(valid.calls.length, 1);
+  const invalid = analyzeSubmittedScala([good, {path: 'caller.scala', source: 'def g(): Int = f(true)'}]);
+  assert.equal(invalid.status, 'DIAGNOSTICS');
+  assert.ok(invalid.diagnostics.some(d => d.code === 'TYPE_MISMATCH'));
+  assert.deepEqual(invalid.bindings, []);
+  assert.deepEqual(invalid.calls, []);
+  assert.equal(invalid.sources[0].sourceSha256, valid.sources[0].sourceSha256);
+});
