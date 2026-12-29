@@ -67,9 +67,23 @@ function projectFlow(evidence, rows) {
   const unsupported = () => { throw Error('Unsupported reviewed Vyper statement tree'); };
   if (evidence.language !== 'vyper' || rows[0][3] !== 'Module') unsupported();
   const children = rows.map(() => ({body: [], orelse: [], test: []}));
+  const loops = new Map();
   for (let i = 1; i < rows.length; i++) {
     const [parent, start, end, , field] = rows[i];
     if (!Number.isSafeInteger(parent) || parent < 0 || parent >= i) unsupported();
+    const parentKind = rows[parent][3];
+    if (parentKind === 'Break' || parentKind === 'Continue') unsupported();
+    if (parentKind === 'For' && !['body', 'iter', 'target'].includes(field)) unsupported();
+    if (parentKind === 'For' && (field === 'iter' || field === 'target')) {
+      const loop = loops.get(parent) ?? {};
+      if (loop[field] !== undefined) unsupported();
+      // Vyper gives typed loop targets a synthetic range that can begin before
+      // the For node. Use their AST kind only and do not project their ranges.
+      if (field === 'iter' && (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+          start < rows[parent][1] || end > rows[parent][2] || start >= end)) unsupported();
+      loop[field] = rows[i][3];
+      loops.set(parent, loop);
+    }
     if (!Object.hasOwn(children[parent], field)) continue;
     const siblings = children[parent][field];
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
@@ -86,7 +100,7 @@ function projectFlow(evidence, rows) {
   const link = (from, to, edge) => successors.push({from, to, edge});
   // Work backwards so a missing else and both branch tails inherit the
   // correct continuation. A null target denotes this function's exit.
-  function sequence(ids, next, owner, depth) {
+  function sequence(ids, next, owner, depth, loop) {
     if (depth > 48) unsupported();
     for (let i = ids.length - 1; i >= 0; i--) {
       const id = ids[i];
@@ -95,12 +109,21 @@ function projectFlow(evidence, rows) {
       add(id, owner);
       if (kind === 'If') {
         if (!body.length || test.length !== 1) unsupported();
-        link(id, sequence(body, next, owner, depth + 1), 'THEN');
-        link(id, sequence(orelse, next, owner, depth + 1), 'ELSE');
+        link(id, sequence(body, next, owner, depth + 1, loop), 'THEN');
+        link(id, sequence(orelse, next, owner, depth + 1, loop), 'ELSE');
+      } else if (kind === 'For') {
+        const header = loops.get(id);
+        if (!body.length || orelse.length || test.length ||
+            header?.iter !== 'Call' || header.target !== 'AnnAssign') unsupported();
+        link(id, sequence(body, id, owner, depth + 1, {head: id, exit: next}), 'ITERATE');
+        link(id, next, 'EXHAUSTED');
       } else {
         if (body.length || orelse.length || test.length) unsupported();
         if (kind === 'Return' || kind === 'Raise') link(id, null, kind.toUpperCase());
-        else if (['Assign', 'AnnAssign', 'AugAssign', 'Pass'].includes(kind)) link(id, next, 'NEXT');
+        else if (kind === 'Break' || kind === 'Continue') {
+          if (!loop) unsupported();
+          link(id, kind === 'Break' ? loop.exit : loop.head, kind.toUpperCase());
+        } else if (['Assign', 'AnnAssign', 'AugAssign', 'Pass'].includes(kind)) link(id, next, 'NEXT');
         else unsupported();
       }
       next = id;

@@ -1259,8 +1259,9 @@ dependencyProfiles.set('scala', scalaFlow.dependencies);
 for (const [language, profile] of Object.entries(grammarSyntaxCatalogProfiles())) parsingProfiles.set(language, profile);
 const vyperLimits = [
   'Requires a verified Vyper AST bundle for a function-only module',
-  'Statement successors for assignments, pass, if, return and raise only',
-  'No expression flow, loop handling, execution or reachability decision',
+  'Statement successors for assignments, pass, if, return, raise and for loops with typed targets and call iterators',
+  'Break and continue resolve to the nearest supported loop',
+  'No expression flow, iteration counts, execution or reachability decision',
 ];
 controlFlowProfiles.set('vyper', {
   qualification: 'PARTIAL', scope: 'SINGLE_FILE', runStatus: 'NOT_EXECUTED', limitations: vyperLimits,

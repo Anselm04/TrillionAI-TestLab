@@ -40,6 +40,25 @@ const root = process.env.TESTLAB_GRAMMAR_TOOLCHAIN;
 assert.ok(root?.startsWith('/'), 'Set the operator-provisioned grammar toolchain directory');
 const revisionSha256 = '1'.repeat(64);
 const replay = process.env.TESTLAB_GRAMMAR_ROLE_REPLAY === '1';
+const vyperLoop = `@external
+def total(n: uint256) -> uint256:
+    result: uint256 = 0
+    for i: uint256 in range(3):
+        if i == n:
+            continue
+        for j: uint256 in range(2):
+            if j == n:
+                break
+            result += j
+        result += i
+    return result
+`;
+const vyperListLoop = `@external
+def first() -> uint256:
+    for i: uint256 in [1, 2]:
+        return i
+    return 0
+`;
 
 async function fileSha(path) {
   const hash = createHash('sha256');
@@ -154,7 +173,7 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
     const cases = [[positive, 'PASSED'], [negative, 'FAILED']];
     if (language === 'vyper') cases.push([
       '@external\ndef pick(x: bool) -> uint256:\n    if x:\n        return 1\n    return 0\n', 'PASSED',
-    ]);
+    ], [vyperLoop, 'PASSED'], [vyperListLoop, 'PASSED']);
     for (const [source, status] of cases) {
       const sample = {path, revisionSha256, source: Buffer.from(source)};
       const runtime = await createIsolatedSampleRuntime({
@@ -183,11 +202,31 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
         ...reviewed, source: Buffer.concat([sample.source, Buffer.from(' ')]),
       }), /Reviewed native grammar/);
       if (language === 'vyper') {
+        if (source === vyperListLoop) {
+          assert.ok(evidence.report.nodes.some(node => node[3] === 'List' && node[4] === 'iter'));
+          await assert.rejects(createReviewedVyperFlow(reviewed), /Unsupported reviewed Vyper/);
+          continue;
+        }
         const flow = await createReviewedVyperFlow(reviewed);
         const {nodes, successors} = flow.parserEvidence;
         if (source === positive) {
           assert.deepEqual(nodes.map(n => n.kind), ['FunctionDef', 'Return']);
           assert.deepEqual(successors.map(e => e.edge), ['ENTRY', 'RETURN']);
+        } else if (source === vyperLoop) {
+          assert.deepEqual(nodes.map(n => n.kind), [
+            'FunctionDef', 'AnnAssign', 'For', 'If', 'Continue', 'For', 'If', 'Break', 'AugAssign', 'AugAssign', 'Return',
+          ]);
+          const [, , outer, outerIf, skip, inner, innerIf, stop, addInner, addOuter, done] = nodes;
+          const only = node => successors.filter(edge => edge.from === node.id).map(({to, edge}) => [to, edge]);
+          assert.deepEqual(only(outer), [[outerIf.id, 'ITERATE'], [done.id, 'EXHAUSTED']]);
+          assert.deepEqual(only(inner), [[innerIf.id, 'ITERATE'], [addOuter.id, 'EXHAUSTED']]);
+          assert.deepEqual(only(skip), [[outer.id, 'CONTINUE']]);
+          assert.deepEqual(only(stop), [[addOuter.id, 'BREAK']]);
+          assert.deepEqual(only(addInner), [[inner.id, 'NEXT']]);
+          assert.deepEqual(only(addOuter), [[outer.id, 'NEXT']]);
+          assert.deepEqual(only(done), [[null, 'RETURN']]);
+          assert.equal(flow.parserEvidence.reachability, 'NOT_DECIDED');
+          assert.equal(flow.parserEvidence.executed, false);
         } else {
           assert.deepEqual(nodes.map(n => n.kind), ['FunctionDef', 'If', 'Return', 'Return']);
           assert.deepEqual(successors.map(e => e.edge), ['ENTRY', 'THEN', 'ELSE', 'RETURN', 'RETURN']);
