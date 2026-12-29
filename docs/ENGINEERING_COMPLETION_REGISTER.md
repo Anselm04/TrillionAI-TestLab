@@ -589,3 +589,8 @@ Partial: bounded expression observations now carry deterministic preorder IDs an
 ## Scala expression edge roles — LANG-03
 
 Partial: expression forest edges distinguish function bodies, operands, conditions, branches, local initializers, block results and ordered call arguments. Positive and malformed controls exercise the roles. These are syntactic relationships, not evaluation order, control-flow proof or semantic qualification. Hosted checks remain pending.
+
+
+## Integrated Scala syntax and submitted evidence — LANG-03/05/06
+
+Consolidates the function body, expression span, parent and role changes from PRs 389–392 with declaration ownership, token metadata and fail-closed submitted binding/call evidence. The integrated fixture covers two functions, UTF-8 trivia, ownership containment, cross-function calls and a deliberately incorrect argument type. This remains partial bounded engineering, not full Scala qualification. Hosted checks and independent review are required before merge.
