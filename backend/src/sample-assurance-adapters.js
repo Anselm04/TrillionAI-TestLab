@@ -22,6 +22,7 @@ import {adaSampleObservation} from './ada-bounded-syntax.js';
 import {assemblySampleObservation} from './assembly-bounded-syntax.js';
 import {kotlinSampleObservation} from './kotlin-bounded-syntax.js';
 import {csharpSampleObservation} from './csharp-bounded-syntax.js';
+import {grammarSyntaxSampleAdapter} from './grammar-syntax.js';
 import {scalaSampleObservation} from './scala-bounded-syntax.js';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -1433,6 +1434,7 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'assembly-bounded-syntax') return assemblySyntaxSampleAdapter();
   if (id === 'kotlin-bounded-syntax') return kotlinSyntaxSampleAdapter();
   if (id === 'csharp-bounded-syntax') return csharpSyntaxSampleAdapter();
+  if (typeof id === 'string' && id.startsWith('grammar-syntax:')) return grammarSyntaxSampleAdapter(id.slice('grammar-syntax:'.length), options);
   if (id === 'scala-bounded-syntax') return scalaSyntaxSampleAdapter();
   if (id === 'yaml-static-configuration') return configurationSampleAdapter('yaml');
   if (id === 'dockerfile-static-configuration') return configurationSampleAdapter('dockerfile');
