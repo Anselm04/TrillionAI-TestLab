@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
 import {mkdtemp, rm} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
 import {createCommercialSandboxJourney} from '../src/commercial-sandbox-journey.js';
 import {DurableExecution} from '../src/durable-execution.js';
 
@@ -141,6 +144,31 @@ test('a sandbox commercial journey records registration through cancellation wit
   assert.equal(collectorTokens.size, 1);
   assert.equal(reviewerTokens.size, 1);
   assert.notEqual([...collectorTokens][0], [...reviewerTokens][0]);
+});
+
+test('ambient Node proxy configuration cannot route fixture requests to a different listener', async t => {
+  let proxyRequests = 0;
+  const proxy = createServer((request, response) => {
+    proxyRequests++;
+    response.writeHead(502).end();
+  });
+  proxy.on('connect', (request, socket) => {
+    proxyRequests++;
+    socket.destroy();
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => proxy.close(resolve)));
+  const proxyUrl = 'http://127.0.0.1:' + proxy.address().port;
+  const {stdout} = await promisify(execFile)(process.execPath, [
+    '--test', '--test-name-pattern', '^a sandbox commercial journey records',
+    fileURLToPath(import.meta.url),
+  ], {
+    env: {...process.env, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxyUrl, http_proxy: proxyUrl,
+      NO_PROXY: '', no_proxy: ''},
+    timeout: 30000,
+  });
+  assert.match(stdout, /a sandbox commercial journey records registration through cancellation/);
+  assert.equal(proxyRequests, 0);
 });
 
 test('refund, invoice, entitlement and unpaid defects stay failed and do not verify a disagreeing replay', async t => {

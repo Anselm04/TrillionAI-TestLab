@@ -300,6 +300,7 @@ subscription cancellation in the durable execution journal. Independent
 review opens a separate loopback fixture and reproduces the sanitized report.
 Trusted fixture openers must provision separate backing state for the
 collector and reviewer. Their transactions use distinct stable tokens.
+Fixture requests use a direct HTTP agent independent of ambient proxy settings.
 The report records expected fixture values, fixed issue codes and the
 unexecuted suffix after a failure. The subscription response must explicitly
 confirm sandbox payment. This scope is local fixture evidence. The AppForge

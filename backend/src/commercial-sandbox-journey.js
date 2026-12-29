@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {Agent, request} from 'node:http';
 
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha = /^[0-9a-f]{64}$/;
@@ -62,22 +63,12 @@ function sensitive(document) {
 async function readJson(response) {
   const chunks = [];
   let bytes = 0;
-  if (response.body) {
-    const reader = response.body.getReader();
-    try {
-      for (;;) {
-        const {done, value} = await reader.read();
-        if (done) break;
-        bytes += value.byteLength;
-        if (bytes > 16384) return {rule: 'RESPONSE_LIMIT_EXCEEDED'};
-        chunks.push(value);
-      }
-    } finally {
-      await reader.cancel().catch(() => {});
-      reader.releaseLock();
-    }
+  for await (const chunk of response) {
+    bytes += chunk.length;
+    if (bytes > 16384) return {rule: 'RESPONSE_LIMIT_EXCEEDED'};
+    chunks.push(chunk);
   }
-  const mime = (response.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+  const mime = (response.headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
   if (mime !== 'application/json') return {rule: 'JSON_MEDIA_TYPE_MISSING'};
   try {
     const document = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(Buffer.concat(chunks)));
@@ -91,13 +82,13 @@ async function readJson(response) {
   }
 }
 
-function stepFinding(step, response, body, priceMinor, refundMinor, orderRef) {
+function stepFinding(step, status, body, priceMinor, refundMinor, orderRef) {
   const expected = EXPECTED[step.id];
   const issues = [];
   if (body.rule) issues.push({rule: body.rule});
   const document = body.document ?? {};
-  if (response.status !== expected.status) {
-    issues.push({rule: 'STATUS_MISMATCH', expected: expected.status, observed: response.status});
+  if (status !== expected.status) {
+    issues.push({rule: 'STATUS_MISMATCH', expected: expected.status, observed: status});
   }
   if (document.state !== expected.state) issues.push({rule: 'STATE_MISMATCH', expected: expected.state});
   const amountMinor = document.amountMinor;
@@ -118,7 +109,7 @@ function stepFinding(step, response, body, priceMinor, refundMinor, orderRef) {
   }
   return {
     finding: {
-      id: step.id, executed: true, status: response.status,
+      id: step.id, executed: true, status,
       state: document.state === expected.state ? expected.state : null,
       amountMinor: expectedAmount !== undefined && amountMinor === expectedAmount ? expectedAmount : null,
       entitlement: expected.entitlement !== undefined && document.entitlement === expected.entitlement
@@ -131,7 +122,7 @@ function stepFinding(step, response, body, priceMinor, refundMinor, orderRef) {
   };
 }
 
-async function walk(origin, steps, token, priceMinor, refundMinor, signal, checkCapacity) {
+async function walk(origin, steps, token, priceMinor, refundMinor, signal, checkCapacity, agent) {
   const findings = [];
   let orderRef;
   let blocked = false;
@@ -146,20 +137,24 @@ async function walk(origin, steps, token, priceMinor, refundMinor, signal, check
     const url = new URL(step.route, origin);
     const payload = {schemaVersion: 1, journeyToken: token, paymentInstrument: 'SANDBOX'};
     if (step.method === 'GET') url.searchParams.set('journeyToken', token);
-    const response = await fetch(url, {
-      method: step.method, redirect: 'manual', signal,
-      headers: {accept: 'application/json', ...(step.method === 'POST' ? {'content-type': 'application/json'} : {})},
-      body: step.method === 'POST' ? JSON.stringify(payload) : undefined
+    const response = await new Promise((resolve, reject) => {
+      const req = request(url, {
+        method: step.method, agent, signal,
+        headers: {accept: 'application/json', ...(step.method === 'POST' ? {'content-type': 'application/json'} : {})},
+      }, resolve);
+      req.once('error', reject);
+      req.end(step.method === 'POST' ? JSON.stringify(payload) : undefined);
     });
-    if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel().catch(() => {});
-      findings.push({id: step.id, executed: true, status: response.status, state: null, amountMinor: null,
+    const status = response.statusCode;
+    if (status >= 300 && status < 400) {
+      response.destroy();
+      findings.push({id: step.id, executed: true, status, state: null, amountMinor: null,
         entitlement: null, paymentInstrument: null, issues: [{rule: 'REDIRECT_REFUSED'}]});
       blocked = true;
       continue;
     }
     const body = await readJson(response);
-    const result = stepFinding(step, response, body, priceMinor, refundMinor, orderRef);
+    const result = stepFinding(step, status, body, priceMinor, refundMinor, orderRef);
     findings.push(result.finding);
     orderRef = result.orderRef;
     blocked = result.finding.issues.length > 0;
@@ -194,6 +189,8 @@ export function createCommercialSandboxJourney({
     // Each trusted opener provisions separate backing state for its role.
     const fixture = await open({profileId, runId: context.runId, role, revisionSha256, definitionSha256,
       environmentId, fixtureSha256}, signal);
+    // A dedicated direct agent keeps ambient proxy configuration out of fixture traffic.
+    const agent = new Agent();
     try {
       if (fixture?.revisionSha256 !== revisionSha256 || fixture.fixtureSha256 !== fixtureSha256 ||
           fixture.environmentId !== environmentId || typeof fixture.close !== 'function') {
@@ -201,10 +198,11 @@ export function createCommercialSandboxJourney({
       }
       const journeyToken = hash(['commercial-sandbox-journey-v1', definitionSha256, context.runId, role]);
       const steps = await walk(localOrigin(fixture.origin), config, journeyToken, priceMinor, refundMinor,
-        signal, checkCapacity);
+        signal, checkCapacity, agent);
       signal.throwIfAborted();
       return {environmentId, fixtureSha256, paymentMode: 'SANDBOX_NOT_LIVE', priceMinor, refundMinor, steps};
     } finally {
+      agent.destroy();
       if (typeof fixture?.close === 'function') await fixture.close();
     }
   }
