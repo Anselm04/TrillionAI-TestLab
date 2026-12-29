@@ -138,3 +138,31 @@ test('independent sample review reproduces the SQL report and rejects a changed 
   });
   assert.equal(blocked.decision.body.decision, 'BLOCKED');
 });
+
+test('GraphQL field and operation ranges match native parser locations', async () => {
+  const {parse} = await import('graphql');
+  const source = '# fixture\nquery Find { item(sku: "x") { quantity sku } other(count: 2) }';
+  const report = querySampleObservation('graphql', source, 'query.graphql');
+  assert.equal(report.status, 'PARSED');
+  assert.equal(report.sourceSha256, digest(source));
+  const operation = parse(source).definitions[0];
+  assert.deepEqual([report.nodes[0].startByte, report.nodes[0].endByte], [operation.loc.start, operation.loc.end]);
+  const fields = [];
+  function walk(selection) {
+    for (const field of selection.selections) {
+      fields.push([field.name.value, field.loc.start, field.loc.end]);
+      if (field.selectionSet) walk(field.selectionSet);
+    }
+  }
+  walk(operation.selectionSet);
+  assert.deepEqual(report.symbols.filter(symbol => symbol.kind === 'FIELD')
+    .map(symbol => [symbol.name, symbol.startByte, symbol.endByte]), fields);
+  for (const faulty of ['query { item {} }', 'query { item(sku: "x") { quantity }', 'query {}']) {
+    assert.throws(() => parse(faulty));
+    const rejected = querySampleObservation('graphql', faulty, 'query.graphql');
+    assert.equal(rejected.status, 'SYNTAX_ERROR');
+    assert.equal(rejected.sourceSha256, digest(faulty));
+    assert.deepEqual(rejected.symbols, []);
+    assert.deepEqual(rejected.nodes, []);
+  }
+});
