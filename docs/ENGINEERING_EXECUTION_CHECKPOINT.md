@@ -1,6 +1,13 @@
 # Engineering execution checkpoint
 
+## Current — integrated language evidence, 2026-12-29
+
+Base `678b6ca4715144eaaf231965dd80c1628abeaf57`. This combines the work in #385–394. Scala syntax and flow now share expression ranges. Lexical reads and calls retain identifier locations. Any submitted diagnostic withholds all bindings, calls and types. Flow remains syntactic, with reaching definitions undecided. GraphQL field and operation ranges include closing delimiters. The requirement trace counts all 2,350 cells and keeps partial evidence separate from completed work.
+
+Local Node 24.24.0 verification passed all 16 bounded Scala analysis tests. Consult GitHub checks for the integrated revision. Independent language qualification, physical devices, production capacity, seL4/l4v and owner-product release remain open. Next language work is bounded syntactic flow for a grammar-only profile.
+
 ## Batch 8 — bounded C# subset
+
 
 Source is the rebased Batch 7 head `53bf6179170f8336b564d9248c31b1089ecc5a8b`. The C# subset commit on this branch is `03eef5a4500c731b71033ba83e7ef4a21fc94bc7`. It was replayed from `b0bab40bd35844039969ddc3c59e29122d763584` and the branch tree is `a3f1ca4d35b7ac99a378073ffa10389f26183358`. This is not C# language qualification, a compiler, execution, or a release.
 

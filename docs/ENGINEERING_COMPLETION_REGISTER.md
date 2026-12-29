@@ -569,3 +569,12 @@ The Kotlin adapter parses a single-file subset of functions, explicit parameters
 The C# adapter parses a single-file subset of methods, explicit parameters and locals, `if` and `return`. It records declaration byte ranges and syntactic successors. `using` and `namespace` are rejected and not loaded. Classes, calls, loops and strings stay outside the subset. `semanticAnalysis` stays `NOT_IMPLEMENTED`. The language trace now uses Scala, not C#, as the registered language with no parser. Independent review of one sample is not certification and not fixture qualification of C#. The focused Node 22.24.0 regression passed 13 tests. Hosted CI for this batch is not recorded here. Pull request 371 later merged at `38a9d01c26122c2147f9c3d6183bec807454452a` after VM run 52397231374, including submission VM job 162076370980. Pull request 372 was replayed as `7e70d79fd850cb28e9885bcc3e32ec8af1bdbb32` with the same tree as `62376f0bbf758328f045282d5475a5ef37367988` and was not merged from this batch.
 
 
+
+## Bounded GraphQL exact selection ranges (LANG-03)
+The bounded ASCII query frontend records complete field spans including argument lists and nested closing braces, and the operation span includes its closing brace. Empty nested selections fail closed. Node fixtures compare field and operation spans with the pinned GraphQL.js parser and check rejected empty selections and source digests. The catalog advertises declaration ranges only; general AST coverage, semantic analysis, execution and independent qualification remain open.
+
+## Integrated Scala evidence and requirement accounting (LANG-03/05/06/07/08)
+
+The bounded frontend reports UTF-8 body and expression ranges, ordered relationships, token metadata and declaration ownership. Type observations use the same expression spans. Any diagnostic in the submitted set withholds all bindings, calls and types. Flow records syntactic successors and identifier reads and clears all observations on budget exhaustion. Full semantics, reaching definitions, execution and independent qualification remain open.
+
+The trace reports assessed, implemented and verified counts with explicit denominators. Partial profiles do not count as completed requirements.
