@@ -8,6 +8,7 @@ import {test} from 'node:test';
 import {grammarSyntaxCatalogProfiles} from '../src/grammar-syntax.js';
 import {createIsolatedSampleRuntime, sampleKeyId} from '../src/isolated-sample-assurance.js';
 import {createReviewedNativeGrammarEvidence, createReviewedVyperFlow} from '../src/reviewed-native-grammar-evidence.js';
+import {createReviewedGrammarPolicy} from '../src/reviewed-grammar-policy.js';
 import {HcieChunkStore} from '../src/hcie-chunk-store.js';
 import {HcieSourceStore} from '../src/hcie-source-store.js';
 import {sampleAssuranceAdapter} from '../src/sample-assurance-adapters.js';
@@ -200,16 +201,22 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
         await assert.rejects(createReviewedVyperFlow(reviewed), /Unsupported reviewed Vyper/);
       }
       if (source !== positive) continue;
-      const grammar = await createReviewedNativeGrammarEvidence(reviewed);
-      assert.ok(grammar.parserEvidence.topLevelNodes.length);
       const input = join(work, language + '-source');
       await writeFile(input, sample.source);
       const store = new HcieSourceStore(join(work, 'objects'));
       const entry = {...await store.capture(input), path, status: 'INDEXED'};
+      const checkCapacity = async () => true;
+      const policy = createReviewedGrammarPolicy({
+        policySha256: profile.definitionSha256, revisionSha256, tenantId: 'qualification', store,
+        lookup: () => ({runtime, observation, expected}),
+      });
+      const resolve = () => policy.resolve({entry, revisionSha256, checkCapacity});
+      const grammar = await resolve();
+      assert.ok(grammar.parserEvidence.topLevelNodes.length);
       const chunkPath = join(work, language + '-chunks.sqlite');
       let chunks = new HcieChunkStore(chunkPath, {revisionSha256});
       try {
-        const options = {store, entry, maxChunkBytes: 64, checkCapacity: async () => true, ...grammar};
+        const options = {store, entry, maxChunkBytes: 64, checkCapacity, ...grammar};
         const first = await chunks.index(options);
         assert.ok(first.grammarBoundaryChunks);
         assert.equal(first.bytes, sample.source.length);
@@ -217,7 +224,7 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
         assert.equal(first.testingComplete, false);
         chunks.close();
         chunks = new HcieChunkStore(chunkPath, {revisionSha256});
-        const restored = await chunks.index(options);
+        const restored = await chunks.index({...options, ...await resolve()});
         assert.equal(restored.chunkManifestSha256, first.chunkManifestSha256);
         const page = chunks.page({path});
         assert.equal(page.entries[0].grammarSha256, evidence.report.toolchainSha256);

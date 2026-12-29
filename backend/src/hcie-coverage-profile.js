@@ -11,10 +11,15 @@ export function createHcieCoverageProfile({
   profileId, environmentId, collector, reviewer, driveWorker, checkCapacity, maxSteps = 1000, timeoutMs = 30000,
 } = {}) {
   const scope = collector?.options;
+  const grammarPolicySha256 = collector?.reviewedGrammar?.policySha256;
   const sameScope = ['tenantId', 'revisionSha256', 'policySha256', 'expectedInventoryDigest', 'expectedFileCount',
     'maxTasks', 'maxSourceBytes', 'maxChunkBytes', 'fanout'];
   if (![profileId, environmentId].every(value => typeof value === 'string' && id.test(value)) ||
       !scope || !sameScope.every(key => scope[key] === reviewer?.options?.[key]) ||
+      grammarPolicySha256 !== reviewer?.reviewedGrammar?.policySha256 ||
+      ([collector, reviewer].some(configuration => configuration?.reviewedGrammar !== undefined) &&
+        (typeof grammarPolicySha256 !== 'string' || !sha.test(grammarPolicySha256) ||
+          [collector, reviewer].some(configuration => typeof configuration?.reviewedGrammar?.lookup !== 'function'))) ||
       ![scope.revisionSha256, scope.policySha256, scope.expectedInventoryDigest].every(value => sha.test(value ?? '')) ||
       typeof collector.coordinatorPath !== 'string' || typeof reviewer?.coordinatorPath !== 'string' ||
       typeof scope.reductionPath !== 'string' || typeof reviewer.options.reductionPath !== 'string' ||
@@ -29,8 +34,10 @@ export function createHcieCoverageProfile({
   const policy = Object.fromEntries(sameScope.map(key => [key, scope[key]]));
   const registered = [collector, reviewer].map(configuration => ({
     ...configuration, options: {...configuration.options},
+    ...(grammarPolicySha256 === undefined ? {} : {reviewedGrammar: {...configuration.reviewedGrammar}}),
   }));
-  const definitionSha256 = hash({kind: 'hcie-coverage', version: 1, profileId, environmentId, ...policy, maxSteps, timeoutMs});
+  const definitionSha256 = hash({kind: 'hcie-coverage', version: 1, profileId, environmentId, ...policy,
+    ...(grammarPolicySha256 === undefined ? {} : {grammarPolicySha256}), maxSteps, timeoutMs});
   const contextMatches = context => context?.profileId === profileId && id.test(context.runId ?? '') &&
     context.revisionSha256 === policy.revisionSha256 && context.definitionSha256 === definitionSha256;
   const allowed = async signal => !signal?.aborted && await checkCapacity() === true && !signal?.aborted;

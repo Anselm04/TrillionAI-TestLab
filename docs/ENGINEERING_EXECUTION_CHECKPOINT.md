@@ -1,5 +1,27 @@
 # Engineering execution checkpoint
 
+## Distributed reviewed grammar integration
+
+Live baseline `4a88c8e5afef1a0bc37fbefba30bf3643db083de` includes #395 and
+#396. The revision-bound trace measured 47 languages, 50 requirements,
+182 partial combinations and 2,168 unassessed combinations. No capability
+classification was promoted in this batch.
+
+Branch `engineering/hcie-reviewed-native-grammar` integrates the existing
+independently reproduced native parser bundles with the distributed
+coordinator. A trusted tenant enrollment supplies the original reviewed
+observation. The coordinator checks immutable source bytes and exact file and
+revision scope before chunking, and persists the grammar policy binding for
+restart. Coverage registrations bind both runs to the same grammar policy.
+The hosted native grammar fixture exercises the resolver with real worker and
+reviewer accounts. See the PR checks for exact-head qualification.
+
+Next, reconcile the unmerged bounded Rust declaration-span work at
+`50bcec195f7359bae4df47aa523af6adb2e6da47`. Preserve the existing identifier
+range contract and test the added signature ranges before changing recorded
+LANG evidence. Physical, provider, and production acceptance remain in the
+deferred register and existing owner gates.
+
 ## Current — integrated language evidence, 2026-12-29
 
 Base `678b6ca4715144eaaf231965dd80c1628abeaf57`. This combines the work in #385–394. Scala syntax and flow now share expression ranges. Lexical reads and calls retain identifier locations. Any submitted diagnostic withholds all bindings, calls and types. Flow remains syntactic, with reaching definitions undecided. GraphQL field and operation ranges include closing delimiters. The requirement trace counts all 2,350 cells and keeps partial evidence separate from completed work.
