@@ -16,11 +16,15 @@ restart. Coverage registrations bind both runs to the same grammar policy.
 The hosted native grammar fixture exercises the resolver with real worker and
 reviewer accounts. See the PR checks for exact-head qualification.
 
-Next, reconcile the unmerged bounded Rust declaration-span work at
-`50bcec195f7359bae4df47aa523af6adb2e6da47`. Preserve the existing identifier
-range contract and test the added signature ranges before changing recorded
-LANG evidence. Physical, provider, and production acceptance remain in the
-deferred register and existing owner gates.
+The distributed grammar batch merged in
+[PR #397](https://github.com/Anselm04/TrillionAI-TestLab/pull/397) at
+`65b9728f245054bd0cae1e0037dd7daefc2c63e8`. The merge tree matched the combined
+Rust and HCIE candidate with 915 passing backend tests and 45 gated skips.
+The exact PR head passed the [CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52514747132),
+[VM](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52514747031)
+and [volume](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/52514747004) workflows.
+Physical, provider, and production acceptance remain in the deferred register
+and existing owner gates.
 
 ## Current — integrated language evidence, 2026-12-29
 
@@ -314,3 +318,27 @@ git fetch origin
 git checkout engineering/interrupted-recovery-linkage
 node --test backend/test/interrupted-recovery.test.js backend/test/interrupted-recovery-security.test.js
 ```
+
+## Commercial sandbox journey recovery
+
+The operator-enrolled commercial fixture now runs registration through
+subscription cancellation in the durable execution journal. Independent
+review opens a separate loopback fixture and reproduces the sanitized report.
+Trusted fixture openers must provision separate backing state for the
+collector and reviewer. Their transactions use distinct stable tokens.
+Fixture requests use a direct HTTP agent independent of ambient proxy settings.
+The report records expected fixture values, fixed issue codes and the
+unexecuted suffix after a failure. The subscription response must explicitly
+confirm sandbox payment. This scope is local fixture evidence. The AppForge
+qualification and live provider acceptance keep their existing gates.
+
+Run `node --test backend/test/commercial-sandbox-journey.test.js` on a host
+with loopback access. The commercial profile, durable journal and HTTP
+contract suites passed 25 tests with zero failures or skips in normal Node
+test isolation. Review fixes cover independent transaction tokens, ambient
+proxies, and HTTP protocol upgrades. The branch is
+`engineering/recovered-commercial-sandbox` in
+[PR #399](https://github.com/Anselm04/TrillionAI-TestLab/pull/399).
+Rust signature-range recovery is on main through PR #398 at
+`b3881328b1f53fbc328e44f02301730c90464809`. Next, enroll independently
+reviewed fixtures for sign-out and prepaid balance continuity.
