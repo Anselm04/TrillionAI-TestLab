@@ -574,3 +574,8 @@ The C# adapter parses a single-file subset of methods, explicit parameters and l
 ## Scala function body ranges — LANG-03
 
 Partial: bounded Scala function declarations now retain exact UTF-8 body ranges, including grouping delimiters and excluding trailing trivia. Malformed input publishes no declarations. This is syntax evidence only; full expression AST ranges and independent qualification remain open. Regression fixtures cover multibyte trivia, grouped and block bodies, and a missing delimiter. Hosted qualification is pending.
+
+
+## Scala expression ranges — LANG-03
+
+Partial: the bounded syntax observation publishes UTF-8 expression spans in preorder, including grouped expressions and nested operands. Identifier binding ranges remain unchanged. Malformed input publishes no expression spans. This is not a complete AST or semantic qualification. Positive and negative regression fixtures are enrolled; hosted qualification remains pending.
