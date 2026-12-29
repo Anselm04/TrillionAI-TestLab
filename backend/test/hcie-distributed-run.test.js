@@ -89,6 +89,114 @@ async function until(run, phase) {
  assert.equal(run.status().phase, phase);
 }
 
+test('distributed indexing consumes reviewed native grammar and binds it across restart', async t => {
+ const {config} = await fixture(t);
+ const [entry] = config.inventory.page().entries;
+ const report = {schemaVersion: 1, status: 'PARSED', executed: false, productionReady: false,
+  semanticAnalysis: 'NOT_IMPLEMENTED', language: 'julia', sourcePath: entry.path,
+  sourceSha256: entry.sha256, sourceBytes: entry.bytes, toolchainSha256: 'f'.repeat(64),
+  nodes: [[-1, 0, 12, 'source_file'], [0, 0, 4, 'identifier']]};
+ let reads = 0;
+ let trusted = true;
+ const reviewedGrammar = {
+  policySha256: '1'.repeat(64),
+  lookup(scope) {
+   assert.equal(scope.tenantId, config.options.tenantId);
+   assert.equal(scope.revisionSha256, revisionSha256);
+   assert.deepEqual(scope.entry, entry);
+   return {
+    observation: {status: 'PASSED'},
+    expected: {runId: 'parser-run', profileId: 'grammar-syntax:julia', revisionSha256, definitionSha256: '2'.repeat(64)},
+    runtime: {
+     readBundle: async () => {
+      reads++;
+      return {report, decision: {body: {reviewerKeyId: 'independent-parser'}}};
+     },
+     verifyStored: async () => trusted,
+    },
+   };
+  },
+ };
+ const options = {...config, reviewedGrammar};
+ let run = createHcieDistributedRun(options);
+ try {
+  report.sourcePath = 'different/file';
+  await assert.rejects(run.step(), /does not match inventory/);
+  assert.throws(() => config.chunks.page({path: entry.path}), /not sealed/);
+  report.sourcePath = entry.path;
+  trusted = false;
+  await assert.rejects(run.step(), /Reviewed native grammar/);
+  assert.equal(run.status().cursor, '');
+  run.close();
+  run = null;
+  assert.throws(() => createHcieDistributedRun({...options, reviewedGrammar: {
+   ...reviewedGrammar, policySha256: '3'.repeat(64),
+  }}), /policy mismatch/);
+  run = createHcieDistributedRun(options);
+  trusted = true;
+  await until(run, 'ANALYZE');
+  assert.equal(reads, 4);
+  const {entries} = config.chunks.page({path: entry.path});
+  assert.deepEqual(entries.map(chunk => chunk.partitionMode), ['AST_BOUNDARY', 'BYTE_FALLBACK', 'BYTE_FALLBACK']);
+  assert.ok(entries.every(chunk => chunk.parserReviewerId === 'independent-parser'));
+ } finally {
+  run?.close();
+ }
+});
+
+test('distributed grammar lookup requires explicit fallback and stops on lost capacity', async t => {
+ const {config} = await fixture(t);
+ let fallback;
+ let capacity = true;
+ let run = createHcieDistributedRun({...config, checkCapacity: () => capacity, reviewedGrammar: {
+  policySha256: '1'.repeat(64),
+  lookup() {
+   if (fallback === null) capacity = false;
+   return fallback;
+  },
+ }});
+ try {
+  await assert.rejects(run.step(), /does not match inventory/);
+  fallback = null;
+  assert.deepEqual(await run.step(), {status: 'PAUSED', phase: 'INDEX'});
+  assert.equal(run.status().cursor, '');
+  capacity = true;
+  const reopened = {...config, reviewedGrammar: {policySha256: '1'.repeat(64), lookup: () => null}};
+  run.close();
+  run = null;
+  run = createHcieDistributedRun(reopened);
+  await until(run, 'ANALYZE');
+  assert.ok(config.chunks.page({path: 'src/input'}).entries.every(chunk => !chunk.partitionMode));
+ } finally {
+  run?.close();
+ }
+});
+
+test('coverage registration binds both independent runs to the same reviewed grammar policy', async t => {
+ const {config: collector} = await fixture(t, {runId: 'grammar-collector'});
+ const {config: reviewer} = await fixture(t, {runId: 'grammar-reviewer'});
+ const registration = {
+  collector, reviewer, profileId: 'repository-coverage', environmentId: 'hcie-loopback',
+  checkCapacity: () => true, driveWorker: () => {},
+ };
+ const plain = createHcieCoverageProfile(registration);
+ collector.reviewedGrammar = {policySha256: '1'.repeat(64), lookup: () => null};
+ assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
+ reviewer.reviewedGrammar = {policySha256: '2'.repeat(64), lookup: () => null};
+ assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
+ reviewer.reviewedGrammar.policySha256 = collector.reviewedGrammar.policySha256;
+ const enrolled = createHcieCoverageProfile(registration);
+ assert.notEqual(enrolled.definitionSha256, plain.definitionSha256);
+ delete collector.reviewedGrammar;
+ collector.options.grammarEvidence = {policySha256: '1'.repeat(64), resolve: () => null};
+ assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
+ delete reviewer.reviewedGrammar;
+ reviewer.options.grammarEvidence = {...collector.options.grammarEvidence};
+ const custom = createHcieCoverageProfile(registration);
+ assert.notEqual(custom.definitionSha256, plain.definitionSha256);
+ assert.notEqual(custom.definitionSha256, enrolled.definitionSha256);
+});
+
 test('whole-system journal independently verifies distributed repository coverage', async t => {
  for (const scenario of ['complete', 'incomplete', 'disagreement']) {
   const {config:collector}=await fixture(t, {runId:'collect-'+scenario});
