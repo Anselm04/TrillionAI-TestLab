@@ -10,7 +10,7 @@ Run `TESTLAB_GRAMMAR_TOOLCHAIN=/absolute/toolchain node backend/test/grammar-syn
 
 ## Upstream attribution
 
-Toolchain provisioning verifies the release artifacts and retains the complete upstream grammar notices and Tree-sitter licence. The repository contains TestLab's adapter and qualification fixtures. Compiler and grammar libraries are provisioned from upstream.
+Toolchain provisioning verifies the release artifacts and retains the complete upstream grammar notices and the Tree-sitter and Vyper licences. The repository contains TestLab's adapter and qualification fixtures. Compiler and grammar libraries are provisioned from upstream.
 
 | Grammar | Source revision | Licence |
 |---|---|---|
@@ -33,4 +33,4 @@ Toolchain provisioning verifies the release artifacts and retains the complete u
 | verilog | [b3b7f207a840](https://github.com/grammar-grove/tree-sitter-verilog/tree/b3b7f207a840715619f24bbb25cdf10adbffcf30) | MIT |
 | vhdl | [2c1f70a3d2fd](https://github.com/jpt13653903/tree-sitter-vhdl/tree/2c1f70a3d2fdfb5828fb87d11df58822a1d642bd) | MIT |
 
-Tree-sitter core is MIT licensed. Vyper is MIT licensed. Verify the toolchain notices before redistributing any provisioned binary. [Tree-sitter 0.26.9](https://github.com/tree-sitter/tree-sitter/releases/tag/v0.26.9) · [Grammar bundle and notices](https://github.com/xberg-io/tree-sitter-language-pack/releases/tag/v2.3.0) · [Vyper 0.4.3](https://github.com/vyperlang/vyper/releases/tag/v0.4.3)
+Tree-sitter core is MIT licensed. Vyper 0.4.3 is Apache-2.0 licensed. Verify the toolchain notices before redistributing any provisioned binary. [Tree-sitter 0.26.9](https://github.com/tree-sitter/tree-sitter/releases/tag/v0.26.9) · [Grammar bundle and notices](https://github.com/xberg-io/tree-sitter-language-pack/releases/tag/v2.3.0) · [Vyper 0.4.3](https://github.com/vyperlang/vyper/releases/tag/v0.4.3)
