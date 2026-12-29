@@ -584,3 +584,8 @@ Partial: the bounded syntax observation publishes UTF-8 expression spans in preo
 ## Scala expression parent links — LANG-03
 
 Partial: bounded expression observations now carry deterministic preorder IDs and parent IDs, with a separate root for each function. Fixtures check containment, ordering, repeatability and fail-closed malformed input. This is a bounded expression forest, not a complete Scala AST or independent qualification. Hosted checks remain pending.
+
+
+## Scala expression edge roles — LANG-03
+
+Partial: expression forest edges distinguish function bodies, operands, conditions, branches, local initializers, block results and ordered call arguments. Positive and malformed controls exercise the roles. These are syntactic relationships, not evaluation order, control-flow proof or semantic qualification. Hosted checks remain pending.
