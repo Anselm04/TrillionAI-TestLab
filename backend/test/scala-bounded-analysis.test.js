@@ -79,3 +79,13 @@ test('Scala rejects external syntax and incomplete inputs without an observable 
   assert.throws(() => analyzeSubmittedScala([library, library]), /Duplicate/);
   assert.throws(() => scalaSampleObservation('def f(): Int = 1', '../f.scala'), /relative path/);
 });
+
+test('Scala function body ranges include delimiters and exclude trailing trivia', () => {
+  const source = '// λ\ndef f(x: Int): Int = (x + 1); def g(): Int = { 2 } // trailing';
+  const report = scalaSampleObservation(source, 'ranges.scala');
+  assert.equal(report.status, 'PARSED');
+  assert.deepEqual(report.declarations.map(d => Buffer.from(source).subarray(d.bodyStartByte, d.bodyEndByte).toString()), ['(x + 1)', '{ 2 }']);
+  const broken = scalaSampleObservation('def f(): Int = (1', 'broken.scala');
+  assert.equal(broken.status, 'SYNTAX_ERROR');
+  assert.deepEqual(broken.declarations, []);
+});
