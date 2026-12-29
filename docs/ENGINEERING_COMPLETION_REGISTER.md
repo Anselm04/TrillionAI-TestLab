@@ -579,3 +579,8 @@ Partial: bounded Scala function declarations now retain exact UTF-8 body ranges,
 ## Scala expression ranges — LANG-03
 
 Partial: the bounded syntax observation publishes UTF-8 expression spans in preorder, including grouped expressions and nested operands. Identifier binding ranges remain unchanged. Malformed input publishes no expression spans. This is not a complete AST or semantic qualification. Positive and negative regression fixtures are enrolled; hosted qualification remains pending.
+
+
+## Scala expression parent links — LANG-03
+
+Partial: bounded expression observations now carry deterministic preorder IDs and parent IDs, with a separate root for each function. Fixtures check containment, ordering, repeatability and fail-closed malformed input. This is a bounded expression forest, not a complete Scala AST or independent qualification. Hosted checks remain pending.
