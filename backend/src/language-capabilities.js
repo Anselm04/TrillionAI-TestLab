@@ -1272,6 +1272,22 @@ controlFlowProfiles.set('vyper', {
     ]},
   }],
 });
+const solidityLimits = [
+  'Requires a verified Solidity CST whose contracts contain only function definitions with bodies',
+  'Statement successors for blocks, if, expression and variable-declaration statements, return and revert only',
+  'Loops, try, emit, assembly, break and continue withhold the whole graph',
+  'No expression flow, reachability decision, execution or semantic analysis',
+];
+controlFlowProfiles.set('solidity', {
+  qualification: 'PARTIAL', scope: 'SINGLE_FILE', runStatus: 'NOT_EXECUTED', limitations: solidityLimits,
+  profiles: [{
+    id: 'solidity-reviewed-statement-flow', platform: 'linux-x64', qualification: 'PARTIAL',
+    toolchains: ['Tree-sitter Solidity 048fe686cb1f'], limitations: solidityLimits,
+    evidence: {independentQualification: 'NOT_QUALIFIED', fixtures: [
+      'backend/test/reviewed-solidity-flow.test.js', 'backend/test/grammar-syntax-qualification.mjs',
+    ]},
+  }],
+});
 submittedTypeCheckProfiles.set('scala', scalaSubmittedCatalogProfile('scala-bounded-submitted-types'));
 submittedSymbolProfiles.set('scala', scalaSubmittedCatalogProfile('scala-bounded-submitted-bindings'));
 submittedCallProfiles.set('scala', scalaSubmittedCatalogProfile('scala-bounded-submitted-calls'));

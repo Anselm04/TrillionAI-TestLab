@@ -582,3 +582,7 @@ The trace reports assessed, implemented and verified counts with explicit denomi
 ## Vyper statement successors (LANG-07)
 
 The Vyper projection consumes verified native parser bundles for function-only modules. It records function entry, branches, assignment and pass continuations, and terminal returns and raises. Unsupported statements prevent publication of the entire graph. Review checks the source bundle again and binds the projection digest. This is partial syntax evidence. Expression evaluation, loops, reachability, runtime behaviour and independent language qualification remain open.
+
+## Solidity statement successors (LANG-07)
+
+The Solidity projection consumes verified native CST bundles for contracts whose members are function definitions with bodies. It records function entry, transparent blocks, if/else, expression and variable-declaration continuations, and terminal returns and reverts. A missing else continues to the next statement. Loops, try, emit, assembly, break, continue and any other member withhold the entire graph. Review checks the source bundle again. This is partial syntax evidence. Expression evaluation, reachability, runtime behaviour and independent language qualification remain open.

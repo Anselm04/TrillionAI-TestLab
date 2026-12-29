@@ -243,6 +243,17 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.parsing.profiles[0].evidence.independentQualification, 'NOT_QUALIFIED');
       assert.deepEqual(coverage.parsing.capabilities, [id === 'vyper' ? 'AST_RANGES' : 'CST_RANGES']);
       assert.equal(coverage.submittedTypeCheck, undefined);
+      if (id === 'solidity') {
+        assert.equal(coverage.syntacticControlFlow.qualification, 'PARTIAL');
+        assert.equal(coverage.syntacticControlFlow.scope, 'SINGLE_FILE');
+        assert.equal(coverage.syntacticControlFlow.runStatus, 'NOT_EXECUTED');
+        assert.equal(coverage.syntacticControlFlow.profiles[0].id, 'solidity-reviewed-statement-flow');
+        assert.equal(coverage.syntacticControlFlow.profiles[0].evidence.independentQualification, 'NOT_QUALIFIED');
+      } else if (id === 'vyper') {
+        assert.equal(coverage.syntacticControlFlow.profiles[0].id, 'vyper-reviewed-statement-flow');
+      } else {
+        assert.equal(coverage.syntacticControlFlow, undefined);
+      }
     } else if (id === 'scala') {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');

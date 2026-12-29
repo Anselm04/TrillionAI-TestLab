@@ -127,3 +127,13 @@ test('reviewed Vyper successors contribute only partial structural evidence', ()
   assert.deepEqual(flow.evidence.map(item => item.profileId), ['vyper-reviewed-statement-flow']);
   assert.equal(flow.evidence[0].evidence.independentQualification, 'NOT_QUALIFIED');
 });
+
+test('reviewed Solidity successors contribute only partial structural evidence', () => {
+  const [language] = languageRequirementTrace({languageId: 'solidity'}).languages;
+  const flow = language.requirements.find(row => row.id === 'LANG-07');
+  assert.equal(flow.status, 'PARTIALLY_IMPLEMENTED');
+  assert.deepEqual(flow.evidence.map(item => item.profileId), ['solidity-reviewed-statement-flow']);
+  assert.equal(flow.evidence[0].qualification, 'PARTIAL');
+  assert.equal(flow.evidence[0].evidence.independentQualification, 'NOT_QUALIFIED');
+  assert.equal(language.requirements.find(row => row.id === 'LANG-05').status, 'UNASSESSED');
+});

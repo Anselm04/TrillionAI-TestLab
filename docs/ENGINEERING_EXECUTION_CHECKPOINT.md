@@ -1,5 +1,13 @@
 # Engineering execution checkpoint
 
+## Solidity statement successors
+
+Live baseline `512a29c5309ee79cb91446a684f5d7d744f2b079` includes #397, #398 and #399. No pull requests were open. The next grammar-only language with statement structure and no control-flow profile was Solidity.
+
+`createReviewedSolidityFlow` projects a verified Tree-sitter Solidity CST into syntactic successors for function bodies. Blocks are transparent. If/else records THEN and ELSE. A missing else continues. Return and revert are terminal. Expression and variable-declaration statements continue. Loops, try, emit, assembly, break, continue and any non-function contract member withhold the whole graph. Reachability stays `NOT_DECIDED`. Nothing is executed. The catalog profile is `solidity-reviewed-statement-flow` and stays `PARTIAL` with `independentQualification: NOT_QUALIFIED`.
+
+The hosted grammar replay now includes the Solidity positive fixture and one if/else fixture beside Julia and Vyper. Physical devices, production capacity, seL4/l4v and owner-product release remain open. Independent language qualification remains open.
+
 ## Distributed reviewed grammar integration
 
 Live baseline `4a88c8e5afef1a0bc37fbefba30bf3643db083de` includes #395 and

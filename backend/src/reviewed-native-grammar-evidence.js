@@ -13,6 +13,12 @@ export async function createReviewedVyperFlow(options = {}) {
   return projectGrammar(options, 'reviewed-vyper-flow-v1', projectFlow);
 }
 
+export async function createReviewedSolidityFlow(options = {}) {
+  return projectGrammar(options, 'reviewed-solidity-flow-v1', projectSolidity);
+}
+
+
+
 async function projectGrammar({runtime, observation, expected, source, signal}, definition, transform) {
   if (!(source instanceof Uint8Array) || source.length < 1 || source.length > 65536) throw Error(failure);
   const bytes = Buffer.from(source);
@@ -114,6 +120,102 @@ function projectFlow(evidence, rows) {
     add(id, id);
     link(id, sequence(children[id].body, null, id, 0), 'ENTRY');
   }
+  nodes.sort((a, b) => a.id - b.id);
+  successors.sort((a, b) => a.from - b.from);
+  return {...evidence, status: 'SYNTACTIC_SUCCESSORS', nodes, successors,
+    executed: false, productionReady: false, semanticAnalysis: 'NOT_IMPLEMENTED',
+    reachability: 'NOT_DECIDED', proof: 'NOT_A_PROOF'};
+}
+
+// Use named statement nodes from the pinned Solidity grammar. Expression
+// children, parameters and modifiers are never treated as statements.
+function projectSolidity(evidence, rows) {
+  const unsupported = () => { throw Error('Unsupported reviewed Solidity statement tree'); };
+  if (evidence.language !== 'solidity' || !Array.isArray(rows) ||
+      !rows.every(row => Array.isArray(row) && row.length === 7 && typeof row[3] === 'string') ||
+      rows[0][3] !== 'source_file') unsupported();
+  const children = rows.map(() => []);
+  for (let i = 1; i < rows.length; i++) {
+    const [parent, start, end] = rows[i];
+    if (!Number.isSafeInteger(parent) || parent < 0 || parent >= i) unsupported();
+    const siblings = children[parent];
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+        start < rows[parent][1] || end > rows[parent][2] || start >= end ||
+        (siblings.length && rows[siblings.at(-1)][2] > start)) unsupported();
+    siblings.push(i);
+  }
+  const nodes = [];
+  const successors = [];
+  const add = (id, owner) => {
+    const [, startByte, endByte, kind] = rows[id];
+    nodes.push({id, owner, kind, startByte, endByte});
+  };
+  const link = (from, to, edge) => successors.push({from, to, edge});
+  const statementKind = kind => kind === 'statement' || kind.endsWith('_statement');
+  function concrete(id) {
+    if (rows[id][3] !== 'statement' || children[id].length !== 1) unsupported();
+    return children[id][0];
+  }
+  function flatten(id, depth) {
+    if (depth > 48) unsupported();
+    const inner = concrete(id);
+    if (rows[inner][3] === 'block_statement') {
+      if (children[inner].some(child => rows[child][3] !== 'statement')) unsupported();
+      return children[inner].flatMap(child => flatten(child, depth + 1));
+    }
+    if (!['if_statement', 'expression_statement', 'variable_declaration_statement',
+      'return_statement', 'revert_statement'].includes(rows[inner][3])) unsupported();
+    return [inner];
+  }
+  function sequence(ids, next, owner, depth) {
+    if (depth > 48) unsupported();
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const id = ids[i];
+      const kind = rows[id][3];
+      add(id, owner);
+      if (kind === 'if_statement') {
+        const condition = children[id].filter(child => rows[child][4] === 'condition');
+        const bodies = children[id].filter(child => rows[child][4] === 'body');
+        if (condition.length !== 1 || rows[condition[0]][3] !== 'expression' ||
+            bodies.length < 1 || bodies.length > 2 ||
+            condition.length + bodies.length !== children[id].length) unsupported();
+        const arm = body => sequence(flatten(body, depth + 1), next, owner, depth + 1);
+        link(id, arm(bodies[0]), 'THEN');
+        link(id, bodies.length === 2 ? arm(bodies[1]) : next, 'ELSE');
+      } else {
+        if (children[id].some(child => statementKind(rows[child][3]))) unsupported();
+        if (kind === 'return_statement') link(id, null, 'RETURN');
+        else if (kind === 'revert_statement') link(id, null, 'REVERT');
+        else link(id, next, 'NEXT');
+      }
+      next = id;
+    }
+    return next;
+  }
+  const contracts = children[0];
+  if (!contracts.length || contracts.length !== evidence.topLevelNodes.length) unsupported();
+  let functions = 0;
+  for (const contract of contracts) {
+    if (rows[contract][3] !== 'contract_declaration') unsupported();
+    const names = children[contract].filter(id => rows[id][4] === 'name');
+    const bodies = children[contract].filter(id => rows[id][4] === 'body');
+    if (names.length !== 1 || rows[names[0]][3] !== 'identifier' ||
+        bodies.length !== 1 || rows[bodies[0]][3] !== 'contract_body' ||
+        names.length + bodies.length !== children[contract].length) unsupported();
+    const members = children[bodies[0]];
+    if (!members.length) unsupported();
+    for (const member of members) {
+      if (rows[member][3] !== 'function_definition') unsupported();
+      const fnBodies = children[member].filter(id => rows[id][4] === 'body');
+      if (fnBodies.length !== 1 || rows[fnBodies[0]][3] !== 'function_body') unsupported();
+      const statements = children[fnBodies[0]];
+      if (statements.some(id => rows[id][3] !== 'statement')) unsupported();
+      add(member, member);
+      link(member, sequence(statements.flatMap(id => flatten(id, 0)), null, member, 0), 'ENTRY');
+      functions += 1;
+    }
+  }
+  if (!functions) unsupported();
   nodes.sort((a, b) => a.id - b.id);
   successors.sort((a, b) => a.from - b.from);
   return {...evidence, status: 'SYNTACTIC_SUCCESSORS', nodes, successors,

@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 import {grammarSyntaxCatalogProfiles} from '../src/grammar-syntax.js';
 import {createIsolatedSampleRuntime, sampleKeyId} from '../src/isolated-sample-assurance.js';
-import {createReviewedNativeGrammarEvidence, createReviewedVyperFlow} from '../src/reviewed-native-grammar-evidence.js';
+import {createReviewedNativeGrammarEvidence, createReviewedSolidityFlow, createReviewedVyperFlow} from '../src/reviewed-native-grammar-evidence.js';
 import {createReviewedGrammarPolicy} from '../src/reviewed-grammar-policy.js';
 import {HcieChunkStore} from '../src/hcie-chunk-store.js';
 import {HcieSourceStore} from '../src/hcie-source-store.js';
@@ -136,7 +136,7 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
   const [worker, reviewer] = roles;
   const workerPublicKey = join(work, 'worker.pub');
   await writeFile(workerPublicKey, worker.key.publicKey.export({type: 'spki', format: 'pem'}), {mode: 0o644});
-  for (const [language, symbol, path, positive, negative] of fixtures.filter(([id]) => ['julia', 'vyper'].includes(id))) {
+  for (const [language, symbol, path, positive, negative] of fixtures.filter(([id]) => ['julia', 'solidity', 'vyper'].includes(id))) {
     const adapterId = 'grammar-syntax:' + language;
     const adapterOptions = await toolchainOptions(symbol);
     const adapter = sampleAssuranceAdapter(adapterId, adapterOptions);
@@ -154,6 +154,9 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
     const cases = [[positive, 'PASSED'], [negative, 'FAILED']];
     if (language === 'vyper') cases.push([
       '@external\ndef pick(x: bool) -> uint256:\n    if x:\n        return 1\n    return 0\n', 'PASSED',
+    ]);
+    if (language === 'solidity') cases.push([
+      'contract C { function f(bool x) external { if (x) return; else revert(); return; } }\n', 'PASSED',
     ]);
     for (const [source, status] of cases) {
       const sample = {path, revisionSha256, source: Buffer.from(source)};
@@ -177,6 +180,7 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
       if (status === 'FAILED') {
         await assert.rejects(createReviewedNativeGrammarEvidence(reviewed), /Reviewed native grammar/);
         await assert.rejects(createReviewedVyperFlow(reviewed), /Reviewed native grammar/);
+        await assert.rejects(createReviewedSolidityFlow(reviewed), /Reviewed native grammar/);
         continue;
       }
       await assert.rejects(createReviewedNativeGrammarEvidence({
@@ -197,8 +201,32 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
         const parserEvidence = flow.parserEvidence;
         const parserEvidenceSha256 = createHash('sha256').update(JSON.stringify(parserEvidence)).digest('hex');
         assert.equal((await flow.verifyParserEvidence({parserEvidence, parserEvidenceSha256})).accepted, true);
+        await assert.rejects(createReviewedSolidityFlow(reviewed), /Unsupported reviewed Solidity/);
+      } else if (language === 'solidity') {
+        const flow = await createReviewedSolidityFlow(reviewed);
+        const {nodes, successors} = flow.parserEvidence;
+        if (source === positive) {
+          assert.deepEqual(nodes.map(node => node.kind), ['function_definition', 'return_statement']);
+          assert.deepEqual(successors.map(edge => edge.edge), ['ENTRY', 'RETURN']);
+        } else {
+          assert.deepEqual(nodes.map(node => node.kind), [
+            'function_definition', 'if_statement', 'return_statement', 'revert_statement', 'return_statement',
+          ]);
+          assert.deepEqual(successors.map(edge => edge.edge), ['ENTRY', 'THEN', 'ELSE', 'RETURN', 'REVERT', 'RETURN']);
+          assert.equal(successors[1].to, nodes[2].id);
+          assert.equal(successors[2].to, nodes[3].id);
+          assert.equal(successors[3].to, null);
+          assert.equal(successors[4].to, null);
+        }
+        assert.equal(flow.parserEvidence.reachability, 'NOT_DECIDED');
+        assert.equal(flow.parserEvidence.executed, false);
+        const parserEvidence = flow.parserEvidence;
+        const parserEvidenceSha256 = createHash('sha256').update(JSON.stringify(parserEvidence)).digest('hex');
+        assert.equal((await flow.verifyParserEvidence({parserEvidence, parserEvidenceSha256})).accepted, true);
+        await assert.rejects(createReviewedVyperFlow(reviewed), /Unsupported reviewed Vyper/);
       } else {
         await assert.rejects(createReviewedVyperFlow(reviewed), /Unsupported reviewed Vyper/);
+        await assert.rejects(createReviewedSolidityFlow(reviewed), /Unsupported reviewed Solidity/);
       }
       if (source !== positive) continue;
       const input = join(work, language + '-source');
