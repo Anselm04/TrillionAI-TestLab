@@ -90,6 +90,25 @@ test('break outside a loop clears the control-flow graph and syntax errors stay 
   assert.equal(duplicate.status, 'SYNTAX_ERROR');
 });
 
+test('bounded Rust reports exact signature ranges without shifting existing function and parameter ranges', () => {
+  const source = Buffer.from('// first function\nfn add(left: i32, right: i32) -> i32 { left + right }\nfn empty() { }\n');
+  const report = systemsSampleObservation('rust', source.toString(), 'add.rs');
+  assert.equal(report.status, 'PARSED');
+  const [add, empty] = report.functions;
+  const text = (start, end) => source.subarray(start, end).toString();
+  assert.equal(text(add.signatureStartByte, add.signatureEndByte), 'fn add(left: i32, right: i32) -> i32');
+  assert.equal(text(empty.signatureStartByte, empty.signatureEndByte), 'fn empty()');
+  assert.equal(add.startByte, source.indexOf('add'));
+  assert.equal(report.symbols.find(symbol => symbol.name === 'add').startByte, add.startByte);
+  assert.equal(text(add.parameters[0].startByte, add.parameters[0].endByte), 'left: i32');
+  const unsupported = systemsSampleObservation('rust', 'fn good() {}\nfn generic<T>() {}', 'add.rs');
+  assert.equal(unsupported.status, 'SYNTAX_ERROR');
+  assert.deepEqual(unsupported.functions, []);
+  const c = systemsSampleObservation('c', 'int one() { return 1; }', 'one.c');
+  assert.equal(c.status, 'PARSED');
+  assert.equal(Object.hasOwn(c.functions[0], 'signatureStartByte'), false);
+});
+
 test('catalog records partial systems adapters without claiming execution or fixture qualification', () => {
   for (const id of ['c', 'cpp', 'rust', 'java', 'shell']) {
     const coverage = catalogLanguageCapabilities().languages.find(language => language.id === id).coverage;

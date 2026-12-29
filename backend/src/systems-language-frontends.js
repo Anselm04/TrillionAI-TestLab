@@ -411,7 +411,7 @@ function parseRust(source) {
         return {status: parser.peek().value === 'use' || parser.peek().value === 'mod' || parser.peek().value === 'extern'
           ? 'REJECTED' : 'UNSUPPORTED', message: 'Item is outside the bounded subset and was not followed', at: parser.peek().start, dependency: true};
       }
-      parser.eat('keyword', 'fn');
+      const signatureStart = parser.eat('keyword', 'fn').start;
       const name = parser.eat('ident');
       const start = name.start;
       parser.eat('(');
@@ -435,10 +435,11 @@ function parseRust(source) {
         }
         returnType = rustType();
       }
+      const signatureEnd = parser.tokens[parser.i - 1].end;
       const body = parseBlock(parser, statement);
       if (seen.has(name.value)) return {status: 'SYNTAX_ERROR', message: 'Duplicate function', at: name.start};
       seen.add(name.value);
-      functions.push({name: name.value, returnType, params, body, start, end: body.end});
+      functions.push({name: name.value, returnType, params, body, start, end: body.end, signatureStart, signatureEnd});
     }
   } catch (error) {
     return {status: 'SYNTAX_ERROR', message: error.message, at: error.at ?? 0};
@@ -826,6 +827,7 @@ function finish(language, path, source, parsed) {
     symbols: symbolsOf(parsed, language),
     functions: parsed.functions.map(fn => ({
       name: fn.name, returnType: fn.returnType, startByte: fn.start, endByte: fn.end,
+      ...(fn.signatureStart === undefined ? {} : {signatureStartByte: fn.signatureStart, signatureEndByte: fn.signatureEnd}),
       parameters: fn.params.map(param => ({name: param.name, type: param.type, startByte: param.start, endByte: param.end})),
     })),
     nodes: flow.nodes,
@@ -1121,7 +1123,7 @@ export function systemsLanguageCatalogProfiles() {
   const languages = [
     ['c', 'c-bounded-subset', 'Independent bounded C subset. GCC syntax-only observation is separate and is not native execution.'],
     ['cpp', 'cpp-bounded-subset', 'Independent bounded C++ subset. g++ syntax-only observation is separate and is not native execution.'],
-    ['rust', 'rust-bounded-subset', 'Independent bounded Rust subset. rustc metadata emission is separate and is not native execution.'],
+    ['rust', 'rust-bounded-subset', 'Independent bounded Rust subset with exact function signature byte ranges. rustc metadata emission is separate and is not native execution.'],
     ['java', 'java-bounded-subset', 'Independent bounded Java subset. javac class output is discarded and is not executed.'],
     ['shell', 'shell-bounded-subset', 'Independent bounded shell subset. External commands, substitutions and redirections are refused. The shell is not started.'],
   ];
