@@ -191,19 +191,20 @@ export function scalaSampleObservation(source, path) {
   const {status, diagnostics, functions} = parseFile(source, path);
   const declarations = functions.map(({body, ...declaration}) => declaration);
   const expressionRanges = [];
-  function collect(node, parentId = null, role = 'FUNCTION_BODY', index = null) {
+  function collect(node, owner, parentId = null, role = 'FUNCTION_BODY', index = null) {
     const id = expressionRanges.length;
-    expressionRanges.push({id, parentId, role, index, kind: node.kind, startByte: node.expressionStartByte, endByte: node.expressionEndByte});
+    expressionRanges.push({id, parentId, owner, role, index, kind: node.kind, startByte: node.expressionStartByte, endByte: node.expressionEndByte,
+      ...(node.operator ? {operator: node.operator} : {}), ...(node.name ? {name: node.name} : {}), ...(node.type ? {literalType: node.type} : {})});
     for (const [role, child] of [['LEFT_OPERAND', node.left], ['RIGHT_OPERAND', node.right],
       ['OPERAND', node.operand], ['CONDITION', node.condition], ['TRUE_BRANCH', node.whenTrue],
       ['FALSE_BRANCH', node.whenFalse]]) {
-      if (child) collect(child, id, role);
+      if (child) collect(child, owner, id, role);
     }
-    (node.locals ?? []).forEach((local, index) => collect(local.initializer, id, 'LOCAL_INITIALIZER', index));
-    if (node.result) collect(node.result, id, 'BLOCK_RESULT');
-    (node.args ?? []).forEach((arg, index) => collect(arg, id, 'CALL_ARGUMENT', index));
+    (node.locals ?? []).forEach((local, index) => collect(local.initializer, owner, id, 'LOCAL_INITIALIZER', index));
+    if (node.result) collect(node.result, owner, id, 'BLOCK_RESULT');
+    (node.args ?? []).forEach((arg, index) => collect(arg, owner, id, 'CALL_ARGUMENT', index));
   }
-  for (const fn of functions) collect(fn.body);
+  for (const [owner, fn] of functions.entries()) collect(fn.body, owner);
   return {
     schemaVersion: 1,
     language: 'scala',
@@ -233,7 +234,7 @@ export function scalaLanguageCatalogProfile() {
     qualification: 'PARTIAL',
     scope: 'SINGLE_FILE',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES', 'FUNCTION_BODY_RANGES', 'EXPRESSION_RANGES', 'EXPRESSION_PARENT_LINKS', 'EXPRESSION_EDGE_ROLES'],
+    capabilities: ['DECLARATIONS', 'DECLARATION_RANGES', 'FUNCTION_BODY_RANGES', 'EXPRESSION_RANGES', 'EXPRESSION_PARENT_LINKS', 'EXPRESSION_EDGE_ROLES', 'EXPRESSION_OWNERSHIP', 'EXPRESSION_TOKEN_METADATA'],
     limitations,
     profiles: [{
       id: 'scala-bounded-subset-syntax',
@@ -286,7 +287,7 @@ export function analyzeSubmittedScala(files) {
   const bindings = [];
   const calls = [];
   const report = status => ({
-    status, diagnostics, bindings, calls, executed: false,
+    status, diagnostics, bindings: status === 'ANALYZED' ? bindings : [], calls: status === 'ANALYZED' ? calls : [], executed: false,
     sources: program.map(({path, sourceSha256}) => ({path, sourceSha256})),
     semanticAnalysis: 'BOUNDED_SUBMITTED_SCALA', reachability: 'NOT_DECIDED', proof: 'NOT_A_PROOF',
   });
