@@ -7,6 +7,8 @@ import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createPythonSemanticReplay} from '../src/python-semantic-replay.js';
+import {describeGrammarSourceChunks} from '../src/hcie-grammar-chunks.js';
 import {HcieSourceStore} from '../src/hcie-source-store.js';
 import {createSemanticEvidenceBundle} from '../src/semantic-evidence.js';
 import {reviewSemanticSources} from '../src/semantic-source-review.js';
@@ -27,11 +29,14 @@ try{
  for(const [ordinal,source] of sources.entries()){
   const bytes=Buffer.from(source);
   const request={schemaVersion:1,path,sourceSha256:hash(bytes),revisionSha256,sourceBase64:bytes.toString('base64')};
-  const child=spawnSync(executable,['-I','-B',worker],{input:JSON.stringify(request),
-   timeout:15000,maxBuffer:384*1024,encoding:'utf8'});
-  assert.ifError(child.error);
-  assert.equal(child.status,0,child.stderr);
-  const result=JSON.parse(child.stdout);
+  function parseFixture(){
+   const child=spawnSync(executable,['-I','-B',worker],{input:JSON.stringify(request),
+    timeout:15000,maxBuffer:384*1024,encoding:'utf8'});
+   assert.ifError(child.error);
+   assert.equal(child.status,0,child.stderr);
+   return JSON.parse(child.stdout);
+  }
+  const result=parseFixture();
   assert.equal(result.parseStatus,'PARSED');
   assert.equal(result.languageVersion,'3.12.8');
   assert.equal(result.sourceSha256,request.sourceSha256);
@@ -49,7 +54,33 @@ try{
    languageVersion:result.languageVersion,frameworks:[],parseStatus:result.parseStatus,toolchain:result.analyzer}];
   const input={schemaVersion:3,...expected,inventoryEntries,sourceFiles,symbols,references,dependencies,completedCapabilities};
   const check=bundle=>reviewSemanticSources({bundle,store,expected:{...expected,bundleSha256:bundle.bundleSha256}});
-  const report=await check(createSemanticEvidenceBundle(input));
+  const bundle=createSemanticEvidenceBundle(input);
+  const report=await check(bundle);
+  // Keep the host run identities separate from VM evidence. This also
+  // exercises the exact normalization the HCIE verifier receives.
+  function observation(data,executionReportId){
+   const {analyzerSha256,runtimeSha256,grammarSha256}=data.analyzer;
+   const {topLevelNodes,language,languageVersion,sourcePath,sourceSha256,
+    parseStatus,coverage,diagnostics,symbols,references,dependencies,completedCapabilities}=data;
+   const parserEvidence={schemaVersion:1,revisionSha256,sourcePath,sourceSha256,language,
+    languageVersion,analyzerSha256,runtimeSha256,grammarSha256,topLevelNodes};
+   const sourceFile={...sourceFiles[0],toolchain:data.analyzer};
+   return {executionReportId,parserEvidence,sourceFile,parseStatus,coverage,diagnostics,
+    symbols,references,dependencies,completedCapabilities};
+  }
+  const original=observation(result,'host-first-'+ordinal);
+  const replay=async({sourceBytes})=>{
+   assert.deepEqual(sourceBytes,bytes);
+   return observation(parseFixture(),'host-second-'+ordinal);
+  };
+  const config={expected:{...expected,bundleSha256:bundle.bundleSha256},original,bundle,store,
+   sourceBytes:bytes,reviewerId:'local-structural-check',checkCapacity:()=>true,replay};
+  const partition={store,entry:inventoryEntries[0],revisionSha256,parserEvidence:original.parserEvidence,
+   checkCapacity:()=>true,onChunk:async()=>{}};
+  const chunks=await describeGrammarSourceChunks({...partition,verifyParserEvidence:createPythonSemanticReplay(config)});
+  assert.equal(chunks.status,'CHUNKS_VERIFIED');
+  assert.ok(chunks.grammarBoundaryChunks>0);
+  assert.equal(chunks.analysisComplete,false);
   assert.equal(report.status,'SOURCE_RANGES_VERIFIED');
   assert.equal(report.verifiedFiles,1);
   assert.equal(report.verifiedPythonImports,dependencies.length);
@@ -58,6 +89,10 @@ try{
    const changed=structuredClone(input);
    changed.dependencies[0].importedMembers[0].alias='forged';
    assert.notEqual(createSemanticEvidenceBundle(changed).bundleSha256,report.bundleSha256);
+   const mismatch=createPythonSemanticReplay({...config,replay:async scope=>({
+    ...await replay(scope),dependencies:changed.dependencies
+   })});
+   await assert.rejects(describeGrammarSourceChunks({...partition,verifyParserEvidence:mismatch}),/review rejected/);
   }
   assert.ok(report.verifiedSymbols>0&&report.verifiedReferences>0);
   assert.equal(report.coverage.unresolvedReferences,references.length);
