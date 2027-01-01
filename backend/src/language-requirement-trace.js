@@ -42,24 +42,24 @@ const pythonRuntime = {
 const explicitRows = new Map([
   ['python:LANG-04', {
     scope: 'The pinned CPython guest executed one immutable operator-approved runtime fixture.',
-    evidence: [{profileId: 'python-runtime-fixture', qualification: 'FIXTURE_QUALIFIED', evidence: pythonRuntime}],
+    evidence: [{profileId: 'python-runtime-fixture', implementation: 'backend/src/vm-python-ast-runner.js', qualification: 'FIXTURE_QUALIFIED', evidence: pythonRuntime}],
   }],
   ['python:LANG-16', {
     scope: 'One immutable operator-approved CPython runtime fixture.',
-    evidence: [{profileId: 'python-runtime-fixture', qualification: 'FIXTURE_QUALIFIED', evidence: pythonRuntime}],
+    evidence: [{profileId: 'python-runtime-fixture', implementation: 'backend/src/vm-python-ast-runner.js', qualification: 'FIXTURE_QUALIFIED', evidence: pythonRuntime}],
   }],
   ['python:LANG-39', {
     scope: 'Bounded VM fixture observation of stdout, stderr and exit status. Separate independent runtime replay remains open.',
-    evidence: [{profileId: 'python-runtime-fixture', qualification: 'FIXTURE_QUALIFIED', evidence: pythonRuntime}],
+    evidence: [{profileId: 'python-runtime-fixture', implementation: 'backend/src/vm-python-ast-runner.js', qualification: 'FIXTURE_QUALIFIED', evidence: pythonRuntime}],
   }],
   ['python:LANG-47', {
     scope: 'Operator-declared exact output expectation and incorrect-output negative control.',
-    evidence: [{profileId: 'python-runtime-fixture', qualification: 'FIXTURE_QUALIFIED', evidence: pythonRuntime}],
+    evidence: [{profileId: 'python-runtime-fixture', implementation: 'backend/src/vm-python-ast-runner.js', qualification: 'FIXTURE_QUALIFIED', evidence: pythonRuntime}],
   }],
   ['sql:LANG-05', {
     scope: 'Single-table declared SQL name binding. SQLite independently checked the registered positive and missing-name fixtures.',
     evidence: [{
-      profileId: 'sql-declared-single-table', qualification: 'FIXTURE_QUALIFIED',
+      profileId: 'sql-declared-single-table', implementation: 'backend/src/query-schema-validation.js', qualification: 'FIXTURE_QUALIFIED',
       evidence: {
         source: 'docs/ENGINEERING_COMPLETION_REGISTER.md',
         revision: '3c7e1eda204fe4c43de35a4a6e50bf85b63b0bc5',
@@ -71,7 +71,7 @@ const explicitRows = new Map([
   ['graphql:LANG-05', {
     scope: 'GraphQL.js validates the bounded query subset against declared SDL. Independent engine or reviewer reproduction remains open.',
     evidence: [{
-      profileId: 'graphql-declared-sdl', qualification: 'PARTIAL', evidence: {
+      profileId: 'graphql-declared-sdl', implementation: 'backend/src/query-schema-validation.js', qualification: 'PARTIAL', evidence: {
         source: 'docs/ENGINEERING_COMPLETION_REGISTER.md', fixtures: ['backend/test/query-schema-validation.test.js'],
       },
     }],
@@ -80,27 +80,60 @@ const explicitRows = new Map([
 
 // Shared adapters are enrolled by their own profiles. Keep their evidence
 // scoped to the specific observations and fixtures, including negative cases.
-function parserImplementation(language, profile) {
+const profileSources = new Map(Object.entries({
+  'node.builtin-test': 'src/core.js',
+  'qemu-node': 'src/vm-node-runner.js',
+  'javascript-bounded-declaration-scan': 'src/javascript-syntax.js',
+  'typescript-6.0.3-javascript-syntax': 'src/javascript-grammar.js',
+  'typescript-6.0.3-parse-only': 'src/typescript-syntax.js',
+  'typescript-6.0.3-parse-only-main': 'src/typescript-syntax.js',
+  'typescript-6.0.3-single-file-no-lib': 'src/typescript-syntax.js',
+  'typescript-6.0.3-submitted-set-no-lib': 'src/typescript-submitted-typecheck.js',
+  'typescript-6.0.3-intra-file-bindings': 'src/typescript-bindings.js',
+  'typescript-6.0.3-submitted-symbols': 'src/typescript-submitted-symbols.js',
+  'typescript-6.0.3-submitted-direct-calls': 'src/typescript-submitted-calls.js',
+  'typescript-6.0.3-submitted-method-calls': 'src/typescript-submitted-method-calls.js',
+  'typescript-6.0.3-structural-control-flow': 'src/typescript-control-flow.js',
+  'typescript-6.0.3-syntactic-successors': 'src/typescript-control-successors.js',
+  'typescript-6.0.3-syntactic-finally': 'src/typescript-control-successors.js',
+  'typescript-6.0.3-syntactic-reachability': 'src/typescript-syntactic-reachability.js',
+  'typescript-6.0.3-syntactic-reaching-definitions': 'src/typescript-syntactic-dataflow.js',
+  'typescript-6.0.3-submitted-relative-dependencies': 'src/typescript-submitted-dependencies.js',
+  'typescript-6.0.3-submitted-reexports': 'src/typescript-submitted-dependencies.js',
+  'cpython-3.12.8-ast': 'tools/python-ast-worker.py',
+  'cpython-3.12.8-qemu': 'src/vm-python-ast-runner.js',
+  'cpython-3.12.8-lexical-scopes': 'tools/python-lexical-scopes.py',
+  'cpython-3.12.8-same-scope-loads': 'tools/python-same-scope-loads.py',
+  'cpython-3.12.8-bounded-flow': 'tools/python-bounded-flow.py',
+  'cpython-3.12.8-exception-syntax': 'tools/python-exception-flow.py',
+  'cpython-3.12.8-submitted-module-paths': 'src/python-submitted-imports.js',
+  'go-1.27.5-standard-parser': 'tools/go-syntax/main.go',
+  'go-1.27.5-submitted-types': 'tools/go-syntax/submitted_types.go',
+  'vyper-reviewed-statement-flow': 'src/reviewed-native-grammar-evidence.js',
+  'html-static-resource-declarations': 'src/web-static-dependencies.js',
+  'css-static-resource-declarations': 'src/web-static-dependencies.js',
+  'yaml-1.2-core': 'src/configuration-frontends.js',
+  'dockerfile-static-stages': 'src/configuration-frontends.js',
+  'webassembly-core-module-validation': 'src/wasm-module-validation.js',
+  'protobuf-proto3-static-declarations': 'src/protobuf-schema-analysis.js',
+  'scala-bounded-submitted-types': 'src/scala-bounded-syntax.js',
+  'scala-bounded-submitted-bindings': 'src/scala-bounded-syntax.js',
+  'scala-bounded-submitted-calls': 'src/scala-bounded-syntax.js',
+}));
+
+function profileImplementation(language, profile) {
+  if (profileSources.has(profile)) return 'backend/' + profileSources.get(profile);
   if (profile === 'grammar-syntax:' + language) return 'backend/src/grammar-syntax.js';
-  if (profile === 'typescript-6.0.3-javascript-syntax') return 'backend/src/javascript-grammar.js';
-  if (profile === 'cpython-3.12.8-qemu') return 'backend/src/vm-python-ast-runner.js';
-  if (profile === language + '-bounded-subset-syntax' &&
-      ['assembly', 'zig', 'ada', 'dart', 'kotlin', 'csharp', 'scala'].includes(language)) {
-    return 'backend/src/' + language + '-bounded-syntax.js';
+  const bounded = ['syntax', 'control-flow', 'syntactic-data-flow', 'dependencies'];
+  if (bounded.some(suffix => profile === language + '-bounded-subset-' + suffix)) {
+    if (['assembly', 'zig', 'ada', 'dart', 'kotlin', 'csharp', 'scala'].includes(language)) {
+      return 'backend/src/' + language + '-bounded-syntax.js';
+    }
+    if (['c', 'cpp', 'rust', 'java', 'shell'].includes(language)) return 'backend/src/systems-language-frontends.js';
+    if (['php', 'ruby', 'lua'].includes(language)) return 'backend/src/scripting-language-frontends.js';
+    if (['graphql', 'sql'].includes(language)) return 'backend/src/query-language-frontends.js';
   }
-  if (['c', 'cpp', 'rust', 'java', 'shell'].includes(language)) return 'backend/src/systems-language-frontends.js';
-  if (['php', 'ruby', 'lua'].includes(language)) return 'backend/src/scripting-language-frontends.js';
-  if (['html', 'css'].includes(language)) return 'backend/src/web-static-dependencies.js';
-  if (['graphql', 'sql'].includes(language)) return 'backend/src/query-language-frontends.js';
-  if (['yaml', 'dockerfile'].includes(language)) return 'backend/src/configuration-frontends.js';
-  return {
-    javascript: 'backend/src/javascript-syntax.js',
-    typescript: 'backend/src/typescript-syntax.js',
-    python: 'backend/tools/python-ast-worker.py',
-    webassembly: 'backend/src/wasm-module-validation.js',
-    protobuf: 'backend/src/protobuf-schema-analysis.js',
-    go: 'backend/tools/go-syntax/main.go',
-  }[language];
+  throw Error('Missing implementation for language profile ' + profile);
 }
 
 function traceShared(languages, profileId, implementation, fixtures, scopes) {
@@ -180,13 +213,13 @@ traceShared(['scala'], 'scala-compiler-comparison',
     'LANG-31': 'Bounded Scala fixtures compared with the Scala 3.3.8 compiler. Other profiles remain unassessed.',
   });
 
-function evidenceFrom(coverage, rule) {
+function evidenceFrom(language, rule) {
   return rule.profiles.flatMap(key => {
-    const entry = coverage[key];
+    const entry = language.coverage[key];
     if (!entry || (rule.eligible && !rule.eligible(entry))) return [];
     return (Array.isArray(entry) ? entry : entry.profiles)
       .filter(profile => profile.qualification !== 'UNSUPPORTED')
-      .map(({id, qualification, evidence}) => ({profileId: id, qualification, evidence}));
+      .map(({id, qualification, evidence}) => ({profileId: id, implementation: profileImplementation(language.id, id), qualification, evidence}));
   });
 }
 
@@ -197,8 +230,7 @@ function requirementRow(language, id) {
     evidence: [{implementation: 'backend/src/language-intelligence.js', fixture: 'backend/test/language-intelligence.test.js'}],
   };
   if (id === 'LANG-02') {
-    const profiles = evidenceFrom(language.coverage, {profiles: ['parsing']})
-      .map(profile => ({...profile, implementation: parserImplementation(language.id, profile.profileId)}));
+    const profiles = evidenceFrom(language, {profiles: ['parsing']});
     return profiles.length ? {
       id, status: 'PARTIALLY_IMPLEMENTED', scope: 'Catalogued parser profiles and their declared limits.', evidence: profiles,
     } : {id, status: 'NOT_IMPLEMENTED', scope: 'A grammar parser is not registered in the language capability catalog.', evidence: []};
@@ -208,7 +240,7 @@ function requirementRow(language, id) {
     if (native) return {
       id, status: 'PARTIALLY_IMPLEMENTED',
       scope: 'Registered sample adapter with bounded immutable input, pinned toolchain and canonical syntax output. No semantic qualification.',
-      evidence: [{profileId: native.id, implementation: parserImplementation(language.id, native.id),
+      evidence: [{profileId: native.id, implementation: profileImplementation(language.id, native.id),
         qualification: 'PARTIAL', evidence: native.evidence}],
     };
   }
@@ -217,15 +249,15 @@ function requirementRow(language, id) {
   if (id === 'LANG-04' && language.id === 'javascript') return {
     id, status: 'PARTIALLY_IMPLEMENTED',
     scope: 'The enrolled Docker and QEMU fixtures execute Node.js on bounded, operator-approved inputs.',
-    evidence: evidenceFrom(language.coverage, {profiles: ['executionProfiles']}),
+    evidence: evidenceFrom(language, {profiles: ['executionProfiles']}),
   };
   if (id === 'LANG-26' && language.id === 'webassembly') return {
     id, status: 'PARTIALLY_IMPLEMENTED',
     scope: 'Single-module binary validation, version identification and import/export inspection. Modules are not instantiated or executed.',
-    evidence: evidenceFrom(language.coverage, {profiles: ['parsing']}),
+    evidence: evidenceFrom(language, {profiles: ['parsing']}),
   };
   const rule = rules[id];
-  const evidence = rule ? evidenceFrom(language.coverage, rule) : [];
+  const evidence = rule ? evidenceFrom(language, rule) : [];
   if (evidence.length) return {id, status: 'PARTIALLY_IMPLEMENTED', scope: rule.limit, evidence};
   return {id, status: 'UNASSESSED', scope: 'Requirement-specific evidence has not been reconciled for this language.', evidence: []};
 }
