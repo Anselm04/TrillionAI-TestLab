@@ -611,3 +611,43 @@ test('physical quota reservations survive reopen and enforce tenant and fleet li
   reopened.reserve({...next, tenantId:'tenant-b', maxStorageBytes: 5});
  } finally { reopened.close(); }
 });
+
+test('reopening preserves worker slots and lets only the original worker finish a live attempt', async t => {
+ const {config, queue, queuePath, queuePolicy, reviewed} = await fixture(t);
+ const workers = [firstWorker, nextWorker];
+ const settings = {...config, workers, maxActive: 1, leaseMs: 15000, maxAttemptMs: 30000};
+ let server = await start(settings);
+ async function request(worker, operation, body = {}) {
+  const response = await fetch(server.origin + '/hcie/' + operation, {
+   method: 'POST',
+   headers: {'content-type': 'application/json', 'x-worker-id': worker.workerId, authorization: 'Bearer ' + worker.token},
+   body: JSON.stringify(body),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()).result;
+ }
+ await until(server.run, 'ANALYZE');
+ const claim = await request(firstWorker, 'claim');
+ const fence = {taskId: claim.taskId, token: claim.token};
+ const submission = {...fence, observation: {status: 'ANALYZED', summary: 'one '}};
+ await server.close();
+ const reopened = new HcieMapQueue(queuePath, queuePolicy);
+ // Changing the configured renewal window cannot extend an existing attempt.
+ server = await start({...settings, queue: reopened, leaseMs: 60000, maxAttemptMs: 120000});
+ try {
+  for (const worker of workers) assert.equal(await request(worker, 'claim'), null);
+  assert.equal(await request(nextWorker, 'renew', fence), null);
+  assert.equal(await request(nextWorker, 'submit', submission), false);
+  assert.equal(await request(nextWorker, 'defer', fence), false);
+  assert.equal(await request(firstWorker, 'renew', {...fence, token: '0'.repeat(36)}), null);
+  assert.deepEqual(reviewed, []);
+  assert.deepEqual(await request(firstWorker, 'renew', fence), {expiresAt: claim.attemptExpiresAt});
+  assert.equal(await request(firstWorker, 'submit', submission), true);
+  assert.equal(await request(firstWorker, 'submit', submission), true);
+  assert.deepEqual(reviewed, ['one ']);
+  assert.equal(await request(firstWorker, 'renew', fence), null);
+  assert.equal(queue.page().entries[0].attempt, 1);
+  assert.equal(queue.page().entries[0].state, 'ANALYZED');
+  assert.ok(await request(nextWorker, 'claim'));
+ } finally { await server.close(); reopened.close(); }
+});
