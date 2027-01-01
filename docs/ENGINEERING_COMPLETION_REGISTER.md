@@ -2,6 +2,58 @@
 
 Track engineering completion, local and simulated qualification, and live production acceptance independently. Store the tested revision, fixture or run, and any gaps with each decision. Reopen completed engineering for demonstrated defects or regressions. Production acceptance occurs through the final ecosystem qualification.
 
+## [PR #400](https://github.com/Anselm04/TrillionAI-TestLab/pull/400) — reviewed execution and recovery
+
+Baseline main `512a29c5309ee79cb91446a684f5d7d744f2b079` after PR #399.
+No open PR at intake. Development branch `engineering/qualification-integrity`.
+Changes through `d0ccd49` remain subject to final-head CI and merge verification.
+
+| Scope | Implementation and regression evidence | Remaining acceptance |
+| --- | --- | --- |
+| LANG-01 through LANG-50 | `6ccecc6`, `1855c41`, `6f519a3` in backend/src/protobuf-schema-analysis.js, submitted-dependency-impact.js and language-requirement-trace.js. Proto3 lexical rebinding, RPCs and transitive import impact. All partial rows link to implementation and fixtures. | Run `node scripts/testlab-language-trace.mjs`. At d0ccd49 there are 47 languages × 50 definitions, 2,350 applicable cells, 239 partial, 2,111 unassessed, **zero verified**, zero excluded. Native syntax, even when replayed, does not qualify semantics. |
+| HCIE | `dd97330` through `3e203cd`, `47e61f8`. Durable worker identities and deadlines, source and reduction replay, role separation, quota reconciliation and signed incremental intake. See [measurements](HCIE_DISTRIBUTED_RUN.md) and scripts/acceptance/hcie-progressive.mjs. | Paired 4, 32 and 128 MiB synthetic trials agreed. The 128 MiB pair spanned a provenance change. Both covered 2,048 files with zero incomplete results and peak coordinator RSS up to 162,904 KiB. No billion-line, fleet or production signing claim. |
+| VM review and settlement | `8edf4b6`, `8ad9849`. backend/src/node-execution-review.js rechecks serial evidence, separate boot challenges and named TAP trees. durable-execution.js excludes a cancelled late pass from test observations while execution-api.js retains settlement. | [VM policy](DURABLE_VM_JOBS.md). Older or nonconforming receipts can require operator reconciliation. Hostile input, separated hosts, termination and real billing acceptance remain open. |
+| Mobile | `e6cf6cb` in backend/src/mobile-jobs.js, rack-transport.js and mobile-worker-loop.js. Signed, scoped reviewer receipts, cancellation, heartbeat and restart fences. | [Credential migration](DEVICE_FARM_OPERATIONS.md) required. The 105 local mobile checks use offline artifacts and service fixtures. No physical-device result. |
+| Flutter | `f4be1d6`, `599fa5a` in frontend/lib/reviewed_jobs.dart, reviewed_offer.dart and reviewed_evidence.dart. Registered project, revision, resource and credit approval, response binding, case counts and JSON summary export. | Operator enrollment required. No arbitrary uploads, raw log export, live Identity callback or product journey acceptance. |
+| TI and commercial | `876d971` integrates TI-04–TI-08 controls in backend/src/technology-review-controls.js. [TI qualifications](TECHNOLOGY_INTELLIGENCE_QUALIFICATION.md). `0fb3c7f` adds the [16-step sandbox](COMMERCIAL_SANDBOX_JOURNEY.md). | 23 focused TI and formal checks including Z3 and 29 commercial/journal/HTTP checks passed. Scope is fixtures and receipt review. No live provider calls, actual customer-product run or payment activation. |
+| Recovery and retention | `d0ccd49` in backend/src/protected-backup.js, retention-inventory.js and deletion-inventory-binding.js. Read-back before publication, SQLite sidecar fences, unknown attribution and credit holds. 32 focused tests passed. | Inventory digests change. Preserve earlier signed bindings. Protected media, operator custody and erasure still require direct acceptance. |
+
+### Regression evidence and gates
+
+- Clean Node 22.24.0 baseline 922 passed, 0 failed, 45 skipped. An earlier
+  Node 24 run lost dependencies during concurrent install cleanup and was
+  discarded. The integrated backend at 2c142ec passed 954 with 0 failures
+  and 45 skips. These totals exclude later changes.
+- Flutter 3.50.1 passed 29 tests. The CI analyzer settings passed. Strict
+  analysis reports Material import deprecations (17 after changes). The
+  suggested replacement requires Flutter 3.47 or newer, above the declared
+  3.35 floor. No suppression added.
+- The 45 optional cases consist of 3 Chromium, 9 Z3, 4 TLC, 6 other proof
+  tools (CBMC, Dafny, Isabelle, Kani, Lean, Rocq) plus Verus, 3 Go,
+  8 isolated account/guest checks, 1 filesystem mount, 1 ELF, 1 Buf, 1
+  Vitest, 1 interpreter and 6 systems compiler cases. Local extra runs
+  covered Chromium, Z3, TLC, Go 1.27.5, ELF, Buf, Vitest, native grammars
+  and C/C++ diagnostics. CPython 3.12.8 passed 60 tests. Trusted Docker
+  execution passed. Identity Docker initially returned RESOURCE_PAUSED
+  and passed on retry at lower load with unchanged limits. Running the
+  Identity fixture outside backend or defensive child controls under
+  restricted process spawning failed. Both passed in CI-compatible runs.
+- At 2ebc1a4, [core CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53113834921),
+  [HCIE volume](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53113835004)
+  and [platform builds](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53113835046)
+  succeeded. [VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53113834931)
+  had passed Node and service policy with Python pending at this checkpoint.
+  Recheck all workflows on the new head before merge.
+- Reference README review covered the owner's Playwright, Appium, Maestro,
+  Robot Framework, QEMU, Testkube, k6, OpenTelemetry, Temporal and Syft
+  reference repositories. No third-party reference code was imported.
+
+Next executable action: from backend run `npm ci && npm test` on the
+integrated head and compare skipped cases with configured CI jobs. Continue
+with [production gates](PRODUCTION_READINESS.md), [deferred acceptance](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md)
+and the language trace. No release, commercial or physical acceptance
+is granted by this entry.
+
 ## Generation 1.0 integration batch
 
 - The Flutter package uses the verified Identity Generation 1.0 repair at [`3c5e2525`](https://github.com/Anselm04/TrillionAI-Identity/commit/3c5e2525f841e54b057749475ef64093b96afa59). The platform workflow compiles the Identity-enabled web path with synthetic configuration. Configured provider lifecycle, native callbacks and managed grants remain under [TL-ID-GRANTS](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md#tl-id-grants--managed-product-access).
