@@ -173,3 +173,13 @@ and the separate `TestMain` harness. Runtime collection and package
 identity stay open. The matrix records 243 partial and 2,107 unassessed
 cells across 47 languages and 50 requirements. All 2,350 remain
 applicable and zero are verified complete.
+
+### Source-bound Python semantic records
+
+Python LANG-21 has partial implementation for a single-file index with
+[immutable source location review and guest replay](SEMANTIC_EVIDENCE_CONTRACT.md).
+The scope retains unresolved references and excludes general semantic
+correctness, complete scope resolution and independently identified production
+reviewers. No other language inherits this disposition through generic
+range validation. This adds one partial cell for a total of 244 partial
+and 2,106 unassessed across 2,350 applicable cells. None are fully verified.

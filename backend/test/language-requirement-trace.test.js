@@ -24,6 +24,9 @@ test('fixture qualification stays evidence for a scoped observation', () => {
   const query = id => python.requirements.find(row => row.id === id);
   assert.equal(query('LANG-02').status, 'PARTIALLY_IMPLEMENTED');
   assert.equal(query('LANG-02').evidence[0].qualification, 'FIXTURE_QUALIFIED');
+  assert.equal(query('LANG-21').status, 'PARTIALLY_IMPLEMENTED');
+  assert.equal(query('LANG-21').evidence[0].profileId, 'python-semantic-replay');
+  assert.equal(query('LANG-21').evidence[0].evidence.independentQualification, 'NOT_QUALIFIED');
   assert.equal(query('LANG-39').status, 'PARTIALLY_IMPLEMENTED');
   assert.equal(query('LANG-39').evidence[0].evidence.runId, '50887674871');
   assert.equal(query('LANG-50').status, 'UNASSESSED');

@@ -289,6 +289,11 @@ jobs:
         with:
           python-version: '3.12.8'
       - run: python backend/test/python_ast_worker_test.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check immutable Python source locations and reject rehashed drift
+        run: node backend/test/python-semantic-source-e2e.mjs "$(command -v python)"
       - run: python backend/test/python_guest_supervisor_test.py
       - run: python backend/test/python_lexical_scopes_test.py
   python-bounded-flow:

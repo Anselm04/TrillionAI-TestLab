@@ -36,3 +36,47 @@ Run:
 cd backend
 node --test test/semantic-evidence.test.js
 ```
+
+## Rechecking preserved physical source locations
+
+`reviewSemanticSources` in `backend/src/semantic-source-review.js` requires
+an HCIE source store, a canonical semantic bundle and a separately retained
+scope. Pin `tenantId`, `runId`, `revisionSha256`, `policySha256`,
+`inventoryDigest` and `bundleSha256` before accepting input. Reading these
+values solely from an untrusted bundle would provide no authentication.
+The verifier reads content-addressed source objects and checks identity,
+immutable ownership, digest, byte count, UTF-8 boundaries, physical
+lines and scope containment. It refuses inconsistent locations, cyclical
+scope links, cancellation, capacity loss and changed files. Use the
+default bounded review for up to 4,096 files and 100,000 records with
+16 MiB per object and 128 MiB total. Partition larger submissions into
+separately scoped inventories without omitting undiscovered work.
+
+`SOURCE_RANGES_VERIFIED` only confirms the described source locations.
+Unavailable or partial inventory produces `INCOMPLETE` or an error.
+Unresolved names remain unresolved, and language-specific normalization
+can require additional adapters. A generic declaration check requires a
+literal name within the first 8,192 bytes. Python additionally checks
+the worker's stable IDs and declaration and reference spelling.
+
+`createPythonSemanticReplay` in `backend/src/python-semantic-replay.js`
+enrolls a single-file CPython adapter supplied by the trusted coordinator.
+The HCIE review callback requires a second report ID, matching normalized
+grammar evidence, an identical semantic bundle and an immutable source
+review before accepting the proposed partition. The worker fixture uses
+a new QEMU invocation with the same approved analyzer. Repetition detects
+disagreement but cannot detect a shared parser defect or establish
+separate service identities. Production acceptance requires independent
+reviewer custody and policy enrollment.
+
+Run the following checks from the repository root with Node 22 and
+CPython 3.12.8. The Python script argument is the interpreter path.
+
+```sh
+node --test backend/test/semantic-source-review.test.js backend/test/python-semantic-replay.test.js
+node backend/test/python-semantic-source-e2e.mjs /absolute/path/to/python3.12
+```
+
+The CPU-only fixtures verify retained bytes, non-ASCII offsets and
+negative line evidence. The VM workflow separately executes
+`backend/test/python-ast-vm-e2e.mjs` on the approved guest image.

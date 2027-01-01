@@ -183,6 +183,12 @@ traceShared(['javascript','typescript'], 'submitted-imported-test-calls', 'backe
   ['backend/test/typescript-test-discovery.test.js'], {
     'LANG-12': 'Direct bound ESM test and suite references for five recognized module names. Package identity, execution and coverage are unverified.',
   });
+traceShared(['python'], 'python-semantic-replay', 'backend/src/python-semantic-replay.js',
+  ['backend/test/python-semantic-replay.test.js', 'backend/test/semantic-source-review.test.js',
+    'backend/test/python-ast-vm-e2e.mjs', 'backend/test/python-semantic-source-e2e.mjs'], {
+    'LANG-21': 'Single-file CPython semantic index replay against preserved bytes and source locations. Unresolved names and unqualified semantic conclusions remain explicit.',
+  });
+
 traceShared(['python'], 'python-static-test-declarations', 'backend/src/python-test-discovery.js',
   ['backend/test/python-test-discovery.test.js', 'backend/test/python_ast_worker_test.py',
     'backend/test/isolated-sample-assurance.test.js'], {
