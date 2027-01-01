@@ -385,3 +385,23 @@ after merge. The next hardware gate is signed Android and iOS rack
 qualification with dedicated worker and reviewer identities. A separate
 software obligation is tenant-scoped mobile enrollment and authorization.
 Keep the operator endpoint inaccessible to Identity customers.
+
+## Managed enrollment after PR #403
+
+Main `5569a27793a818d3325af454ac8fe6b3cc176069` matched the reviewed boot
+and restore tree and passed 26 postmerge jobs. The
+[register](ENGINEERING_COMPLETION_REGISTER.md) records the managed queue,
+offline mobile custody checks, Flutter controls and recent history.
+Keep the operator and Identity stores separate. Reproduce from the root
+with the following commands on Node 22.
+
+```sh
+node --test backend/test/managed-mobile-*.test.js backend/test/rack-transport.test.js
+node scripts/testlab-language-trace.mjs
+```
+
+Next run the Python guest replay against preserved HCIE source objects,
+checking real declarations, negative source locations and rejection of a
+reused report. Physical Android and iOS enrollment, live account and
+recovery flows, production service separation and independent storage
+custody still need direct evidence. Do not enable paid or public intake.

@@ -2,9 +2,54 @@
 
 Track engineering completion, local and simulated qualification, and live production acceptance independently. Store the tested revision, fixture or run, and any gaps with each decision. Reopen completed engineering for demonstrated defects or regressions. Production acceptance occurs through the final ecosystem qualification.
 
+## Managed mobile access, recovery and retention
+
+[Engineering branch and PR](https://github.com/Anselm04/TrillionAI-TestLab/pulls?q=head%3Aengineering%2Fmanaged-mobile-enrollment)
+based on main `5569a27793a818d3325af454ac8fe6b3cc176069`. Its tree matched
+[PR #403](https://github.com/Anselm04/TrillionAI-TestLab/pull/403) at
+`e406ba9306f6edb19d8a23973fa5070ed16c6590`. All 24 PR jobs passed in
+[core](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53118190156),
+[VMs](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53118190118)
+and [platform builds](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53118190119).
+The merged tree passed all 26 jobs in
+[core](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53119302860),
+[VMs](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53119302946),
+[builds](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53119302859)
+and [volume](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53119302928).
+All four main workflows after #402 also passed. The expanded local backend
+run for #403 passed 1,094, skipped 23 and failed zero.
+
+| Area | Implementation and reproducible scope | Remaining limits |
+| --- | --- | --- |
+| Managed enrollment | `8de2a24`, `c031946`, `de23d49`, `d92ff63`, `109e751`, `3350418` in backend/src/server.js, mobile-jobs.js, api-resources.js and rack-transport.js. Independent checks found and fixed database aliases, disclosure through malformed cancellation, readiness races and shutdown during grant lookup. [Setup and quota limits](DEVICE_FARM_OPERATIONS.md). | Explicit opt-in with AAL2, approved projects and isolated queue. Hardware and live provider behavior remain unqualified. No paid mobile metering. |
+| Reconnect | `4991fa2`, `438f42f`, `13ab237` in frontend/lib/main.dart, mobile_queue.dart and the managed mobile API. Recheck up to ten earlier receipts for the original owner and the current approved profile. Only explicit submission creates work. | Fixture HTTPS provider, controlled HTTP widget tests and signed offline artifacts. Check real reconnect, cancellation, key rotation and cleanup on dedicated devices. |
+| Retention | `bcf868d` in backend/src/retention-inventory.js, deletion-inventory-binding.js, scripts/testlab-retention.mjs and backend/test/managed-mobile-retention.test.js. Bind [inactive paired copies](ACCOUNT_RETENTION.md), reject incomplete ownership, report scoped counts. | Preserve custody for every outcome except a confirmed cancellation before dispatch. Inventory grants no erasure authority. |
+| Native discovery | `4c57272` in backend/test/go-parser-imports-e2e.mjs and .github/workflows/ci.yml. Match actual Go test, fuzz seed and benchmark events with the discovery fixture. Reject drift or missing events. | One controlled package. Runtime test discovery for arbitrary projects remains open. |
+| HCIE capacity | [Paired replay](HCIE_DISTRIBUTED_RUN.md) on `0200cbb` reached 8,192 files, 512 MiB and 8,388,608 generated lines per trial. Both roots matched. Coordinator peak 171,200 KiB. | Synthetic comments on one machine. No production, fleet or billion-line qualification. |
+
+Node 22 on `b21da7c` passed 1,130 with no failures and 20 skips with
+Chromium, Z3, TLC, ELF, Go, Vitest, Buf and C/C++ diagnostic checks
+enabled. The remaining 20 require seven other formal tools, eight
+separated-account or guest checks, a dedicated mount, the interpreter
+suite, the full compiler suite, Java and Rust diagnostics. Separate
+hosted jobs exercise these environments. Local native checks passed
+61 CPython 3.12.8 tests, 24 Go 1.27.5 parser tests, vet, the Go event
+comparison and 22 grammar checks. At `b85fbce` the language trace had
+47 languages, 50 requirements, 2,350 applicable, 243 partial, 2,107
+unassessed, zero fully verified and zero non-applicable. Flutter passed
+60 tests before retry and backoff changes. At `9140158` all 65 Flutter tests passed,
+including same-session refresh, pending approvals and explicit queue
+limits in `26fa5e9`. The original strict analyzer still reports 19 Material
+deprecation infos. The configured CI analyzer passes.
+
+The final backend revision `3350418` passed `npm ci` and `npm test`
+with 1,111 passes, 45 configuration skips and no failures. All 71
+targeted mobile, rack, admission and retention tests passed. The
+[production gates](PRODUCTION_READINESS.md) remain open.
+
 ## Paired restore, boot evidence and operator mobile execution
 
-[Branch and pull request](https://github.com/Anselm04/TrillionAI-TestLab/pulls?q=head%3Aengineering%2Fpaired-recovery)
+[PR #403](https://github.com/Anselm04/TrillionAI-TestLab/pull/403)
 based on merged main `4be56708981ec05c485b4316099ccb666ab9b755`.
 The main tree matched [PR #402](https://github.com/Anselm04/TrillionAI-TestLab/pull/402)
 at `0200cbb`. All 26 jobs succeeded in [core CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53117107601),
