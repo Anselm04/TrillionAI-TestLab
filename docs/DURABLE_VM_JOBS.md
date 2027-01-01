@@ -20,9 +20,10 @@ earlier. Running/review work shares that deadline. Bearer tokens are not saved.
 The worker captures approved immutable input, executes the fixed Node command
 in its pinned VM and signs the exact report with Ed25519. The separately
 operated reviewer validates the worker signature and registered job context,
-captures its own approved snapshot and executes another pinned VM. Matching
-PASSED or FAILED statuses **and exit codes** yield a signed EVIDENCE_ACCEPTED
-receipt; a matching failure remains FAILED. Disagreement yields BLOCKED.
+captures its own approved snapshot and executes another pinned VM. An
+EVIDENCE_ACCEPTED receipt requires matching status, exit code, observed cases,
+Node version, source metadata and inventory. A matching failure remains FAILED.
+Disagreement yields BLOCKED. Invalid evidence prevents signing.
 Timing-dependent output is preserved separately, not asserted byte-identical.
 This establishes repeated observations of the named command, not complete test
 coverage or product certification. A compromised common hypervisor, kernel or
@@ -36,6 +37,25 @@ when publishing and reading VERIFIED jobs, and when stored observations are
 used by the existing coordinator/retest interfaces. Missing or replaced bundles
 cannot satisfy verification. Reviewed raw reports are not published through the
 Identity `/runs/:id` checksum-only route.
+
+### Job context and upgrades
+
+The live controller, worker and reviewer require a fresh boot challenge for
+each role. Both reports must carry the exact `executionContext` fields
+`runId`, `profileId`, `definitionSha256` and `revisionSha256`. Each role generates
+its own nonce. Review reconstructs the expected challenge from these fields
+and `execution.contextNonce` and checks the echo in the serial frame. Reusing
+a report for a second job or changing a profile deadline invalidates that
+binding. This checks consistency of signed evidence. It does not establish
+hardware attestation.
+
+Upgrade all three services together after draining pending work. Preserve
+older signed receipts and their original profiles for operator reconciliation.
+The live services reject legacy reports without the boot binding. The direct
+review library accepts a historical pair when both lack context and nonce and
+the caller has left `requireExecutionContext` disabled. Mixed pairs are
+ineligible. Historical pairs without inventories remain without language
+evidence. Never add a new job identity to an old receipt.
 
 `GET /execution-jobs/:id` polls saved jobs; another tenant gets 404.
 `POST /execution-jobs/:id/cancel` fences queued/running work and aborts the runtime
@@ -128,10 +148,21 @@ Keep the journal and adjacent supervisor lock in the same operator-owned directo
 
 The VM review path re-reads the captured TAP summary and checks the top-level
 plan, number of test and suite records, named result lines in order and exact
-Node version. A run with skipped or todo tests cannot establish a reviewed pass.
+Node version. Each case and suite must carry a duration and type. A successful
+record with failure diagnostics is ineligible even if its result and summary
+claim success. A run with skipped or todo tests cannot establish a reviewed pass.
 A missing case summary (including an old exit-only report) is ineligible for
 new VM review. Preserve old receipts for operator reconciliation. Raw TAP
 is still guest output and does not establish hostile-submission containment.
+
+Review rebuilds the observation from the captured guest data and the enrolled
+VM policy. It requires explicit timeout, capture and cleanup outcomes. Version
+1 VM reports must also include their snapshot metadata, named check, UTC
+timestamps and a positive integer guest duration within the 180,000 ms
+reservation ceiling. The duration must fit the recorded interval with one
+millisecond allowed for rounding. Guest durations may differ across boots.
+Boot-bound reports require the source inventory. No report grants deployment
+or certification authority.
 
 After a cancellation request, a late independently verified passing receipt
 is available for charge reconciliation only. It is excluded from journal test

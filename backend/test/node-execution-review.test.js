@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {makeObservation,sealReport,readNodeTapSummary} from '../src/evidence.js';
 import {nodeProfileDefinition,attestNodeReport,verifyNodeAttestation,reviewNodeReport,verifyNodeReview} from '../src/node-execution-review.js';
+import {nodeBootChallenge} from '../src/node-report-context.js';
 import {NodeReviewJournal} from '../src/node-review-journal.js';
 import {createNodeProfileRuntime} from '../src/node-profile-runtime.js';
 import {DurableExecution} from '../src/durable-execution.js';
@@ -347,10 +348,10 @@ function nestedOutput(status){
 }
 function withTap(status,stdout){
  const {integrity,...body}=report(status);
- const observation=body.observations[0];
- observation.evidence.stdoutStderr=stdout;
- observation.evidence.nodeCases=readNodeTapSummary(stdout);
- return sealReport({...body,evidence:guestEvidence(observation,profile)});
+ const observation=makeObservation({...body.observations[0],runnerResult:{
+  exitCode:body.observations[0].exitCode,output:stdout,nodeSuite:true,nodeCases:readNodeTapSummary(stdout)
+ }});
+ return sealReport({...body,observations:[observation],evidence:guestEvidence(observation,profile)});
 }
 
 test('real nested Node TAP passes and failures agree across independent runs, including literal directive names',async()=>{
@@ -428,4 +429,130 @@ test('signed language totals bind both VM runs to one reviewed inventory',async(
   assert.equal(result.review.body.decision,decision);
   assert.equal(check({report:r,attestation:a,...result},c),true);
  }
+});
+
+test('a changed nested TAP verdict cannot conceal failed diagnostics or missing timings',async()=>{
+ const pass=nestedOutput('PASSED'),failure=nestedOutput('FAILED');
+ const disguised=failure.replaceAll('not ok ','ok ').replace('# pass 3','# pass 5').replace('# fail 2','# fail 0');
+ assert.match(disguised,/failureType: 'testCodeFailure'/);
+ assert.match(disguised,/code: 'ERR_ASSERTION'/);
+ const c=context(),workerReport=withTap('PASSED',pass),signature=attest(workerReport,c);
+ for(const output of [disguised,
+  pass.replace("type: 'test'","type: 'test'\n          failureType: 'testCodeFailure'"),
+  pass.replace("type: 'suite'","type: 'suite'\n  error: '1 subtest failed'"),
+  pass.replace("type: 'test'","type: 'test'\n          code: 'ERR_ASSERTION'"),
+  pass.replace(/ +duration_ms: .*\r?\n/,''),
+  pass.replace(/duration_ms: .*/, 'duration_ms: -2'),
+  pass.replace(/duration_ms: .*/, 'duration_ms: 1\n          duration_ms: 2'),
+  pass.replace(/# duration_ms .*/, '# duration_ms '+'9'.repeat(340)),
+ ]){
+  assert.notEqual(output,pass);
+  const altered=withTap('PASSED',output);
+  assert.throws(()=>attest(altered,c),/not eligible/);
+  await assert.rejects(review(workerReport,signature,c,async()=>altered),/Independent execution unavailable/);
+ }
+});
+
+function editReport(record,change){
+ const {integrity,...body}=structuredClone(record);
+ change(body);
+ return sealReport(body);
+}
+
+// Match the full version 1 VM envelope. The TAP payload and serial frame are
+// controlled fixtures. The VM integration lane uses the real guest runner.
+function vmFixture(c,status='PASSED'){
+ return editReport(report(status),r=>{
+  Object.assign(r,{
+   schemaVersion:1,profile:'node-built-in-tests',
+   sourceRevision:{...r.sourceRevision,status:'SNAPSHOT_VERIFIED',algorithm:'sha256',manifestVersion:1,fileCount:1,bytes:100},
+   startedAt:'2026-01-01T00:00:00.000Z',finishedAt:'2026-01-01T00:00:01.000Z',
+   checks:[{name:'VM Node.js built-in test suite',status,exitCode:r.observations[0].exitCode}],
+   scope:'Observed named command inside a pinned VM; not a product certificate or universal isolation guarantee.',
+  });
+  r.execution.guestMilliseconds=500;
+  if(c){
+   r.languageInventory={schemaVersion:1,scope:'SOURCE_IDENTIFICATION_ONLY',revisionSha256:c.revisionSha256,
+    inventorySha256:'e'.repeat(64),fileCount:1,languages:[{id:'javascript',files:1}],conflicts:0,unidentified:0,
+    excluded:0,semanticAnalysis:'NOT_PERFORMED'};
+   r.executionContext=structuredClone(c);
+   r.execution.contextNonce=randomBytes(32).toString('hex');
+   const marker='TESTLAB_VM_RESULT:';
+   const frame=JSON.parse(Buffer.from(r.evidence.serialStdout.slice(marker.length),'base64'));
+   frame.challenge=nodeBootChallenge(c,r.execution.contextNonce);
+   r.evidence.serialStdout=marker+Buffer.from(JSON.stringify(frame)).toString('base64')+'\n';
+  }
+ });
+}
+
+test('review requires complete controls, source identity and consistent VM measurement',async()=>{
+ const c=context(),r=vmFixture(c),a=attest(r,c);
+ const reference=vmFixture(c);
+ for(const change of [
+  b=>{b.id=[b.id];}, b=>{b.profile='different-tests';}, b=>{b.deploymentAuthorized=true;},
+  b=>{b.certified='yes';}, b=>{b.runId=randomUUID();}, b=>{b.definitionSha256='a'.repeat(64);},
+  b=>{b.scope='certified';}, b=>{delete b.schemaVersion;}, b=>{b.schemaVersion=2;},
+  b=>{delete b.observations[0].timedOut;}, b=>{delete b.evidence.serialStderr;},
+  b=>{b.observations[0].reason='Node test assertions failed: 1';},
+  b=>{b.execution.testTimeoutMs=60000;}, b=>{delete b.execution.resourceLimits;},
+  b=>{b.sourceRevision.status='UNVERIFIED';}, b=>{b.sourceRevision.fileCount=-1;},
+  b=>{delete b.languageInventory;}, b=>{delete b.sourceRevision.bytes;}, b=>{b.sourceRevision.bytes=268435457;},
+  b=>{delete b.checks;}, b=>{b.checks[0].name='different suite';},
+  b=>{b.checks[0].exitCode=1;}, b=>{b.startedAt=b.finishedAt;},
+  b=>{delete b.finishedAt;}, b=>{b.finishedAt='2026-02-30T00:00:00.000Z';},
+  b=>{delete b.execution.guestMilliseconds;},
+  ...[0,-1,1.5,'10',1002,180001].map(value=>b=>{b.execution.guestMilliseconds=value;})
+ ]){
+  const altered=editReport(reference,change);
+  assert.throws(()=>attest(altered,c),/not eligible/,String(change));
+  await assert.rejects(review(r,a,c,async()=>altered),/Independent execution unavailable/,String(change));
+ }
+ const differentBytes=editReport(reference,b=>{b.sourceRevision.bytes++;});
+ assert.equal((await review(r,a,c,async()=>differentBytes)).review.body.decision,'BLOCKED');
+});
+
+test('boot challenge binds both reports to the requested job and definition before signing and when reopening',async()=>{
+ const c=context(),other=context();
+ const keys={workerPublicKey:worker.publicKey,reviewerPublicKey:reviewer.publicKey,requireExecutionContext:true};
+ for(const status of ['PASSED','FAILED']){
+  const r=vmFixture(c,status),independent=vmFixture(c,status);
+  const inputs={expected:c,profile,report:r,...keys};
+  const attestation=attestNodeReport({...inputs,workerPrivateKey:worker.privateKey});
+  const result=await reviewNodeReport({...inputs,attestation,reviewerPrivateKey:reviewer.privateKey,rerun:async()=>independent});
+  assert.equal(result.review.body.decision,'EVIDENCE_ACCEPTED');
+  assert.equal(result.review.body.status,status);
+  const bundle={...inputs,attestation,...result};
+  assert.equal(verifyNodeReview(bundle),true);
+  assert.equal(verifyNodeReview({...bundle,expected:other}),false);
+  assert.throws(()=>attest(r,other),/not eligible/);
+  const changed={...profile,testTimeoutMs:60000};
+  const expected={...c,definitionSha256:nodeProfileDefinition(changed)};
+  assert.throws(()=>attestNodeReport({...inputs,profile:changed,expected,workerPrivateKey:worker.privateKey}),/not eligible/);
+  for(const change of [
+   b=>{b.executionContext.runId=other.runId;}, b=>{b.executionContext.definitionSha256=expected.definitionSha256;},
+   b=>{b.executionContext.profileId='another';}, b=>{b.executionContext.revisionSha256='d'.repeat(64);},
+   b=>{b.executionContext.extra=true;}, b=>{delete b.executionContext;},
+   b=>{b.execution.contextNonce='d'.repeat(64);}, b=>{delete b.execution.contextNonce;},
+   b=>{b.evidence.serialStdout=vmFixture(other,status).evidence.serialStdout;}
+  ]){
+   const altered=editReport(independent,change);
+   assert.throws(()=>attest(altered,c),/not eligible/,String(change));
+   await assert.rejects(review(r,attestation,c,async()=>altered),/Independent execution unavailable/,String(change));
+  }
+ }
+});
+
+test('legacy evidence is accepted only as an unbound pair outside mandatory boot verification',async()=>{
+ const c=context(),legacy=vmFixture(),a=attest(legacy,c),r=vmFixture(c);
+ const oldReview=await review(legacy,a,c,async()=>vmFixture());
+ const old={report:legacy,attestation:a,...oldReview};
+ assert.equal(oldReview.review.body.decision,'EVIDENCE_ACCEPTED');
+ assert.equal(check(old,c),true);
+ assert.equal(check({...old,requireExecutionContext:true},c),false);
+ const inputs={expected:c,profile,report:legacy,attestation:a,requireExecutionContext:true,workerPublicKey:worker.publicKey};
+ assert.throws(()=>attestNodeReport({...inputs,workerPrivateKey:worker.privateKey}),/not eligible/);
+ assert.equal(verifyNodeAttestation(inputs),false);
+ await assert.rejects(reviewNodeReport({...inputs,reviewerPrivateKey:reviewer.privateKey,rerun:()=>assert.fail('legacy dispatch')}),/review refused/);
+ await assert.rejects(review(legacy,a,c,async()=>r),/Independent execution unavailable/);
+ await assert.rejects(review(r,attest(r,c),c,async()=>legacy),/Independent execution unavailable/);
 });
