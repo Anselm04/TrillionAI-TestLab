@@ -15,6 +15,7 @@ import { kotlinLanguageCatalogProfiles } from './kotlin-bounded-syntax.js';
 import { csharpLanguageCatalogProfiles } from './csharp-bounded-syntax.js';
 import { grammarSyntaxCatalogProfiles } from './grammar-syntax.js';
 import { grammarBoundedFlowProfiles, grammarBoundedLanguageIds, grammarBoundedSyntaxProfile } from './grammar-bounded-subset.js';
+import { staticStructureCatalog } from './static-structure-flow.js';
 import { scalaFlowCatalogProfiles, scalaLanguageCatalogProfile, scalaSubmittedCatalogProfile } from './scala-bounded-syntax.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
@@ -1265,6 +1266,25 @@ for (const language of grammarBoundedLanguageIds) {
   if (!dataFlowProfiles.has(language)) dataFlowProfiles.set(language, bounded.dataFlow);
   if (!dependencyProfiles.has(language)) dependencyProfiles.set(language, bounded.dependencies);
 }
+for (const [language, groups] of Object.entries(staticStructureCatalog())) {
+  if (!controlFlowProfiles.has(language)) controlFlowProfiles.set(language, groups.controlFlow);
+  if (groups.dataFlow && !dataFlowProfiles.has(language)) dataFlowProfiles.set(language, groups.dataFlow);
+  if (groups.dependencies && !dependencyProfiles.has(language)) dependencyProfiles.set(language, groups.dependencies);
+}
+dependencyProfiles.set('webassembly', {
+  qualification: 'PARTIAL', scope: 'SUBMITTED_SET', runStatus: 'NOT_EXECUTED',
+  limitations: [
+    'Submitted module names and import kinds only',
+    'Signatures, instantiation and execution are not checked',
+    'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+  ],
+  profiles: [{
+    id: 'webassembly-submitted-interfaces', qualification: 'PARTIAL', platform: 'engineering',
+    toolchains: ['wabt@1.0.39', 'Node.js V8 WebAssembly'],
+    limitations: ['A missing provider stays external and is not loaded.'],
+    evidence: {independentQualification: 'NOT_QUALIFIED', fixtures: ['backend/test/wasm-module-validation.test.js']},
+  }],
+});
 const vyperLimits = [
   'Requires a verified Vyper AST bundle for a function-only module',
   'Statement successors for assignments, pass, if, return and raise only',

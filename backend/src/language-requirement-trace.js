@@ -119,6 +119,14 @@ const profileSources = new Map(Object.entries({
   'scala-bounded-submitted-types': 'src/scala-bounded-syntax.js',
   'scala-bounded-submitted-bindings': 'src/scala-bounded-syntax.js',
   'scala-bounded-submitted-calls': 'src/scala-bounded-syntax.js',
+  'html-structural-containment': 'src/static-structure-flow.js',
+  'css-structural-containment': 'src/static-structure-flow.js',
+  'yaml-structural-containment': 'src/static-structure-flow.js',
+  'yaml-anchor-edges': 'src/static-structure-flow.js',
+  'yaml-no-external-load': 'src/static-structure-flow.js',
+  'dockerfile-instruction-successors': 'src/static-structure-flow.js',
+  'dockerfile-stage-dependencies': 'src/static-structure-flow.js',
+  'webassembly-submitted-interfaces': 'src/wasm-module-validation.js',
 }));
 
 function profileImplementation(language, profile) {
