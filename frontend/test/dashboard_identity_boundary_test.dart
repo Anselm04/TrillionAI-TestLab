@@ -8,6 +8,7 @@ import 'package:trillionai_testlab/main.dart';
 
 void main() {
   group('Managed mobile', _managedMobileTests);
+  group('Mobile admission recovery', _mobileRecoveryTests);
   group('Recent mobile jobs', _recentMobileTests);
   testWidgets('embedded session pins the API origin, refreshes bearer tokens and hides operator credentials', (tester) async {
     var bearer = 'first-session';
@@ -659,4 +660,236 @@ void _recentMobileTests() {
       everyElement('Bearer first'),
     );
   });
+}
+
+void _mobileRecoveryTests() {
+  const poll = 'Refresh mobile job';
+  const cancel = 'Cancel mobile job';
+  bool approvalEnabled(WidgetTester tester) =>
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, approve))
+          .onPressed !=
+      null;
+  bool actionEnabled(WidgetTester tester, String name) =>
+      tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, name))
+          .onPressed !=
+      null;
+  http.Response throttled() => http.Response(
+    jsonEncode({'error': 'REQUEST_LIMIT'}),
+    429,
+    headers: {'retry-after': '17'},
+  );
+
+  testWidgets('pending approvals survive same-session revalidation only', (
+    tester,
+  ) async {
+    final keys = <String>[];
+    var bearer = 'first';
+    var allowed = true;
+    var offline = false;
+    final client = MockClient((req) async {
+      if (req.url.path == '/capabilities') {
+        if (offline) return reply({}, 503);
+        return reply({...capabilities, 'supportsManagedMobileJobs': allowed});
+      }
+      if (req.url.path == '$base/profiles') return reply(catalog);
+      expect(req.url.path, base);
+      keys.add(jsonDecode(req.body)['requestId'] as String);
+      throw http.ClientException('Lost admission response');
+    });
+    await tester.pumpWidget(dashboard(client, () => bearer));
+    await enroll(tester);
+    await tap(tester, approve);
+    expect(find.textContaining('Submission unconfirmed'), findsOneWidget);
+    offline = true;
+    await tap(tester, refresh);
+    expect(find.text(approve), findsNothing);
+    offline = false;
+    await tap(tester, refresh);
+    await tap(tester, approve);
+    expect(keys, [keys.first, keys.first]);
+    allowed = false;
+    await tap(tester, refresh);
+    expect(find.text(approve), findsNothing);
+    allowed = true;
+    await enroll(tester);
+    await tap(tester, approve);
+    expect(keys[2], isNot(keys[0]));
+    bearer = 'second';
+    await tester.pumpWidget(dashboard(client, () => bearer));
+    await enroll(tester);
+    await tap(tester, approve);
+    expect(keys[3], isNot(keys[2]));
+    expect(keys.length, 4);
+  });
+
+  testWidgets(
+    'an approval in flight stays locked through an unchanged refresh',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 2600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final response = Completer<http.Response>();
+      var checks = 0, approvals = 0;
+      final client = MockClient((req) async {
+        if (req.url.path == '/capabilities') {
+          checks++;
+          return enrolled();
+        }
+        if (req.url.path == '$base/profiles') return reply(catalog);
+        if (req.url.path == base) {
+          approvals++;
+          return response.future;
+        }
+        expect(req.url.path, '$base/$mobileId/cancel');
+        return reply(job('CANCELLED'));
+      });
+      await tester.pumpWidget(dashboard(client, () => 'session'));
+      await enroll(tester);
+      await tester.tap(find.text(approve));
+      await tester.pump();
+      await tester.tap(find.text(refresh));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(checks, 2);
+      expect(approvalEnabled(tester), isFalse);
+      response.complete(reply(job('QUEUED'), 202));
+      await tester.pumpAndSettle();
+      expect(approvalEnabled(tester), isFalse);
+      expect(actionEnabled(tester, cancel), isTrue);
+      await tap(tester, cancel);
+      expect(find.text('Cancelled before dispatch.'), findsOneWidget);
+      expect(approvals, 1);
+    },
+  );
+
+  testWidgets('pending polls wait for refresh without dropping the job lock', (
+    tester,
+  ) async {
+    final access = Completer<http.Response>();
+    var checks = 0, polls = 0, approvals = 0;
+    final client = MockClient((req) async {
+      if (req.url.path == '/capabilities') {
+        if (++checks == 2) return access.future;
+        return enrolled();
+      }
+      if (req.url.path == '$base/profiles') return reply(catalog);
+      if (req.url.path == base) {
+        approvals++;
+        return reply(job('RUNNING'), 202);
+      }
+      expect(req.url.path, '$base/$mobileId');
+      polls++;
+      return reply(job(polls == 1 ? 'QUEUED' : 'REVIEWED'));
+    });
+    await tester.pumpWidget(dashboard(client, () => 'session'));
+    await enroll(tester);
+    await tap(tester, approve);
+    await tester.scrollUntilVisible(
+      find.text(refresh),
+      -160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await Scrollable.ensureVisible(tester.element(find.text(refresh)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(refresh));
+    await tester.pump();
+    expect(find.text(approve), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
+    expect(polls, 0);
+    access.complete(enrolled());
+    await tester.pumpAndSettle();
+    expect(polls, 1);
+    expect(find.textContaining('inconsistent'), findsOneWidget);
+    expect(approvalEnabled(tester), isFalse);
+    await tap(tester, refresh);
+    expect(approvalEnabled(tester), isFalse);
+    await tap(tester, poll);
+    expect(find.textContaining('verified the independent'), findsOneWidget);
+    expect(approvals, 1);
+  });
+
+  testWidgets(
+    'queue limits are explicit and a retry never invents a new approval',
+    (tester) async {
+      final keys = <String>[];
+      final replies = [
+        reply({'error': 'MOBILE_TENANT_LIMIT'}, 429),
+        reply({'error': 'MOBILE_QUEUE_FULL'}, 429),
+        reply({'error': 'MOBILE_TENANT_LIMIT', 'details': 'private'}, 429),
+        throttled(),
+        reply(job('CANCELLED'), 202),
+      ];
+      final client = MockClient((req) async {
+        if (req.url.path == '/capabilities') return enrolled();
+        if (req.url.path == '$base/profiles') return reply(catalog);
+        expect(req.url.path, base);
+        keys.add(jsonDecode(req.body)['requestId'] as String);
+        return replies.removeAt(0);
+      });
+      await tester.pumpWidget(dashboard(client, () => 'session'));
+      await enroll(tester);
+      for (final message in [
+        'active mobile job limit',
+        'mobile queue is full',
+        'Submission unconfirmed',
+        'Try again in 17 seconds',
+        'Cancelled before dispatch',
+      ]) {
+        await tap(tester, approve);
+        expect(find.textContaining(message), findsOneWidget);
+        expect(find.textContaining('private'), findsNothing);
+        await tester.pump(const Duration(seconds: 30));
+      }
+      expect(keys.length, 5);
+      expect(keys.toSet(), hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'Retry-After defers polling and still permits explicit cancellation',
+    (tester) async {
+      var polls = 0, cancellations = 0;
+      DateTime? firstPoll;
+      final client = MockClient((req) async {
+        if (req.url.path == '/capabilities') return enrolled();
+        if (req.url.path == '$base/profiles') return reply(catalog);
+        if (req.url.path == base) return reply(job('QUEUED'), 202);
+        if (req.url.path == '$base/$mobileId/cancel') {
+          cancellations++;
+          return reply(job('CANCELLED'));
+        }
+        expect(req.url.path, '$base/$mobileId');
+        polls++;
+        firstPoll ??= tester.binding.clock.now();
+        return throttled();
+      });
+      await tester.pumpWidget(dashboard(client, () => 'session'));
+      await enroll(tester);
+      await tap(tester, approve);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Checking again in 17 seconds'),
+        findsOneWidget,
+      );
+      expect(actionEnabled(tester, poll), isFalse);
+      expect(actionEnabled(tester, cancel), isTrue);
+      expect(approvalEnabled(tester), isFalse);
+      final retryAt = firstPoll!.add(const Duration(seconds: 17));
+      const tick = Duration(milliseconds: 1);
+      await tester.pump(retryAt.difference(tester.binding.clock.now()) - tick);
+      expect(polls, 1);
+      await tester.pump(tick);
+      await tester.pumpAndSettle();
+      expect(polls, 2);
+      await tap(tester, cancel);
+      expect(find.text('Cancelled before dispatch.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 30));
+      expect(polls, 2);
+      expect(cancellations, 1);
+    },
+  );
 }
