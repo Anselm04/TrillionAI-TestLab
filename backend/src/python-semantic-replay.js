@@ -7,20 +7,40 @@ const digest=value=>createHash('sha256').update(value).digest('hex');
 const hash=value=>digest(JSON.stringify(value));
 const identifier=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$/.test(value);
 
+// A structural projection can legitimately omit details from the raw
+// parser output. Compare the full adapter records as well as the sealed
+// index so a changed field or contradictory count cannot pass by omission.
+function checkedObservation(value){
+ if(!value||value.parseStatus!=='PARSED'||!identifier(value.executionReportId)||
+    value.coverage?.truncated!==false||!Array.isArray(value.diagnostics)||value.diagnostics.length!==0||
+    !Array.isArray(value.completedCapabilities)||!Array.isArray(value.parserEvidence?.topLevelNodes))
+  throw Error('Invalid Python observation');
+ const {coverage}=value;
+ if(!Number.isSafeInteger(coverage.astNodesVisited)||coverage.astNodesVisited<1||
+    coverage.astNodesVisited>200000||coverage.topLevelNodes!==value.parserEvidence.topLevelNodes.length||
+    coverage.topLevelNodes>coverage.astNodesVisited||
+    ['symbols','references','dependencies'].some(key=>!Array.isArray(value[key])||coverage[key]!==value[key].length))
+  throw Error('Invalid Python observation counts');
+ const {executionReportId,...evidence}=value;
+ return evidence;
+}
+
 // The caller enrolls the replay adapter, reviewer and expected scope outside
 // the submitting process. This verifier never selects a tool from the report.
 // A second execution with the same parser checks reproducibility. It cannot
 // prove the parser's correctness or attest to separation of service accounts.
 export function createPythonSemanticReplay({
- bundle,expected,sourceBytes,store,replay,originalReportId,reviewerId,checkCapacity
+ bundle,expected,sourceBytes,store,replay,original,reviewerId,checkCapacity
 }={}){
  if(!Buffer.isBuffer(sourceBytes)||sourceBytes.length>8*1024*1024||
     typeof replay!=='function'||typeof checkCapacity!=='function'||typeof store?.root!=='function'||
-    !identifier(originalReportId)||!identifier(reviewerId))throw Error('Invalid Python replay enrollment');
+    !identifier(reviewerId))throw Error('Invalid Python replay enrollment');
+ const reference=checkedObservation(structuredClone(original));
+ const originalReportId=original.executionReportId;
  const bytes=Buffer.from(sourceBytes);
  const context=structuredClone(expected);
  const sealed=structuredClone(bundle);
- if(!verifySemanticEvidenceBundle(sealed)||sealed.schemaVersion!==2||sealed.sourceFiles.length!==1||
+ if(!verifySemanticEvidenceBundle(sealed)||sealed.schemaVersion!==3||sealed.sourceFiles.length!==1||
     sealed.inventoryEntries.length!==1||sealed.sourceFiles[0].language!=='python'||
     sealed.sourceFiles[0].parseStatus!=='PARSED'||!sealed.completedCapabilities.includes('AST')||
     sealed.sourceFiles[0].sourceSha256!==digest(bytes)||sealed.sourceFiles[0].bytes!==bytes.length||
@@ -41,12 +61,10 @@ export function createPythonSemanticReplay({
       candidate.runtimeSha256!==toolchain.runtimeSha256||candidate.grammarSha256!==toolchain.grammarSha256||
       !Array.isArray(candidate.topLevelNodes)||await checkCapacity()!==true||signal?.aborted)return reject;
    const result=await replay({path,sourceBytes:Buffer.from(bytes),revisionSha256,signal});
-   if(signal?.aborted||result?.parseStatus!=='PARSED'||result.coverage?.truncated!==false||
-      !identifier(result.executionReportId)||result.executionReportId===originalReportId||
-      !isDeepStrictEqual(candidate,result.parserEvidence)||
-      !['symbols','references','dependencies','completedCapabilities'].every(key=>Array.isArray(result[key])))return reject;
+   if(signal?.aborted||!isDeepStrictEqual(checkedObservation(result),reference)||
+      result.executionReportId===originalReportId||!isDeepStrictEqual(candidate,result.parserEvidence))return reject;
    const repeated=createSemanticEvidenceBundle({
-    schemaVersion:2,tenantId:context.tenantId,runId:context.runId,revisionSha256,
+    schemaVersion:3,tenantId:context.tenantId,runId:context.runId,revisionSha256,
     policySha256:context.policySha256,inventoryDigest:context.inventoryDigest,
     inventoryEntries:sealed.inventoryEntries,sourceFiles:[result.sourceFile],symbols:result.symbols,
     references:result.references,dependencies:result.dependencies,completedCapabilities:result.completedCapabilities
@@ -55,6 +73,7 @@ export function createPythonSemanticReplay({
    const review=await reviewSemanticSources({bundle:repeated,store,expected:context,signal,checkCapacity});
    if(signal?.aborted||review.status!=='SOURCE_RANGES_VERIFIED'||review.bundleSha256!==context.bundleSha256||
       review.verifiedFiles!==1||review.verifiedBytes!==bytes.length||
+      review.verifiedPythonImports!==sealed.dependencies.length||
       review.verifiedSymbols!==sealed.symbols.length||review.verifiedReferences!==sealed.references.length||
       hash(parserEvidence)!==parserEvidenceSha256)return reject;
    return {accepted:true,parserEvidenceSha256,reviewerId,reviewerDefinitionSha256,

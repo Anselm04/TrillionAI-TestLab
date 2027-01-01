@@ -21,6 +21,7 @@ try{
  const revisionSha256=hash('local-parser-fixture');
  const sources=[
   'import math\nfrom helpers import choose as hint\nVALUE = 3\ndef add(a: int, b: int) -> int:\n    return a + b\n',
+  'from helpers import choose as hint\nfrom helpers import alternate as fallback\nvalue = hint(fallback)\n',
   'π = 4\r\nclass Δ:\r\n    async def value(self, x: int):\r\n        return π + x\r\n',
  ];
  for(const [ordinal,source] of sources.entries()){
@@ -46,11 +47,18 @@ try{
   const {symbols,references,dependencies,completedCapabilities}=result;
   const sourceFiles=[{path,bytes:bytes.length,sourceSha256:result.sourceSha256,language:result.language,
    languageVersion:result.languageVersion,frameworks:[],parseStatus:result.parseStatus,toolchain:result.analyzer}];
-  const input={...expected,inventoryEntries,sourceFiles,symbols,references,dependencies,completedCapabilities};
+  const input={schemaVersion:3,...expected,inventoryEntries,sourceFiles,symbols,references,dependencies,completedCapabilities};
   const check=bundle=>reviewSemanticSources({bundle,store,expected:{...expected,bundleSha256:bundle.bundleSha256}});
   const report=await check(createSemanticEvidenceBundle(input));
   assert.equal(report.status,'SOURCE_RANGES_VERIFIED');
   assert.equal(report.verifiedFiles,1);
+  assert.equal(report.verifiedPythonImports,dependencies.length);
+  if(ordinal===1){
+   assert.equal(dependencies.length,2);
+   const changed=structuredClone(input);
+   changed.dependencies[0].importedMembers[0].alias='forged';
+   assert.notEqual(createSemanticEvidenceBundle(changed).bundleSha256,report.bundleSha256);
+  }
   assert.ok(report.verifiedSymbols>0&&report.verifiedReferences>0);
   assert.equal(report.coverage.unresolvedReferences,references.length);
   assert.equal(report.semanticCompletenessVerified,false);
@@ -59,5 +67,5 @@ try{
   altered.references[0].endLine++;
   await assert.rejects(check(createSemanticEvidenceBundle(altered)),/PHYSICAL_LINE_MISMATCH/);
  }
- console.log('Reviewed CPython source ranges and rejected rehashed line drift in both fixtures');
+ console.log('Reviewed CPython source ranges and rejected rehashed line drift in all fixtures');
 }finally{await rm(root,{recursive:true,force:true});}

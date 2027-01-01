@@ -78,7 +78,7 @@ try{
 
  const inventoryEntry={path:logicalPath,sha256:result.sourceSha256,bytes:sourceBytes.length,status:'INDEXED',reason:null};
  const inventoryDigest=hash(Buffer.from(revisionSha256+'\n'+JSON.stringify(inventoryEntry)+'\n'));
- const bundle=createSemanticEvidenceBundle({
+ const bundle=createSemanticEvidenceBundle({schemaVersion:3,
   tenantId:'tenant-python-e2e',runId:'run-python-e2e',revisionSha256,inventoryDigest,
   policySha256:hash('python-e2e-policy'),inventoryEntries:[inventoryEntry],
   sourceFiles:[result.sourceFile],symbols:result.symbols,references:result.references,
@@ -97,7 +97,7 @@ try{
  const expected={tenantId:'tenant-python-e2e',runId:'run-python-e2e',revisionSha256,
   inventoryDigest,policySha256:hash('python-e2e-policy'),bundleSha256:bundle.bundleSha256};
  const verifyReplay=createPythonSemanticReplay({
-  bundle,expected,store:sourceStore,sourceBytes,originalReportId:result.executionReportId,
+  bundle,expected,store:sourceStore,sourceBytes,original:result,
   replay:parse,reviewerId:'python-ast-ci-replay',checkCapacity:async()=>true
  });
  let grammarChunks=0,replayReportId;
@@ -111,6 +111,7 @@ try{
     replayReportId=review.replayReportId;
     assert.notEqual(replayReportId,result.executionReportId);
     assert.equal(review.sourceReview.semanticCompletenessVerified,false);
+    assert.equal(review.sourceReview.verifiedPythonImports,2);
     return review;
    }
   });

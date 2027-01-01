@@ -42,13 +42,14 @@ async function fixture(t){
   dependencies:[],completedCapabilities:['AST','SYMBOLS','REFERENCES','IMPORTS']
  };
  const base={tenantId,runId,revisionSha256,policySha256,inventoryDigest};
- const bundle=createSemanticEvidenceBundle({...base,inventoryEntries,sourceFiles:[sourceFile],...semantic});
+ const bundle=createSemanticEvidenceBundle({schemaVersion:3,...base,inventoryEntries,sourceFiles:[sourceFile],...semantic});
  const expected={...base,bundleSha256:bundle.bundleSha256};
- const observation={parserEvidence,sourceFile,executionReportId:'second',parseStatus:'PARSED',coverage:{truncated:false},...semantic};
+ const observation={parserEvidence,sourceFile,executionReportId:'second',parseStatus:'PARSED',diagnostics:[],
+  coverage:{truncated:false,astNodesVisited:7,topLevelNodes:2,symbols:1,references:1,dependencies:0},...semantic};
  const parserEvidenceSha256=digest(parserEvidence);
  const scope={revisionSha256,sourcePath:path,sourceSha256,parserEvidenceSha256};
  const request={scope,parserEvidence,parserEvidenceSha256};
- const options={bundle,expected,store,sourceBytes,reviewerId:'fixture-reviewer',originalReportId:'first',checkCapacity:async()=>true,
+ const options={bundle,expected,store,sourceBytes,reviewerId:'fixture-reviewer',original:{...observation,executionReportId:'first'},checkCapacity:async()=>true,
   async replay(input){
    assert.equal(input.path,path);
    assert.equal(input.revisionSha256,revisionSha256);
@@ -96,6 +97,10 @@ test('report reuse, altered declarations, partial results and post-replay cancel
  for(const mutate of [
   result=>{result.executionReportId='first';},
   result=>{result.coverage.truncated=true;},
+  result=>{result.coverage.topLevelNodes=0;},
+  result=>{result.coverage.references=9;},
+  result=>{result.diagnostics.push({code:'SYNTAX_ERROR'});},
+  result=>{result.coverage.astNodesVisited=-1;},
   result=>{result.parseStatus='PARTIAL';},
   result=>{result.parserEvidence.topLevelNodes[0].endLine++;},
   result=>{result.sourceFile.toolchain.grammarSha256=hash('other');},
@@ -111,5 +116,13 @@ test('report reuse, altered declarations, partial results and post-replay cancel
    return changed;
   }});
   assert.deepEqual(await verify({...request,signal:controller.signal}),{accepted:false});
+ }
+});
+
+test('the first report must also be clean and internally consistent',async t=>{
+ const {options}=await fixture(t);
+ for(const change of [{diagnostics:[{code:'INVALID_SOURCE'}]},
+  {coverage:{...options.original.coverage,dependencies:3}},{coverage:{...options.original.coverage,astNodesVisited:0}}]){
+  assert.throws(()=>createPythonSemanticReplay({...options,original:{...options.original,...change}}),/Invalid Python observation/);
  }
 });
