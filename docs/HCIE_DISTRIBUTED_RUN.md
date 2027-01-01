@@ -111,9 +111,14 @@ from the coordinator. These figures cannot estimate simultaneous fleet usage.
 | ---: | ---: | ---: | ---: | ---: |
 | 64 | 4 | 6187 / 6666 | 71096 / 70708 | 69140 / 69076 |
 | 512 | 32 | 40510 / 65741 | 106888 / 105800 | 81356 / 82968 |
+| 2048 | 128 | 227955 / 128035 | 120232 / 162904 | 121696 / 118524 |
 
 These Linux Node 24.22.3 runs used a shared cloud host under concurrent load.
 Both trials at each listed size agreed with zero incomplete chunks. The
+128 MiB pair spans the addition of durable worker provenance to the queue.
+Both returned root
+`6f6e93c4e5c559643d93fd2bdefe4d61b473c24136d0f8bf8272c1f4873e5115`
+across 2,097,152 synthetic lines. The
 measurements exercise byte-count and digest observations. They establish
 neither a memory ceiling nor production multi-host or semantic capacity.
 
