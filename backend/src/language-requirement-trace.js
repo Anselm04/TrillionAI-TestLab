@@ -1,4 +1,5 @@
 import {catalogLanguageCapabilities} from './language-capabilities.js';
+import {dispositionForUnassessed} from './language-closure.js';
 import auditInventory from '../../docs/source-audit-inventory.json' with {type: 'json'};
 
 const requirementId = /^LANG-(?:0[1-9]|[1-4]\d|50)$/;
@@ -296,7 +297,7 @@ function requirementRow(language, id) {
   const rule = rules[id];
   const evidence = rule ? evidenceFrom(language, rule) : [];
   if (evidence.length) return {id, status: 'PARTIALLY_IMPLEMENTED', scope: rule.limit, evidence};
-  return {id, status: 'UNASSESSED', scope: 'Requirement-specific evidence has not been reconciled for this language.', evidence: []};
+  return dispositionForUnassessed(language, id);
 }
 
 // A supporting reviewer adds evidence to an existing profile. It must
