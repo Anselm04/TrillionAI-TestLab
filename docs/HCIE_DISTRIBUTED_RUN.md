@@ -90,3 +90,29 @@ for that reply before finalizing. Refused or failed renewals interrupt the
 attempt even when the analyzer already produced a candidate. Caller
 cancellation also interrupts the pending renewal. The server remains
 authoritative about any lease extension committed before disconnection.
+
+## Repeatable progressive workload
+
+Run `node scripts/acceptance/hcie-progressive.mjs /absolute/new-evidence-dir 64 512 2048`
+from the repository root. The synthetic harness writes the input fixtures,
+retained sources, journals, reductions and per-run qualification JSON beneath
+a new directory. Allow room for two complete evidence copies plus each source
+tree. Select smaller increasing file counts to constrain the disk budget.
+
+Each file holds 1,024 comment lines of 64 bytes each. For each file count
+the harness runs two independent qualifications with eight local processes,
+pauses and reopens the coordinator, and replays every leaf against the
+original bytes. It compares the inventory digest, task digest, reduction root
+and replayed outcome digest across trials. Timing includes full replay. Worker
+RSS is the largest individual process high water mark, measured separately
+from the coordinator. These figures cannot estimate simultaneous fleet usage.
+
+| Files | Source MiB | Trial times (ms) | Coordinator peaks (KiB) | Largest worker peaks (KiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 4 | 6187 / 6666 | 71096 / 70708 | 69140 / 69076 |
+| 512 | 32 | 40510 / 65741 | 106888 / 105800 | 81356 / 82968 |
+
+These Linux Node 24.22.3 runs used a shared cloud host under concurrent load.
+Both trials at each listed size agreed with zero incomplete chunks. The
+measurements exercise byte-count and digest observations. They establish
+neither a memory ceiling nor production multi-host or semantic capacity.
