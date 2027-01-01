@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:trillionai_testlab/main.dart';
 
 void main() {
+  group('Managed mobile', _managedMobileTests);
   testWidgets('embedded session pins the API origin, refreshes bearer tokens and hides operator credentials', (tester) async {
     var bearer = 'first-session';
     final seen = <String>[];
@@ -80,5 +82,348 @@ void main() {
     await tester.pumpAndSettle();
     expect(events, ['revoke', 'sign-out']);
     expect(find.text('This TestLab session is revoked.'), findsOneWidget);
+  });
+}
+
+const origin = 'https://testlab.example';
+const base = '/managed-mobile-jobs';
+const mobileId = '7a616fae-62c7-4572-a053-700cebf80b6e';
+const approve = 'Approve and queue mobile test';
+const load = 'Load approved mobile profiles';
+const refresh = 'Refresh capabilities';
+const capabilities = {
+  'schemaVersion': 1,
+  'scope': 'DECLARED_LOCAL_RUNNER',
+  'productionReady': false,
+  'domains': [
+    {
+      'id': 'node',
+      'label': 'Node',
+      'runStatus': 'NOT_EXECUTED',
+      'implementationStatus': 'PARTIAL',
+    },
+  ],
+};
+final profile = {
+  'profileId': 'checkout',
+  'platform': 'ios',
+  'buildSha256': '1' * 64,
+  'flowSha256': '2' * 64,
+  'definitionSha256': '3' * 64,
+};
+final catalog = {
+  'schemaVersion': 1,
+  'scope': 'MANAGED_MOBILE_PROFILES',
+  'productionReady': false,
+  'deploymentAuthorized': false,
+  'profiles': [profile],
+};
+Map<String, Object?> job(String state) => {
+  'jobId': mobileId,
+  'profileId': 'checkout',
+  'platform': 'ios',
+  'definitionSha256': profile['definitionSha256'],
+  'state': state,
+  'result': ['QUEUED', 'RUNNING'].contains(state)
+      ? null
+      : {
+          'status': state,
+          'productionReady': false,
+          'deploymentAuthorized': false,
+          'reason': state == 'REVIEWED' ? null : 'Cancelled before dispatch',
+        },
+};
+http.Response reply(Object body, [int status = 200]) =>
+    http.Response(jsonEncode(body), status);
+http.Response enrolled() =>
+    reply({...capabilities, 'supportsManagedMobileJobs': true});
+
+Widget dashboard(
+  http.Client client,
+  String Function()? bearer, {
+  double scale = 1,
+}) => MaterialApp(
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+    child: child!,
+  ),
+  home: TestLabHome(apiOrigin: origin, httpClient: client, accessToken: bearer),
+);
+
+Future<void> tap(WidgetTester tester, String label) async {
+  final target = label == 'Select a mobile profile'
+      ? find.byWidgetPredicate((w) => w is DropdownButton)
+      : find.text(label);
+  if (target.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      target,
+      label == refresh ? -160 : 160,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
+  await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Future<void> enroll(WidgetTester tester) async {
+  await tap(tester, refresh);
+  expect(find.text('Load operator mobile profiles'), findsNothing);
+  await tap(tester, load);
+  await tap(tester, 'Select a mobile profile');
+  await tester.tap(find.text('iOS · checkout').last);
+  await tester.pumpAndSettle();
+  expect(find.textContaining(profile['buildSha256']!), findsOneWidget);
+  expect(find.textContaining(profile['flowSha256']!), findsOneWidget);
+}
+
+void _managedMobileTests() {
+  testWidgets(
+    'mobile enrollment requires explicit boolean capability and authenticated Identity',
+    (tester) async {
+      final requests = <String>[];
+      Object? flag;
+      final client = MockClient((req) async {
+        requests.add(req.url.path);
+        return reply({
+          ...capabilities,
+          if (flag != null) 'supportsManagedMobileJobs': flag,
+        });
+      });
+      await tester.pumpWidget(dashboard(client, () => 'session'));
+      expect(find.text(load), findsNothing);
+      for (flag in [null, 'true', 1, false]) {
+        await tap(tester, refresh);
+        expect(find.text(load), findsNothing);
+        expect(find.text('Load operator mobile profiles'), findsNothing);
+      }
+      flag = true;
+      await tester.pumpWidget(dashboard(client, () => ''));
+      await tap(tester, refresh);
+      expect(find.text(load), findsNothing);
+      await tester.pumpWidget(dashboard(client, null));
+      await tap(tester, refresh);
+      expect(find.text(load), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Load operator mobile profiles'),
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Load operator mobile profiles'), findsOneWidget);
+      expect(requests, everyElement('/capabilities'));
+    },
+  );
+
+  testWidgets(
+    'managed approval polls and cancels only the selected job on a narrow screen',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 880);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final calls = <http.Request>[];
+      var polled = 0;
+      final client = MockClient((req) async {
+        calls.add(req);
+        switch (req.url.path) {
+          case '/capabilities':
+            return enrolled();
+          case '$base/profiles':
+            return reply(catalog);
+          case base:
+            return reply(job('QUEUED'), 202);
+          case '$base/$mobileId':
+            return reply(job(++polled == 1 ? 'QUEUED' : 'REVIEWED'));
+          case '$base/$mobileId/cancel':
+            return reply(job('CANCELLED'));
+          default:
+            return reply({}, 404);
+        }
+      });
+      await tester.pumpWidget(
+        dashboard(client, () => 'approved-session', scale: 1.6),
+      );
+      await enroll(tester);
+      await tap(tester, approve);
+      expect(
+        find.textContaining('Queued for a compatible device'),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Cancel mobile job');
+      expect(find.text('Cancelled before dispatch.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      expect(polled, 1);
+      await tap(tester, 'Refresh mobile job');
+      expect(find.textContaining('verified the independent'), findsNothing);
+      expect(find.textContaining('inconsistent'), findsOneWidget);
+      expect(calls.map((req) => '${req.method} ${req.url.path}'), [
+        'GET /capabilities',
+        'GET $base/profiles',
+        'POST $base',
+        'GET $base/$mobileId',
+        'POST $base/$mobileId/cancel',
+        'GET $base/$mobileId',
+      ]);
+      for (final req in calls) {
+        expect(req.url.origin, origin);
+        expect(req.headers['Authorization'], 'Bearer approved-session');
+        expect(req.followRedirects, isFalse);
+      }
+      final approval = jsonDecode(calls[2].body) as Map;
+      expect(
+        approval.keys,
+        unorderedEquals(['profileId', 'definitionSha256', 'requestId']),
+      );
+      expect(approval['profileId'], profile['profileId']);
+      expect(approval['definitionSha256'], profile['definitionSha256']);
+      expect(approval['requestId'], matches(RegExp(r'^[a-f0-9]{32}$')));
+      expect(jsonDecode(calls[4].body), isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'an operator catalog cannot grant Identity access and revocation clears the profile',
+    (tester) async {
+      final paths = <String>[];
+      var allowed = true, wrongScope = true;
+      final client = MockClient((req) async {
+        paths.add(req.url.path);
+        if (req.url.path == '/capabilities') {
+          return reply({...capabilities, 'supportsManagedMobileJobs': allowed});
+        }
+        if (req.url.path == '$base/profiles') {
+          return reply({
+            ...catalog,
+            if (wrongScope) 'scope': 'OPERATOR_MOBILE_PROFILES',
+          });
+        }
+        return reply({}, 403);
+      });
+      await tester.pumpWidget(dashboard(client, () => 'session'));
+      await tap(tester, refresh);
+      await tap(tester, load);
+      expect(find.text(approve), findsNothing);
+      expect(find.textContaining('operator'), findsNothing);
+      wrongScope = false;
+      await enroll(tester);
+      await tap(tester, approve);
+      expect(find.text(load), findsNothing);
+      final denial = find.textContaining('Mobile access is unconfirmed');
+      await tester.scrollUntilVisible(denial, -150, scrollable: find.byType(Scrollable).first);
+      expect(denial, findsOneWidget);
+      expect(find.textContaining(profile['buildSha256']!), findsNothing);
+      await enroll(tester);
+      allowed = false;
+      await tap(tester, refresh);
+      expect(find.text(load), findsNothing);
+      expect(find.text(approve), findsNothing);
+      expect(paths.where((path) => path.startsWith('/mobile-jobs')), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'account changes discard delayed results and stop old polling before another bearer is used',
+    (tester) async {
+      var bearer = 'first';
+      final calls = <http.Request>[];
+      final delayed = Completer<http.Response>();
+      final client = MockClient((req) async {
+        calls.add(req);
+        if (req.url.path == '/capabilities') return enrolled();
+        if (req.url.path == '$base/profiles') return reply(catalog);
+        if (req.url.path == base) return reply(job('QUEUED'), 202);
+        return delayed.future;
+      });
+      await tester.pumpWidget(dashboard(client, () => bearer));
+      await enroll(tester);
+      await tap(tester, approve);
+      await tester.pump(const Duration(seconds: 5));
+      expect(calls.last.url.path, '$base/$mobileId');
+      bearer = 'second';
+      delayed.complete(reply(job('REVIEWED')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('verified the independent'), findsNothing);
+      expect(find.text(approve), findsNothing);
+      expect(find.text(load), findsNothing);
+      expect(
+        calls.map((r) => r.headers['Authorization']),
+        everyElement('Bearer first'),
+      );
+      await enroll(tester);
+      await tap(tester, approve);
+      expect(calls.last.headers['Authorization'], 'Bearer second');
+      final beforeSwitch = calls.length;
+      bearer = 'third';
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(calls.length, beforeSwitch);
+      expect(find.text(approve), findsNothing);
+      expect(find.textContaining(profile['buildSha256']!), findsNothing);
+      expect(
+        calls.where((r) => r.url.path.startsWith('/mobile-jobs')),
+        isEmpty,
+      );
+    },
+  );
+
+  testWidgets('a managed job must retain its definition and reviewed outcome', (
+    tester,
+  ) async {
+    final reviewed = job('REVIEWED');
+    final outcome = reviewed['result'] as Map;
+    final replies = [
+      {...reviewed, 'jobId': '7a616fae-62c7-4572-a053-700cebf80b60'},
+      {...reviewed, 'profileId': 'unrelated'},
+      {...reviewed, 'definitionSha256': 'a' * 64},
+      {
+        ...reviewed,
+        'result': {...outcome, 'reason': 'unconfirmed'},
+      },
+      {
+        ...reviewed,
+        'result': {...outcome, 'deploymentAuthorized': true},
+      },
+      {
+        ...reviewed,
+        'result': {...outcome, 'status': 'CANCELLED'},
+      },
+      {
+        ...reviewed,
+        'result': {...outcome, 'testVerdict': 'PASSED'},
+      },
+      reviewed,
+    ];
+    final client = MockClient((req) async {
+      if (req.url.path == '/capabilities') return enrolled();
+      if (req.url.path == '$base/profiles') return reply(catalog);
+      if (req.url.path == '$base/$mobileId') return reply(replies.removeAt(0));
+      return reply({}, 404);
+    });
+    await tester.pumpWidget(dashboard(client, () => 'first'));
+    await enroll(tester);
+    final field = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.labelText == 'Mobile job ID',
+    );
+    await tester.enterText(field, mobileId);
+    tester.testTextInput.hide();
+    await tester.pumpAndSettle();
+    while (replies.isNotEmpty) {
+      final remaining = replies.length;
+      await tap(tester, 'Refresh mobile job');
+      expect(replies.length, remaining - 1);
+      expect(
+        find.textContaining('verified the independent'),
+        replies.isEmpty ? findsOneWidget : findsNothing,
+      );
+      expect(find.textContaining('PASSED'), findsNothing);
+    }
+    await tester.pumpWidget(dashboard(client, () => 'second'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('verified the independent'), findsNothing);
+    expect(find.textContaining(profile['buildSha256']!), findsNothing);
   });
 }

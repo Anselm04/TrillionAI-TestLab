@@ -31,10 +31,15 @@ class _Profile {
   final String id, platform, build, flow, definition;
   String get label => '${platform == 'ios' ? 'iOS' : 'Android'} · $id';
 
-  static List<_Profile> catalog(Object? raw) {
+  static List<_Profile> catalog(Object? raw, {required bool managed}) {
     if (raw is! Map ||
+        raw.length != 5 ||
+        raw['schemaVersion'] is! int ||
         raw['schemaVersion'] != 1 ||
-        raw['scope'] != 'OPERATOR_MOBILE_PROFILES' ||
+        raw['scope'] !=
+            (managed
+                ? 'MANAGED_MOBILE_PROFILES'
+                : 'OPERATOR_MOBILE_PROFILES') ||
         raw['productionReady'] != false ||
         raw['deploymentAuthorized'] != false ||
         raw['profiles'] is! List ||
@@ -42,6 +47,7 @@ class _Profile {
       throw const FormatException('Invalid mobile catalog');
     }
     final ids = <String>{};
+    final definitions = <String>{};
     final profiles = <_Profile>[];
     for (final row in raw['profiles'] as List) {
       if (row is! Map ||
@@ -54,7 +60,8 @@ class _Profile {
             'buildSha256',
             'flowSha256',
             'definitionSha256',
-          ].any((key) => row[key] is! String || !_digest.hasMatch(row[key]))) {
+          ].any((key) => row[key] is! String || !_digest.hasMatch(row[key])) ||
+          !definitions.add(row['definitionSha256'])) {
         throw const FormatException('Invalid mobile profile');
       }
       profiles.add(
@@ -71,18 +78,29 @@ class _Profile {
   }
 }
 
-class OperatorMobileQueue extends StatefulWidget {
-  const OperatorMobileQueue({super.key, required this.request});
-  final JobRequest request;
-  @override
-  State<OperatorMobileQueue> createState() => _OperatorMobileQueueState();
+class OperatorMobileQueue extends MobileQueue {
+  const OperatorMobileQueue({super.key, required super.request})
+    : super._local();
 }
 
-class _OperatorMobileQueueState extends State<OperatorMobileQueue>
+class MobileQueue extends StatefulWidget {
+  const MobileQueue._local({super.key, required this.request})
+    : managed = false;
+  const MobileQueue.managed({super.key, required this.request})
+    : managed = true;
+  final bool managed;
+  final JobRequest request;
+  @override
+  State<MobileQueue> createState() => _MobileQueueState();
+}
+
+class _MobileQueueState extends State<MobileQueue>
     with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
+  String get _path => widget.managed ? '/managed-mobile-jobs' : '/mobile-jobs';
   final _pending = <String, String>{};
+  final _history = <String, ({String definition, String state})>{};
   final _id = TextEditingController();
   Timer? _timer;
   bool _busy = false;
@@ -107,7 +125,8 @@ class _OperatorMobileQueueState extends State<OperatorMobileQueue>
     });
     try {
       final catalog = _Profile.catalog(
-        await widget.request('/mobile-jobs/profiles', expectedStatus: 200),
+        await widget.request('$_path/profiles', expectedStatus: 200),
+        managed: widget.managed,
       );
       if (!mounted) return;
       setState(() {
@@ -119,8 +138,9 @@ class _OperatorMobileQueueState extends State<OperatorMobileQueue>
     } catch (_) {
       if (mounted)
         setState(
-          () => _message =
-              'Mobile profiles unavailable. Check local operator access and rack configuration.',
+          () => _message = widget.managed
+              ? 'Mobile profiles unavailable. Refresh capabilities to check access.'
+              : 'Mobile profiles unavailable. Check local operator access and rack configuration.',
         );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -160,7 +180,7 @@ class _OperatorMobileQueueState extends State<OperatorMobileQueue>
           ).join();
         });
         data = await widget.request(
-          '/mobile-jobs',
+          _path,
           expectedStatus: 202,
           body: {
             'profileId': profile.id,
@@ -170,7 +190,7 @@ class _OperatorMobileQueueState extends State<OperatorMobileQueue>
         );
       } else {
         data = await widget.request(
-          '/mobile-jobs/$expected${cancel ? '/cancel' : ''}',
+          '$_path/$expected${cancel ? '/cancel' : ''}',
           expectedStatus: 200,
           body: cancel ? {} : null,
         );
@@ -184,25 +204,43 @@ class _OperatorMobileQueueState extends State<OperatorMobileQueue>
           data['platform'] != profile.platform ||
           data['definitionSha256'] != profile.definition ||
           !_states.containsKey(data['state']) ||
-          data['deploymentAuthorized'] == true ||
-          data['productionReady'] == true) {
+          !data.containsKey('result') ||
+          data.keys.any(
+            (key) => !const {
+              'jobId',
+              'profileId',
+              'platform',
+              'definitionSha256',
+              'state',
+              'result',
+            }.contains(key),
+          )) {
         throw const FormatException('Job context mismatch');
       }
       final checkedId = data['jobId'] as String;
       final state = data['state'] as String;
       final result = data['result'];
       final pending = state == 'RUNNING' || state == 'QUEUED';
-      if ((cancel && pending) ||
+      final previous = _history[checkedId];
+      if ((cancel && (pending || state == 'REVIEWED')) ||
+          (previous != null &&
+              (previous.definition != profile.definition ||
+                  !_validTransition(previous.state, state))) ||
           (pending
               ? result != null
               : result is! Map ||
+                    result.length != 4 ||
+                    !result.containsKey('reason') ||
                     result['status'] != state ||
                     result['productionReady'] != false ||
                     result['deploymentAuthorized'] != false ||
-                    (state == 'REVIEWED' && result['reason'] != null))) {
+                    (result['reason'] != null &&
+                        (state == 'REVIEWED' ||
+                            result['reason'] is! String)))) {
         throw const FormatException('Invalid mobile outcome');
       }
       setState(() {
+        _history[checkedId] = (definition: profile.definition, state: state);
         if (submit) _pending.remove(profile.definition);
         _id.text = checkedId;
         _state = state;
@@ -226,6 +264,15 @@ class _OperatorMobileQueueState extends State<OperatorMobileQueue>
     }
   }
 
+  // The rack may later withdraw a reviewed receipt, but final cancellations
+  // and failures cannot become successes by polling or reentering the ID.
+  bool _validTransition(String previous, String next) => switch (previous) {
+    'QUEUED' => true,
+    'RUNNING' => next != 'QUEUED' && next != 'CANCELLED',
+    'REVIEWED' => next == 'REVIEWED' || next == 'BLOCKED',
+    _ => previous == next,
+  };
+
   @override
   void dispose() {
     _timer?.cancel();
@@ -247,18 +294,30 @@ class _OperatorMobileQueueState extends State<OperatorMobileQueue>
         ),
         OutlinedButton(
           onPressed: locked ? null : _load,
-          child: const Text('Load operator mobile profiles'),
+          child: Text(
+            widget.managed
+                ? 'Load approved mobile profiles'
+                : 'Load operator mobile profiles',
+          ),
         ),
         if (_profiles.isNotEmpty)
           DropdownButton<_Profile>(
             isExpanded: true,
+            itemHeight: null,
             value: current,
-            hint: const Text('Select a mobile profile'),
+            hint: const Text(
+              'Select a mobile profile',
+              overflow: TextOverflow.ellipsis,
+            ),
             items: [
               for (final item in _profiles)
                 DropdownMenuItem(
                   value: item,
-                  child: Text(item.label, overflow: TextOverflow.ellipsis),
+                  child: Text(
+                    item.label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
             ],
             onChanged: locked
@@ -272,6 +331,8 @@ class _OperatorMobileQueueState extends State<OperatorMobileQueue>
                   }),
           ),
         if (current != null) ...[
+          if (widget.managed)
+            SelectableText('Approved profile\n${current.label}'),
           SelectableText('Build SHA-256\n${current.build}'),
           SelectableText('Flow SHA-256\n${current.flow}'),
           FilledButton(
