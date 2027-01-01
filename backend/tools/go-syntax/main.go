@@ -61,6 +61,7 @@ type report struct {
 	Executed       bool                   `json:"executed"`
 	Flow           *syntacticFlow         `json:"flow,omitempty"`
 	Initialization *packageInitialization `json:"initialization,omitempty"`
+	TestDiscovery  *testDiscovery         `json:"testDiscovery,omitempty"`
 }
 
 func blank() report {
@@ -93,21 +94,21 @@ func analyzeWithFlow(input request, flow bool) report {
 	return analyzeModes(input, flow, false)
 }
 
-func analyzeModes(input request, flow, initOrder bool) report {
+func parseSource(input request) (report, *ast.File, *token.FileSet) {
 	result := blank()
 	sum := sha256.Sum256(input.Source)
 	if input.SchemaVersion != 1 || !validPath(input.Path) || !digestPattern.MatchString(input.Revision) ||
 		input.Digest != hex.EncodeToString(sum[:]) || input.Source == nil ||
 		len(input.Source) > maxSource || !utf8.Valid(input.Source) {
 		result.Status, result.Reason = "BLOCKED", "INVALID_SOURCE_REQUEST"
-		return result
+		return result, nil, nil
 	}
 	result.Path, result.Revision, result.Digest, result.Bytes = input.Path, input.Revision, input.Digest, len(input.Source)
 	positions := token.NewFileSet()
 	file, err := parser.ParseFile(positions, input.Path, input.Source, parser.AllErrors|parser.SkipObjectResolution)
 	if err != nil {
 		result.Status, result.Reason = "FAILED", "GO_SYNTAX_ERROR"
-		return result
+		return result, nil, nil
 	}
 	visited := 0
 	ast.Inspect(file, func(node ast.Node) bool {
@@ -118,9 +119,19 @@ func analyzeModes(input request, flow, initOrder bool) report {
 	})
 	if visited > maxNodes {
 		result.Status, result.Reason = "TRUNCATED", "AST_NODE_BUDGET_EXCEEDED"
+		return result, nil, nil
+	}
+	result.Status = "PARSED"
+	return result, file, positions
+}
+
+func analyzeModes(input request, flow, initOrder bool) report {
+	result, file, positions := parseSource(input)
+	if file == nil {
 		return result
 	}
-	result.Status, result.Package = "PARSED", file.Name.Name
+	result.Package = file.Name.Name
+
 	for _, item := range file.Decls {
 		start := positions.PositionFor(item.Pos(), false)
 		end := positions.PositionFor(item.End(), false)
@@ -155,43 +166,38 @@ func run(reader io.Reader) report {
 	return runWithFlow(reader, false)
 }
 
-func runWithFlow(reader io.Reader, flow bool) report {
+func readSourceRequest(reader io.Reader) (request, report) {
 	result := blank()
 	if runtime.Version() != toolchain {
 		result.Status, result.Reason = "BLOCKED", "TOOLCHAIN_VERSION_MISMATCH"
-		return result
+		return request{}, result
 	}
 	data, err := io.ReadAll(io.LimitReader(reader, maxInput+1))
 	if err != nil || len(data) > maxInput {
 		result.Status, result.Reason = "BLOCKED", "REQUEST_BUDGET_EXCEEDED"
-		return result
+		return request{}, result
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var input request
 	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
 		result.Status, result.Reason = "BLOCKED", "INVALID_SOURCE_REQUEST"
+		return request{}, result
+	}
+	return input, result
+}
+
+func runWithFlow(reader io.Reader, flow bool) report {
+	input, result := readSourceRequest(reader)
+	if result.Status != "" {
 		return result
 	}
 	return analyzeModes(input, flow, false)
 }
 
 func runPackageInit(reader io.Reader) report {
-	result := blank()
-	if runtime.Version() != toolchain {
-		result.Status, result.Reason = "BLOCKED", "TOOLCHAIN_VERSION_MISMATCH"
-		return result
-	}
-	data, err := io.ReadAll(io.LimitReader(reader, maxInput+1))
-	if err != nil || len(data) > maxInput {
-		result.Status, result.Reason = "BLOCKED", "REQUEST_BUDGET_EXCEEDED"
-		return result
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	var input request
-	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
-		result.Status, result.Reason = "BLOCKED", "INVALID_SOURCE_REQUEST"
+	input, result := readSourceRequest(reader)
+	if result.Status != "" {
 		return result
 	}
 	return analyzeModes(input, false, true)
@@ -203,13 +209,17 @@ func emit(result report) []byte {
 		return data
 	}
 	result.Status, result.Reason = "TRUNCATED", "OUTPUT_BUDGET_EXCEEDED"
-	result.Flow, result.Initialization = nil, nil
+	result.Flow, result.Initialization, result.TestDiscovery = nil, nil, nil
 	result.Declarations, result.Imports, result.Package = []declaration{}, []string{}, ""
 	data, _ = json.Marshal(result)
 	return data
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--test-discovery" {
+		_, _ = os.Stdout.Write(append(emit(runTestDiscovery(os.Stdin)), '\n'))
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--submitted-bindings" {
 		_ = json.NewEncoder(os.Stdout).Encode(runSubmittedTypesWithOptions(os.Stdin, true))
 		return

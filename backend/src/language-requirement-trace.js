@@ -188,6 +188,11 @@ traceShared(['python'], 'python-static-test-declarations', 'backend/src/python-t
     'backend/test/isolated-sample-assurance.test.js'], {
     'LANG-12': 'Syntactic pytest function and unittest TestCase method candidates from bounded CPython AST evidence. Imports, runtime collection and coverage remain unverified.',
   });
+traceShared(['go'], 'go-static-test-declarations', 'backend/tools/go-syntax/test_discovery.go',
+  ['backend/tools/go-syntax/test_discovery_test.go', 'backend/tools/go-syntax/testdata/discovery/suite_test.go',
+    'backend/test/go-parser-imports-e2e.mjs'], {
+    'LANG-12': 'Explicit testing import and static test, benchmark, fuzz and TestMain declarations. Build selection, package identity, execution and coverage are unverified.',
+  });
 traceShared(['go'], 'go-syntactic-flow', 'backend/tools/go-syntax/control_flow.go',
   ['backend/tools/go-syntax/control_flow_test.go'], {
     'LANG-07': 'Bounded syntactic Go successors in the optional flow mode. Runtime reachability stays open.',
