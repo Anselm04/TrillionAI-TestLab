@@ -17,6 +17,13 @@ function requireRetained(inventory) {
       api.financialDisposition !== 'RETAIN_FINANCIAL_RECORDS') {
     throw Error('Inactive retention inventory required');
   }
+  const {mobile} = inventory.stores;
+  if (mobile || api.tenantAssets.some(row => row.kind === 'mobile')) {
+    if (mobile?.status !== 'INVENTORIED' || mobile.mode !== 'MANAGED' ||
+        mobile.disposition !== 'RETAIN_TENANT_CUSTODY' || mobile.receiptVerification !== 'NOT_PERFORMED') {
+      throw Error('Managed mobile retention inventory required');
+    }
+  }
   for (const name of ['submissions', 'hcie']) {
     const store = inventory.stores?.[name];
     if (store?.status === 'INVENTORIED' && store.disposition !== 'RETAIN_TENANT_CUSTODY') {
@@ -70,9 +77,14 @@ function verifyReview(review, body) {
 
 function bindingSummary(inventory) {
   const {subjectExecutions, unattributedExecutions, creditReconciliation} = inventory.stores.api;
+  const {mobile} = inventory.stores;
   return {
     openSubjectExecutions: subjectExecutions?.filter(row => row.state !== 'COMPLETE') ?? null,
     unattributedExecutions, creditReconciliation,
+    ...(mobile ? {mobile: {
+      subjectJobs: mobile.subjectJobs, subjectCustodyHolds: mobile.subjectCustodyHolds,
+      disposition: mobile.disposition, receiptVerification: mobile.receiptVerification
+    }} : {}),
     unaccountedHcieRuns: inventory.stores.hcie.unaccountedRuns ?? null,
     financialRecords: 'RETAIN',
     evidenceRecords: 'RETAIN',
