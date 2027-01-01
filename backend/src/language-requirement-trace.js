@@ -133,7 +133,7 @@ const profileSources = new Map(Object.entries({
 function profileImplementation(language, profile) {
   if (profileSources.has(profile)) return 'backend/' + profileSources.get(profile);
   if (profile === 'grammar-syntax:' + language) return 'backend/src/grammar-syntax.js';
-  const bounded = ['syntax', 'control-flow', 'syntactic-data-flow', 'dependencies'];
+  const bounded = ['syntax', 'control-flow', 'syntactic-data-flow', 'dependencies', 'intra-file-bindings'];
   if (bounded.some(suffix => profile === language + '-bounded-subset-' + suffix)) {
     if (['assembly', 'zig', 'ada', 'dart', 'kotlin', 'csharp', 'scala'].includes(language)) {
       return 'backend/src/' + language + '-bounded-syntax.js';

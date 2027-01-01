@@ -36,6 +36,37 @@ function binaryDiagnostic(error, bytes) {
   };
 }
 
+function readLeb(binary, offset) {
+  let value = 0;
+  let shift = 0;
+  let cursor = offset;
+  while (cursor < binary.length && shift <= 28) {
+    const byte = binary[cursor];
+    cursor += 1;
+    value |= (byte & 0x7f) << shift;
+    if ((byte & 0x80) === 0) return {value, next: cursor};
+    shift += 7;
+  }
+  return null;
+}
+
+function binarySections(binary) {
+  const sections = [];
+  let offset = 8;
+  while (offset < binary.length) {
+    const startByte = offset;
+    const id = binary[offset];
+    if (id > 11) return null;
+    const size = readLeb(binary, offset + 1);
+    if (!size) return null;
+    const endByte = size.next + size.value;
+    if (endByte > binary.length) return null;
+    sections.push({id, startByte, endByte});
+    offset = endByte;
+  }
+  return offset === binary.length ? sections : null;
+}
+
 export async function validateWasmModule(path, source) {
   if (!(source instanceof Uint8Array) || source.length > MAX_SOURCE_BYTES) {
     throw new TypeError('Bounded WebAssembly module bytes required');
@@ -104,9 +135,15 @@ export async function validateWasmModule(path, source) {
   if (imports.length + exports.length > MAX_SYMBOLS) {
     return rejected('LIMIT', {code: 'WASM_SYMBOL_BUDGET', startByte: null});
   }
+  const sections = binarySections(binary);
   return {
     ...base, status: 'VALIDATED', binaryVersion: 1, binarySha256: digest(binary),
     diagnostics: [], imports, exports,
+    sections: sections ?? [],
+    declarationRanges: (sections ?? []).filter(section => section.id === 2 || section.id === 7),
+    rangeBasis: sections
+      ? (extension === '.wasm' ? 'SUBMITTED_BINARY' : 'ASSEMBLED_BINARY_NOT_SOURCE')
+      : 'NOT_RECORDED',
   };
 }
 
@@ -159,8 +196,11 @@ export async function compareSubmittedWasmInterfaces({modules, revisionSha256} =
 
 export const wasmLanguageCatalogProfile = {
   qualification: 'PARTIAL', runStatus: 'NOT_EXECUTED', scope: 'SINGLE_MODULE',
-  capabilities: ['BINARY_VERSION', 'VALIDATION', 'IMPORTS', 'EXPORTS'],
-  limitations: ['WABT text assembly and V8 binary validation. Modules are not instantiated.'],
+  capabilities: ['BINARY_VERSION', 'VALIDATION', 'IMPORTS', 'EXPORTS', 'DECLARATION_RANGES'],
+  limitations: [
+    'WABT text assembly and V8 binary validation. Modules are not instantiated.',
+    'Declaration ranges are import and export section spans of a submitted .wasm module. Assembled text is not a source range.',
+  ],
   profiles: [{
     id: 'webassembly-core-module-validation', qualification: 'PARTIAL', platform: 'engineering',
     toolchains: ['wabt@1.0.39', 'Node.js V8 WebAssembly'],

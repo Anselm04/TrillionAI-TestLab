@@ -94,3 +94,17 @@ test('WABT independently accepts the registered binary and rejects a truncated s
   assert.throws(() => toolkit.readWasm(Uint8Array.from(truncated), {check: true}));
   assert.equal((await validateWasmModule('truncated.wasm', truncated)).status, 'INVALID');
 });
+
+test('submitted wasm bytes record import and export section spans', async () => {
+  const api = await wabt();
+  const parsed = api.parseWat('answer.wat', '(module (func (export "answer") (result i32) i32.const 42))');
+  const binary = Buffer.from(parsed.toBinary({canonicalize_lebs: true, write_debug_names: false}).buffer);
+  parsed.destroy();
+  const report = await validateWasmModule('answer.wasm', binary);
+  assert.equal(report.status, 'VALIDATED');
+  assert.equal(report.rangeBasis, 'SUBMITTED_BINARY');
+  const exported = report.declarationRanges.find(section => section.id === 7);
+  assert.equal(binary[exported.startByte], 7);
+  assert.ok(exported.endByte <= binary.length);
+  assert.equal((await wat('(module (func (export "answer") (result i32) i32.const 42))')).rangeBasis, 'ASSEMBLED_BINARY_NOT_SOURCE');
+});

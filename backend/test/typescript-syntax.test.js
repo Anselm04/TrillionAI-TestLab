@@ -45,7 +45,7 @@ test('extracts TypeScript declarations and imports without executing or type-che
   assert.equal(result.coverage.jsx, 'UNSUPPORTED');
   assert.equal(result.coverage.grammar, 'TYPESCRIPT_6.0.3_PARSE_ONLY');
   assert.equal(result.compiler.version, '6.0.3');
-  assert.deepEqual(result.completedCapabilities, ['DECLARATIONS', 'IMPORTS', 'TYPE_SYNTAX']);
+  assert.deepEqual(result.completedCapabilities, ['DECLARATIONS', 'IMPORTS', 'TYPE_SYNTAX', 'DECLARATION_RANGES']);
   assert.deepEqual(result.symbols.map(item => item.name), [
     'Value', 'value', 'label', 'Box', 'Id', 'Color', 'add', 'Holder', 'answer', 'Demo', 'unnamed', 'dynamic',
   ]);

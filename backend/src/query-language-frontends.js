@@ -478,7 +478,7 @@ function finishSql(path, source, parsed) {
       projections: star ? ['*'] : parsed.projections.map(item => item.alias ?? item.name),
     },
     dependencies: {status: 'NO_EXTERNAL_DEPENDENCY', edges: []},
-    completedCapabilities: ['DECLARATIONS', 'SYMBOLS'],
+    completedCapabilities: ['DECLARATIONS', 'SYMBOLS', 'DECLARATION_RANGES'],
     model: parsed,
   });
 }
@@ -500,7 +500,7 @@ function finishGraphql(path, source, parsed) {
     controlFlow: {status: 'NOT_APPLICABLE', successors: []},
     dataFlow: {status: 'NOT_DECIDED', reads: [], projections: walked.paths},
     dependencies: {status: 'NO_EXTERNAL_DEPENDENCY', edges: []},
-    completedCapabilities: ['DECLARATIONS', 'SYMBOLS'],
+    completedCapabilities: ['DECLARATIONS', 'SYMBOLS', 'DECLARATION_RANGES'],
     model: {selection: parsed.selection, paths: walked.paths, args: walked.args, operation: parsed.name?.value ?? null},
   });
 }
@@ -703,7 +703,7 @@ export function queryLanguageCatalogProfiles() {
       }],
     };
     profiles[language] = {
-      parsing: {...base, capabilities: language === 'graphql' ? ['DECLARATIONS', 'SYMBOLS', 'DECLARATION_RANGES'] : ['DECLARATIONS', 'SYMBOLS'], profiles: [{...base.profiles[0], id: id + '-syntax'}]},
+      parsing: {...base, capabilities: ['DECLARATIONS', 'SYMBOLS', 'DECLARATION_RANGES'], profiles: [{...base.profiles[0], id: id + '-syntax'}]},
       controlFlow: {...base, profiles: [{...base.profiles[0], id: id + '-control-flow'}]},
       dataFlow: {...base, profiles: [{...base.profiles[0], id: id + '-syntactic-data-flow'}]},
       dependencies: {...base, profiles: [{...base.profiles[0], id: id + '-dependencies'}]},

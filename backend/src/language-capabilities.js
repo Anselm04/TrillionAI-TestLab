@@ -683,7 +683,7 @@ const parsingProfiles = new Map([
   ['javascript', {
     qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'IMPORTS'],
+    capabilities: ['DECLARATIONS', 'IMPORTS', 'DECLARATION_RANGES'],
     limitations: [
       'Bounded declaration scan, not an ECMAScript grammar',
       'The bounded scan rejects destructuring, TypeScript and JSX',
@@ -735,7 +735,7 @@ const parsingProfiles = new Map([
   ['typescript', {
     qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'IMPORTS', 'TYPE_SYNTAX'],
+    capabilities: ['DECLARATIONS', 'IMPORTS', 'TYPE_SYNTAX', 'DECLARATION_RANGES'],
     limitations: [
       'TypeScript 6.0.3 createSourceFile does not type-check',
       'Syntactic extraction is not name resolution, type checking or semantic analysis',
@@ -857,7 +857,7 @@ const parsingProfiles = new Map([
   ['go', {
     qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'IMPORTS'],
+    capabilities: ['DECLARATIONS', 'IMPORTS', 'DECLARATION_RANGES'],
     limitations: [
       'Go 1.27.5 standard-library parser, single-file syntax only',
       'Submitted source is parsed as data and is not executed',
@@ -1181,6 +1181,7 @@ for (const [language, profile] of Object.entries(systemsProfiles)) {
   controlFlowProfiles.set(language, profile.controlFlow);
   dataFlowProfiles.set(language, profile.dataFlow);
   dependencyProfiles.set(language, profile.dependencies);
+  bindingProfiles.set(language, profile.bindings);
 }
 
 const scriptingProfiles = scriptingLanguageCatalogProfiles();
@@ -1189,6 +1190,7 @@ for (const [language, profile] of Object.entries(scriptingProfiles)) {
   controlFlowProfiles.set(language, profile.controlFlow);
   dataFlowProfiles.set(language, profile.dataFlow);
   dependencyProfiles.set(language, profile.dependencies);
+  bindingProfiles.set(language, profile.bindings);
 }
 
 const queryProfiles = queryLanguageCatalogProfiles();

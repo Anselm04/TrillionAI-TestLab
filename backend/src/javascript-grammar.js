@@ -56,7 +56,7 @@ function result(path, source, parseStatus, diagnostics, nodes = [], symbols = []
     topLevelNodes: nodes,
     symbols,
     dependencies,
-    completedCapabilities: parseStatus === 'PARSED' ? ['DECLARATIONS', 'IMPORTS'] : [],
+    completedCapabilities: parseStatus === 'PARSED' ? ['DECLARATIONS', 'IMPORTS', 'DECLARATION_RANGES'] : [],
     diagnostics,
     compiler: {
       name: 'typescript',

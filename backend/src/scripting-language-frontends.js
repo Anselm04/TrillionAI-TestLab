@@ -757,7 +757,7 @@ function finish(language, path, source, parsed) {
     controlFlow: {status: flow.status, successors: flow.successors},
     dataFlow: dataFlowOf(parsed.functions),
     dependencies: {status: 'NO_EXTERNAL_DEPENDENCY', edges: []},
-    completedCapabilities: ['DECLARATIONS', 'SYMBOLS', 'CONTROL_FLOW', 'SYNTACTIC_DATA_FLOW'],
+    completedCapabilities: ['DECLARATIONS', 'SYMBOLS', 'DECLARATION_RANGES', 'CONTROL_FLOW', 'SYNTACTIC_DATA_FLOW'],
     model: parsed,
   });
 }
@@ -997,10 +997,15 @@ export function scriptingLanguageCatalogProfiles() {
       }],
     };
     profiles[language] = {
-      parsing: {...base, capabilities: ['DECLARATIONS', 'SYMBOLS'], profiles: [{...base.profiles[0], id: id + '-syntax'}]},
+      parsing: {...base, capabilities: ['DECLARATIONS', 'SYMBOLS', 'DECLARATION_RANGES'], profiles: [{...base.profiles[0], id: id + '-syntax'}]},
       controlFlow: {...base, profiles: [{...base.profiles[0], id: id + '-control-flow'}]},
       dataFlow: {...base, profiles: [{...base.profiles[0], id: id + '-syntactic-data-flow'}]},
       dependencies: {...base, profiles: [{...base.profiles[0], id: id + '-dependencies'}]},
+      bindings: {
+        ...base,
+        limitations: [...base.limitations, 'Syntactic reads record candidate definitions. They are not path-sensitive name resolution.'],
+        profiles: [{...base.profiles[0], id: id + '-intra-file-bindings'}],
+      },
     };
   }
   return profiles;

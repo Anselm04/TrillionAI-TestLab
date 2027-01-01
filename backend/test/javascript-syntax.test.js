@@ -23,7 +23,7 @@ test('extracts top-level declarations and imports without executing source',()=>
  const result=extractJavaScriptDeclarations(source,'src/sample.js');
  assert.equal(result.parseStatus,'PARSED');
  assert.equal(result.coverage.grammar,'BOUNDED_NOT_ECMA_262');
- assert.deepEqual(result.completedCapabilities,['DECLARATIONS','IMPORTS']);
+ assert.deepEqual(result.completedCapabilities,['DECLARATIONS','IMPORTS','DECLARATION_RANGES']);
  assert.deepEqual(result.dependencies.map(item=>item.specifier),['./value.js']);
  assert.deepEqual(result.symbols.map(item=>item.name),['label','add','Box','answer','load']);
  assert.equal(result.symbols.find(item=>item.name==='add').kind,'function');
