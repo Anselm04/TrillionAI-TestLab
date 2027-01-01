@@ -147,8 +147,11 @@ function compareFixture(discovery, source, events) {
   assert.deepEqual(outcomes('pass'), runs.filter(name => name !== 'BenchmarkLength'));
   // Go 1.27.5 emits a result line instead of a pass event for the benchmark.
   // It omits ns/op if the elapsed time rounds to zero. Require one iteration.
-  const measurements = events.filter(event => event.Action === 'output' && event.Test === 'BenchmarkLength' &&
-    /^BenchmarkLength\s+1(?:\s+\d+(?:\.\d+)? ns\/op)?\s*$/.test(event.Output));
+  // go test -json can split the benchmark name and measurement across writes.
+  const output = events.filter(event => event.Action === 'output' && event.Test === 'BenchmarkLength')
+    .map(event => event.Output).join('');
+  const measurements = output.split(/\r?\n/).slice(0, -1).filter(line =>
+    /^BenchmarkLength\s+1(?:\s+\d+(?:\.\d+)? ns\/op)?\s*$/.test(line));
   assert.equal(measurements.length, 1, 'Missing or duplicate one-iteration benchmark result');
   assert.equal(events[0].Action, 'start');
   assert.equal(events.at(-1).Action, 'pass');
@@ -161,6 +164,16 @@ const changed = discover(goSyntaxRequest({...sample, source: renamed}));
 assert.throws(() => compareFixture(changed.testDiscovery, renamed, events), /Go fixture candidate drift/);
 const incomplete = events.filter(event => !(event.Test === 'BenchmarkLength' && event.Action === 'output'));
 assert.throws(() => compareFixture(first.testDiscovery, suite, incomplete), /one-iteration benchmark result/);
+const benchmark = events.find(event => event.Test === 'BenchmarkLength' && event.Action === 'output' && !event.OutputType);
+const withChunks = (...chunks) => incomplete.flatMap(event =>
+  event.Test === 'BenchmarkLength' && event.Action === 'run'
+    ? [event, ...chunks.map(Output => ({...benchmark, Output}))] : [event]);
+const prefix = 'BenchmarkLength \t', measurement = '       1\t       110.0 ns/op\n';
+compareFixture(first.testDiscovery, suite, withChunks(prefix, measurement));
+for (const output of [withChunks(prefix), withChunks(prefix, '       1'), withChunks(prefix, '       2\n'),
+  withChunks(prefix, measurement, prefix, measurement)]) {
+  assert.throws(() => compareFixture(first.testDiscovery, suite, output), /one-iteration benchmark result/);
+}
 assert.throws(() => compareFixture(first.testDiscovery, suite, events.slice(0, -1)), assert.AssertionError);
 console.log('Native Go fixture matched all candidates, ran the fuzz seed and measured one benchmark iteration');
 
