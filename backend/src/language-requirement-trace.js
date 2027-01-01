@@ -183,6 +183,11 @@ traceShared(['javascript','typescript'], 'submitted-imported-test-calls', 'backe
   ['backend/test/typescript-test-discovery.test.js'], {
     'LANG-12': 'Direct bound ESM test and suite references for five recognized module names. Package identity, execution and coverage are unverified.',
   });
+traceShared(['python'], 'python-static-test-declarations', 'backend/src/python-test-discovery.js',
+  ['backend/test/python-test-discovery.test.js', 'backend/test/python_ast_worker_test.py',
+    'backend/test/isolated-sample-assurance.test.js'], {
+    'LANG-12': 'Syntactic pytest function and unittest TestCase method candidates from bounded CPython AST evidence. Imports, runtime collection and coverage remain unverified.',
+  });
 traceShared(['go'], 'go-syntactic-flow', 'backend/tools/go-syntax/control_flow.go',
   ['backend/tools/go-syntax/control_flow_test.go'], {
     'LANG-07': 'Bounded syntactic Go successors in the optional flow mode. Runtime reachability stays open.',

@@ -43,6 +43,17 @@ def run_worker(source, path="src/example.py", source_sha=None, cwd=None):
 
 
 class PythonAstWorkerTests(unittest.TestCase):
+    def test_reproduces_discovery_fixtures(self):
+        path = BACKEND / "test" / "fixtures" / "python-discovery.json"
+        for fixture in json.loads(path.read_text(encoding="utf-8")):
+            name = fixture["report"]["sourcePath"]
+            with self.subTest(path=name):
+                process, report = run_worker(fixture["text"].encode("utf-8"), name)
+                self.assertEqual(process.returncode, 0)
+                for field in ("runtime", "analyzer"):
+                    report.pop(field)
+                self.assertEqual(report, fixture["report"])
+
     def test_parses_real_python_grammar_and_binds_toolchain_digests(self):
         source = b"import math\nVALUE = 3\ndef add(a: int, b: int) -> int:\n    return a + b\n"
         process, result = run_worker(source)
