@@ -165,3 +165,23 @@ the dashboard. Server grants independently enforce MFA and product access.
 No MFA factor or privileged product grant is invented by the client. Configure
 and qualify native app/universal links and hosted callback routes for the
 intended bundle/package identities before distribution.
+
+## Browser viewport qualification
+
+`createBrowserAccessibilityProfile` accepts an optional `viewport` with
+integer CSS pixel `width` and `height` between 240 and 4096. Register a
+separate profile for each size. Its contract binds the requested size,
+selector declarations and keyboard journey. The collector sets desktop
+layout metrics at scale one in the private Chromium session, checks
+the actual dimensions before and after the journey, records document
+overflow and identifies visible targets whose initial horizontal bounds
+extend outside the available width. The independent browser factory
+must reproduce the observation. A changed layout or missing measurement
+cannot support a passing report. Comparisons require matching contracts.
+
+Run `TESTLAB_CHROMIUM_BINARY=/absolute/path/to/chromium node --test backend/test/browser-accessibility-profile.test.js`
+with a working browser sandbox. The local page uses a 480-pixel control.
+At 320 × 640 the fixture reports two findings. At 1024 × 720 the same
+control fits. These checks cover CSS layout and a declared keyboard
+journey on that fixture. They leave touch input, visual occlusion, other
+browser engines, customer navigation and WCAG conformance unqualified.

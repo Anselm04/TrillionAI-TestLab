@@ -36,3 +36,17 @@ test('verified accessibility completeness cannot change during independent revie
  assert.deepEqual(r.gaps,['PARTIAL_SNAPSHOT']);
  assert.equal(r.productionReady,false);
 });
+
+test('viewport findings require measured geometry and bind named targets and available width',async()=>{
+ const layout={width:320,height:640,clientWidth:305,scrollWidth:410,outside:['submit']};
+ const observed=await assessAccessibility({...args,snapshot:{...snapshot,layout}});
+ assert.equal(observed.status,'VERIFIED_RULE_FINDINGS');
+ assert.deepEqual(observed.findings,[{rule:'DOCUMENT_HORIZONTAL_OVERFLOW'},{rule:'TARGET_OUTSIDE_VIEWPORT',nodeId:'submit'}]);
+ assert.deepEqual(observed.checks[0].issues,[{rule:'TARGET_OUTSIDE_VIEWPORT'}]);
+ const fit=await assessAccessibility({...args,snapshot:{...snapshot,layout:{...layout,scrollWidth:305,outside:[]}}});
+ assert.equal(fit.status,'DECLARED_RULES_PASSED');
+ assert.notEqual(fit.evidenceSha256,observed.evidenceSha256);
+ for(const invalid of [{width:0},{height:NaN},{clientWidth:321},{scrollWidth:304},{outside:['other']},{outside:['submit','submit']}]){
+  await assert.rejects(assessAccessibility({...args,snapshot:{...snapshot,layout:{...layout,...invalid}}}),/viewport/);
+ }
+});
