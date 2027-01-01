@@ -241,3 +241,11 @@ test('worker identity stays exclusive across queue connections, stale and legacy
   assert.equal(q.claim({...policy,reviewing:['worker-c']}),null);
  } finally { sql.close();peer.close();q.close(); }
 });
+
+test('reopening a map queue rejects a lost task counter before another claim or enqueue',async t=>{
+ const {q,input,db,options}=await fixture(t,{maxTasks:1});
+ try { q.enqueue({...input,limit:1}); } finally { q.close(); }
+ const sql=new DatabaseSync(db);
+ try { sql.exec('UPDATE map_meta SET total=0'); } finally { sql.close(); }
+ assert.throws(()=>new HcieMapQueue(db,options),/Map quota accounting mismatch/);
+});

@@ -34,7 +34,17 @@ export class HcieMapQueue {
     CREATE INDEX IF NOT EXISTS map_expiry ON map_tasks(state,until_ms);`);
    const binding=JSON.stringify({revisionSha256,policySha256,maxAttempts,maxTasks,tenantId,runId});
    this.#db.prepare('INSERT OR IGNORE INTO map_meta(id,binding) VALUES(1,?)').run(binding);
-   if(this.#db.prepare('SELECT binding FROM map_meta WHERE id=1').get().binding!==binding)throw Error('Queue policy mismatch');
+   // Read counters and rows from one SQLite snapshot. Enqueue is append-only,
+   // so a missing row, sequence gap or lost counter must block reopening.
+   const meta = this.#db.prepare(`
+    SELECT binding,total,(SELECT COUNT(*) FROM map_tasks) AS entries,
+           (SELECT COALESCE(MAX(seq),0) FROM map_tasks) AS last
+    FROM map_meta WHERE id=1
+   `).get();
+   if(meta.binding!==binding)throw Error('Queue policy mismatch');
+   if(meta.total!==meta.entries || meta.entries!==meta.last || meta.total>this.#quota) {
+    throw Error('Map quota accounting mismatch');
+   }
   }catch(e){this.#db.close();throw e;}
  }
  #tx(fn){this.#db.exec('BEGIN IMMEDIATE');try{const r=fn();this.#db.exec('COMMIT');return r;}catch(e){this.#db.exec('ROLLBACK');throw e;}}

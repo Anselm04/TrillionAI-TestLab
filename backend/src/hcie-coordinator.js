@@ -121,7 +121,10 @@ export class HcieCoordinator {
      this.#advance('ANALYZE');
      return {status:'PROGRESS',phase:'ANALYZE'};
     }
-    if (task.state === 'QUEUED' && task.attempt === 0) await incremental.apply(task, signal);
+    if (task.state === 'QUEUED' && task.attempt === 0) {
+     const outcome = await incremental.apply(task, signal, checkCapacity);
+     if (outcome === 'PAUSED') return {status:'PAUSED',phase:'REUSE'};
+    }
     if (signal?.aborted) return {status:'PAUSED',phase:'REUSE'};
     this.#advance('REUSE', task.path, task.cursor);
     return {status:'PROGRESS',phase:'REUSE'};

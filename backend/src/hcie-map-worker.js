@@ -12,7 +12,15 @@ export async function runMapWorkerOnce({queue,store,chunks,analyze,review,checkC
  const guard=()=>{if(stop.aborted||Date.now()>=task.expiresAt)throw Error('Lease or cancellation');};
  const binding={chunkId:task.chunkId,chunkSha256:task.chunkSha256,policySha256:task.policySha256};
  const defer=()=>({taskId:task.taskId,status:typeof queue.defer==='function'?(queue.defer({taskId:task.taskId,token:task.token})?'PAUSED':'STALE'):'INTERRUPTED'});
- const finish=result=>({taskId:task.taskId,status:queue.complete({taskId:task.taskId,token:task.token,result:{...result,...binding}})?result.status:'STALE'});
+ const finish=async result=>{
+  // Revalidate after analysis and independent review, including refusal and
+  // error paths. Do not write an observation if the host lost capacity.
+  let ready=false;
+  try { ready=await checkCapacity()===true; } catch { /* Unavailable capacity. */ }
+  if(stop.aborted||Date.now()>=task.expiresAt)return {taskId:task.taskId,status:'INTERRUPTED'};
+  if(!ready)return defer();
+  return {taskId:task.taskId,status:queue.complete({taskId:task.taskId,token:task.token,result:{...result,...binding}})?result.status:'STALE'};
+ };
  try{
   guard();
   const source=await readVerifiedChunk({store,chunks,path:task.path,index:task.index,expectedRevisionSha256:task.revisionSha256,expectedManifestSha256:task.manifestSha256,signal:stop});
