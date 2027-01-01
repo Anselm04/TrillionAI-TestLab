@@ -1,3 +1,4 @@
+import {inventorySnapshot} from './snapshot-language-inventory.js';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {lstat,realpath,writeFile} from 'node:fs/promises';
@@ -54,6 +55,7 @@ export async function executeVmNodeRun(options={}){
  if(await guestFileDigest(kernel,{maxBytes:32*1024*1024,signal})!==kernelSha256||await guestFileDigest(initrd,{signal})!==initrdSha256)throw Error('Guest digest mismatch');
  const challenge=randomBytes(32).toString('hex'),id=randomUUID(),startedAt=new Date().toISOString();
  const report=await withImmutableSource({workspaceRoot,snapshotRoot,project,revisionSha256,checkCapacity,limits:{maxTotalBytes:256*1024*1024}},async({workspaceRoot:temporary,sourcePath,entries,sourceRevision})=>{
+  const languageInventory=await inventorySnapshot({sourcePath,entries,sourceRevision},{signal,checkCapacity});
   const manifest=JSON.stringify({version:1,revisionSha256,entries:entries.map(({path,bytes,sha256})=>({path,bytes,sha256}))});
   if(Buffer.byteLength(manifest)>32*1024*1024||!pathSafe(sourcePath))throw Error('VM intake manifest limit');
   const manifestPath=join(temporary,'manifest.json'),payload=join(temporary,'input.iso');
@@ -70,7 +72,7 @@ export async function executeVmNodeRun(options={}){
   const nodeCases=result.outputTruncated===true?{state:'truncated'}:readNodeTapSummary(typeof result.output==='string'?result.output:'');
   const observation=makeObservation({checkId:'node-built-in-tests',command:'node --test --test-reporter=tap',runnerResult:{...result,nodeSuite:true,nodeCases},
    environment:{engine:'qemu-node-v1',kernelSha256,initrdSha256,acceleration,network:'none',sourceReadOnly:true,childUid:1000,memoryMiB:1024,cpus:1,nodeVersion:result.nodeVersion??null}});
-  return {schemaVersion:1,id,project,profile:'node-built-in-tests',sourceRevision,startedAt,finishedAt:new Date().toISOString(),status:observation.status,
+  return {schemaVersion:1,id,project,profile:'node-built-in-tests',sourceRevision,languageInventory,startedAt,finishedAt:new Date().toISOString(),status:observation.status,
    checks:[{name:'VM Node.js built-in test suite',status:observation.status,exitCode:observation.exitCode}],
    scope:'Observed named command inside a pinned VM; not a product certificate or universal isolation guarantee.',
    execution:{engine:'qemu-node-v1',kernelSha256,initrdSha256,network:'disabled',readOnly:true,resourceLimits:true,cleanupVerified:result.cleanupVerified,

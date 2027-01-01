@@ -408,3 +408,24 @@ test('VM review binds serial evidence, stream bytes and the observation to disti
  const replay=await review(r,a,c,async()=>sealReport({...body,id:randomUUID()}));
  assert.equal(replay.review.body.decision,'BLOCKED');
 });
+
+test('signed language totals bind both VM runs to one reviewed inventory',async()=>{
+ const c=context();
+ const enrolled={schemaVersion:1,scope:'SOURCE_IDENTIFICATION_ONLY',revisionSha256:c.revisionSha256,
+  inventorySha256:'d'.repeat(64),fileCount:2,languages:[{id:'javascript',files:1}],conflicts:0,unidentified:1,
+  excluded:0,semanticAnalysis:'NOT_PERFORMED'};
+ function identified(fields={}){
+  const {integrity,...body}=report();
+  return sealReport({...body,sourceRevision:{...body.sourceRevision,fileCount:2},languageInventory:{...enrolled,...fields}});
+ }
+ const r=identified(),a=attest(r,c);
+ for(const anomaly of [{conflicts:1},{semanticAnalysis:'COMPLETE'},{revisionSha256:'f'.repeat(64)}]){
+  assert.throws(()=>attest(identified(anomaly),c),/not eligible/);
+ }
+ for(const [rerun,decision] of [[()=>identified(),'EVIDENCE_ACCEPTED'],
+  [()=>identified({inventorySha256:'a'.repeat(64)}),'BLOCKED'],[()=>report(),'BLOCKED']]){
+  const result=await review(r,a,c,rerun);
+  assert.equal(result.review.body.decision,decision);
+  assert.equal(check({report:r,attestation:a,...result},c),true);
+ }
+});

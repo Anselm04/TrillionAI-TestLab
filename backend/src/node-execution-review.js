@@ -1,3 +1,5 @@
+import {validLanguageInventory} from './snapshot-language-inventory.js';
+import {isDeepStrictEqual} from 'node:util';
 import {parseNodeGuestResult} from './vm-node-runner.js';
 import {createHash,createPublicKey,sign,verify} from 'node:crypto';
 import {verifyReportChecksum,sealReport,readNodeTapSummary} from './evidence.js';
@@ -122,11 +124,12 @@ function caseRecord(report) {
 }
 function matchingReports(a,b){
  const left=a.observations[0],right=b.observations[0];
- return a.status===b.status&&left.exitCode===right.exitCode&&guestChallenge(a)!==guestChallenge(b)&&caseRecord(a)===caseRecord(b);
+ return isDeepStrictEqual(a.languageInventory,b.languageInventory)&&a.status===b.status&&left.exitCode===right.exitCode&&guestChallenge(a)!==guestChallenge(b)&&caseRecord(a)===caseRecord(b);
 }
 function reportValid(r,p){
  try{
   if(!r||!verifyReportChecksum(r)||!id.test(r.id??'')||r.project!==p.project||r.sourceRevision?.sha!==p.revisionSha256||r.snapshotCleanupVerified!==true||r.productionReady!==false||!['PASSED','FAILED'].includes(r.status)||r.observations?.length!==1)return false;
+  if(Object.hasOwn(r,'languageInventory')&&!validLanguageInventory(r.languageInventory,r.sourceRevision))return false;
   const {integrity,...body}=r;sealReport(body);
   const e=r.execution,o=r.observations[0],v=o.environment;
   if(r.checks!==undefined&&(!Array.isArray(r.checks)||r.checks.length!==1||

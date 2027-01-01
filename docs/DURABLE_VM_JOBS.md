@@ -138,3 +138,22 @@ is available for charge reconciliation only. It is excluded from journal test
 observations. After settlement the API returns BLOCKED with reason
 CANCELLED_RECEIPT_RECONCILED without a pass or report. Independently reproduced
 failures remain visible with the cancellation context.
+
+## Source identification inside a reviewed VM job
+
+Before preparing the read-only input image, both services run
+`inventorySnapshot` on their own private copy. The ordered evidence digest
+covers per-file decisions including conflicts, unknowns and exclusions.
+The report contains only aggregate language counts, revision and digests.
+It does not add paths or file contents. Entries above 4 MiB or paths beyond
+4,096 characters count as excluded from language identification. This limit
+does not discard any file from the approved VM input. The VM snapshot policy
+and guest checks remain in force. A missing, altered or writable selected
+file, resource refusal or cancellation stops collection.
+
+The worker signature and independent review cover the inventory. The two
+services must agree, including on the evidence digest. A historical pair
+without inventories has no language evidence. A pair where only one report
+includes an inventory cannot establish agreement. Identification counts
+describe source files. They establish neither executed language coverage
+nor semantic analysis.
