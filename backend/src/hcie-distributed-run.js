@@ -53,6 +53,8 @@ export function createHcieDistributedRun({
  policy.incrementalSha256 = reuse?.digest;
  const coordinator = new HcieCoordinator(coordinatorPath, policy);
  try {
+  const checkpoint = coordinator.status();
+  if (checkpoint.phase !== 'INDEX' || checkpoint.cursor !== '') reuse?.assertReady();
   const acceptsWork = () => ['ANALYZE', 'REDUCE'].includes(coordinator.status().phase);
   const admission = createHcieWorkerAdmission({
    queue, workers, maxActive, leaseMs, maxAttemptMs,
@@ -68,7 +70,10 @@ export function createHcieDistributedRun({
   return {
    service,
    status: () => coordinator.status(),
-   step: ({signal} = {}) => coordinator.step({inventory, store, chunks, queue, checkCapacity, signal, incremental: reuse}),
+   async step({signal} = {}) {
+    reuse?.assertReady();
+    return coordinator.step({inventory, store, chunks, queue, checkCapacity, signal, incremental: reuse});
+   },
    close: () => coordinator.close()
   };
  } catch (error) {

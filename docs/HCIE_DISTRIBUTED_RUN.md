@@ -128,3 +128,20 @@ each remote result to its registered role. Worker selection can vary without
 changing the reduction root. Older results without recorded worker identities
 remain readable for historical investigation. Run a fresh collector and reviewer
 pair to establish version 2 coverage for those sources.
+
+## Recovery checks for signed runs and retained quotas
+
+A quota-bound incremental run can reserve space before its target inventory
+is populated. Both signed graph scopes and the complete baseline must already
+verify. Intake may then populate or resume the target. Until all expected
+target entries match the graph and the signed inventory digest, the first
+index step fails with the checkpoint unchanged. Reopening a later checkpoint
+requires a complete target immediately. Reopening recomputes inventory digests
+for both revisions, including after a partial reuse pass.
+
+Capacity inspection and reservation recheck the stored worker, task, source
+and physical-storage amounts against the reservation bindings. Missing or
+orphaned storage rows and inconsistent counters block admission. Restore the
+protected ledger from a reconciled backup when these checks fail. They detect
+inconsistencies within an existing database. They cannot reconstruct the
+fleet ledger following complete loss of its protected storage.

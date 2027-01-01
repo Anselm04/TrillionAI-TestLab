@@ -83,6 +83,30 @@ export class HcieRunAdmission {
   return this.#overrides.get(tenantId) ?? this.#tenant;
  }
 
+ // Verify denormalized counters and physical reservations in the same snapshot
+ // as admission. A lost storage row must never become newly available capacity.
+ #assertAccounting() {
+  const invalid = this.#db.prepare(`
+   SELECT 1 FROM hcie_runs AS r LEFT JOIN hcie_run_storage AS s ON s.run_id=r.run_id
+   WHERE NOT json_valid(r.binding)
+      OR json_extract(r.binding,'$.tenantId') IS NOT r.tenant
+      OR json_extract(r.binding,'$.coordinatorPath') IS NOT r.coordinator_path
+      OR json_extract(r.binding,'$.requested.runs') IS NOT 1
+      OR json_extract(r.binding,'$.requested.sourceBytes') IS NOT r.source_bytes
+      OR json_extract(r.binding,'$.requested.tasks') IS NOT r.tasks
+      OR json_extract(r.binding,'$.requested.workers') IS NOT r.workers
+      OR json_extract(r.binding,'$.requested.storageBytes') IS NOT s.bytes
+      OR (s.bytes IS NOT NULL) != ?
+      OR r.source_bytes<1 OR r.tasks<1 OR r.workers<1 OR s.bytes<1
+   LIMIT 1
+  `).get(Number(this.#global.storageBytes !== undefined));
+  const orphan = this.#db.prepare(`
+   SELECT 1 FROM hcie_run_storage AS s LEFT JOIN hcie_runs AS r ON r.run_id=s.run_id
+   WHERE r.run_id IS NULL LIMIT 1
+  `).get();
+  if (invalid || orphan) throw Error('HCIE reservation accounting mismatch');
+ }
+
  #usage(tenantId) {
   const tenant = {...this.#db.prepare(`SELECT ${runTotals} FROM hcie_runs WHERE tenant=?`).get(tenantId)};
   const global = {...this.#db.prepare(`SELECT ${runTotals} FROM hcie_runs`).get()};
@@ -101,6 +125,7 @@ export class HcieRunAdmission {
   if (typeof tenantId !== 'string' || !id.test(tenantId)) throw Error('Invalid run reservation tenant');
   this.#db.exec('BEGIN');
   try {
+   this.#assertAccounting();
    const used = this.#usage(tenantId);
    const limits = {tenant: {...this.#tenantLimits(tenantId)}, global: {...this.#global}};
    const available = Object.fromEntries(Object.keys(limits.global).map(key => [key,
@@ -131,6 +156,7 @@ export class HcieRunAdmission {
 
   this.#db.exec('BEGIN IMMEDIATE');
   try {
+   this.#assertAccounting();
    const existing = this.#db.prepare('SELECT binding FROM hcie_runs WHERE run_id=?').get(runId);
    if (existing) {
     if (existing.binding !== binding) throw Error('Distributed run reservation mismatch');
