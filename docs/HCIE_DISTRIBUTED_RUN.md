@@ -116,3 +116,10 @@ These Linux Node 24.22.3 runs used a shared cloud host under concurrent load.
 Both trials at each listed size agreed with zero incomplete chunks. The
 measurements exercise byte-count and digest observations. They establish
 neither a memory ceiling nor production multi-host or semantic capacity.
+
+The queue retains the owning worker ID from the durable lease on completion.
+It never takes this identity from submitted observation fields. Replay matches
+each remote result to its registered role. Worker selection can vary without
+changing the reduction root. Older results without recorded worker identities
+remain readable for historical investigation. Run a fresh collector and reviewer
+pair to establish version 2 coverage for those sources.

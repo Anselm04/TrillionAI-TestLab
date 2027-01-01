@@ -94,6 +94,8 @@ export function createHcieCoverageProfile({
     // alone cannot establish that the original source and observations remain.
     const {inventory, chunks, queue, store} = configuration;
     inventory.assertSealed(report);
+    queue.assertWorkerScope({...policy,runId: configuration.runId});
+    const enrolled = new Set(configuration.workers.map(worker => worker.workerId));
     const manifest = await deriveSchedulingManifest({
       ...policy, inventory, chunks, checkCapacity, signal,
       verifySource: entry => store.verify(entry, {signal, checkCapacity}),
@@ -101,7 +103,7 @@ export function createHcieCoverageProfile({
     if (Object.keys(manifest).some(key => manifest[key] !== report[key])) {
       throw Error('HCIE coverage does not match retained scheduling evidence');
     }
-    let cursor = 0;
+    let cursor = 0, reused = 0;
     function reviewLeaf(node) {
       const task = queue.page({after: cursor, limit: 1}).entries[0];
       if (!task || task.cursor !== ++cursor || task.state !== node.status ||
@@ -109,6 +111,10 @@ export function createHcieCoverageProfile({
         return false;
       }
       const result = task.result;
+      if (result?.reuseEvidence) {
+        if (!configuration.incremental || result.reuseEvidence.dependencyPlanSha256 !== report.incrementalSha256) return false;
+        reused++;
+      } else if (result && !enrolled.has(result.workerId)) return false;
       return (!result || result.status === task.state) &&
         (result?.summary ?? null) === node.summary &&
         !workerIds.has(node.reviewEvidence?.reviewerId) &&
@@ -124,6 +130,16 @@ export function createHcieCoverageProfile({
           queue.page({after: cursor, limit: 1}).entries.length) {
         throw Error('HCIE coverage summary disagrees with reduction');
       }
+      if (configuration.incremental && (typeof report.incrementalSha256 !== 'string' || !sha.test(report.incrementalSha256))) {
+        throw Error('Invalid HCIE coverage reuse policy');
+      }
+      const reuse = configuration.incremental ? {incrementalSha256: report.incrementalSha256, reused} : {};
+      const expectedReport = {
+        ...manifest, ...reuse, status: 'REDUCED', rootId: report.rootId, analyzed: counts.analyzed,
+        incomplete: counts.incomplete, mapCoverageComplete: true, productCertified: false,
+        ...(Object.hasOwn(report, 'outcomeSha256') ? {outcomeSha256: counts.outcomeSha256} : {}),
+      };
+      if (!isDeepStrictEqual(report, expectedReport)) throw Error('Unsubstantiated HCIE coverage fields');
       return counts;
     } finally { reduction.close(); }
   }

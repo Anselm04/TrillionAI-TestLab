@@ -696,9 +696,21 @@ test('coverage reopens both retained source stores and rejects orphaned map evid
  const context = {profileId: profile.id, runId: 'evidence-replay', revisionSha256, definitionSha256: profile.definitionSha256};
  const observation = await profile.execute(context);
  assert.equal(await profile.verify(observation,context), true);
- const conflicting = {...observation, report: {...observation.report, testingComplete: true}};
- conflicting.evidenceId = createHash('sha256').update(JSON.stringify({runId: context.runId, report: conflicting.report})).digest('hex');
- assert.equal(await profile.verify(conflicting,context), false);
+ for (const extra of [{testingComplete: true},{productionReady: true},{reused: 3}]) {
+  const conflicting = {...observation, report: {...observation.report, ...extra}};
+  conflicting.evidenceId = createHash('sha256').update(JSON.stringify({runId: context.runId, report: conflicting.report})).digest('hex');
+  assert.equal(await profile.verify(conflicting,context), false);
+ }
+ for (const [role, worker] of [[collector,firstWorker],[reviewer,nextWorker]]) {
+  assert.ok(role.queue.page().entries.every(task => task.result.workerId === worker.workerId));
+ }
+ const reassigned = createHcieCoverageProfile({
+  profileId: profile.id, environmentId:'loopback',
+  collector:{...collector.config,workers:[nextWorker]},
+  reviewer:{...reviewer.config,workers:[firstWorker]}, checkCapacity:()=>true,
+  driveWorker:()=>assert.fail('An existing run must not need new work'),
+ });
+ await assert.rejects(reassigned.execute({...context,definitionSha256:reassigned.definitionSha256}),/leaf review refused/);
  for (const {config,queuePath} of [collector,reviewer]) {
   const [entry] = config.inventory.page().entries;
   const object = join(await config.store.root(),entry.sha256);

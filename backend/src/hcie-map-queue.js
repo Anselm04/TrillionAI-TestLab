@@ -59,6 +59,13 @@ export class HcieMapQueue {
   const descriptor = this.#readDescriptor(row.id, row.descriptor);
   const result = row.result === null ? null : JSON.parse(row.result);
   const task = {taskId: row.id, ...descriptor};
+  if (result && (result.status !== row.state || result.chunkId !== task.chunkId ||
+      result.chunkSha256 !== task.chunkSha256 || result.policySha256 !== task.policySha256 ||
+      (result.workerId !== undefined && (typeof result.workerId !== 'string' ||
+       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(result.workerId) ||
+       result.workerId === result.reviewEvidence?.reviewerId || result.reuseEvidence)))) {
+   throw Error('Stored map result binding mismatch');
+  }
   if (row.state === 'ANALYZED') canonicalReviewEvidence(task, result, result?.reviewEvidence);
   if (result?.reuseEvidence) canonicalReuseEvidence(task, result.reuseEvidence);
   return {cursor: row.seq, ...task, state: row.state, attempt: row.attempt, result};
@@ -213,7 +220,12 @@ export class HcieMapQueue {
    const d=this.#readDescriptor(taskId,row.descriptor);
    if(result.chunkId!==d.chunkId||result.chunkSha256!==d.chunkSha256||result.policySha256!==d.policySha256)throw Error('Result binding mismatch');
    const reviewEvidence=result.status==='ANALYZED'?canonicalReviewEvidence({taskId,...d},candidate,result.reviewEvidence):null;
-   const body=JSON.stringify({...candidate,reviewEvidence});
+   // Keep execution provenance in the queue without making reduction identity
+   // depend on which eligible worker won a scheduling race.
+   const owner = this.#db.prepare('SELECT worker_id AS workerId FROM map_worker_leases WHERE task_id=? AND token=?')
+    .get(taskId,token);
+   if (owner && owner.workerId === reviewEvidence?.reviewerId) throw Error('Worker cannot review its own result');
+   const body=JSON.stringify({...candidate,reviewEvidence,...owner});
    const changed = this.#db.prepare("UPDATE map_tasks SET state=?,result=?,digest=?,token=NULL,until_ms=NULL WHERE id=? AND token=? AND until_ms>?")
     .run(result.status,body,hash(body),taskId,token,Date.now()).changes === 1;
    if (changed && receipt !== undefined) {
