@@ -181,9 +181,9 @@ try {
   const store = new HcieSourceStore(join(workspace, 'objects'));
   const path = 'src/π.go';
   const source = Buffer.from([
-    'package sample', 'import ("fmt"; "strings")', 'type Counter int', 'var a, b int',
+    'package sample', 'import (a "fmt"; b "fmt"; "strings")', 'type Counter int', 'var x, y int',
     'const unit = 1', '// Unicode π📦', '//line forged.go:4242', 'func (v Counter) Value() int {',
-    '  return int(v)', '}', 'func local() { fmt.Println(strings.ToLower("Δ")) }',
+    '  return int(v)', '}', 'func local() { a.Println(b.Sprint(strings.ToLower("Δ"))) }',
     'func init() { panic("source must not run") }', ''
   ].join('\r\n'));
   const sample = {path, revisionSha256, source};
@@ -213,6 +213,8 @@ try {
   const reviewed = await runtime.readBundle(completed.runId);
   assert.equal(await runtime.verifyStored(observation, completed, reviewed), true);
   const {report} = reviewed;
+  assert.deepEqual(report.imports, ['fmt', 'fmt', 'strings']);
+  assert.deepEqual(reviewed.independentReport.imports, report.imports);
   const expected = {
     tenantId: 'qualified-fixture', runId: completed.runId, profileId: completed.profileId,
     definitionSha256: completed.definitionSha256, revisionSha256,
@@ -249,6 +251,16 @@ try {
   assert.deepEqual(bundle.dependencies.map(d => [d.requested, d.status]), [
     ['fmt', 'UNRESOLVED'], ['strings', 'UNRESOLVED']
   ]);
+  assert.equal(result.importOccurrenceCount, 3);
+  assert.equal(result.uniqueImportPathCount, 2);
+  assert.equal(result.resolutionVerified, false);
+  assert.equal(result.reportSha256, observation.reportSha256);
+  assert.equal(digestRecord(report), observation.reportSha256);
+  assert.deepEqual(report.imports, ['fmt', 'fmt', 'strings']);
+  assert.equal(await runtime.verifyStored(observation, completed, reviewed), true);
+  const collapsed = structuredClone(reviewed);
+  collapsed.report.imports.shift();
+  await assert.rejects(project({reviewed: collapsed}), /Unverified Go/);
 
   const changed = structuredClone(reviewed);
   changed.report.declarations[4].startLine = 4242;
@@ -274,6 +286,7 @@ try {
     row => { row.report.declarations.pop(); },
     row => { row.report.declarations[4].startByte++; },
     row => { row.report.imports[0] = 'unrelated'; },
+    row => { row.report.imports.shift(); }, // Same v2 paths, missing a signed occurrence.
     row => { row.toolchain.analyzerSha256 = 'f'.repeat(64); },
     row => { row.toolchain.grammarSha256 = 'f'.repeat(64); }
   ]) {

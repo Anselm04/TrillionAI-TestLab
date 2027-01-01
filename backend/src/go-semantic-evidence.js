@@ -48,7 +48,9 @@ function project(report, sample, scope, inventoryEntries, pins) {
       scopeId: null, exported: /^[A-Z]/.test(name), visibilityBasis: 'GO_EXPORTED_IDENTIFIER_SPELLING'
     });
   }
-  const dependencies = report.imports.map(requested => ({
+  // v2 represents a dependency edge once. Keep the full ordered occurrence
+  // list in the signed report for the independent replay comparison.
+  const dependencies = Array.from(new Set(report.imports), requested => ({
     kind: 'GO_IMPORT', fromPath: path, toPath: null, status: 'UNRESOLVED', requested,
     unresolvedReason: 'PACKAGE_AND_BUILD_SELECTION_NOT_EVALUATED'
   }));
@@ -111,6 +113,7 @@ export async function reviewGoSemanticEvidence({
     scope: 'SINGLE_FILE_GO_SYNTAX_PROJECTION', decisionSha256, reportSha256, bundle, sourceReview,
     declarations: Object.freeze(original.declarations.map(row => Object.freeze(row))),
     declarationsWithoutSymbols: original.declarations.length - bundle.symbols.length,
+    importOccurrenceCount: original.imports.length, uniqueImportPathCount: bundle.dependencies.length,
     executed: false, semanticAnalysis: 'NOT_IMPLEMENTED', resolutionVerified: false,
     productionReady: false, deploymentAuthorized: false
   });
