@@ -7,6 +7,19 @@ const sha = /^[a-f0-9]{64}$/;
 const valid = (value, pattern) => typeof value === 'string' && pattern.test(value);
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
+export function verifyMobileJourneyReceipt(evidence, journalRunId, {
+  signedDeviceId, buildSha256, flowSha256, workerPublicKey, reviewerPublicKey, workerKeyId,
+}) {
+  const {manifest, attestation, review} = evidence ?? {};
+  const body = attestation?.body;
+  return valid(journalRunId, uuid) && manifest?.reviewChallengeId === journalRunId && valid(manifest.runId, uuid) &&
+    manifest.deviceId === signedDeviceId && manifest.buildSha256 === buildSha256 && manifest.flowSha256 === flowSha256 &&
+    body?.runId === manifest.runId && body.deviceId === signedDeviceId &&
+    body.buildSha256 === buildSha256 && body.flowSha256 === flowSha256 && body.journeyStatus === 'COMMAND_SUCCEEDED' &&
+    body.workerKeyId === workerKeyId && body.manifestSha256 === digest(manifest) &&
+    verifyMobileAttestation({attestation, workerPublicKey}) && review?.body?.decision === 'EVIDENCE_ACCEPTED' && verifyMobileReview({review, attestation, reviewerPublicKey});
+}
+
 // Both native runtimes use the same signed evidence envelope. The operator
 // verifies source-to-build provenance separately from the device evidence.
 export function createMobileJourneyExecutionProfile({
@@ -35,16 +48,9 @@ export function createMobileJourneyExecutionProfile({
     context.definitionSha256 === definitionSha256 && valid(context.runId, uuid);
   const provenance = (context, signal) => verifyArtifactBinding({...definition, runId: context.runId}, signal);
 
-  function signedEvidence(evidence, journalRunId) {
-    const {manifest, attestation, review} = evidence ?? {};
-    const body = attestation?.body;
-    return manifest?.reviewChallengeId === journalRunId && valid(manifest.runId, uuid) &&
-      manifest.deviceId === signedDeviceId && manifest.buildSha256 === buildSha256 && manifest.flowSha256 === flowSha256 &&
-      body?.runId === manifest.runId && body.deviceId === signedDeviceId &&
-      body.buildSha256 === buildSha256 && body.flowSha256 === flowSha256 && body.journeyStatus === 'COMMAND_SUCCEEDED' &&
-      body.workerKeyId === workerKeyId && body.manifestSha256 === digest(manifest) &&
-      verifyMobileAttestation({attestation, workerPublicKey}) && review?.body?.decision === 'EVIDENCE_ACCEPTED' && verifyMobileReview({review, attestation, reviewerPublicKey});
-  }
+  const signedEvidence = (evidence, runId) => verifyMobileJourneyReceipt(evidence, runId, {
+    signedDeviceId, buildSha256, flowSha256, workerPublicKey, reviewerPublicKey, workerKeyId,
+  });
 
   return Object.freeze({
     id: profileId, definitionSha256,

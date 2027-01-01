@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
+import {analyzeSubmittedProtobuf} from './protobuf-schema-analysis.js';
 import {resolveSubmittedWebDependencies} from './web-static-dependencies.js';
 import {describeDependencyGraph} from './dependency-cycles.js';
 import {resolveParsedGoImports} from './go-submitted-imports.js';
@@ -26,7 +27,7 @@ function inventoryFor(inventory) {
 
 // Compose observed declarations only. A closed graph says nothing about
 // runtime import hooks, build tags, FFI, external libraries or test coverage.
-export function analyzeSubmittedDependencies({revisionSha256, inventory, scripts, python, go, web} = {}) {
+export function analyzeSubmittedDependencies({revisionSha256, inventory, scripts, python, go, web, protobuf} = {}) {
   if (typeof revisionSha256 !== 'string' || !sha.test(revisionSha256)) throw Error('Invalid dependency revision');
   const files = inventoryFor(inventory);
   const covered = new Map();
@@ -70,6 +71,19 @@ export function analyzeSubmittedDependencies({revisionSha256, inventory, scripts
       const siblings = packages.get(file.packagePath).filter(path => path !== file.path);
       add(file.path, 'go', files.get(file.path), [...siblings, ...file.dependencies.flatMap(edge => edge.files)],
         !conflicts.has(file.packagePath) && file.dependencies.every(edge => edge.category === 'resolved'));
+    }
+  }
+  if (protobuf !== undefined) {
+    if (protobuf.revisionSha256 !== undefined && protobuf.revisionSha256 !== revisionSha256) {
+      throw Error('Protobuf revision does not match dependency inventory');
+    }
+    const analysis = analyzeSubmittedProtobuf({revisionSha256, files: protobuf.files});
+    // Retain direct edges even for invalid dependencies. Public re-exports
+    // propagate through the reverse graph. Resolution uses a shared namespace,
+    // so any ambiguous or incomplete input invalidates the set's closure.
+    for (const report of analysis.files) {
+      add(report.sourcePath, 'protobuf', report.sourceSha256,
+        report.imports.filter(target => files.has(target)), analysis.status === 'DECLARATIONS_RESOLVED');
     }
   }
   if (web !== undefined) {

@@ -1,3 +1,4 @@
+import {mobileFixture} from './fixtures/mobile-queue.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -8,10 +9,11 @@ import {RackCoordinator} from '../src/rack-coordinator.js';
 import {createRackTransport,createRackClient} from '../src/rack-transport.js';
 test('submitted profile reaches reviewed worker through actual rack transport',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'mobile-jobs-'));
- const jobs=new MobileJobs(join(dir,'jobs.db'),{profiles:[{id:'smoke-ios',platform:'ios'}]});
+ const fixture=mobileFixture(t,dir,'smoke-ios');
+ const jobs=new MobileJobs(join(dir,'jobs.db'),fixture.options);
  const rack=new RackCoordinator(join(dir,'rack.db'));
  const host={host:'mac',token:'a'.repeat(64),devices:[{id:'iphone',platform:'ios'}]};
- const transport=createRackTransport({rack,hosts:[host]});
+ const transport=createRackTransport({jobs,rack,hosts:[host]});
  t.after(async()=>{await new Promise(r=>transport.server.close(r));jobs.close();rack.close();await rm(dir,{recursive:true,force:true});});
  const {port}=await transport.listen(),client=createRackClient({port,...host});
  await client.heartbeat([{...host.devices[0],ready:true}]);
@@ -20,7 +22,7 @@ test('submitted profile reaches reviewed worker through actual rack transport',a
  assert.equal(job.jobId,submitted.jobId);assert.equal(jobs.claim({host:'mac',platform:'ios'}),null);
  const result=await runMobileJob({job,rackClient:client,execute:async c=>{
   assert.equal(c.profileId,'smoke-ios');assert.equal(c.deviceId,'iphone');
-  return {status:'EVIDENCE_REVIEWED',report:{cleanupVerified:true,leaseReleased:true}};
+  return fixture.execute(c);
  }});
  assert.equal(result.status,'EVIDENCE_REVIEWED');
  assert.equal(jobs.finish({...job,host:'other',result}),false);

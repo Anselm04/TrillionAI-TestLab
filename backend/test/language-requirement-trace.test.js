@@ -127,3 +127,42 @@ test('reviewed Vyper successors contribute only partial structural evidence', ()
   assert.deepEqual(flow.evidence.map(item => item.profileId), ['vyper-reviewed-statement-flow']);
   assert.equal(flow.evidence[0].evidence.independentQualification, 'NOT_QUALIFIED');
 });
+
+test('each registered parser and shared evidence row links to real source and fixtures', async () => {
+  const {access} = await import('node:fs/promises');
+  const {languages} = languageRequirementTrace();
+  const paths = new Set();
+  for (const language of languages) {
+    const grammar = language.requirements.find(row => row.id === 'LANG-02');
+    assert.ok(grammar.evidence.length, language.id);
+    for (const profile of grammar.evidence) assert.ok(profile.implementation, profile.profileId);
+    for (const row of language.requirements) {
+      for (const profile of row.evidence) {
+        if (!profile.implementation) continue;
+        assert.equal(row.status, 'PARTIALLY_IMPLEMENTED');
+        paths.add(profile.implementation);
+        const fixtures = profile.fixture ? [profile.fixture] : profile.evidence.fixtures;
+        assert.ok(fixtures.length, profile.profileId);
+        for (const fixture of fixtures) paths.add(fixture);
+      }
+    }
+  }
+  await Promise.all([...paths].map(path => access(new URL('../../' + path, import.meta.url))));
+});
+
+test('shared evidence remains limited to the languages and observations exercised', () => {
+  const {languages} = languageRequirementTrace();
+  const enrolled = (id, profileId) => languages.filter(language =>
+    language.requirements.find(row => row.id === id).evidence.some(profile => profile.profileId === profileId))
+    .map(item => item.id).sort();
+  assert.deepEqual(enrolled('LANG-22', 'submitted-dependency-impact'),
+    ['css', 'go', 'html', 'javascript', 'protobuf', 'python', 'typescript']);
+  assert.deepEqual(enrolled('LANG-09', 'submitted-mixed-program'), ['javascript', 'typescript']);
+  assert.deepEqual(enrolled('LANG-04', 'native-compiler-observation'), ['c', 'cpp', 'java', 'rust']);
+  assert.deepEqual(enrolled('LANG-04', 'script-interpreter-observation'), ['lua', 'php', 'ruby']);
+  assert.deepEqual(enrolled('LANG-49', 'submitted-proto3'), ['protobuf']);
+  assert.deepEqual(enrolled('LANG-49', 'submitted-mixed-program'), []);
+  const native = languages.filter(language => enrolled('LANG-19', 'grammar-syntax:' + language.id).includes(language.id));
+  assert.equal(native.length, 20);
+  assert.ok(native.every(language => language.requirements.find(row => row.id === 'LANG-20').status === 'UNASSESSED'));
+});

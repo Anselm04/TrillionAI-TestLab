@@ -169,6 +169,52 @@ test('protobuf retest reports field and RPC contract changes without inferring w
   assert.equal(result.status, 'CHANGES_REVIEW_REQUIRED');
 });
 
+const shadowed = nested => file('api.proto', [
+  'package api;',
+  'message Item {}',
+  'message Box {',
+  nested ? '  message Item {}' : '',
+  '  Item one = 1;',
+  '  map<string, Item> many = 2;',
+  '  .api.Item fixed = 3;',
+  '}',
+].join('\n'));
+
+test('a newly shadowed spelling changes the resolved contract while qualified targets stay stable', () => {
+  const before = schema('outer', [shadowed(false)]);
+  const after = schema('inner', [shadowed(true)]);
+  const comparison = compareProtobufDeclarations(before, after);
+  assert.equal(comparison.status, 'CHANGES_REVIEW_REQUIRED');
+  assert.deepEqual(comparison.findings, ['one', 'many'].map(member => ({
+    code: 'FIELD_CONTRACT_CHANGED_AT_NUMBER', declaration: '.api.Box', member,
+  })));
+  const {references} = analyzeSubmittedProtobuf(after);
+  assert.deepEqual(references.map(item => item.targetName), ['.api.Box.Item', '.api.Box.Item', '.api.Item']);
+  assert.equal(references[0].targetKind, 'MESSAGE');
+  assert.equal(sourceText(after.files[0].source, references[0].targetRange), 'message Item {}');
+  assert.equal(sourceText(after.files[0].source, references[0].memberRange), 'Item one = 1;');
+  assert.equal(comparison.compatibility, 'NOT_ESTABLISHED');
+});
+
+test('RPC rebinds are reported and duplicate or unmodeled declarations never support a clean comparison', () => {
+  const base = file('base.proto', 'message Input {}');
+  const initial = file('api.proto', 'package api; import "base.proto"; service Gateway { rpc Load(Input) returns (.Input); }');
+  const changed = file('api.proto', initial.source.split('\n').slice(1).join('\n') + ' message Input {}');
+  const before = schema('baseline', [base, initial]);
+  const after = schema('candidate', [base, changed]);
+  assert.deepEqual(compareProtobufDeclarations(before, after).findings, [
+    {code: 'RPC_CONTRACT_CHANGED', declaration: '.api.Gateway', member: 'Load'},
+  ]);
+  const conflicted = schema('ambiguous', [base, initial, file('duplicate.proto', 'message Input {}')]);
+  const invalid = analyzeSubmittedProtobuf(conflicted);
+  assert.equal(invalid.status, 'UNRESOLVED');
+  assert.deepEqual(invalid.references.map(edge => [edge.status, edge.targetName, edge.targetPath, edge.targetRange]),
+    Array.from({length: 2}, () => ['AMBIGUOUS_TYPE', null, null, null]));
+  for (const candidate of [conflicted, schema('extension', [...before.files, file('extra.proto', 'extend Missing { string extra = 1; }')])]) {
+    assert.equal(compareProtobufDeclarations(before, candidate).status, 'UNRESOLVED');
+  }
+});
+
 function sourceText(source, range) {
   return Buffer.from(source).subarray(range.startByte, range.endByte).toString('utf8');
 }
@@ -257,6 +303,19 @@ test('pinned Buf compiler independently reproduces declaration and invalid-field
     }
     const rpc = reference.get('service.proto').service[0].method[0];
     assert.deepEqual([rpc.name, rpc.inputType, rpc.outputType, rpc.serverStreaming], ['Load', '.api.Input', '.api.Output', true]);
+
+    for (const nested of [false, true]) {
+      const sample = shadowed(nested);
+      await writeFile(join(root, sample.path), sample.source);
+      const shadowBuild = buf(['build', '--as-file-descriptor-set', '--exclude-source-info', '-o', '-#format=json']);
+      assert.equal(shadowBuild.status, 0, shadowBuild.error?.message ?? shadowBuild.stderr);
+      const compiled = JSON.parse(shadowBuild.stdout).file.find(item => item.name === sample.path);
+      const box = compiled.messageType.find(message => message.name === 'Box');
+      const mapValue = box.nestedType.find(type => type.options?.mapEntry).field.find(field => field.name === 'value');
+      const {references} = analyzeSubmittedProtobuf(schema('buf-target-' + nested, [sample]));
+      assert.deepEqual(references.map(edge => edge.targetName),
+        [box.field[0].typeName, mapValue.typeName, box.field[2].typeName]);
+    }
 
     const spanRoot = await mkdtemp(join(tmpdir(), 'testlab-proto-spans-'));
     t.after(() => rm(spanRoot, {recursive: true, force: true}));

@@ -28,7 +28,7 @@ async function worker(origin, workerId, revisionSha256) {
    origin, workerId, revisionSha256, policySha256, credential: process.env.HCIE_QUALIFICATION_TOKEN,
    analyze: ({bytes}) => ({status: 'ANALYZED', summary: summarize(bytes)})
   });
-  if (result.status === 'IDLE') return recorded;
+  if (result.status === 'IDLE') return {recorded, maxRssKiB: process.resourceUsage().maxRSS};
   assert.equal(result.status, 'RECORDED');
   recorded++;
  }
@@ -76,7 +76,15 @@ function startWorker(origin, {workerId, token}, revisionSha256, signal) {
   let output = '';
   child.stdout.setEncoding('utf8').on('data', data => { output += data; });
   child.once('error', no);
-  child.once('close', code => code === 0 ? yes(Number(output.trim())) : no(Error('Qualification worker failed: ' + code)));
+  child.once('close', code => {
+   if (code !== 0) return no(Error('Qualification worker failed: ' + code));
+   try {
+    const result = JSON.parse(output);
+    assert.ok(Number.isSafeInteger(result.recorded) && result.recorded >= 0);
+    assert.ok(Number.isSafeInteger(result.maxRssKiB) && result.maxRssKiB > 0);
+    yes(result);
+   } catch (error) { no(error); }
+  });
  });
 }
 
@@ -229,7 +237,8 @@ async function qualify([source, output, revisionSha256, byteLimit, replayOption,
   const address = await run.service.listen();
   const origin = 'http://127.0.0.1:' + address.port;
   console.error('Running', workerCount, 'separate loopback worker processes');
-  const counts = await Promise.all(workers.map(entry => startWorker(origin, entry, revisionSha256, stop.signal)));
+  const measurements = await Promise.all(workers.map(entry => startWorker(origin, entry, revisionSha256, stop.signal)));
+  const counts = measurements.map(worker => worker.recorded);
   phases.workers = milliseconds(phaseStarted);
   phaseStarted = performance.now();
   console.error('Reducing', counts.reduce((total, count) => total + count, 0), 'reviewed observations');
@@ -257,6 +266,7 @@ async function qualify([source, output, revisionSha256, byteLimit, replayOption,
    phaseMilliseconds: phases, capacityPauseAndReopenVerified: true,
    sourceBytesPerSecond: Math.round(expected.sourceBytes * 1000 / Math.max(1, elapsedMilliseconds)),
    scheduledChunksPerSecond: Math.round(report.expectedCount * 1000 / Math.max(1, phases.schedule)),
+   workerMaxRssKiB: measurements.map(worker => worker.maxRssKiB),
    coordinatorMaxRssKiB: process.resourceUsage().maxRSS
   };
   await writeFile(join(evidence, 'qualification.json'), JSON.stringify(results, null, 2) + '\n');
@@ -276,5 +286,5 @@ async function qualify([source, output, revisionSha256, byteLimit, replayOption,
 }
 
 const args = process.argv.slice(2);
-if (args[0] === '--worker') console.log(await worker(...args.slice(1)));
+if (args[0] === '--worker') console.log(JSON.stringify(await worker(...args.slice(1))));
 else await qualify(args);

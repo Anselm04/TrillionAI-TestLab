@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, rename, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -179,7 +179,20 @@ test('coverage registration binds both independent runs to the same reviewed gra
   collector, reviewer, profileId: 'repository-coverage', environmentId: 'hcie-loopback',
   checkCapacity: () => true, driveWorker: () => {},
  };
+ assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
+ collector.workers = [firstWorker];
+ reviewer.workers = [{...nextWorker, token: firstWorker.token}];
+ assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
+ reviewer.workers = [{...nextWorker, workerId: firstWorker.workerId}];
+ assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
+ reviewer.workers = [nextWorker];
+ reviewer.incremental = {};
+ assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
+ delete reviewer.incremental;
  const plain = createHcieCoverageProfile(registration);
+ reviewer.workers = [{...nextWorker, workerId:'different-review-worker'}];
+ assert.notEqual(createHcieCoverageProfile(registration).definitionSha256, plain.definitionSha256);
+ reviewer.workers = [nextWorker];
  collector.reviewedGrammar = {policySha256: '1'.repeat(64), lookup: () => null};
  assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
  reviewer.reviewedGrammar = {policySha256: '2'.repeat(64), lookup: () => null};
@@ -201,6 +214,8 @@ test('whole-system journal independently verifies distributed repository coverag
  for (const scenario of ['complete', 'incomplete', 'disagreement']) {
   const {config:collector}=await fixture(t, {runId:'collect-'+scenario});
   const {config:reviewer}=await fixture(t, {runId:'review-'+scenario});
+  collector.workers = [firstWorker];
+  reviewer.workers = [nextWorker];
   const profileId='repository-coverage',environmentId='hcie-loopback',componentId='source-inventory';
   const profile=createHcieCoverageProfile({profileId,environmentId,collector,reviewer,checkCapacity:()=>true,
    maxSteps:40,driveWorker:({origin,role})=>work(origin,role==='reviewer'?nextWorker:firstWorker,({bytes})=>({
@@ -610,4 +625,160 @@ test('physical quota reservations survive reopen and enforce tenant and fleet li
   assert.throws(() => reopened.reserve({...next, tenantId:'tenant-b', maxStorageBytes: 6}), /storage budget exceeded/);
   reopened.reserve({...next, tenantId:'tenant-b', maxStorageBytes: 5});
  } finally { reopened.close(); }
+});
+
+test('reopening preserves worker slots and lets only the original worker finish a live attempt', async t => {
+ const {config, queue, queuePath, queuePolicy, reviewed} = await fixture(t);
+ const workers = [firstWorker, nextWorker];
+ const settings = {...config, workers, maxActive: 1, leaseMs: 15000, maxAttemptMs: 30000};
+ let server = await start(settings);
+ async function request(worker, operation, body = {}) {
+  const response = await fetch(server.origin + '/hcie/' + operation, {
+   method: 'POST',
+   headers: {'content-type': 'application/json', 'x-worker-id': worker.workerId, authorization: 'Bearer ' + worker.token},
+   body: JSON.stringify(body),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()).result;
+ }
+ await until(server.run, 'ANALYZE');
+ const claim = await request(firstWorker, 'claim');
+ const fence = {taskId: claim.taskId, token: claim.token};
+ const submission = {...fence, observation: {status: 'ANALYZED', summary: 'one '}};
+ await server.close();
+ const reopened = new HcieMapQueue(queuePath, queuePolicy);
+ // Changing the configured renewal window cannot extend an existing attempt.
+ server = await start({...settings, queue: reopened, leaseMs: 60000, maxAttemptMs: 120000});
+ try {
+  for (const worker of workers) assert.equal(await request(worker, 'claim'), null);
+  assert.equal(await request(nextWorker, 'renew', fence), null);
+  assert.equal(await request(nextWorker, 'submit', submission), false);
+  assert.equal(await request(nextWorker, 'defer', fence), false);
+  assert.equal(await request(firstWorker, 'renew', {...fence, token: '0'.repeat(36)}), null);
+  assert.deepEqual(reviewed, []);
+  assert.deepEqual(await request(firstWorker, 'renew', fence), {expiresAt: claim.attemptExpiresAt});
+  assert.equal(await request(firstWorker, 'submit', submission), true);
+  assert.equal(await request(firstWorker, 'submit', submission), true);
+  assert.deepEqual(reviewed, ['one ']);
+  assert.equal(await request(firstWorker, 'renew', fence), null);
+  assert.equal(queue.page().entries[0].attempt, 1);
+  assert.equal(queue.page().entries[0].state, 'ANALYZED');
+  assert.ok(await request(nextWorker, 'claim'));
+ } finally { await server.close(); reopened.close(); }
+});
+
+test('an enrolled map worker cannot serve as the coordinator reviewer', async t => {
+ const {config,queue}=await fixture(t);
+ const server=await start({...config,review: input=>({...config.review(input),reviewerId:firstWorker.workerId})});
+ try {
+  await until(server.run,'ANALYZE');
+  for (const worker of [firstWorker,nextWorker]) {
+   const recorded=await work(server.origin,worker,({bytes})=>({status:'ANALYZED',summary:bytes.toString()}));
+   assert.equal(recorded.status,'RECORDED');
+   const task=queue.page().entries.find(entry=>entry.taskId===recorded.taskId);
+   assert.equal(task.state,'INCOMPLETE');
+   assert.equal(task.result.reviewEvidence,null);
+  }
+ } finally { await server.close(); }
+});
+
+test('coverage reopens both retained source stores and rejects orphaned map evidence', async t => {
+ const collector = await fixture(t, {runId: 'collector-source'});
+ const reviewer = await fixture(t, {runId: 'reviewer-source'});
+ collector.config.workers = [firstWorker];
+ reviewer.config.workers = [nextWorker];
+ const profile = createHcieCoverageProfile({
+  profileId: 'source-replay', environmentId: 'loopback',
+  collector: collector.config, reviewer: reviewer.config, checkCapacity: () => true,
+  driveWorker: ({origin,role}) => work(origin, role==='collector' ? firstWorker : nextWorker,
+   ({bytes}) => ({status: 'ANALYZED', summary: bytes.toString()})),
+ });
+ const context = {profileId: profile.id, runId: 'evidence-replay', revisionSha256, definitionSha256: profile.definitionSha256};
+ const observation = await profile.execute(context);
+ assert.equal(await profile.verify(observation,context), true);
+ for (const extra of [{testingComplete: true},{productionReady: true},{reused: 3}]) {
+  const conflicting = {...observation, report: {...observation.report, ...extra}};
+  conflicting.evidenceId = createHash('sha256').update(JSON.stringify({runId: context.runId, report: conflicting.report})).digest('hex');
+  assert.equal(await profile.verify(conflicting,context), false);
+ }
+ for (const [role, worker] of [[collector,firstWorker],[reviewer,nextWorker]]) {
+  assert.ok(role.queue.page().entries.every(task => task.result.workerId === worker.workerId));
+ }
+ const reassigned = createHcieCoverageProfile({
+  profileId: profile.id, environmentId:'loopback',
+  collector:{...collector.config,workers:[nextWorker]},
+  reviewer:{...reviewer.config,workers:[firstWorker]}, checkCapacity:()=>true,
+  driveWorker:()=>assert.fail('An existing run must not need new work'),
+ });
+ await assert.rejects(reassigned.execute({...context,definitionSha256:reassigned.definitionSha256}),/leaf review refused/);
+ for (const {config,queuePath} of [collector,reviewer]) {
+  const [entry] = config.inventory.page().entries;
+  const object = join(await config.store.root(),entry.sha256);
+  await rename(object, object + '.unavailable');
+  assert.equal(await profile.verify(observation,context), false);
+  await rename(object + '.unavailable',object);
+  assert.equal(await profile.verify(observation,context), true);
+  const db = new DatabaseSync(queuePath);
+  try {
+   db.exec("UPDATE map_tasks SET state='INCOMPLETE' WHERE seq=2");
+   assert.equal(await profile.verify(observation,context), false);
+   db.exec("UPDATE map_tasks SET state='ANALYZED' WHERE seq=2");
+   assert.equal(await profile.verify(observation,context), true);
+  } finally { db.close(); }
+ }
+});
+
+test('analyzer completion while renewal is in flight cannot mask capacity refusal', {timeout: 12000}, async t => {
+ const {config,queue,reviewed} = await fixture(t);
+ const renewal = Promise.withResolvers();
+ const release = Promise.withResolvers();
+ let analyzing = false;
+ const server = await start({...config, leaseMs: 1600, maxAttemptMs: 6000, checkCapacity() {
+  if (!analyzing) return true;
+  analyzing = false;
+  renewal.resolve();
+  return release.promise;
+ }});
+ try {
+  await until(server.run,'ANALYZE');
+  const result = await work(server.origin, firstWorker, async ({bytes}) => {
+   analyzing = true;
+   await renewal.promise;
+   // The analyzer finishes before the capacity result reaches the worker.
+   setImmediate(() => release.resolve(false));
+   return {status: 'ANALYZED', summary: bytes.toString()};
+  });
+  assert.equal(result.status,'INTERRUPTED');
+  assert.deepEqual(reviewed,[]);
+  assert.equal(queue.page().entries[0].result,null);
+ } finally { release.resolve(false); await server.close(); }
+});
+
+test('caller interruption aborts a pending renewal before the capacity gate reopens', {timeout: 10000}, async t => {
+ const {config,queue,reviewed} = await fixture(t);
+ const renewal = Promise.withResolvers();
+ const release = Promise.withResolvers();
+ const stop = new AbortController();
+ let analyzing = false;
+ const server = await start({...config, leaseMs: 1600, maxAttemptMs: 20000, checkCapacity() {
+  if (!analyzing) return true;
+  analyzing = false;
+  renewal.resolve();
+  return release.promise;
+ }});
+ try {
+  await until(server.run,'ANALYZE');
+  const result = await runHcieRemoteWorkerOnce({
+   origin:server.origin, workerId:firstWorker.workerId, credential:firstWorker.token, revisionSha256, policySha256,
+   signal:stop.signal, async analyze({bytes}) {
+    analyzing = true;
+    await renewal.promise;
+    stop.abort();
+    return {status:'ANALYZED',summary:bytes.toString()};
+   }
+  });
+  assert.equal(result.status,'INTERRUPTED');
+  assert.deepEqual(reviewed,[]);
+  assert.equal(queue.page().entries[0].result,null);
+ } finally { release.resolve(false); await server.close(); }
 });

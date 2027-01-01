@@ -23,6 +23,13 @@ export class HcieMapQueue {
     CREATE TABLE IF NOT EXISTS map_meta(id INTEGER PRIMARY KEY CHECK(id=1),binding TEXT NOT NULL,total INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS map_tasks(seq INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,descriptor TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('QUEUED','LEASED','ANALYZED','INCOMPLETE')),attempt INTEGER NOT NULL DEFAULT 0,token TEXT,until_ms INTEGER,result TEXT,digest TEXT);
     CREATE TABLE IF NOT EXISTS map_submission_receipts(task_id TEXT PRIMARY KEY, receipt TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS map_worker_leases(
+     task_id TEXT PRIMARY KEY,token TEXT NOT NULL,worker_id TEXT NOT NULL,attempt_until_ms INTEGER NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS map_release_worker AFTER UPDATE OF state ON map_tasks
+     WHEN OLD.state='LEASED' AND NEW.state!='LEASED' BEGIN
+      DELETE FROM map_worker_leases WHERE task_id=OLD.id;
+     END;
     CREATE INDEX IF NOT EXISTS map_ready ON map_tasks(state,seq);
     CREATE INDEX IF NOT EXISTS map_expiry ON map_tasks(state,until_ms);`);
    const binding=JSON.stringify({revisionSha256,policySha256,maxAttempts,maxTasks,tenantId,runId});
@@ -52,6 +59,13 @@ export class HcieMapQueue {
   const descriptor = this.#readDescriptor(row.id, row.descriptor);
   const result = row.result === null ? null : JSON.parse(row.result);
   const task = {taskId: row.id, ...descriptor};
+  if (result && (result.status !== row.state || result.chunkId !== task.chunkId ||
+      result.chunkSha256 !== task.chunkSha256 || result.policySha256 !== task.policySha256 ||
+      (result.workerId !== undefined && (typeof result.workerId !== 'string' ||
+       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(result.workerId) ||
+       result.workerId === result.reviewEvidence?.reviewerId || result.reuseEvidence)))) {
+   throw Error('Stored map result binding mismatch');
+  }
   if (row.state === 'ANALYZED') canonicalReviewEvidence(task, result, result?.reviewEvidence);
   if (result?.reuseEvidence) canonicalReuseEvidence(task, result.reuseEvidence);
   return {cursor: row.seq, ...task, state: row.state, attempt: row.attempt, result};
@@ -107,13 +121,50 @@ export class HcieMapQueue {
    return {added,nextCursor:page.nextCursor,hasMore:page.hasMore};
   });
  }
- claim({leaseMs=30000}={}){
+ // Lookup is only available to the trusted admission layer after authentication.
+ // Never recover by worker identity alone, even when exactly one lease exists.
+ recoverWorkerLease({workerId,taskId,token}) {
+  if (!valid(taskId) || typeof token !== 'string' || typeof workerId !== 'string') return null;
+  const row = this.#db.prepare(`
+   SELECT t.descriptor,t.attempt,t.until_ms AS expiresAt,w.attempt_until_ms AS attemptExpiresAt
+   FROM map_tasks AS t JOIN map_worker_leases AS w ON w.task_id=t.id AND w.token=t.token
+   WHERE t.state='LEASED' AND t.id=? AND t.token=? AND w.worker_id=? AND t.until_ms>?
+  `).get(taskId,token,workerId,Date.now());
+  if (!row) return null;
+  if (!integer(row.attemptExpiresAt,row.expiresAt,row.expiresAt+300000)) throw Error('Invalid stored worker deadline');
+  const {attempt,expiresAt,attemptExpiresAt} = row;
+  return {taskId,...this.#readDescriptor(taskId,row.descriptor),attempt,token,expiresAt,attemptExpiresAt};
+ }
+ claim({leaseMs=30000,workerId,maxActive,maxAttemptMs,reviewing=[]}={}){
+  const remote = workerId !== undefined;
+  if (remote && (typeof workerId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(workerId) ||
+      !integer(maxActive,1,1024) || !integer(maxAttemptMs,leaseMs,300000) ||
+      !Array.isArray(reviewing) || reviewing.length>maxActive)) throw Error('Invalid remote lease policy');
   if(!integer(leaseMs,100,300000))throw Error('Invalid lease');
   return this.#tx(()=>{
    const now=Date.now();
    this.#reapExpired(now);
+   if (remote) {
+    // Count surviving leases and reviews together, including work from a
+    // previous supervisor. A pre-upgrade lease has no owner and must drain.
+    const live=this.#db.prepare(`
+     SELECT w.worker_id FROM map_tasks AS t
+     LEFT JOIN map_worker_leases AS w ON w.task_id=t.id AND w.token=t.token
+     WHERE t.state='LEASED' AND t.until_ms>? LIMIT ?
+    `).all(now,maxActive);
+    const occupied=new Set(reviewing);
+    for (const row of live) {
+     if (!row.worker_id) return null;
+     occupied.add(row.worker_id);
+    }
+    if (live.length>=maxActive || occupied.size>=maxActive || occupied.has(workerId)) return null;
+   }
    const token=randomUUID(),expiresAt=now+leaseMs;
    const row=this.#db.prepare("UPDATE map_tasks SET state='LEASED',attempt=attempt+1,token=?,until_ms=? WHERE seq=(SELECT seq FROM map_tasks WHERE state='QUEUED' ORDER BY seq LIMIT 1) RETURNING id,descriptor,attempt").get(token,expiresAt);
+   if (row && remote) {
+    this.#db.prepare('INSERT INTO map_worker_leases(task_id,token,worker_id,attempt_until_ms) VALUES(?,?,?,?)')
+     .run(row.id,token,workerId,now+maxAttemptMs);
+   }
    return row?{taskId:row.id,...this.#readDescriptor(row.id,row.descriptor),attempt:row.attempt,token,expiresAt}:null;
   });
  }
@@ -133,8 +184,10 @@ export class HcieMapQueue {
    const row = this.#db.prepare(`
     UPDATE map_tasks SET until_ms=MAX(until_ms,?)
      WHERE id=? AND state='LEASED' AND token=? AND until_ms>? AND until_ms<=?
+       AND NOT EXISTS (SELECT 1 FROM map_worker_leases WHERE task_id=map_tasks.id
+                       AND (token<>map_tasks.token OR attempt_until_ms<?))
      RETURNING until_ms
-   `).get(Math.min(now + leaseMs, attemptExpiresAt), taskId, token, now, attemptExpiresAt);
+   `).get(Math.min(now + leaseMs, attemptExpiresAt), taskId, token, now, attemptExpiresAt, Math.min(now + leaseMs, attemptExpiresAt));
    return row ? {expiresAt: row.until_ms} : null;
   });
  }
@@ -167,7 +220,12 @@ export class HcieMapQueue {
    const d=this.#readDescriptor(taskId,row.descriptor);
    if(result.chunkId!==d.chunkId||result.chunkSha256!==d.chunkSha256||result.policySha256!==d.policySha256)throw Error('Result binding mismatch');
    const reviewEvidence=result.status==='ANALYZED'?canonicalReviewEvidence({taskId,...d},candidate,result.reviewEvidence):null;
-   const body=JSON.stringify({...candidate,reviewEvidence});
+   // Keep execution provenance in the queue without making reduction identity
+   // depend on which eligible worker won a scheduling race.
+   const owner = this.#db.prepare('SELECT worker_id AS workerId FROM map_worker_leases WHERE task_id=? AND token=?')
+    .get(taskId,token);
+   if (owner && owner.workerId === reviewEvidence?.reviewerId) throw Error('Worker cannot review its own result');
+   const body=JSON.stringify({...candidate,reviewEvidence,...owner});
    const changed = this.#db.prepare("UPDATE map_tasks SET state=?,result=?,digest=?,token=NULL,until_ms=NULL WHERE id=? AND token=? AND until_ms>?")
     .run(result.status,body,hash(body),taskId,token,Date.now()).changes === 1;
    if (changed && receipt !== undefined) {

@@ -35,10 +35,10 @@ async function readLimited(response,limit){
 }
 
 // Trusted, dedicated loopback Appium server; no customer-controlled endpoint.
-export function createAppiumExecutor({endpoint='http://127.0.0.1:4723',request=fetch,commandTimeoutMs=15000,journeyTimeoutMs=210000}={}){
+export function createAppiumExecutor({endpoint='http://127.0.0.1:4723',request=fetch,commandTimeoutMs=15000,journeyTimeoutMs=210000,cleanupTimeoutMs=15000}={}){
  const url=new URL(endpoint);
  if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||url.username||url.password||url.search||url.hash||!['/','/wd/hub','/wd/hub/'].includes(url.pathname))throw Error('Dedicated loopback Appium required');
- if(!Number.isInteger(commandTimeoutMs)||commandTimeoutMs<10||commandTimeoutMs>60000||!Number.isInteger(journeyTimeoutMs)||journeyTimeoutMs<commandTimeoutMs||journeyTimeoutMs>600000)throw Error('Invalid Appium deadline');
+ if(!Number.isInteger(cleanupTimeoutMs)||cleanupTimeoutMs<10||cleanupTimeoutMs>60000||!Number.isInteger(commandTimeoutMs)||commandTimeoutMs<10||commandTimeoutMs>60000||!Number.isInteger(journeyTimeoutMs)||journeyTimeoutMs<commandTimeoutMs||journeyTimeoutMs>600000)throw Error('Invalid Appium deadline');
  const base=url.href.replace(/\/$/,'');
  return async ({journey,deviceId,packageName,signal})=>{
   const plan=validateJourney(journey);
@@ -46,7 +46,9 @@ export function createAppiumExecutor({endpoint='http://127.0.0.1:4723',request=f
   let session,failed=false,cleanup=false,failureKind=null;const observations=[];
   const deadline=Date.now()+journeyTimeoutMs;
   async function call(method,path,body,closing=false){
-   const remaining=closing?commandTimeoutMs:Math.min(commandTimeoutMs,deadline-Date.now());
+   // A cancelled or timed-out action must still get a bounded attempt to
+   // close its session. Cleanup has its own deadline and requires a reply.
+   const remaining=closing?cleanupTimeoutMs:Math.min(commandTimeoutMs,deadline-Date.now());
    if(remaining<=0)fail('deadline','Journey deadline exceeded');
    if(!closing&&signal?.aborted)fail('cancelled','Journey cancelled');
    const deadlineSignal=AbortSignal.timeout(remaining);
@@ -58,11 +60,19 @@ export function createAppiumExecutor({endpoint='http://127.0.0.1:4723',request=f
     if(deadlineSignal.aborted||error?.name==='TimeoutError'||error?.name==='AbortError')fail('deadline','Journey deadline exceeded');
     fail('transport','Appium transport failed');
    }
-   const raw=await readLimited(response,responseByteLimit);
+   let raw;
+   try{raw=await readLimited(response,responseByteLimit);}
+   catch(error){
+    if(!closing&&signal?.aborted)fail('cancelled','Journey cancelled');
+    if(deadlineSignal.aborted)fail('deadline','Journey deadline exceeded');
+    throw error;
+   }
+   if(!closing&&signal?.aborted)fail('cancelled','Journey cancelled');
+   if(deadlineSignal.aborted)fail('deadline','Journey deadline exceeded');
    let parsed;
    try{parsed=JSON.parse(raw);}catch{fail('protocol','Appium response was not JSON');}
    const value=parsed?.value;
-   if(!response.ok||value?.error)fail(closing?'cleanup':'protocol','Appium command failed');
+   if(!response.ok||value===undefined||value?.error||(closing&&value!==null))fail(closing?'cleanup':'protocol','Appium command failed');
    return value;
   }
   try{
@@ -79,7 +89,9 @@ export function createAppiumExecutor({endpoint='http://127.0.0.1:4723',request=f
      const visible=[];
      for(const item of elements){
       const e=item?.[elementKey];if(typeof e!=='string'||!id.test(e))fail('protocol','Invalid element id');
-      if(await call('GET',root+'/element/'+encodeURIComponent(e)+'/displayed')===true)visible.push(e);
+      const displayed=await call('GET',root+'/element/'+encodeURIComponent(e)+'/displayed');
+      if(typeof displayed!=='boolean')fail('protocol','Invalid element visibility');
+      if(displayed)visible.push(e);
      }
      if(step.action==='assertNotVisible'&&visible.length!==0||step.action==='assertVisible'&&visible.length===0||step.action==='tapText'&&visible.length!==1)fail('assertion','Assertion or selector failed');
      if(step.action==='tapText')await call('POST',root+'/element/'+encodeURIComponent(visible[0])+'/click',{});

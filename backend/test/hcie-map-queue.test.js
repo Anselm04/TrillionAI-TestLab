@@ -213,3 +213,31 @@ test('damaged queue descriptors and completed receipts are fenced across reopen'
   }finally{reopened.close();}
  }finally{sql.close();q.close();}
 });
+
+test('worker identity stays exclusive across queue connections, stale and legacy leases drain safely',async t=>{
+ const {q,input,options,db}=await fixture(t,{},'abcdefghijkl');
+ const peer=new HcieMapQueue(db,options);
+ const sql=new DatabaseSync(db);
+ const policy={maxActive:2,workerId:'worker-a',leaseMs:30000,maxAttemptMs:40000};
+ try {
+  q.enqueue(input);
+  const legacy=q.claim();
+  assert.equal(peer.claim(policy),null);
+  assert.equal(peer.recoverWorkerLease({...legacy,workerId:policy.workerId}),null);
+  assert.equal(q.defer(legacy),true);
+  const first=q.claim(policy);
+  assert.equal(peer.claim(policy),null);
+  assert.equal(peer.renew({...first,leaseMs:60000}),null);
+  assert.ok(peer.claim({...policy,workerId:'worker-b'}));
+  assert.equal(q.claim({...policy,workerId:'worker-c'}),null);
+  sql.prepare('UPDATE map_tasks SET until_ms=0 WHERE id=?').run(first.taskId);
+  assert.equal(peer.recoverWorkerLease({...first,workerId:policy.workerId}),null);
+  const replacement=peer.claim(policy);
+  assert.equal(replacement.taskId,first.taskId);
+  assert.notEqual(replacement.token,first.token);
+  assert.equal(q.recoverWorkerLease({...first,workerId:policy.workerId}),null);
+  assert.equal(q.defer(replacement),true);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM map_worker_leases').get().n,1);
+  assert.equal(q.claim({...policy,reviewing:['worker-c']}),null);
+ } finally { sql.close();peer.close();q.close(); }
+});

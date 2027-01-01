@@ -1,5 +1,7 @@
 import {createHash} from 'node:crypto';
 import {stat} from 'node:fs/promises';
+import {isDeepStrictEqual} from 'node:util';
+import {deriveSchedulingManifest} from './hcie-scheduling-manifest.js';
 import {createHcieDistributedRun} from './hcie-distributed-run.js';
 import {HcieReductionStore} from './hcie-reduction-store.js';
 
@@ -20,6 +22,21 @@ function coverageGrammarPolicy(configuration) {
   return hash([enrolled === undefined ? 'custom' : 'reviewed-native-v1', policySha256]);
 }
 
+function separateWorkers(collector, reviewer) {
+  const ids = new Set(), credentials = new Set();
+  for (const workers of [collector?.workers, reviewer?.workers]) {
+    if (!Array.isArray(workers) || !workers.length || workers.length > 1024) return false;
+    for (const worker of workers) {
+      if (typeof worker?.workerId !== 'string' || !id.test(worker.workerId) ||
+          typeof worker.token !== 'string' || !sha.test(worker.token) ||
+          ids.has(worker.workerId) || credentials.has(worker.token)) return false;
+      ids.add(worker.workerId);
+      credentials.add(worker.token);
+    }
+  }
+  return true;
+}
+
 export function createHcieCoverageProfile({
   profileId, environmentId, collector, reviewer, driveWorker, checkCapacity, maxSteps = 1000, timeoutMs = 30000,
 } = {}) {
@@ -28,7 +45,8 @@ export function createHcieCoverageProfile({
   const sameScope = ['tenantId', 'revisionSha256', 'policySha256', 'expectedInventoryDigest', 'expectedFileCount',
     'maxTasks', 'maxSourceBytes', 'maxChunkBytes', 'fanout'];
   if (![profileId, environmentId].every(value => typeof value === 'string' && id.test(value)) ||
-      !scope || !sameScope.every(key => scope[key] === reviewer?.options?.[key]) ||
+      !scope || !separateWorkers(collector, reviewer) || reviewer.incremental ||
+      !sameScope.every(key => scope[key] === reviewer?.options?.[key]) ||
       grammarPolicySha256 !== coverageGrammarPolicy(reviewer) ||
       ![scope.revisionSha256, scope.policySha256, scope.expectedInventoryDigest].every(value => sha.test(value ?? '')) ||
       typeof collector.coordinatorPath !== 'string' || typeof reviewer?.coordinatorPath !== 'string' ||
@@ -43,11 +61,15 @@ export function createHcieCoverageProfile({
   }
   const policy = Object.fromEntries(sameScope.map(key => [key, scope[key]]));
   const registered = [collector, reviewer].map(configuration => ({
-    ...configuration, options: {...configuration.options,
+    ...configuration,
+    workers: configuration.workers.map(worker => ({...worker})),
+    options: {...configuration.options,
       ...(configuration.options.grammarEvidence ? {grammarEvidence: {...configuration.options.grammarEvidence}} : {})},
     ...(configuration.reviewedGrammar ? {reviewedGrammar: {...configuration.reviewedGrammar}} : {}),
   }));
-  const definitionSha256 = hash({kind: 'hcie-coverage', version: 1, profileId, environmentId, ...policy,
+  const roles = registered.map(configuration => configuration.workers.map(worker => worker.workerId).sort());
+  const workerIds = new Set(roles.flat());
+  const definitionSha256 = hash({kind: 'hcie-coverage', version: 2, profileId, environmentId, roles, ...policy,
     ...(grammarPolicySha256 === null ? {} : {grammarPolicySha256}), maxSteps, timeoutMs});
   const contextMatches = context => context?.profileId === profileId && id.test(context.runId ?? '') &&
     context.revisionSha256 === policy.revisionSha256 && context.definitionSha256 === definitionSha256;
@@ -64,17 +86,60 @@ export function createHcieCoverageProfile({
         !Number.isSafeInteger(report.expectedCount) || report.expectedCount < 0 || report.expectedCount > policy.maxTasks) {
       throw Error('HCIE coverage revision or policy mismatch');
     }
-    if (report.status !== 'REDUCED' || !report.mapCoverageComplete || !report.sourceCoverageComplete || !report.expectedCount) {
+    if (report.status !== 'REDUCED' || report.mapCoverageComplete !== true ||
+        report.sourceCoverageComplete !== true || !report.expectedCount || report.productCertified !== false) {
       throw Error('HCIE coverage is incomplete');
+    }
+    // Reconstruct the task manifest from the sealed inventory. A valid tree
+    // alone cannot establish that the original source and observations remain.
+    const {inventory, chunks, queue, store} = configuration;
+    inventory.assertSealed(report);
+    queue.assertWorkerScope({...policy,runId: configuration.runId});
+    const enrolled = new Set(configuration.workers.map(worker => worker.workerId));
+    const manifest = await deriveSchedulingManifest({
+      ...policy, inventory, chunks, checkCapacity, signal,
+      verifySource: entry => store.verify(entry, {signal, checkCapacity}),
+    });
+    if (Object.keys(manifest).some(key => manifest[key] !== report[key])) {
+      throw Error('HCIE coverage does not match retained scheduling evidence');
+    }
+    let cursor = 0, reused = 0;
+    function reviewLeaf(node) {
+      const task = queue.page({after: cursor, limit: 1}).entries[0];
+      if (!task || task.cursor !== ++cursor || task.state !== node.status ||
+          ['taskId', 'chunkId', 'chunkSha256', 'manifestSha256', 'path', 'index'].some(key => task[key] !== node[key])) {
+        return false;
+      }
+      const result = task.result;
+      if (result?.reuseEvidence) {
+        if (!configuration.incremental || result.reuseEvidence.dependencyPlanSha256 !== report.incrementalSha256) return false;
+        reused++;
+      } else if (result && !enrolled.has(result.workerId)) return false;
+      return (!result || result.status === task.state) &&
+        (result?.summary ?? null) === node.summary &&
+        !workerIds.has(node.reviewEvidence?.reviewerId) &&
+        isDeepStrictEqual(result?.reviewEvidence ?? null, node.reviewEvidence) &&
+        isDeepStrictEqual(result?.reuseEvidence, node.reuseEvidence);
     }
     const reduction = new HcieReductionStore(configuration.options.reductionPath, {
       ...report, fanout: policy.fanout,
     });
     try {
-      const counts = await reduction.verifyCoverage(report.rootId, {checkCapacity, signal, maxNodes: 4096});
-      if (counts.analyzed !== report.analyzed || counts.incomplete !== report.incomplete) {
+      const counts = await reduction.verifyCoverage(report.rootId, {checkCapacity, signal, maxNodes: 4096, reviewLeaf});
+      if (counts.analyzed !== report.analyzed || counts.incomplete !== report.incomplete ||
+          queue.page({after: cursor, limit: 1}).entries.length) {
         throw Error('HCIE coverage summary disagrees with reduction');
       }
+      if (configuration.incremental && (typeof report.incrementalSha256 !== 'string' || !sha.test(report.incrementalSha256))) {
+        throw Error('Invalid HCIE coverage reuse policy');
+      }
+      const reuse = configuration.incremental ? {incrementalSha256: report.incrementalSha256, reused} : {};
+      const expectedReport = {
+        ...manifest, ...reuse, status: 'REDUCED', rootId: report.rootId, analyzed: counts.analyzed,
+        incomplete: counts.incomplete, mapCoverageComplete: true, productCertified: false,
+        ...(Object.hasOwn(report, 'outcomeSha256') ? {outcomeSha256: counts.outcomeSha256} : {}),
+      };
+      if (!isDeepStrictEqual(report, expectedReport)) throw Error('Unsubstantiated HCIE coverage fields');
       return counts;
     } finally { reduction.close(); }
   }
