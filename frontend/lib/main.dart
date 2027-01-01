@@ -92,11 +92,12 @@ class FarmSnapshot {
 }
 
 class CapabilitySnapshot {
-  const CapabilitySnapshot(this.domains, {this.supportsSessionRevocation = false, this.supportsAccountDeletionRequests = false, this.supportsFormalResults = false});
+  const CapabilitySnapshot(this.domains, {this.supportsSessionRevocation = false, this.supportsAccountDeletionRequests = false, this.supportsFormalResults = false, this.supportsManagedMobileJobs = false});
   final List<Map<String, dynamic>> domains;
   final bool supportsSessionRevocation;
   final bool supportsAccountDeletionRequests;
   final bool supportsFormalResults;
+  final bool supportsManagedMobileJobs;
   factory CapabilitySnapshot.parse(Object? data) {
     if (data is! Map<String, dynamic> || data['schemaVersion'] != 1 ||
         data['scope'] != 'DECLARED_LOCAL_RUNNER' ||
@@ -118,7 +119,9 @@ class CapabilitySnapshot {
     return CapabilitySnapshot(List<Map<String, dynamic>>.unmodifiable(domains),
       supportsSessionRevocation: data['supportsSessionRevocation'] == true,
       supportsAccountDeletionRequests: data['supportsAccountDeletionRequests'] == true,
-      supportsFormalResults: data['supportsFormalResults'] == true);
+      supportsFormalResults: data['supportsFormalResults'] == true,
+      supportsManagedMobileJobs: data['schemaVersion'] is int && data['supportsManagedMobileJobs'] == true &&
+          (!data.containsKey('deploymentAuthorized') || data['deploymentAuthorized'] == false));
   }
   int get partial => domains.where((d) => d['implementationStatus'] == 'PARTIAL').length;
 }
@@ -242,6 +245,14 @@ class QualificationTemplate {
   }
 }
 
+// The key for a queue is an opaque object. Credentials never become widget
+// keys, and a pending request cannot migrate to a different sign-in.
+class _MobileAccess {
+  const _MobileAccess(this.origin, this.bearer);
+  final String origin;
+  final String bearer;
+}
+
 class TestLabHome extends StatefulWidget {
   const TestLabHome({super.key, this.httpClient, this.accessToken, this.apiOrigin, this.onSignOut});
   final http.Client? httpClient;
@@ -275,6 +286,31 @@ class _TestLabHomeState extends State<TestLabHome> {
   String? qualificationError;
   String? sessionRevocationStatus;
   int localScope = 0;
+  _MobileAccess? _mobileAccess;
+
+  bool _sameAccess(_MobileAccess access) =>
+      mounted && identical(access, _mobileAccess) &&
+      access.origin == endpoint.text && access.origin == widget.apiOrigin &&
+      access.bearer == widget.accessToken?.call();
+
+  void _forgetMobile(_MobileAccess? access, {bool denied = false}) {
+    if (mounted && access != null && identical(access, _mobileAccess)) {
+      setState(() {
+        _mobileAccess = null;
+        if (denied) capabilityError = 'Mobile access is unconfirmed. Refresh capabilities to check access.';
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(TestLabHome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.apiOrigin != oldWidget.apiOrigin) {
+      endpoint.text = widget.apiOrigin ?? 'http://127.0.0.1:8787';
+    }
+    final access = _mobileAccess;
+    if (access != null && !_sameAccess(access)) _mobileAccess = null;
+  }
 
   void changeLocalScope({bool originChanged = false}) {
     if (widget.accessToken != null) return;
@@ -301,17 +337,35 @@ class _TestLabHomeState extends State<TestLabHome> {
     if (widget.apiOrigin != null) endpoint.text = widget.apiOrigin!;
   }
 
-  Future<Object?> request(String path, {Map<String, String>? body, int expectedStatus = 200}) async {
+  Future<Object?> request(String path, {Map<String, String>? body, int expectedStatus = 200, _MobileAccess? mobile}) async {
     final uri = apiUri(endpoint.text, path);
+    final access = _mobileAccess;
+    final managed = path == '/managed-mobile-jobs' || path.startsWith('/managed-mobile-jobs/');
+    final operator = path == '/mobile-jobs' || path.startsWith('/mobile-jobs/');
+    if ((operator && widget.accessToken != null) || managed != (mobile != null) ||
+        (mobile != null && (!_sameAccess(mobile) || capabilities?.supportsManagedMobileJobs != true))) {
+      _forgetMobile(mobile);
+      throw StateError('Mobile job access unavailable');
+    }
     final req = http.Request(body == null ? 'GET' : 'POST', uri)
       ..followRedirects = false
-      ..headers['Authorization'] = 'Bearer ${widget.accessToken?.call() ?? token.text.trim()}';
+      ..headers['Authorization'] = 'Bearer ${mobile?.bearer ?? widget.accessToken?.call() ?? token.text.trim()}';
     if (body != null) {
       req.headers['Content-Type'] = 'application/json';
       req.body = jsonEncode(body);
     }
-    final response = await client.send(req).then(http.Response.fromStream)
-        .timeout(Duration(seconds: body == null ? 30 : 180));
+    final http.Response response;
+    try {
+      response = await client.send(req).then(http.Response.fromStream)
+          .timeout(Duration(seconds: body == null ? 30 : 180));
+    } finally {
+      if (mobile != null && !_sameAccess(mobile)) _forgetMobile(mobile);
+    }
+    if ((mobile != null && !_sameAccess(mobile)) || response.statusCode == 401 ||
+        (mobile != null && const {403, 404, 409}.contains(response.statusCode))) {
+      _forgetMobile(access, denied: mobile != null);
+      throw StateError('Access unavailable');
+    }
     if (response.statusCode != expectedStatus) {
       throw StateError('API request rejected');
     }
@@ -383,12 +437,30 @@ class _TestLabHomeState extends State<TestLabHome> {
 
   Future<void> inspectCapabilities() async {
     if (running) return;
-    setState(() { running = true; capabilities = null; capabilityError = null; });
+    final bearer = widget.accessToken?.call();
+    final origin = widget.apiOrigin;
+    final access = origin != null && bearer != null && bearer.trim().isNotEmpty &&
+            Uri.tryParse(origin)?.scheme == 'https'
+        ? _MobileAccess(origin, bearer) : null;
+    setState(() {
+      running = true;
+      capabilities = null;
+      capabilityError = null;
+      _mobileAccess = access;
+    });
     try {
       final snapshot = CapabilitySnapshot.parse(await request('/capabilities'));
-      if (mounted) setState(() => capabilities = snapshot);
+      if (mounted && (access == null || _sameAccess(access))) {
+        setState(() {
+          capabilities = snapshot;
+          if (!snapshot.supportsManagedMobileJobs) _mobileAccess = null;
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() => capabilityError = 'Capability catalog unavailable.');
+      if (mounted) setState(() {
+        _mobileAccess = null;
+        capabilityError = 'Capability catalog unavailable.';
+      });
     } finally {
       if (mounted) setState(() => running = false);
     }
@@ -409,7 +481,7 @@ class _TestLabHomeState extends State<TestLabHome> {
 
   Future<void> revokeSession() async {
     if (running || widget.onSignOut == null) return;
-    setState(() { running = true; sessionRevocationStatus = null; });
+    setState(() { running = true; sessionRevocationStatus = null; _mobileAccess = null; });
     try {
       final response = await request('/identity/session/revoke', body: {});
       if (response is! Map || response['status'] != 'REVOKED') {
@@ -439,11 +511,13 @@ class _TestLabHomeState extends State<TestLabHome> {
   @override
   Widget build(BuildContext context) {
     final snapshot = farm;
+    final mobile = _mobileAccess;
     final visible = snapshot?.devices.where((d) =>
         filter == 'all' || d['platform'] == filter) ?? const <Map<String, dynamic>>[];
     return Scaffold(
       appBar: AppBar(title: const Text('TrillionAI TestLab'), actions: [
         if (widget.onSignOut != null) TextButton(onPressed: () async {
+          _forgetMobile(_mobileAccess);
           try { await widget.onSignOut!(); }
           catch (_) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign out could not be confirmed. Try again.'))); }
         }, child: const Text('Sign out')),
@@ -489,11 +563,19 @@ class _TestLabHomeState extends State<TestLabHome> {
         Text('Testing capabilities', style: Theme.of(context).textTheme.headlineSmall),
         OutlinedButton.icon(onPressed: running ? null : inspectCapabilities, icon: const Icon(Icons.refresh), label: const Text('Refresh capabilities')),
         const Text('Declared local runner capabilities only; no customer tests have been executed by this view.'),
-        if (capabilityError != null) Text(capabilityError!),
+        if (capabilityError != null) Semantics(liveRegion: true, child: Text(capabilityError!)),
         if (capabilities != null) ...[
           Text('Partial coverage domains: ${capabilities!.partial} / ${capabilities!.domains.length}'),
           for (final domain in capabilities!.domains)
             ListTile(title: Text(domain['label'] as String), subtitle: Text('${domain['implementationStatus']} · NOT_EXECUTED')),
+        ],
+        if (mobile != null && _sameAccess(mobile) && capabilities?.supportsManagedMobileJobs == true) ...[
+          const Divider(height: 32),
+          MobileQueue.managed(
+            key: ObjectKey(mobile),
+            request: (path, {body, expectedStatus = 200}) =>
+                request(path, body: body, expectedStatus: expectedStatus, mobile: mobile),
+          ),
         ],
         if (widget.onSignOut != null && capabilities?.supportsSessionRevocation == true)
           OutlinedButton(onPressed: running ? null : revokeSession, child: const Text('Revoke this TestLab session')),
