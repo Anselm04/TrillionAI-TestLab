@@ -269,9 +269,10 @@ export class MobileJobs{
   return this.#get(jobId);
  }
  claim(worker){this.#operator();return this.#claim(worker);}
- async poll({host,platform}){
-  if(!this.#mayDispatch)return this.claim({host,platform});
+ async poll({host,platform},{accepting=()=>true,available=()=>true}={}){
   if(!valid(host)||!['android','ios'].includes(platform))throw Error('Invalid worker');
+  if(this.#closed||accepting()!==true||available()!==true)return null;
+  if(!this.#mayDispatch)return this.claim({host,platform});
   this.#expire();
   // Never hold the SQLite writer across an Identity lookup. Reserve only
   // the exact candidate we checked, even if cancellation advances the queue.
@@ -282,8 +283,11 @@ export class MobileJobs{
   if(!candidate)return null;
   const scope=this.#dispatchScope(candidate.id);
   const permitted=await this.#authorized(scope);
-  if(this.#closed)return null;
+  // Shutdown can itself interrupt grant loading. Preserve the queued
+  // intent in that case. A genuine policy denial still blocks the job.
+  if(this.#closed||accepting()!==true)return null;
   if(!permitted){this.#deny(candidate.id);return null;}
+  if(available()!==true)return null;
   return this.#claim({host,platform},scope);
  }
  #claim({host,platform},scope){
@@ -324,7 +328,8 @@ export class MobileJobs{
   this.#db.prepare('UPDATE mobile_dispatch SET deadline=? WHERE job=?').run(this.#clock()+30000,job.jobId);
   return true;
  }
- async allocate(job,rack,allowed){
+ async allocate(job,rack,allowed,accepting=()=>true){
+  if(this.#closed||accepting()!==true)return null;
   const row=this.#running(job);
   if(!row||row.platform!==job.platform||row.device!==null)return null;
   const scope=this.#mayDispatch?this.#dispatchScope(job.jobId):null;
@@ -339,8 +344,8 @@ export class MobileJobs{
    const expected={challengeId:job.jobId,deviceId:signedDevice(row.platform,lease.deviceId),buildSha256,flowSha256};
    const challenge=await this.#issueChallenge({...expected});
    if(Object.keys(expected).some(key=>challenge?.[key]!==expected[key])||this.#closed||
-      !this.#running(job))throw Error('Dispatch no longer authorized');
-   if(scope&&(!await this.#authorized(scope)||this.#closed||
+      accepting()!==true||!this.#running(job))throw Error('Dispatch no longer authorized');
+   if(scope&&(!await this.#authorized(scope)||this.#closed||accepting()!==true||
       this.#dispatchScope(job.jobId)?.binding!==scope.binding))throw Error('Dispatch no longer authorized');
    const current=this.#running(job);
    if(!current||current.device!==lease.deviceId||current.fence!==lease.fence||
