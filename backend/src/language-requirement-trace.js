@@ -189,14 +189,6 @@ traceShared(['python'], 'python-semantic-replay', 'backend/src/python-semantic-r
     'LANG-21': 'Single-file CPython semantic index replay against preserved bytes and source locations. Unresolved names and unqualified semantic conclusions remain explicit.',
   });
 
-traceShared(['python'], 'python-reviewed-imports', 'backend/src/python-import-review.js',
-  ['backend/test/python-import-review.test.js', 'backend/test/python-semantic-source-e2e.mjs',
-    'backend/test/python-ast-vm-e2e.mjs'], {
-    'LANG-06': 'Direct top-level function and class candidates for explicit submitted from-imports. No runtime name resolution.',
-    'LANG-08': 'Static package and member candidates from a single replayed Python inventory. External loaders are outside scope.',
-    'LANG-21': 'Occurrence ranges, aliases, revision and toolchain are bound to one preserved source set and separate replay reports.',
-  });
-
 traceShared(['python'], 'python-static-test-declarations', 'backend/src/python-test-discovery.js',
   ['backend/test/python-test-discovery.test.js', 'backend/test/python_ast_worker_test.py',
     'backend/test/isolated-sample-assurance.test.js'], {
@@ -295,6 +287,28 @@ function requirementRow(language, id) {
   return {id, status: 'UNASSESSED', scope: 'Requirement-specific evidence has not been reconciled for this language.', evidence: []};
 }
 
+// A supporting reviewer adds evidence to an existing profile. It must
+// never displace the original catalog entries or promote an unassessed cell.
+const pythonReviewScope = new Map([
+  ['LANG-06', 'Direct top-level function and class candidates for explicit submitted from-imports. No runtime name resolution.'],
+  ['LANG-08', 'Static package and member candidates from one replayed Python inventory. External loaders are outside scope.'],
+  ['LANG-21', 'Occurrence ranges, aliases, revision and toolchain are bound to preserved source and distinct replay reports.'],
+]);
+
+function withReviewEvidence(language, row) {
+  if (language.id !== 'python' || !pythonReviewScope.has(row.id)) return row;
+  const profileId = 'python-reviewed-imports';
+  if (row.status !== 'PARTIALLY_IMPLEMENTED' || !row.evidence.length ||
+      row.evidence.some(profile => profile.profileId === profileId)) throw Error('Invalid Python review evidence');
+  return {...row, scope: row.scope + ' ' + pythonReviewScope.get(row.id), evidence: [...row.evidence, {
+    profileId, implementation: 'backend/src/python-import-review.js', qualification: 'PARTIAL',
+    evidence: {independentQualification: 'NOT_QUALIFIED', fixtures: [
+      'backend/test/python-import-review.test.js', 'backend/test/python-semantic-source-e2e.mjs',
+      'backend/test/python-ast-vm-e2e.mjs',
+    ]},
+  }]};
+}
+
 function summarizeRequirements(languages) {
   const counts = Object.fromEntries([
     'FULLY_IMPLEMENTED_VERIFIED', 'PARTIALLY_IMPLEMENTED', 'NOT_IMPLEMENTED',
@@ -323,7 +337,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => requirementRow(language, id)),
+    requirements: ids.map(id => withReviewEvidence(language, requirementRow(language, id))),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

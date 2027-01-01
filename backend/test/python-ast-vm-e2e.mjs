@@ -34,8 +34,7 @@ const {privateKey,publicKey}=generateKeyPairSync('ed25519');
 const now=Date.now();
 const toolchainApproval=signPythonToolchainApproval({
  manifest:toolchainManifest,privateKey,approvalId:'python-vm-ci-fixture',
- // Allow five sequential guests, including read-only ISO preparation.
- notBefore:now-1000,notAfter:now+15*60*1000
+ notBefore:now-1000,notAfter:now+600000
 });
 const execute=createPythonVmExecutor({
  toolchainApproval,toolchainTrust:{publicKey},

@@ -153,6 +153,18 @@ test('review retains unresolved imports and reports candidates in path and sourc
   observations[0].dependencies.reverse();
   const reordered = await reviewPythonImports({...options, observations, replay: replayFrom(observations)});
   assert.deepEqual(reordered.members, result.members);
+  assert.match(result.candidateSha256, /^[0-9a-f]{64}$/);
+  assert.equal(reordered.candidateSha256, result.candidateSha256);
+  const repeated = await reviewPythonImports({...options, async replay(input) {
+    return {...await options.replay(input), executionReportId: 'fresh-' + input.path};
+  }});
+  assert.notDeepEqual(repeated.replays, result.replays);
+  assert.equal(repeated.candidateSha256, result.candidateSha256);
+  const bundle = structuredClone(options.bundle);
+  for (const file of bundle.sourceFiles) {
+    file.toolchain = Object.fromEntries(Object.entries(file.toolchain).reverse());
+  }
+  assert.equal((await reviewPythonImports({...options, bundle})).candidateSha256, result.candidateSha256);
 });
 
 test('a function-local import cannot claim a top-level declaration candidate', async t => {

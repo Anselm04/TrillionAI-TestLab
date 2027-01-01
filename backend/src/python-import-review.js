@@ -46,7 +46,7 @@ function prepare(bundle, observations) {
   });
   if (projection.bundleSha256 !== bundle.bundleSha256) fail();
   const ordered = projection.sourceFiles.map(file => byPath.get(file.path).original);
-  return {ordered, byPath, reports};
+  return {ordered, byPath, reports, toolchain: projection.sourceFiles[0].toolchain};
 }
 
 function candidates(files, revisionSha256, sourceRoot) {
@@ -89,7 +89,7 @@ export async function reviewPythonImports({
     if (['tenantId', 'runId', 'revisionSha256', 'inventoryDigest', 'policySha256', 'bundleSha256']
       .some(key => typeof expected?.[key] !== 'string' || expected[key] !== sealed[key])) fail();
     const {revisionSha256} = sealed;
-    const {ordered, byPath, reports} = prepare(sealed, observations);
+    const {ordered, byPath, reports, toolchain} = prepare(sealed, observations);
     const members = candidates(ordered, revisionSha256, sourceRoot);
     const replays = [];
     const sourceReview = await reviewSemanticSourcesAndReplay({
@@ -109,7 +109,7 @@ export async function reviewPythonImports({
         sourceReview.verifiedFiles !== ordered.length || replays.length !== ordered.length ||
         sourceReview.verifiedPythonImports !== sealed.dependencies.length) fail();
     const reviewerDefinitionSha256 = hash(['python-import-review-v1', reviewerId, sourceRoot,
-      sealed.sourceFiles[0].toolchain, sealed.policySha256]);
+      toolchain, sealed.policySha256]);
     return {
       schemaVersion: 1, scope: 'SUBMITTED_IMPORT_DECLARATION_CANDIDATES',
       status: 'DECLARATION_CANDIDATES_REVIEWED', executed: false, runtimeResolution: 'NOT_EVALUATED',
