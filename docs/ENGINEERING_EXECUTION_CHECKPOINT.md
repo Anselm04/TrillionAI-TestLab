@@ -1,6 +1,29 @@
 # Engineering execution checkpoint
 
-## Current source checkpoint after PR #405
+## Cross-file Python review on the tree after PR #406
+
+The clean code revision `516a794e5e1f3e26af52764821e5205c5b4db3c2`
+implements the repeated-alias and changed-provider case described below.
+Use the [completion register](ENGINEERING_COMPLETION_REGISTER.md) and
+[adapter contract](PYTHON_AST_ADAPTER.md) for the evidence and limits.
+Reproduce the scoped tests from the root using Node 22 and CPython 3.12.8.
+
+```sh
+(cd backend && npm ci)
+node --test backend/test/python-import-review.test.js backend/test/python-semantic-replay.test.js backend/test/python-submitted-imports.test.js backend/test/semantic-source-review.test.js backend/test/language-requirement-trace.test.js backend/test/submitted-dependency-impact.test.js
+node backend/test/python-semantic-source-e2e.mjs "$(command -v python3.12)"
+node scripts/testlab-language-trace.mjs python
+```
+
+Next extend the paired fixture with an alias read followed by a local
+reassignment and a second read. Test function-local shadowing and a
+conditional import. Join lexical evidence to the candidate only for the
+same scope and occurrence, confirm provider invalidation using the
+submitted dependency graph and require unresolved status for conditional
+or ambiguous bindings. Do not infer runtime behavior or cache reuse.
+External gates in the previous checkpoint remain open.
+
+## Source checkpoint after PR #405
 
 The source tree at `f258eae4d0df9e62b46630593a6f0da416050c94` includes
 [#400](https://github.com/Anselm04/TrillionAI-TestLab/pull/400) through

@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Additional Python review evidence after PR #406
+
+At [the clean review implementation](https://github.com/Anselm04/TrillionAI-TestLab/commit/516a794e5e1f3e26af52764821e5205c5b4db3c2)
+the unfiltered trace SHA-256 was
+`41e9474fb6a14a603f4c5c524bb200af30ce3a620e21df196784ddd7c66e6346`.
+Compared with the tables below, all 2,350 statuses and all prior
+references were unchanged. A new [Python reviewer](../backend/src/python-import-review.js)
+adds one reference each to LANG-06, LANG-08 and LANG-21. This gives
+283 references, 54 distinct implementation files and 65 fixture files.
+All three cells remain partial. See the [adapter limits](PYTHON_AST_ADAPTER.md).
+
+## Source evidence after PR #405
+
 [Reviewed revision](https://github.com/Anselm04/TrillionAI-TestLab/commit/f258eae4d0df9e62b46630593a6f0da416050c94)
 `f258eae4d0df9e62b46630593a6f0da416050c94` contains 47 unique language registrations
 and the 50 ordered [LANG requirements](UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md).

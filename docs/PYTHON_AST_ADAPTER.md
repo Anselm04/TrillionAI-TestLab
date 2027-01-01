@@ -93,3 +93,45 @@ The pinned worker reproduces the stored fixtures in
 altered-bundle rejection require the Python guest environment in
 `backend/test/isolated-sample-assurance.test.js`. This profile leaves package
 identity, dynamic collection, test execution and coverage unverified.
+
+## Reviewed import declarations across submitted files
+
+[reviewPythonImports](../backend/src/python-import-review.js) takes a
+schema 3 semantic bundle, the coordinator's expected tenant, run,
+revision, inventory, policy and bundle digests, a source store, normalized
+parser observations, a configured replay adapter, reviewer ID, capacity
+check, optional abort signal and a single selected source root. The
+coordinator must select these inputs independently of the worker.
+
+The reviewer requires 2 to 128 parsed Python files on one toolchain. It
+rebuilds the combined index, verifies immutable objects and exact physical
+locations, and supplies one bounded source buffer at a time for replay.
+The review limits include 8 MiB per file, 128 MiB of source in total,
+100,000 semantic records and 4,096 import declarations or imported
+members. The adapter's smaller limits still apply. A failed check,
+changed file, repeated report ID, stale revision, abort or capacity denial
+returns INCOMPLETE with no members. A changed provider invalidates the
+previous client observation even when the client bytes are identical.
+
+For a successful review, inspect each member status separately. Repeated
+aliases have distinct statement ranges and dependency IDs. The output
+digest binds the canonical bundle, reviewer definition, selected root and
+ordered results. Different replay IDs are kept separately for audit.
+Only explicit top-level from-imports can identify a direct top-level
+function or class candidate. Imports inside functions and conditional
+blocks, missing modules, wildcard imports and ambiguous declarations
+remain unresolved. The review does not bind a later name read, follow a
+dynamic loader or establish runtime behavior.
+
+Reproduce with Node 22 and CPython 3.12.8 after installing locked backend
+dependencies. The second command parses controlled sources as data on
+the host. The separate VM workflow uses guest reports and verifies cleanup.
+
+```sh
+node --test backend/test/python-import-review.test.js backend/test/semantic-source-review.test.js
+node backend/test/python-semantic-source-e2e.mjs "$(command -v python3.12)"
+```
+
+A second instance of the same parser can reproduce its defects. Testing
+uses one enrolled fixture authority and cannot establish separate
+production operators or key custody.
