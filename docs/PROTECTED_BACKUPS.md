@@ -131,3 +131,80 @@ directory is renamed to its final UUID and its parent synchronized. Allow
 for one additional full read pass when sizing restore deadlines. After a
 host interruption, treat leftover staging directories as sensitive,
 incomplete plaintext. Never select a staging directory for activation.
+
+## Inspecting a restored metered admission
+
+A metered job can be `PREPARED` when the API database contains the credit
+hold and durable outbox entry but the execution journal has yet to commit
+the row. A missing journal row alone cannot distinguish that state from
+a stale or unrelated database. Use the following check for each prepared
+job at a quiesced recovery point. It operates on one owner and job at a
+time and never starts a coordinator.
+
+1. Stop the API, worker and reviewer. Keep both original stores quiescent
+   through capture and backup. Use private canonical directories and
+   mode-0600 configurations and databases outside the checkout and
+   submitted source. Resolve any live SQLite writers and sidecars through
+   normal database shutdown. Preserve any outstanding WAL data.
+2. With the original owner and job identifiers, run
+   `node scripts/testlab-prepared-restore.mjs capture /private/capture.json`.
+   The input looks like this.
+
+```json
+{
+  "workspaceRoot": "/private/submitted-source",
+  "tenantId": "TENANT_ID",
+  "userId": "ORIGINAL_USER_ID",
+  "jobId": "PREPARED_JOB_UUID",
+  "apiDatabase": "/private/testlab-data/api.sqlite",
+  "journalDatabase": "/private/testlab-data/execution.sqlite"
+}
+```
+
+3. Keep the returned `pairSha256` and observed journal state in independent
+   owner custody. Use the normal encrypted backup command above with both
+   original paths in its `databases` list. Assign the API database the
+   logical name `state/api.sqlite` and the journal `state/execution.sqlite`.
+   Retain the resulting `backupId` and `manifestSha256` with the source
+   record. Use the same Node and SQLite versions for capture and backup.
+4. Restore the pinned backup using the normal authenticated restore
+   command. Leave the new directory inactive. Run
+   `node scripts/testlab-prepared-restore.mjs inspect /private/inspect.json`
+   with the published UUID directory and independently retained values.
+
+```json
+{
+  "workspaceRoot": "/private/submitted-source",
+  "tenantId": "TENANT_ID",
+  "userId": "ORIGINAL_USER_ID",
+  "jobId": "PREPARED_JOB_UUID",
+  "restorePath": "/private/testlab-inactive-restores/RESTORE_UUID",
+  "expectedPairSha256": "INDEPENDENT_SOURCE_PAIR_DIGEST",
+  "expectedBackupId": "PINNED_BACKUP_UUID",
+  "expectedManifestSha256": "INDEPENDENT_MANIFEST_DIGEST"
+}
+```
+
+Capture uses the same bounded SQLite backup worker on private copies in
+Linux tmpfs to account for SQLite header changes during online backup.
+Allow room for two copies of the largest database plus a safety margin.
+Each input is limited to 128 MiB. The offline ledger checks retain their
+20,000-event and 20,000-job limits per tenant. Neither command writes to
+the selected databases.
+
+`INACTIVE_PAIR_MATCHED` means both database images agree with the captured
+snapshot digests for this admission. The check verifies the owner, grant
+binding, outbox, unspent hold, accounting, storage reservation and exact
+journal context. It distinguishes `NO_ROW_AT_CAPTURE`, `QUEUED` and
+`CANCELLED_BEFORE_EXECUTION`. Uncertain execution, a missing store, a
+changed owner, a different snapshot or a missing independent pin fails
+the check. Preserve the inactive copies for separate review on failure.
+Never manufacture a replacement source pin from the restored files.
+
+This check depends on selecting the correct quiesced sources and retaining
+their receipts independently. It cannot prove prior custody, discover
+a rollback predating capture, distinguish byte-identical copies or check
+current access and entitlement. An absent row records only what was seen
+at capture. A match never authorizes activation, re-execution, dispatch,
+settlement or release of held credits. Other jobs, worker receipts,
+evidence, retention and operational readiness require separate checks.
