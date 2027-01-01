@@ -84,3 +84,9 @@ profile's existing 1,000-task and 120-second limits still apply.
 Credential enrollment cannot prove physical separation of machines. The
 operator must provision protected accounts, forward authentication and
 private stores as required by TL-S3-NET.
+
+If an analyzer returns while a renewal is awaiting a reply, the client waits
+for that reply before finalizing. Refused or failed renewals interrupt the
+attempt even when the analyzer already produced a candidate. Caller
+cancellation also interrupts the pending renewal. The server remains
+authoritative about any lease extension committed before disconnection.

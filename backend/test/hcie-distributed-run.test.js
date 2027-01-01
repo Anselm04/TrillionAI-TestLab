@@ -715,3 +715,58 @@ test('coverage reopens both retained source stores and rejects orphaned map evid
   } finally { db.close(); }
  }
 });
+
+test('analyzer completion while renewal is in flight cannot mask capacity refusal', {timeout: 12000}, async t => {
+ const {config,queue,reviewed} = await fixture(t);
+ const renewal = Promise.withResolvers();
+ const release = Promise.withResolvers();
+ let analyzing = false;
+ const server = await start({...config, leaseMs: 1600, maxAttemptMs: 6000, checkCapacity() {
+  if (!analyzing) return true;
+  analyzing = false;
+  renewal.resolve();
+  return release.promise;
+ }});
+ try {
+  await until(server.run,'ANALYZE');
+  const result = await work(server.origin, firstWorker, async ({bytes}) => {
+   analyzing = true;
+   await renewal.promise;
+   // The analyzer finishes before the capacity result reaches the worker.
+   setImmediate(() => release.resolve(false));
+   return {status: 'ANALYZED', summary: bytes.toString()};
+  });
+  assert.equal(result.status,'INTERRUPTED');
+  assert.deepEqual(reviewed,[]);
+  assert.equal(queue.page().entries[0].result,null);
+ } finally { release.resolve(false); await server.close(); }
+});
+
+test('caller interruption aborts a pending renewal before the capacity gate reopens', {timeout: 10000}, async t => {
+ const {config,queue,reviewed} = await fixture(t);
+ const renewal = Promise.withResolvers();
+ const release = Promise.withResolvers();
+ const stop = new AbortController();
+ let analyzing = false;
+ const server = await start({...config, leaseMs: 1600, maxAttemptMs: 20000, checkCapacity() {
+  if (!analyzing) return true;
+  analyzing = false;
+  renewal.resolve();
+  return release.promise;
+ }});
+ try {
+  await until(server.run,'ANALYZE');
+  const result = await runHcieRemoteWorkerOnce({
+   origin:server.origin, workerId:firstWorker.workerId, credential:firstWorker.token, revisionSha256, policySha256,
+   signal:stop.signal, async analyze({bytes}) {
+    analyzing = true;
+    await renewal.promise;
+    stop.abort();
+    return {status:'ANALYZED',summary:bytes.toString()};
+   }
+  });
+  assert.equal(result.status,'INTERRUPTED');
+  assert.deepEqual(reviewed,[]);
+  assert.equal(queue.page().entries[0].result,null);
+ } finally { release.resolve(false); await server.close(); }
+});

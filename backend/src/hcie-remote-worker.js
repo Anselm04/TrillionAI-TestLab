@@ -118,14 +118,25 @@ export async function runHcieRemoteWorkerOnce({
      return;
     }
     clearTimeout(expiryTimer);
-    const renewBound = AbortSignal.timeout(Math.max(1, attemptExpiresAt - Date.now()));
+    const renewTimeout = AbortSignal.timeout(Math.max(1, Math.ceil(Math.min(
+     attemptExpiresAt - Date.now(), localDeadline - performance.now()
+    ))));
+    const renewBound = AbortSignal.any([stop, renewTimeout]);
     // Analysis completion must not cancel a renew the server is already judging.
     // The attempt ceiling still bounds the wait, and an expired lease is still rejected.
-    const updated = await request('renew', {taskId, token}, renewBound);
+    let updated;
+    try {
+     updated = await request('renew', {taskId, token}, renewBound);
+    } catch {
+     // Normal shutdown may cancel the sleep between requests. It must never
+     // mask failure of a renewal already sent to the coordinator.
+     lease.abort();
+     return;
+    }
     const accepted = Number.isSafeInteger(updated?.expiresAt) && updated.expiresAt > Date.now() &&
      updated.expiresAt >= expiresAt && updated.expiresAt <= attemptExpiresAt;
     if (!accepted) {
-     if (!renewalSignal.aborted) lease.abort();
+     lease.abort();
      return;
     }
     if (updated.expiresAt === expiresAt) {
@@ -151,8 +162,8 @@ export async function runHcieRemoteWorkerOnce({
   } catch {
    // Analyzer failures use the normal bounded deferral path.
   } finally {
-   // Finalization uses the last confirmed lease. A renewal failure after
-   // commit must not cancel an in-flight submission or receipt lookup.
+   // Stop future renewals and settle any pending request before submitting.
+   // Only an affirmative reply extends the last confirmed lease.
    renewal.abort();
    await renewals;
   }
