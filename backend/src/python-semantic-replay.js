@@ -10,7 +10,7 @@ const identifier=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:+-]{0
 // A structural projection can legitimately omit details from the raw
 // parser output. Compare the full adapter records as well as the sealed
 // index so a changed field or contradictory count cannot pass by omission.
-function checkedObservation(value){
+export function checkedPythonObservation(value){
  if(!value||value.parseStatus!=='PARSED'||!identifier(value.executionReportId)||
     value.coverage?.truncated!==false||!Array.isArray(value.diagnostics)||value.diagnostics.length!==0||
     !Array.isArray(value.completedCapabilities)||!Array.isArray(value.parserEvidence?.topLevelNodes))
@@ -35,7 +35,7 @@ export function createPythonSemanticReplay({
  if(!Buffer.isBuffer(sourceBytes)||sourceBytes.length>8*1024*1024||
     typeof replay!=='function'||typeof checkCapacity!=='function'||typeof store?.root!=='function'||
     !identifier(reviewerId))throw Error('Invalid Python replay enrollment');
- const reference=checkedObservation(structuredClone(original));
+ const reference=checkedPythonObservation(structuredClone(original));
  const originalReportId=original.executionReportId;
  const bytes=Buffer.from(sourceBytes);
  const context=structuredClone(expected);
@@ -61,7 +61,7 @@ export function createPythonSemanticReplay({
       candidate.runtimeSha256!==toolchain.runtimeSha256||candidate.grammarSha256!==toolchain.grammarSha256||
       !Array.isArray(candidate.topLevelNodes)||await checkCapacity()!==true||signal?.aborted)return reject;
    const result=await replay({path,sourceBytes:Buffer.from(bytes),revisionSha256,signal});
-   if(signal?.aborted||!isDeepStrictEqual(checkedObservation(result),reference)||
+   if(signal?.aborted||!isDeepStrictEqual(checkedPythonObservation(result),reference)||
       result.executionReportId===originalReportId||!isDeepStrictEqual(candidate,result.parserEvidence))return reject;
    const repeated=createSemanticEvidenceBundle({
     schemaVersion:3,tenantId:context.tenantId,runId:context.runId,revisionSha256,

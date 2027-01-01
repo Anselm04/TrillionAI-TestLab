@@ -189,6 +189,14 @@ traceShared(['python'], 'python-semantic-replay', 'backend/src/python-semantic-r
     'LANG-21': 'Single-file CPython semantic index replay against preserved bytes and source locations. Unresolved names and unqualified semantic conclusions remain explicit.',
   });
 
+traceShared(['python'], 'python-reviewed-imports', 'backend/src/python-import-review.js',
+  ['backend/test/python-import-review.test.js', 'backend/test/python-semantic-source-e2e.mjs',
+    'backend/test/python-ast-vm-e2e.mjs'], {
+    'LANG-06': 'Direct top-level function and class candidates for explicit submitted from-imports. No runtime name resolution.',
+    'LANG-08': 'Static package and member candidates from a single replayed Python inventory. External loaders are outside scope.',
+    'LANG-21': 'Occurrence ranges, aliases, revision and toolchain are bound to one preserved source set and separate replay reports.',
+  });
+
 traceShared(['python'], 'python-static-test-declarations', 'backend/src/python-test-discovery.js',
   ['backend/test/python-test-discovery.test.js', 'backend/test/python_ast_worker_test.py',
     'backend/test/isolated-sample-assurance.test.js'], {
