@@ -39,6 +39,12 @@ fixture. All four registered Chromium checks ran in the expanded suite.
 The [external acceptance register](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md)
 retains separate host, device, commercial and recovery obligations.
 
+Final review on `7d574cf` included `be59745` and `3a37bdd`. An outline
+translated offscreen on focus now produces a finding. Signed Go import
+occurrences remain intact while schema 2 counts unique paths. All 15
+Chromium and assessment checks and all 21 Go and trace checks passed
+with their native tools configured.
+
 ## Managed mobile access, recovery and retention
 
 [PR #404](https://github.com/Anselm04/TrillionAI-TestLab/pull/404)
