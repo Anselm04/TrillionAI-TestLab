@@ -169,4 +169,30 @@ void main() {
     expect(attempts, 2);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('switching a local backend clears credentials and any reviewed history', (tester) async {
+    final client = MockClient((request) async {
+      expect(request.url.path, '/execution-jobs/recent');
+      expect(request.headers['Authorization'], 'Bearer fixture-token');
+      return http.Response(jsonEncode({
+        'schemaVersion':1, 'scope':'RECENT_EXECUTION_REFERENCES',
+        'productionReady':false, 'deploymentAuthorized':false,
+        'jobs':[{'project':'old-project','profileId':'old-suite','runId':earlier,
+          'revisionSha256':'a' * 64,'definitionSha256':'b' * 64}],
+      }),200);
+    });
+    await tester.pumpWidget(MaterialApp(home:TestLabHome(httpClient:client)));
+    await fill(tester,'API token','fixture-token');
+    await showControl(tester,find.text('Find recent jobs'));
+    await tester.tap(find.text('Find recent jobs'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Open old-project'),findsOneWidget);
+    await tester.scrollUntilVisible(field('Backend URL'),-180,scrollable:find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Backend URL'),'http://127.0.0.1:9191');
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field('API token')).controller!.text,isEmpty);
+    await showControl(tester,find.text('Find recent jobs'));
+    expect(find.textContaining('Open old-project'),findsNothing);
+  });
 }

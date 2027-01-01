@@ -273,6 +273,26 @@ class _TestLabHomeState extends State<TestLabHome> {
   QualificationTemplate? qualification;
   String? qualificationError;
   String? sessionRevocationStatus;
+  int localScope = 0;
+
+  void changeLocalScope({bool originChanged = false}) {
+    if (widget.accessToken != null) return;
+    setState(() {
+      localScope++;
+      if (originChanged) token.clear();
+      runReport = null;
+      comparison = null;
+      farm = null;
+      observedAt = null;
+      capabilities = null;
+      qualification = null;
+      reportId.clear();
+      beforeId.clear();
+      afterId.clear();
+      result = 'No test runs yet';
+      comparisonError = capabilityError = qualificationError = farmError = null;
+    });
+  }
 
   @override
   void initState() {
@@ -429,8 +449,10 @@ class _TestLabHomeState extends State<TestLabHome> {
       ]),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         if (widget.accessToken == null) ...[
-          TextField(controller: endpoint, enabled: !running, decoration: const InputDecoration(labelText: 'Backend URL')),
-          TextField(controller: token, enabled: !running, obscureText: true, decoration: const InputDecoration(labelText: 'API token')),
+          TextField(controller: endpoint, enabled: !running, onChanged: (_) => changeLocalScope(originChanged: true),
+            decoration: const InputDecoration(labelText: 'Backend URL')),
+          TextField(controller: token, enabled: !running, obscureText: true, onChanged: (_) => changeLocalScope(),
+            decoration: const InputDecoration(labelText: 'API token')),
         ],
         const SizedBox(height: 20),
         Text('Phone farm', style: Theme.of(context).textTheme.headlineSmall),
@@ -484,7 +506,7 @@ class _TestLabHomeState extends State<TestLabHome> {
             ListTile(title: Text('${requirement['id']} — ${requirement['title']}'), subtitle: const Text('NOT_EXECUTED')),
         ],
         const Divider(height: 32),
-        ReviewedJobs(request: request, useCatalog: true),
+        ReviewedJobs(key: ValueKey(localScope), request: request, useCatalog: true),
         if (widget.accessToken != null) ...[
           const Divider(height: 32),
           ExecutionUsage(request: request),

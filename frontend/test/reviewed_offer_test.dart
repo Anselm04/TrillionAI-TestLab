@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trillionai_testlab/reviewed_jobs.dart';
+import 'package:trillionai_testlab/recent_execution.dart';
 import 'package:trillionai_testlab/reviewed_offer.dart';
 
 final offer = <String, dynamic>{
@@ -131,6 +132,156 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pump();
       expect(find.textContaining('Job unavailable'), findsOneWidget);
+    },
+  );
+
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  final reference = {
+    'runId': id,
+    'project': 'fixture',
+    'profileId': 'suite',
+    'revisionSha256': 'a' * 64,
+    'definitionSha256': 'b' * 64,
+  };
+  final recent = {
+    'schemaVersion': 1,
+    'scope': 'RECENT_EXECUTION_REFERENCES',
+    'productionReady': false,
+    'deploymentAuthorized': false,
+    'jobs': [reference],
+  };
+
+  test(
+    'recent references reject verdicts, duplicates and inconsistent or unbounded fields',
+    () {
+      final entry = RecentExecution.parse(recent).single;
+      expect(entry.matches(reference), isTrue);
+      for (final key in [
+        'runId',
+        'profileId',
+        'revisionSha256',
+        'definitionSha256',
+      ]) {
+        expect(entry.matches({...reference, key: 'wrong'}), isFalse);
+      }
+      for (final rows in [
+        [reference, reference],
+        List.filled(51, reference),
+        [
+          {...reference, 'status': 'PASSED'},
+        ],
+        [
+          {...reference, 'runId': '../'},
+        ],
+        [
+          {...reference, 'revisionSha256': 'missing'},
+        ],
+        [
+          {...reference, 'project': 'untrusted/label'},
+        ],
+      ]) {
+        expect(
+          () => RecentExecution.parse({...recent, 'jobs': rows}),
+          throwsFormatException,
+        );
+      }
+      expect(
+        () => RecentExecution.parse({...recent, 'deploymentAuthorized': true}),
+        throwsFormatException,
+      );
+    },
+  );
+
+  testWidgets(
+    'recent recovery reads the selected job and rechecks its definition on every poll',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 840);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final paths = <String>[];
+      Future<Object?> request(
+        String path, {
+        Map<String, String>? body,
+        int expectedStatus = 200,
+      }) async {
+        expect(body, isNull);
+        expect(expectedStatus, 200);
+        paths.add(path);
+        if (path == '/execution-jobs/recent') return recent;
+        return {
+          ...reference,
+          'state': 'QUEUED',
+          'integrity': true,
+          'productionReady': false,
+          'deploymentAuthorized': false,
+          if (paths.length > 2) 'definitionSha256': 'd' * 64,
+        };
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ReviewedJobs(request: request, useCatalog: true),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Find recent jobs'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Open fixture'));
+      await tester.pumpAndSettle();
+      expect(find.text('Job state: QUEUED'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(
+        find.text('Job unavailable or unauthorized. Refresh to retry.'),
+        findsOneWidget,
+      );
+      expect(find.text('Job state: QUEUED'), findsNothing);
+      expect(paths, [
+        '/execution-jobs/recent',
+        '/execution-jobs/$id',
+        '/execution-jobs/$id',
+      ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'revocation clears the previous recent list before a new request',
+    (tester) async {
+      var granted = true;
+      Future<Object?> request(
+        String path, {
+        Map<String, String>? body,
+        int expectedStatus = 200,
+      }) async {
+        if (!granted) throw StateError('revoked');
+        return recent;
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ReviewedJobs(request: request, useCatalog: true),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Find recent jobs'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Open fixture'), findsOneWidget);
+      granted = false;
+      await tester.tap(find.text('Find recent jobs'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Open fixture'), findsNothing);
+      expect(
+        find.text('Recent jobs unavailable. Reload to retry.'),
+        findsOneWidget,
+      );
     },
   );
 }

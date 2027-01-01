@@ -157,3 +157,24 @@ without inventories has no language evidence. A pair where only one report
 includes an inventory cannot establish agreement. Identification counts
 describe source files. They establish neither executed language coverage
 nor semantic analysis.
+
+## Recover a job reference after disconnect
+
+An authenticated caller with `runs:read` can call
+`GET /execution-jobs/recent`. The API inspects at most the latest 50
+execution ownership entries for the current tenant, by insertion order.
+An entry needs a published admission, a journal reference, an enrolled
+profile and current read access to the project. A missing entry does not
+establish that a request failed. The window is bounded before project
+filtering. It is not a ledger export.
+
+The response contains only the project, run and profile IDs and the original
+revision and definition digests. No test result, assertion of integrity,
+authorization to execute, or billing verdict is conveyed by this list.
+Open `GET /execution-jobs/{runId}` for the independently checked evidence.
+The Flutter dashboard binds every poll to the selected reference. A revised
+source must receive a new approval. It never resubmits by selecting history.
+A local origin change clears the token. Changing the local token or origin
+discards cached reports, job selection, active polling and pending request
+IDs. Recheck recent jobs and credit history before resubmitting an uncertain
+request from another session.

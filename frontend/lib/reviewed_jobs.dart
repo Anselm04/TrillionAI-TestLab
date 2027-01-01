@@ -1,5 +1,6 @@
 import 'reviewed_evidence.dart';
 import 'reviewed_offer.dart';
+import 'recent_execution.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -80,7 +81,9 @@ class ReviewedJobs extends StatefulWidget {
   State<ReviewedJobs> createState() => _ReviewedJobsState();
 }
 
-class _ReviewedJobsState extends State<ReviewedJobs> {
+class _ReviewedJobsState extends State<ReviewedJobs> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   final project = TextEditingController();
   final jobId = TextEditingController();
   Timer? timer;
@@ -95,6 +98,49 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
   List<ReviewedOffer> offers = [];
   ReviewedOffer? selectedOffer;
   ReviewedOffer? activeOffer;
+  RecentExecution? activeReference;
+  List<RecentExecution> recent = [];
+
+  Future<void> loadRecent() async {
+    if (busy || preventsSubmission) return;
+    timer?.cancel();
+    final current = ++generation;
+    setState(() {
+      busy = true;
+      job = null;
+      recent = [];
+      status = 'Finding recent jobs...';
+    });
+    try {
+      final items = RecentExecution.parse(
+          await widget.request('/execution-jobs/recent', expectedStatus: 200));
+      if (!mounted || current != generation) return;
+      setState(() {
+        recent = items;
+        status = items.isEmpty ? 'No authorized jobs in the recent window.'
+            : 'Open a job to check its current evidence.';
+      });
+    } catch (_) {
+      if (mounted && current == generation) {
+        setState(() => status = 'Recent jobs unavailable. Reload to retry.');
+      }
+    } finally {
+      if (mounted && current == generation) setState(() => busy = false);
+    }
+  }
+
+  void openReference(RecentExecution entry) {
+    if (busy || preventsSubmission) return;
+    setState(() {
+      job = null;
+      recent = [];
+      activeOffer = null;
+      activeReference = entry;
+      jobId.text = entry.id;
+      status = 'Checking job evidence...';
+    });
+    refresh();
+  }
 
   Future<void> loadOffers() async {
     if (busy || preventsSubmission) return;
@@ -144,7 +190,15 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
   Future<void> start() async {
     if (busy || preventsSubmission) return;
     timer?.cancel(); final current = ++generation;
-    setState(() { busy = true; job = null; status = 'Submitting approved project...'; });
+    setState(() {
+      busy = true;
+      job = null;
+      recent = [];
+      activeOffer = null;
+      activeReference = null;
+      jobId.clear();
+      status = 'Submitting approved project...';
+    });
     try {
       final offer = selectedOffer;
       if (widget.useCatalog && offer == null) throw StateError('Select a project');
@@ -173,7 +227,11 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
     setState(() => busy = true);
     try {
       if (!_id.hasMatch(selected)) throw const FormatException('Invalid job');
-      final value = _ReviewedJob.parse(await widget.request('/execution-jobs/$selected', expectedStatus: 200), expected: selected, offer: activeOffer);
+      final data = await widget.request('/execution-jobs/$selected', expectedStatus: 200);
+      if (activeReference != null && (data is! Map || !activeReference!.matches(data))) {
+        throw const FormatException('Selected job reference changed');
+      }
+      final value = _ReviewedJob.parse(data, expected: selected, offer: activeOffer);
       if (mounted && current == generation) display(value);
     } catch (_) {
       if (mounted && current == generation) setState(() {
@@ -217,7 +275,9 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
   @override
   void dispose() { generation++; timer?.cancel(); project.dispose(); jobId.dispose(); super.dispose(); }
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     Text('Independently reviewed VM tests', style: Theme.of(context).textTheme.headlineSmall),
     if (widget.useCatalog)
       ReviewedSelection(offers: offers, selected: selectedOffer,
@@ -226,6 +286,15 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
     else
     TextField(controller: project, enabled: !busy, decoration: const InputDecoration(labelText: 'Approved VM project')),
     FilledButton(onPressed: busy || preventsSubmission || (widget.useCatalog && selectedOffer == null) ? null : start, child: Text(widget.useCatalog ? 'Approve and start reviewed job' : 'Start reviewed job')),
+    if (widget.useCatalog) ...[
+      OutlinedButton(onPressed: busy || preventsSubmission ? null : loadRecent, child: const Text('Find recent jobs')),
+      if (recent.isNotEmpty) const Text('Authorized jobs among the last 50 tenant entries'),
+      for (final item in recent)
+        OutlinedButton(
+          onPressed: busy || preventsSubmission ? null : () => openReference(item),
+          child: Text('Open ${item.project} · revision ${item.revision.substring(0, 12)}\n${item.id}'),
+        ),
+    ],
     TextField(controller: jobId, enabled: !busy, onChanged: (_) {
       generation++;
       timer?.cancel();
@@ -233,6 +302,8 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
         job = null;
         cancellationPending = false;
         activeOffer = null;
+        recent = [];
+        activeReference = null;
         status = 'Refresh to view the selected job.';
       });
     }, decoration: const InputDecoration(labelText: 'Execution job ID')),
@@ -246,5 +317,6 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
     if (job?.revision != null) SelectableText('Source revision: ${job!.revision}'),
     if (job?.evidence != null) EvidencePanel(evidence: job!.evidence!),
     const Text('The API verifies signatures from separate worker and reviewer keys. Matching named test results are not product certification.'),
-  ]);
+    ]);
+  }
 }
