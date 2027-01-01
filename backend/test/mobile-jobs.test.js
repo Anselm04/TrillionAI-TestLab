@@ -34,3 +34,32 @@ test('submitted profile reaches reviewed worker through actual rack transport',a
  assert.equal(failed.status,'BLOCKED');assert.equal(jobs.finish({...next,result:failed}),true);
  assert.equal(jobs.get(second.jobId).state,'BLOCKED');assert.equal(rack.inventory()[0].state,'QUARANTINED');
 });
+
+test('approved mobile submissions survive restart without duplicate dispatch and stop at the queue limit', async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'mobile-admission-'));
+ const fixture=mobileFixture(t,dir,'ios-suite');
+ const path=join(dir,'state.db');
+ const original=fixture.options.profiles[0];
+ const config={...fixture.options,profiles:[original,{...original,id:'android-suite',platform:'android'}]};
+ let jobs=new MobileJobs(path,config);
+ t.after(async()=>{jobs.close();await rm(dir,{recursive:true,force:true});});
+ const [android,ios]=jobs.catalog().profiles;
+ assert.equal(android.platform,'android');
+ assert.equal(ios.platform,'ios');
+ const approval={requestId:'d'.repeat(32),definitionSha256:ios.definitionSha256};
+ const queued=jobs.submit(ios.profileId,approval);
+ jobs.close();
+ jobs=new MobileJobs(path,config);
+ assert.deepEqual(jobs.submit(ios.profileId,approval),queued);
+ assert.throws(()=>jobs.submit(android.profileId,{...approval,definitionSha256:android.definitionSha256}),/MOBILE_REQUEST_CONFLICT/);
+ for(let i=1;i<100;i++)jobs.submit(android.profileId);
+ assert.throws(()=>jobs.submit(android.profileId),/MOBILE_QUEUE_FULL/);
+ assert.deepEqual(jobs.submit(ios.profileId,approval),queued);
+ assert.equal(jobs.cancel(queued.jobId).state,'CANCELLED');
+ assert.equal(jobs.submit(android.profileId).state,'QUEUED');
+ jobs.close();
+ jobs=new MobileJobs(path,{...config,profiles:[{...original,flowSha256:'9'.repeat(64)}]});
+ assert.throws(()=>jobs.submit(ios.profileId,approval),/MOBILE_PROFILE_CHANGED/);
+ assert.throws(()=>jobs.submit(ios.profileId,{...approval,definitionSha256:jobs.catalog().profiles[0].definitionSha256}),/MOBILE_REQUEST_CONFLICT/);
+ assert.equal(jobs.get(queued.jobId).state,'CANCELLED');
+});

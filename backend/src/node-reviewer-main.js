@@ -23,9 +23,9 @@ const checkCapacity=async()=>{
 };
 const service=createNodeReviewerService({token:config.controllerToken,review:async(request,signal)=>{
  const profile=profiles.get(request?.expected?.profileId);
- if(!profile||!verifyNodeAttestation({...request,profile,workerPublicKey}))throw Error('Unapproved review');
- return journal.review(request,body=>reviewNodeReport({...body,profile,workerPublicKey,reviewerPrivateKey,signal,
-  rerun:(_,signal)=>executeVmNodeRun({...profile,workspaceRoot:roots[0],snapshotRoot:config.snapshotRoot,reportRoot:config.reportRoot,signal,checkCapacity})}));
+ if(!profile||!verifyNodeAttestation({...request,profile,workerPublicKey,requireExecutionContext:true}))throw Error('Unapproved review');
+ return journal.review(request,body=>reviewNodeReport({...body,profile,workerPublicKey,reviewerPrivateKey,signal,requireExecutionContext:true,
+  rerun:(_,signal)=>executeVmNodeRun({...profile,executionContext:body.expected,workspaceRoot:roots[0],snapshotRoot:config.snapshotRoot,reportRoot:config.reportRoot,signal,checkCapacity})}));
 }});
 try{
  const address=await service.listen(config.port??0);console.log(JSON.stringify({service:'testlab-node-reviewer',port:address.port,reviewerKeyId:nodeKeyId(reviewerPrivateKey)}));

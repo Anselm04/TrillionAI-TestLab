@@ -11,3 +11,49 @@ The worker parses source as data and uses no project module resolution. The curr
 The `--control-flow` mode records syntactic successors for named functions, methods and function literals in that one file. A function literal is a separate region reached by a `LITERAL` edge from the expression that contains it. The literal body is not inlined into the enclosing function. Each region lists its `defer` statements in LIFO source order. The list includes a defer that is not on every path. It does not decide which calls run, and it does not model panic, recover or goroutine scheduling. `goto`, a label on any statement other than a loop, switch or select, and fallthrough in a type switch clear the graph. Source is not executed. This is not catalog semantic analysis.
 
 One immutable single-file sample can also be registered in the execution journal, parsed again by a separate reviewer invocation, and given a signed internal release decision for that sample only. The decision stays `NOT_CERTIFICATION`, with source unexecuted, semantic analysis unimplemented, catalog run status `NOT_EXECUTED`, and both production readiness and deployment authorization false. It is not a product release.
+
+## Static test discovery
+
+Run the pinned worker with `--test-discovery` and the version 1 source request
+above. This opt-in mode uses the same parser and request, source, AST and
+output limits. The outer status describes parsing. A parsed file includes
+`testDiscovery` and omits the normal package and declaration inventory.
+The standard syntax profile and its signed sample format remain unchanged.
+
+The mode recognizes a direct `testing` import, including an explicit alias,
+and top-level functions with Go's Unicode name boundary for `Test`,
+`Benchmark` and `Fuzz`. Each candidate needs a body, one pointer parameter
+qualified by the imported name (`T`, `B` or `F` respectively), no type
+parameters and no return values. `TestMain(*testing.M)` has a separate
+harness range. `TestMain(*testing.T)` is a test candidate. The ranges
+cover the import specification or entire function, with zero-based,
+half-open UTF-8 byte offsets and one-based physical lines. Source text and
+function names are excluded.
+
+- `SCANNED` describes a syntax-only inventory in file order.
+- `NOT_ASSESSED` covers names outside the visible `*_test.go` profile.
+- `INCOMPLETE` withholds the inventory for unmodeled signatures, conflicting
+  declarations, ambiguous or dot imports, cgo and example declarations.
+- `TRUNCATED` withholds the inventory above 256 candidates.
+
+The worker does not execute source or resolve package identities. For
+ordinary imports it uses the last path segment as a conservative check
+for possible conflicts with the `testing` qualifier. Build constraints,
+package-wide declarations, example output, subtests, runtime collection
+and coverage remain unassessed. The signed syntax verifier does not issue
+a discovery decision.
+
+Run the following from `backend/tools/go-syntax` with Go 1.27.5 to compare
+the static declarations against the repository's controlled fixture.
+
+```sh
+export GO111MODULE=off GOENV=off GOTOOLCHAIN=local
+go test -v .
+go test -list=. ./testdata/discovery
+go test -v ./testdata/discovery
+```
+
+The fixture lists `TestΔ`, `BenchmarkLength` and `FuzzLength`. Only the
+controlled fixture is run by these commands. The existing Node integration
+suite in `backend/test/go-parser-imports-e2e.mjs` checks the worker output,
+tampered input, deterministic replay and signature mismatch handling.

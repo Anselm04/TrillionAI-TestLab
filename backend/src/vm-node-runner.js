@@ -1,3 +1,4 @@
+import {nodeBootChallenge} from './node-report-context.js';
 import {inventorySnapshot} from './snapshot-language-inventory.js';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {createReadStream} from 'node:fs';
@@ -53,7 +54,11 @@ export async function executeVmNodeRun(options={}){
  if(process.platform!=='linux'||process.arch!=='x64'||process.getuid?.()===0||![kernelSha256,initrdSha256].every(x=>typeof x==='string'&&sha.test(x))||!Number.isInteger(timeoutMs)||timeoutMs<1000||timeoutMs>180000)throw Error('Unprivileged Linux x64 worker and pinned guest policy required');
  if(signal?.aborted||await checkCapacity()!==true)throw Error('VM execution paused');
  if(await guestFileDigest(kernel,{maxBytes:32*1024*1024,signal})!==kernelSha256||await guestFileDigest(initrd,{signal})!==initrdSha256)throw Error('Guest digest mismatch');
- const challenge=randomBytes(32).toString('hex'),id=randomUUID(),startedAt=new Date().toISOString();
+ const executionContext=structuredClone(options.executionContext);
+ const nonce=randomBytes(32).toString('hex');
+ const challenge=executionContext===undefined?nonce:nodeBootChallenge(executionContext,nonce);
+ if(executionContext!==undefined&&executionContext.revisionSha256!==revisionSha256)throw Error('VM admission revision mismatch');
+ const id=randomUUID(),startedAt=new Date().toISOString();
  const report=await withImmutableSource({workspaceRoot,snapshotRoot,project,revisionSha256,checkCapacity,limits:{maxTotalBytes:256*1024*1024}},async({workspaceRoot:temporary,sourcePath,entries,sourceRevision})=>{
   const languageInventory=await inventorySnapshot({sourcePath,entries,sourceRevision},{signal,checkCapacity});
   const manifest=JSON.stringify({version:1,revisionSha256,entries:entries.map(({path,bytes,sha256})=>({path,bytes,sha256}))});
@@ -72,11 +77,11 @@ export async function executeVmNodeRun(options={}){
   const nodeCases=result.outputTruncated===true?{state:'truncated'}:readNodeTapSummary(typeof result.output==='string'?result.output:'');
   const observation=makeObservation({checkId:'node-built-in-tests',command:'node --test --test-reporter=tap',runnerResult:{...result,nodeSuite:true,nodeCases},
    environment:{engine:'qemu-node-v1',kernelSha256,initrdSha256,acceleration,network:'none',sourceReadOnly:true,childUid:1000,memoryMiB:1024,cpus:1,nodeVersion:result.nodeVersion??null}});
-  return {schemaVersion:1,id,project,profile:'node-built-in-tests',sourceRevision,languageInventory,startedAt,finishedAt:new Date().toISOString(),status:observation.status,
+  return {schemaVersion:1,id,project,profile:'node-built-in-tests',sourceRevision,languageInventory,...(executionContext?{executionContext}:{}),startedAt,finishedAt:new Date().toISOString(),status:observation.status,
    checks:[{name:'VM Node.js built-in test suite',status:observation.status,exitCode:observation.exitCode}],
    scope:'Observed named command inside a pinned VM; not a product certificate or universal isolation guarantee.',
    execution:{engine:'qemu-node-v1',kernelSha256,initrdSha256,network:'disabled',readOnly:true,resourceLimits:true,cleanupVerified:result.cleanupVerified,
-    guestMilliseconds},
+    guestMilliseconds,...(executionContext?{contextNonce:nonce}:{})},
    evidence:{output:observation.evidence.stdoutStderr,error:observation.evidence.executorError,verificationFailure:result.verificationFailure??null,stdoutBase64:result.stdoutBase64??null,stderrBase64:result.stderrBase64??null,serialStdout:raw.stdout?.slice(0,131072)??'',serialStderr:raw.stderr?.slice(0,8192)??''},
    observations:[observation],productionReady:false};
  });

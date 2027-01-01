@@ -371,3 +371,17 @@ trace has 242 partial and 2,108 unassessed cells. Inspect the exact head
 and resulting main for the VM, CI, volume and platform workflows. Continue
 with interrupted paired-store restore and independently reviewed Python
 framework coverage at the boundaries in docs/PYTHON_AST_ADAPTER.md.
+
+## Boot-bound review and paired restore after PR #402
+
+Main `4be56708981ec05c485b4316099ccb666ab9b755` incorporates metered
+recovery and recent jobs. Development branch `engineering/paired-recovery`
+through `0e2484c` adds boot-bound reports, paired restore inspection,
+local operator mobile controls and native Go discovery. Reproduce with
+`cd backend && node --test test/prepared-restore.test.js test/node-execution-review.test.js test/mobile-queue-api.test.js`.
+Check both independent VM roles on the new head, including the mixed
+submission workflow, and confirm 243 partial and 2,107 unassessed cells
+after merge. The next hardware gate is signed Android and iOS rack
+qualification with dedicated worker and reviewer identities. A separate
+software obligation is tenant-scoped mobile enrollment and authorization.
+Keep the operator endpoint inaccessible to Identity customers.

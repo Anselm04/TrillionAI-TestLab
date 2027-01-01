@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:trillionai_testlab/main.dart';
+import 'package:trillionai_testlab/mobile_queue.dart';
 
 const earlier = '00000000-0000-4000-8000-000000000001';
 const later = '00000000-0000-4000-8000-000000000002';
@@ -194,5 +195,124 @@ void main() {
     expect(tester.widget<TextField>(field('API token')).controller!.text,isEmpty);
     await showControl(tester,find.text('Find recent jobs'));
     expect(find.textContaining('Open old-project'),findsNothing);
+  });
+  const mobileId = '7a616fae-62c7-4572-a053-700cebf80b6e';
+  final mobileProfile = {
+    'profileId':'checkout','platform':'android','buildSha256':'1' * 64,
+    'flowSha256':'2' * 64,'definitionSha256':'3' * 64,
+  };
+  final mobileCatalog = {'schemaVersion':1,'scope':'OPERATOR_MOBILE_PROFILES',
+    'productionReady':false,'deploymentAuthorized':false,'profiles':[mobileProfile]};
+  Map<String,dynamic> mobileState(String state) => {
+    'jobId':mobileId,'profileId':'checkout','platform':'android',
+    'definitionSha256':mobileProfile['definitionSha256'],'state':state,
+    'result': ['QUEUED','RUNNING'].contains(state)?null:
+      {'status':state,'productionReady':false,'deploymentAuthorized':false,'reason':null},
+  };
+  Future<void> choose(WidgetTester tester)async{
+    await tester.tap(find.text('Load operator mobile profiles'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byWidgetPredicate((w) => w is DropdownButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Android · checkout').last);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('mobile operator approval pins digests and reuses uncertain requests, then cancels a running test',(tester)async{
+    tester.view.devicePixelRatio=1;
+    tester.view.physicalSize=const Size(320,900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final attempts=<Map<String,String>>[];
+    int polls=0;
+    Future<Object?> request(String path,{Map<String,String>? body,int expectedStatus=200})async{
+      if(path=='/mobile-jobs/profiles')return mobileCatalog;
+      if(path=='/mobile-jobs'){
+        expect(expectedStatus,202);
+        attempts.add(body!);
+        if(attempts.length==1)throw StateError('response interrupted');
+        return mobileState('QUEUED');
+      }
+      if(path=='/mobile-jobs/$mobileId/cancel'){
+        expect(body,isEmpty);
+        return mobileState('CANCEL_REQUESTED');
+      }
+      expect(path,'/mobile-jobs/$mobileId');
+      polls++;
+      return mobileState('RUNNING');
+    }
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:OperatorMobileQueue(request:request)))));
+    await choose(tester);
+    expect(find.textContaining(mobileProfile['flowSha256']!),findsOneWidget);
+    expect(attempts,isEmpty);
+    final start=find.text('Approve and queue mobile test');
+    await tester.tap(start);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Submission unconfirmed'),findsOneWidget);
+    await tester.tap(start);
+    await tester.pumpAndSettle();
+    expect(attempts.first,attempts.last);
+    expect(attempts.first['definitionSha256'],mobileProfile['definitionSha256']);
+    expect(attempts.first['requestId'],matches(RegExp(r'^[0-9a-f]{32}$')));
+    await tester.pump(const Duration(seconds:5));
+    await tester.pump();
+    expect(find.textContaining('Device test in progress'),findsOneWidget);
+    await tester.tap(find.text('Cancel mobile job'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('termination are unconfirmed'),findsOneWidget);
+    await tester.pump(const Duration(seconds:20));
+    expect(polls,1);
+    expect(find.textContaining('verified the independent'),findsNothing);
+    expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('mobile status is bound to the selected job and refuses stale or contradictory reviewed results',(tester)async{
+    final responses=<Object?>[
+      {...mobileState('REVIEWED'),'jobId':earlier},
+      {...mobileState('REVIEWED'),'definitionSha256':'4'*64},
+      {...mobileState('REVIEWED'),'platform':'ios'},
+      {...mobileState('REVIEWED'),'result':null},
+      {...mobileState('REVIEWED'),'result':mobileState('BLOCKED')['result']},
+      {...mobileState('REVIEWED'),'productionReady':true},
+      mobileState('REVIEWED'),
+    ];
+    Future<Object?> request(String path,{Map<String,String>? body,int expectedStatus=200})async{
+      expect(body,isNull);
+      if(path=='/mobile-jobs/profiles')return mobileCatalog;
+      expect(path,'/mobile-jobs/$mobileId');
+      return responses.removeAt(0);
+    }
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:OperatorMobileQueue(request:request)))));
+    await choose(tester);
+    await tester.enterText(field('Mobile job ID'),mobileId);
+    await tester.pump();
+    while(responses.isNotEmpty){
+      final remaining=responses.length;
+      await tester.tap(find.text('Refresh mobile job'));
+      await tester.pumpAndSettle();
+      expect(responses.length,remaining-1);
+      expect(find.textContaining('verified the independent'),responses.isEmpty?findsOneWidget:findsNothing);
+    }
+    expect(find.textContaining('PASSED'),findsNothing);
+  });
+
+  testWidgets('duplicate or changed mobile registrations are not approval choices',(tester)async{
+    Object? response = {...mobileCatalog,'profiles':[mobileProfile,mobileProfile]};
+    Future<Object?> request(String path,{Map<String,String>? body,int expectedStatus=200})async=>response;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:OperatorMobileQueue(request:request))));
+    for(final entry in [
+      response,
+      {...mobileCatalog,'deploymentAuthorized':true},
+      {...mobileCatalog,'profiles':[{...mobileProfile,'flowSha256':'unknown'}]},
+      {...mobileCatalog,'profiles':[{...mobileProfile,'token':'hidden'}]},
+    ]){
+      response=entry;
+      await tester.tap(find.text('Load operator mobile profiles'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Mobile profiles unavailable'),findsOneWidget);
+      expect(find.text('Approve and queue mobile test'),findsNothing);
+    }
   });
 }

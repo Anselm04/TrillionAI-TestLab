@@ -34,6 +34,49 @@ Map<String, dynamic> inventoried() {
 }
 
 void main() {
+  test('boot-bound worker and reviewer jobs require identical admissions and separate nonces', () {
+    Map<String,dynamic> bound() {
+      final job = inventoried();
+      for (final role in ['report', 'independent']) {
+        job[role] = <String,dynamic>{
+          ...job[role],
+          'schemaVersion': 1,
+          'profile': 'node-built-in-tests',
+          'productionReady': false,
+          'snapshotCleanupVerified': true,
+          'executionContext': {
+            for (final key in ['runId','profileId','definitionSha256','revisionSha256']) key:job[key],
+          },
+          'execution': {
+            'contextNonce': (role == 'report' ? '6' : '7') * 64,
+            'cleanupVerified': true,
+          },
+        };
+      }
+      return job;
+    }
+    final summary = ReviewedEvidence.parse(bound()).summary;
+    expect(jsonEncode(summary),isNot(contains('contextNonce')));
+    for (final mutate in <void Function(Map)>[
+      (job) => job['report']['executionContext']['runId'] = 'another',
+      (job) => job['independent']['executionContext']['definitionSha256'] = '0' * 64,
+      (job) => job['report']['execution']['contextNonce'] = '7' * 64,
+      (job) => job['independent']['execution']['cleanupVerified'] = false,
+      (job) => job['report']['deploymentAuthorized'] = true,
+      (job) => job['independent'].remove('executionContext'),
+      (job) => job['independent'] = inventoried()['independent'],
+      (job) {
+        job['report'].remove('languageInventory');
+        job['independent'].remove('languageInventory');
+      },
+    ]) {
+      final job = bound();
+      mutate(job);
+      expect(() => ReviewedEvidence.parse(job), throwsFormatException);
+    }
+  });
+
+
   test(
     'older reports omit the inventory and normalized exports retain no guest fields',
     () {

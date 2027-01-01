@@ -9,7 +9,7 @@ import { appForgeQualificationTemplate } from './appforge-qualification.js';
 import { createTestkubeClient } from './testkube-client.js';
 import { DurableDeviceLeases } from './durable-device-leases.js';
 import {createReviewerClient} from './reviewer-service.js';
-import { MobileJobs } from './mobile-jobs.js';
+import { MobileJobs, MobileAdmissionError } from './mobile-jobs.js';
 import { createRackTransport } from './rack-transport.js';
 import { RackCoordinator } from './rack-coordinator.js';
 import { inspectDeviceFarm } from './device-farm-status.js';
@@ -160,7 +160,7 @@ if(executionConfig){
   for(const path of [workspaceRoot,reportRoot,config.snapshotRoot,config.bundleRoot])if(!(await inspectHostCapacity({path,minFreeMiB:2048,minDiskMiB:3072})).ready)return false;
   return true;
  };
- const runtime=await createNodeProfileRuntime({profiles:config.profiles,workspaceRoot,reportRoot,snapshotRoot:config.snapshotRoot,bundleRoot:config.bundleRoot,
+ const runtime=await createNodeProfileRuntime({requireExecutionContext:true,profiles:config.profiles,workspaceRoot,reportRoot,snapshotRoot:config.snapshotRoot,bundleRoot:config.bundleRoot,
   ...workerOptions,reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey),
   review:createNodeReviewClient({port:config.reviewerPort,token:config.controllerToken}),checkCapacity});
  executionJournal=new DurableExecution(config.database,{profiles:runtime.profiles});
@@ -273,17 +273,31 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
     try{return send(res,200,await inspectDeviceFarm({approvedDevices,leases}));}
     catch{return send(res,503,{status:'INFRASTRUCTURE_ERROR',devices:[],productionReady:false});}
   }
+  if(req.url==='/mobile-jobs/profiles'&&req.method==='GET'){
+    requirePermission(principal,'mobile:read');
+    requirePermission(principal,'mobile:submit');
+    if(!principal.local)throw new AccessError(403,'MOBILE_PROFILE_GRANTS_REQUIRED');
+    if(!jobs)return send(res,503,{error:'MOBILE_JOBS_NOT_CONFIGURED'});
+    return send(res,200,jobs.catalog());
+  }
   if(req.url==='/mobile-jobs'&&req.method==='POST'){
     requirePermission(principal,'mobile:submit');
     if(!principal.local)throw new AccessError(403,'MOBILE_PROFILE_GRANTS_REQUIRED');
     if(!jobs)return send(res,503,{error:'MOBILE_JOBS_NOT_CONFIGURED'});
     try{
       const body=await readJsonBody(req);
-      if(!body||Object.keys(body).length!==1||typeof body.profileId!=='string')return send(res,400,{error:'PROFILE_REQUIRED'});
-      const job=jobs.submit(body.profileId);
+      if(!body||typeof body.profileId!=='string')return send(res,400,{error:'PROFILE_REQUIRED'});
+      const keys=Object.keys(body).sort();
+      const approved=keys.length===3&&keys.join() === 'definitionSha256,profileId,requestId';
+      if(!approved&&keys.length!==1)return send(res,400,{error:'PROFILE_REQUIRED'});
+      const job=jobs.submit(body.profileId,approved?body:undefined);
       resources?.bind('mobile',job.jobId,principal.tenantId);
       return send(res,202,job);
-    }catch(e){if(e instanceof AccessError)throw e;return send(res,400,{error:'REQUEST_REJECTED'});}
+    }catch(e){
+      if(e instanceof AccessError)throw e;
+      if(e instanceof MobileAdmissionError)return send(res,e.status,{error:e.code});
+      return send(res,400,{error:'REQUEST_REJECTED'});
+    }
   }
   const mobileCancel=/^\/mobile-jobs\/([0-9a-f-]{36})\/cancel$/.exec(req.url||'');
   if(mobileCancel&&req.method==='POST'){
