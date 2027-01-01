@@ -405,3 +405,25 @@ checking real declarations, negative source locations and rejection of a
 reused report. Physical Android and iOS enrollment, live account and
 recovery flows, production service separation and independent storage
 custody still need direct evidence. Do not enable paid or public intake.
+
+## Checkpoint for preserved semantic evidence and real clients
+
+The integration tree `af49a32` includes the managed queue and the VM
+poll interval correction. Reproduce the enrolled scope from the project
+root with Node 22, Go 1.27.5, CPython 3.12.8 and Flutter 3.50.1.
+
+```sh
+(cd backend && npm ci && npm test)
+(cd frontend && flutter pub get && flutter analyze --no-fatal-infos && flutter test)
+node scripts/test-dashboard-mobile.mjs
+node backend/test/python-semantic-source-e2e.mjs /absolute/path/to/python3.12
+node scripts/testlab-language-trace.mjs
+```
+
+Check both VM jobs and the Flutter loopback step on the final head. The
+trace must include both scoped LANG-21 projections and exactly 245 partial
+and 2,105 unassessed cells. Further software work includes independently
+binding Python import aliases to the correct file and scope across files,
+then exercising incremental invalidation when the provider changes.
+Signed mobile hardware, service custody and external acceptance remain
+separate from these fixture checks.

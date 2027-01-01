@@ -2,6 +2,43 @@
 
 Track engineering completion, local and simulated qualification, and live production acceptance independently. Store the tested revision, fixture or run, and any gaps with each decision. Reopen completed engineering for demonstrated defects or regressions. Production acceptance occurs through the final ecosystem qualification.
 
+## Verified source locations, desktop layout and the live dashboard connection
+
+[Integration branch and PR](https://github.com/Anselm04/TrillionAI-TestLab/pulls?q=head%3Aengineering%2Fsemantic-source-integration)
+includes [PR #404](https://github.com/Anselm04/TrillionAI-TestLab/pull/404)
+at `094bb2a`. The corrected Identity poll schedule passed 12 local checks.
+Recheck the [VM](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121490723),
+[core](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121490732)
+and [build](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121490728)
+jobs before accepting the managed queue. Keep both integrations gated on
+their actual head revisions.
+
+| Area | Code and exercised behavior | Limits |
+| --- | --- | --- |
+| Source review | `01b2d76` backend/src/semantic-source-review.js reopens immutable HCIE objects and verifies the retained scope, physical ranges, identifiers and structure. [Evidence contract](SEMANTIC_EVIDENCE_CONTRACT.md). | Structural agreement cannot establish parser correctness, dependency resolution or complete semantic coverage. External policy and digest custody remain necessary. |
+| Python LANG-21 | `6537a7e`, `d283a22`, `ba3dba7`, `1a1867f` in backend/src/python-semantic-replay.js, semantic-evidence.js and semantic-source-review.js. The original fixture granted unconditional approval. Replay now requires another report, clean counts, exact source, import occurrence and alias agreement before partitioning. CPython 3.12.8 host fixtures passed, including Unicode, CRLF and rehashed line drift. | The [guest fixture](../backend/test/python-ast-vm-e2e.mjs) reruns the same analyzer. A shared parser bug can reproduce. Preserve the distinction between repeated execution and independently controlled infrastructure. |
+| Go LANG-21 | `dbb19f2`, `bb70e4e` in backend/src/go-semantic-evidence.js, language-requirement-trace.js and backend/test/go-parser-imports-e2e.mjs. Signed Go 1.27.5 replay matched physical ranges. Scope, output and object drift were rejected. | Separate fixture keys in one process. Named function and method declarations only. See [Go limits](GO_SYNTAX_WORKER.md). |
+| Chromium | `77f2b1c` backend/src/browser-accessibility-profile.js and accessibility-testing.js. Real sessions independently observed overflow at 320 × 640 and a fit at 1024 × 720. Fixed an initial cancellation fixture that overwrote its supplied browser factory. All 15 focused checks passed. | Fixed CSS pixel sizes and registered targets only. No physical form factor, general browser compatibility, usability or WCAG acceptance. |
+| Dashboard | `1d26b0c`, `1542913` in scripts/test-dashboard-mobile.mjs and frontend/integration/dashboard_mobile_test.dart. [Operator integration](DASHBOARD_MOBILE_LOOPBACK.md) compiled a Flutter kernel, rejected an invalid token and queued, read and cancelled a real SQLite job through the local HTTP API. | Cancellation preceded dispatch. No APK installed or physical device exercised. Account-enabled widgets still require real shared Identity and native callback acceptance. |
+
+At `af49a32f9c93e16253387c223ab56c7263c2042d` the clean tracked
+language trace counted **47 languages × 50 requirements, 2,350 applicable,
+245 partial, 2,105 unassessed, zero fully verified and zero excluded**.
+The two new dispositions are narrow LANG-21 projections. No other language
+inherits them. The native suites passed 61 Python tests, 24 Go parser tests,
+Go vet, signed Go replay and 22 grammar checks. The local expanded backend
+run at `7a3d2fd` passed 1,159, failed zero and skipped 20 environment
+checks in the categories below. All 65 Flutter tests passed. The CI analyzer
+passed with 20 informational Material imports, including one in the new
+harness. Strict analysis reports these with nonzero exit. The project's
+Flutter minimum remains 3.35.
+
+A fresh backend install on `af49a32` passed 1,133, failed zero and
+skipped 46. One new optional check requires Chromium for the viewport
+fixture. All four registered Chromium checks ran in the expanded suite.
+The [external acceptance register](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md)
+retains separate host, device, commercial and recovery obligations.
+
 ## Managed mobile access, recovery and retention
 
 [PR #404](https://github.com/Anselm04/TrillionAI-TestLab/pull/404)
