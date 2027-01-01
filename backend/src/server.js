@@ -313,6 +313,16 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
    if(!mobileAccess(principal))throw new AccessError(403,'MOBILE_PROFILE_GRANTS_REQUIRED');
    if(req.url==='/managed-mobile-jobs/profiles'&&req.method==='GET')
     return send(res,200,jobs.managedCatalog(principal));
+   const recent=/^\/managed-mobile-jobs\/recent\/([a-f0-9]{64})$/.exec(req.url);
+   if(recent&&req.method==='GET'){
+    const history=jobs.recentManaged(principal,recent[1]);
+    if(!history)return send(res,404,{error:'NOT_FOUND'});
+    // Unknown API ownership after an interrupted admission must not
+    // disclose a job or make a partial list appear complete.
+    if(history.jobs.some(job=>!resources.owns('mobile',job.jobId,principal.tenantId)))
+     throw new AccessError(503,'MOBILE_HISTORY_UNAVAILABLE');
+    return send(res,200,history);
+   }
    if(req.url==='/managed-mobile-jobs'&&req.method==='POST'){
     const body=await readJsonBody(req);
     const keys=Object.keys(body).sort();

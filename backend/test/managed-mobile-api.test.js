@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
+import {DatabaseSync} from 'node:sqlite';
 import {createServer} from 'node:https';
 import {link,mkdir,mkdtemp,readFile,rename,rm,symlink,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -155,8 +156,23 @@ test('managed mobile HTTP enforces account and profile scope, cancellation and r
   assert.equal(job.definitionSha256,definitionSha256);
   return job;
  };
+ const history=base+'/recent/'+definitionSha256;
+ for(const user of [outsider,denied])assert.equal((await call(history,user)).status,404);
+ assert.equal((await call(history,weak)).status,403);
+ assert.equal((await call(history+'/extra')).status,404);
  const first=await submit();
+ assert.deepEqual((await (await call(history,colleague)).json()).jobs,[]);
+ assert.deepEqual((await (await call(history)).json()).jobs,[first]);
+ // Simulate the API index missing a committed queue insert. Only an
+ // idempotent replay by the original owner may complete the binding.
+ const index=new DatabaseSync(env.TESTLAB_API_DB);
+ try{
+  assert.equal(index.prepare("DELETE FROM api_ownership WHERE kind='mobile' AND id=?").run(first.jobId).changes,1);
+ }finally{index.close();}
+ assert.equal((await call(history)).status,503);
+ assert.equal((await call(base+'/'+first.jobId)).status,404);
  assert.deepEqual(await submit(),first);
+ assert.deepEqual((await (await call(history)).json()).jobs,[first]);
  const excess=await call(base,colleague,{...approval,requestId:randomBytes(16).toString('hex')});
  assert.equal(excess.status,429);
  assert.equal((await excess.json()).error,'MOBILE_TENANT_LIMIT');
@@ -183,6 +199,10 @@ test('managed mobile HTTP enforces account and profile scope, cancellation and r
  assert.equal(completed.jobId,second.jobId);
  const result=await (await call(base+'/'+second.jobId)).json();
  assert.equal(result.state,'REVIEWED');
+ const recent=await (await call(history)).json();
+ assert.deepEqual(recent,{schemaVersion:1,scope:'MANAGED_MOBILE_RECENT',productionReady:false,
+  deploymentAuthorized:false,profileId,definitionSha256,jobs:[result,await (await call(lookup)).json()]});
+ assert.equal(recent.jobs[1].state,'CANCELLED');
  assert.doesNotMatch(JSON.stringify(result),/token|tenant-|sessionSha256|receipt|workerKeyId|fixture-phone/);
  const revoked=await next();
  await publish(2,grants.slice(1));

@@ -381,9 +381,31 @@ export class MobileJobs{
   this.#access(principal);
   return this.#owned(principal,jobId)?this.#get(jobId):null;
  }
- #get(jobId){
-  if(!valid(jobId))return null;
+ recentManaged(principal,definitionSha256){
+  this.#access(principal,true);
+  if(!validDigest(definitionSha256))return null;
+  const entry=[...this.#profiles].find(([,profile])=>
+   profile.definition===definitionSha256&&this.#visible(principal,profile));
+  if(!entry)return null;
+  const [profileId]=entry;
   this.#expire();
+  const rows=this.#db.prepare(`SELECT j.id FROM mobile_managed_jobs m
+   JOIN mobile_jobs j ON j.id=m.job JOIN mobile_dispatch d ON d.job=j.id
+   WHERE m.tenant=? AND m.user_id=? AND m.project=? AND j.profile=? AND d.definition=?
+   ORDER BY j.created DESC, j.rowid DESC LIMIT 10`)
+   .all(principal.tenantId,principal.userId,entry[1].project,profileId,definitionSha256);
+  // Reuse the stored binding and receipt checks for each individual job.
+  // Withhold a damaged list rather than leaking an untrusted identifier.
+  const jobs=rows.map(({id})=>{
+   if(!this.#owned(principal,id))throw Error('Mobile history binding unavailable');
+   return this.#get(id,false);
+  });
+  return {schemaVersion:1,scope:'MANAGED_MOBILE_RECENT',productionReady:false,
+   deploymentAuthorized:false,profileId,definitionSha256,jobs};
+ }
+ #get(jobId,expire=true){
+  if(!valid(jobId))return null;
+  if(expire)this.#expire();
   const r=this.#db.prepare(`SELECT id,profile,platform,state,result,definition,device,receipt
    FROM mobile_jobs LEFT JOIN mobile_dispatch ON id=job WHERE id=?`).get(jobId);
   if(!r)return null;

@@ -58,6 +58,15 @@ sidecars and supervisor locks. Stop both listeners before copying state.
    `POST /managed-mobile-jobs/<id>/cancel`. A different subject cannot
    read or cancel that job even with access to the same project.
 
+After reconnecting, `GET /managed-mobile-jobs/recent/<definitionSha256>`
+lists up to ten jobs for the same Identity subject and currently authorized
+profile definition, newest first. The server rechecks each job and its
+stored receipt before returning a reviewed result. It withholds the list
+if the API owner index is incomplete. Retry the original submission with
+the original request ID to repair an interrupted index update. Use the
+exact job ID for older jobs. Profile rotation can hide historical jobs.
+Retain their records for independent inspection.
+
 The default limit is ten queued or running jobs per tenant across all
 subjects and profiles. `TESTLAB_MOBILE_TENANT_LIMIT` accepts an integer
 from 1 to 100. The global ceiling stays at 100. An exact retry remains

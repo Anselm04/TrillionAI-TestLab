@@ -371,6 +371,28 @@ test('a stale allocation cannot be claimed by rolling the queue state back to qu
  assert.equal(f.jobs.finish({...first,result:reviewed}),false);
 });
 
+test('recent mobile jobs are owner and definition scoped, newest first and bound after restart',async t=>{
+ const f=await setup(t);
+ const digest=f.approval().definitionSha256;
+ const prior=[];
+ for(let n=1;n<=12;n++){
+  const job=f.submit(n);
+  prior.unshift(f.jobs.cancelManaged(owner,job.jobId));
+ }
+ f.jobs.submitManaged(other,f.approval());
+ f.jobs.submitManaged(owner,f.approval(13,owner,'second'));
+ f.restart();
+ const list=f.jobs.recentManaged(owner,digest);
+ assert.deepEqual(list.jobs,prior.slice(0,10));
+ hidden(list);
+ assert.equal(f.jobs.recentManaged({...owner,projects:[]},digest),null);
+ assert.equal(f.jobs.recentManaged(foreign,digest),null);
+ assert.equal(f.jobs.recentManaged(owner,'bad'),null);
+ assert.throws(()=>f.jobs.recentManaged({...owner,aal2:false},digest),AccessError);
+ edit(f.path,"UPDATE mobile_managed_jobs SET binding=? WHERE job=?",'0'.repeat(64),prior[4].jobId);
+ assert.throws(()=>f.jobs.recentManaged(owner,digest),/binding unavailable/);
+});
+
 test('active mobile quota is tenant-wide, durable and independent of other tenants',async t=>{
  const f=await setup(t);
  for(const tenantLimit of [-1,0,0.5,null,'2',101]){
