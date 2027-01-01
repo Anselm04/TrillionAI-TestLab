@@ -8,6 +8,7 @@ import { catalogLanguageCapabilities } from './language-capabilities.js';
 import { appForgeQualificationTemplate } from './appforge-qualification.js';
 import { createTestkubeClient } from './testkube-client.js';
 import { DurableDeviceLeases } from './durable-device-leases.js';
+import {createReviewerClient} from './reviewer-service.js';
 import { MobileJobs } from './mobile-jobs.js';
 import { createRackTransport } from './rack-transport.js';
 import { RackCoordinator } from './rack-coordinator.js';
@@ -87,12 +88,26 @@ if([...trustedProjects.values()].some(p=>p.engine==='qemu-node')){
 const approvedDevices=(process.env.TESTLAB_DEVICE_ALLOWLIST||'').split(',').map(x=>x.trim()).filter(Boolean);
 const farmEnabled=approvedDevices.length>0&&!!process.env.TESTLAB_DEVICE_DB;
 const leases=farmEnabled?new DurableDeviceLeases(resolve(process.env.TESTLAB_DEVICE_DB)):null;
+if(process.env.TESTLAB_MOBILE_JOB_DB){
+ process.umask(0o077);
+ const databases=[process.env.TESTLAB_MOBILE_JOB_DB,process.env.TESTLAB_RACK_DB];
+ for(const path of databases)await requireProtectedDatabase(path,workspaceRoot);
+ if(new Set(databases).size!==databases.length)throw Error('Separate mobile state databases required');
+}
 const rack=process.env.TESTLAB_RACK_DB?new RackCoordinator(resolve(process.env.TESTLAB_RACK_DB)):null;
-const jobs=process.env.TESTLAB_MOBILE_JOB_DB?new MobileJobs(resolve(process.env.TESTLAB_MOBILE_JOB_DB),{profiles:JSON.parse(process.env.TESTLAB_MOBILE_PROFILES||'[]')}):null;
+const jobs=process.env.TESTLAB_MOBILE_JOB_DB?new MobileJobs(resolve(process.env.TESTLAB_MOBILE_JOB_DB),{
+ profiles:JSON.parse(process.env.TESTLAB_MOBILE_PROFILES||'[]'),
+ workerPublicKey:await loadServiceKey(process.env.TESTLAB_WORKER_PUBLIC_KEY),
+ reviewerPublicKey:await loadServiceKey(process.env.TESTLAB_REVIEWER_PUBLIC_KEY),
+ issueChallenge:createReviewerClient({port:Number(process.env.TESTLAB_REVIEW_PORT||8789),token:process.env.TESTLAB_SCHEDULER_TOKEN,role:'scheduler'})
+}):null;
 if(jobs){
  if(!rack||!process.env.TESTLAB_RACK_HOSTS)throw Error('Mobile jobs require rack and host configuration');
- const transport=createRackTransport({rack,jobs,hosts:JSON.parse(process.env.TESTLAB_RACK_HOSTS)});
- await transport.listen(Number(process.env.TESTLAB_RACK_PORT||8788));
+ const hosts=JSON.parse(process.env.TESTLAB_RACK_HOSTS);
+ if(hosts.some(h=>h.token===process.env.TESTLAB_SCHEDULER_TOKEN))throw Error('Separate scheduler and rack credentials required');
+ const transport=createRackTransport({rack,jobs,hosts});
+ const address=await transport.listen(Number(process.env.TESTLAB_RACK_PORT||8788));
+ console.log('TestLab mobile rack listening on loopback port '+address.port);
 }
 const testkube = process.env.TESTLAB_TESTKUBE_ORIGIN ? createTestkubeClient({origin:process.env.TESTLAB_TESTKUBE_ORIGIN,approvedTests:(process.env.TESTLAB_TESTKUBE_TESTS||'').split(',').map(x=>x.trim()).filter(Boolean)}) : null;
 let active = false;
@@ -242,6 +257,15 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
       resources?.bind('mobile',job.jobId,principal.tenantId);
       return send(res,202,job);
     }catch(e){if(e instanceof AccessError)throw e;return send(res,400,{error:'REQUEST_REJECTED'});}
+  }
+  const mobileCancel=/^\/mobile-jobs\/([0-9a-f-]{36})\/cancel$/.exec(req.url||'');
+  if(mobileCancel&&req.method==='POST'){
+    requirePermission(principal,'mobile:submit');
+    if(!principal.local)throw new AccessError(403,'MOBILE_PROFILE_GRANTS_REQUIRED');
+    if(!owns(principal,'mobile',mobileCancel[1]))return send(res,404,{error:'NOT_FOUND'});
+    if(Object.keys(await readJsonBody(req)).length!==0)throw new AccessError(400,'EMPTY_CANCEL_REQUEST_REQUIRED');
+    const job=jobs?.cancel(mobileCancel[1]);
+    return send(res,job?200:404,job??{error:'NOT_FOUND'});
   }
   const mobileMatch=/^\/mobile-jobs\/([0-9a-f-]{36})$/.exec(req.url||'');
   if(mobileMatch&&req.method==='GET'){

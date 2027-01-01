@@ -36,9 +36,11 @@ export function createRackTransport({rack,hosts,jobs}={}){
   active++;
   try{
    const b=await read(req);
+   const job={host,jobId:b.jobId,platform:b.platform,token:b.jobToken};
    if(req.url==='/jobs/poll'){
     if(!jobs||![...entry.allowed.values()].includes(b.platform))throw Error('Unauthorized platform');
-    return send(res,200,{job:jobs.claim({host,platform:b.platform})});
+    const available=rack.inventory().some(d=>d.host===host&&d.platform===b.platform&&d.available&&entry.allowed.get(d.id)===d.platform);
+    return send(res,200,{job:available?jobs.claim({host,platform:b.platform}):null});
    }
    if(req.url==='/jobs/finish'){
     if(!jobs)throw Error('Jobs unavailable');
@@ -47,11 +49,17 @@ export function createRackTransport({rack,hosts,jobs}={}){
    }
    if(req.url==='/heartbeat'){
     if(!Array.isArray(b.devices)||b.devices.some(d=>entry.allowed.get(d?.id)!==d?.platform))throw Error('Unauthorized device');
-    rack.heartbeatHost(host,b.devices);return send(res,200,{accepted:true});
+    rack.heartbeatHost(host,b.devices);
+    const accepted=b.jobId===undefined||jobs?.heartbeat(job,rack)===true;
+    return send(res,200,{accepted});
    }
-   if(req.url==='/claim')return send(res,200,{lease:rack.claim({host,platform:b.platform,jobId:b.jobId,ttlMs:300000})});
+   if(req.url==='/claim'){
+    if(![...entry.allowed.values()].includes(b.platform))throw Error('Unauthorized platform');
+    return send(res,200,{lease:jobs?await jobs.allocate(job,rack,entry.allowed):rack.claim({host,platform:b.platform,jobId:b.jobId,ttlMs:300000,allowed:entry.allowed})});
+   }
    if(!entry.allowed.has(b.deviceId))throw Error('Unauthorized device');
-   return send(res,200,{accepted:rack.finish({host,deviceId:b.deviceId,token:b.token,fence:b.fence,cleanupVerified:b.cleanupVerified===true})});
+   const lease={host,deviceId:b.deviceId,token:b.token,fence:b.fence,cleanupVerified:b.cleanupVerified===true};
+   return send(res,200,{accepted:jobs?jobs.release(job,lease,rack,b.receipt):rack.finish(lease)});
   }catch{if(!res.destroyed)send(res,400,{error:'REQUEST_REJECTED'});}
   finally{active--;}
  });
@@ -69,5 +77,5 @@ export function createRackClient({port,host,token,request=fetch}={}){
   finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
  }
- return {poll:platform=>call('/jobs/poll',{platform}),complete:({jobId,token,result})=>call('/jobs/finish',{jobId,token,result}),heartbeat:devices=>call('/heartbeat',{devices}),claim:({platform,jobId})=>call('/claim',{platform,jobId}),finish:lease=>call('/finish',lease)};
+ return {poll:platform=>call('/jobs/poll',{platform}),complete:({jobId,token,result})=>call('/jobs/finish',{jobId,token,result}),heartbeat:(devices,job)=>call('/heartbeat',{devices,jobId:job?.jobId,jobToken:job?.token}),claim:({platform,jobId,jobToken})=>call('/claim',{platform,jobId,jobToken}),finish:lease=>call('/finish',lease)};
 }
