@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:trillionai_testlab/execution_usage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trillionai_testlab/reviewed_jobs.dart';
@@ -282,6 +285,70 @@ void main() {
         find.text('Recent jobs unavailable. Reload to retry.'),
         findsOneWidget,
       );
+    },
+  );
+  testWidgets(
+    'dashboard consumes actual SQLite admission, release and cancelled job references',
+    (tester) async {
+      final output = Process.runSync('node', [
+        'test/support/reviewed-admission.mjs',
+      ]);
+      expect(output.exitCode, 0, reason: output.stderr as String);
+      final responses =
+          jsonDecode(output.stdout as String) as Map<String, dynamic>;
+      final selected = RecentExecution.parse(responses['recent']).single;
+      final profile = ReviewedOffer.catalog(responses['catalog']).single;
+      expect(selected.project, profile.project);
+      expect(selected.definition, profile.definition);
+      expect(selected.revision, profile.revision);
+      var released = false;
+      Future<Object?> request(
+        String path, {
+        Map<String, String>? body,
+        int expectedStatus = 200,
+      }) async {
+        expect(body, isNull);
+        if (path == '/execution-usage')
+          return responses[released ? 'released' : 'held'];
+        if (path == '/execution-jobs/recent') return responses['recent'];
+        expect(path, '/execution-jobs/${selected.id}');
+        return responses['cancelled'];
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ExecutionUsage(request: request),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Refresh execution usage'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reserved: 180000 VM milliseconds'), findsOneWidget);
+      expect(find.text('Available: 20000 VM milliseconds'), findsOneWidget);
+      released = true;
+      await tester.tap(find.text('Refresh execution usage'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reserved: 0 VM milliseconds'), findsOneWidget);
+      expect(find.text('Available: 200000 VM milliseconds'), findsOneWidget);
+      expect(find.text('Reservation released'), findsOneWidget);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ReviewedJobs(request: request, useCatalog: true),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Find recent jobs'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Open fixture'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancelled before execution.'), findsOneWidget);
+      expect(find.textContaining('PASSED'), findsNothing);
     },
   );
 }
