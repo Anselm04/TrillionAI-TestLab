@@ -356,3 +356,18 @@ fixture with independent reviewer and execution guests, then test a crash
 at the metered allocation boundary and resource denial during HCIE review.
 Neither a missing journal association nor an incomplete discovery report
 supports a successful conclusion.
+
+## Durable admission after PR #401
+
+Main `f5b42d88c2ab9e8f01ff05843249709d984dca95` matches the PR #401
+head. On `engineering/admission-recovery` the integrated code through
+`96a7c1b` includes prepared admission recovery, aggregate credit checks,
+separate database preflight, recent job references, Python discovery and
+post-review HCIE capacity checks. Use Node 22 and the locked dependencies.
+Reproduce the critical paths with
+`cd backend && node --test test/execution-api.test.js test/execution-database-startup.test.js test/retention-inventory.test.js test/python-test-discovery.test.js`.
+Run `flutter test` in frontend with Node available. The authoritative
+trace has 242 partial and 2,108 unassessed cells. Inspect the exact head
+and resulting main for the VM, CI, volume and platform workflows. Continue
+with interrupted paired-store restore and independently reviewed Python
+framework coverage at the boundaries in docs/PYTHON_AST_ADAPTER.md.
