@@ -18,7 +18,7 @@ export class HcieSourceStore{
   if(!s.isDirectory()||(s.mode&0o077)!==0||await realpath(this.#root)!==this.#root)throw Error('Private canonical store required');
   return this.#root;
  }
- async verify({sha256,bytes}){
+ async verify({sha256,bytes},{signal,checkCapacity}={}){
   if(typeof sha256!=='string'||!digest.test(sha256)||!integer(bytes,0,2147483648))return false;
   let fd;
   try{
@@ -26,8 +26,14 @@ export class HcieSourceStore{
    const before=await fd.stat({bigint:true});
    if(!before.isFile()||before.size!==BigInt(bytes))return false;
    const h=createHash('sha256'),buffer=Buffer.alloc(65536);let pos=0;
-   while(pos<bytes){const {bytesRead}=await fd.read(buffer,0,Math.min(buffer.length,bytes-pos),pos);if(!bytesRead)return false;h.update(buffer.subarray(0,bytesRead));pos+=bytesRead;}
-   return h.digest('hex')===sha256&&unchanged(before,await fd.stat({bigint:true}));
+   while(pos<bytes){
+    if(signal?.aborted || (checkCapacity && await checkCapacity()!==true) || signal?.aborted)return false;
+    const {bytesRead}=await fd.read(buffer,0,Math.min(buffer.length,bytes-pos),pos);
+    if(!bytesRead)return false;
+    h.update(buffer.subarray(0,bytesRead));
+    pos+=bytesRead;
+   }
+   return h.digest('hex')===sha256&&unchanged(before,await fd.stat({bigint:true}))&&!signal?.aborted;
   }catch{return false;}finally{await fd?.close();}
  }
  async capture(path,{maxBytes=67108864,signal,checkCapacity=async()=>true}={}){

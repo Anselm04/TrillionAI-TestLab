@@ -21,7 +21,7 @@ const abs=x=>typeof x==='string'&&isAbsolute(x);
 // Only operator-owned profiles. The explicit isolation declaration is not a
 // measurement of physical or network isolation; dedicated test hardware is required.
 export async function createMobileProfileRuntime({platform,approvedDevices,profiles,leasePath,evidenceRoot,xcresultRoot,workerPrivateKey,reviewerPublicKey,issueChallenge,review,isolationConfirmed,runner,hostPlatform=process.platform}={}){
- if(!['android','ios'].includes(platform)||(platform==='ios'&&hostPlatform!=='darwin')||isolationConfirmed!==true||!Array.isArray(approvedDevices)||!approvedDevices.length||approvedDevices.some(x=>typeof x!=='string'||!id.test(x))||!Array.isArray(profiles)||!profiles.length||!abs(leasePath)||!abs(evidenceRoot)||typeof issueChallenge!=='function'||typeof review!=='function'||workerPrivateKey?.type!=='private'||workerPrivateKey.asymmetricKeyType!=='ed25519'||reviewerPublicKey?.type!=='public'||reviewerPublicKey.asymmetricKeyType!=='ed25519')throw Error('Invalid trusted worker configuration');
+ if(!['android','ios'].includes(platform)||(platform==='ios'&&hostPlatform!=='darwin')||isolationConfirmed!==true||!Array.isArray(approvedDevices)||!approvedDevices.length||approvedDevices.some(x=>typeof x!=='string'||!id.test(x))||!Array.isArray(profiles)||!profiles.length||!abs(leasePath)||!abs(evidenceRoot)||(issueChallenge!==undefined&&typeof issueChallenge!=='function')||typeof review!=='function'||workerPrivateKey?.type!=='private'||workerPrivateKey.asymmetricKeyType!=='ed25519'||reviewerPublicKey?.type!=='public'||reviewerPublicKey.asymmetricKeyType!=='ed25519')throw Error('Invalid trusted worker configuration');
  const approved=new Set(approvedDevices),configured=new Map();
  const store=new MobileEvidenceStore(evidenceRoot);
  await mkdir(evidenceRoot,{recursive:true,mode:0o700});
@@ -53,14 +53,15 @@ export async function createMobileProfileRuntime({platform,approvedDevices,profi
     if(found.status!=='DISCOVERED')throw Error('Device discovery unavailable');
     return found.devices.filter(d=>approved.has(d.id)).map(d=>({id:d.id,platform,ready:(platform==='android'?d.available===true:d.state==='paired')&&leases.status(platform==='ios'?'ios:'+d.id:d.id)!=='QUARANTINED'}));
    },
-   async execute({profileId,platform:requested,deviceId,journalRunId,expectedBuildSha256,expectedFlowSha256},signal){
+   async execute({profileId,platform:requested,deviceId,journalRunId,reviewChallenge,expectedBuildSha256,expectedFlowSha256},signal){
     const p=configured.get(profileId);
     if(!p||requested!==platform||!approved.has(deviceId))throw Error('Unauthorized profile or device');
     if((expectedBuildSha256!==undefined&&expectedBuildSha256!==p.buildSha256)||
        (expectedFlowSha256!==undefined&&expectedFlowSha256!==p.flowSha256))throw Error('Registered mobile definition changed');
     signal?.throwIfAborted();
     const context={deviceId:platform==='ios'?'ios:'+deviceId:deviceId,buildSha256:p.buildSha256,flowSha256:p.flowSha256};
-    const challenge=await issueChallenge({...context,...(journalRunId===undefined?{}:{challengeId:journalRunId})});
+    if(!issueChallenge&&!journalRunId)throw Error('Coordinator challenge required');
+    const challenge=issueChallenge?await issueChallenge({...context,...(journalRunId===undefined?{}:{challengeId:journalRunId})}):reviewChallenge;
     signal?.throwIfAborted();
     if(!challenge||Object.entries(context).some(([k,v])=>challenge[k]!==v)||(journalRunId!==undefined&&challenge.challengeId!==journalRunId))throw Error('Review challenge mismatch');
     return p.run({deviceId,reviewChallengeId:challenge.challengeId,isolationConfirmed:true,signal});

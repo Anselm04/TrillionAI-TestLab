@@ -21,3 +21,27 @@ The collector and reviewer each run the retention command on their own protected
 To attach the receipts, add a `review` object to the binding command's private configuration with the two complete receipts (`collector` and `reviewer`) and the separately enrolled `collectorPublicKeyPem` and `reviewerPublicKeyPem`. The binding command rescans its inactive stores, verifies both role signatures and checks that the same request is still pending before atomically recording the review digest. An exact retry returns the same record. Replaced requests, changed inventories, exchanged roles, and duplicate signing keys are rejected.
 
 The review preserves the inventory's explicit omissions. Its record binds reviewed retention evidence to a pending request. Physical custody, legal disposition and erasure execution remain separate.
+
+## Interpreting incomplete custody records
+
+The inventory reports a tenant's execution ownership links that lack either a
+job or a submitting authority as `unattributedExecutions`. Unknown execution
+states remain open for review. A null `openSubjectExecutions` or
+`unattributedExecutions` in a deletion binding means the restored schema
+cannot establish that count. Unknown submission states are grouped under
+`UNKNOWN` so arbitrary stored text is never exported as a state. HCIE
+`accountedStorageBytes` is null when any included run lacks an accounting
+record. Inspect `unaccountedRuns` before relying on a total.
+
+When credit tables are available, the inventory invokes the existing
+inactive credit reconciliation against the same database digest. A changed
+digest aborts collection. The signed inventory and binding summary preserve
+the check status, held milliseconds as a decimal string, unresolved hold
+count and issue codes. Missing accounts, unavailable ledgers, budget limits
+and mismatched counters require separate investigation. These checks do
+not reconcile external provider records or authorize settlement.
+
+The additional custody fields change the inventory digest. Preserve earlier
+receipts as historical evidence. Collector and reviewer must inspect the
+same restoration with the same inventory version. An existing request
+bound to a different digest cannot be overwritten or silently upgraded.

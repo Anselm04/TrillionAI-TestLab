@@ -484,11 +484,7 @@ class _TestLabHomeState extends State<TestLabHome> {
             ListTile(title: Text('${requirement['id']} — ${requirement['title']}'), subtitle: const Text('NOT_EXECUTED')),
         ],
         const Divider(height: 32),
-        ReviewedJobs(request: request, discoverMetering: widget.accessToken == null ? null : () async {
-          final catalog = await request('/capabilities');
-          if (catalog is! Map<String, dynamic>) throw const FormatException('Invalid capability response');
-          return catalog['usesExecutionCredits'] == true;
-        }),
+        ReviewedJobs(request: request, useCatalog: true),
         if (widget.accessToken != null) ...[
           const Divider(height: 32),
           ExecutionUsage(request: request),

@@ -18,3 +18,13 @@ TestLab remains a tester, not a builder or deployment service. Device tests supp
 7. Hardware qualification and real-device execution when hardware is available. Missing devices or requirements remain NOT_EXECUTED; no production readiness claim.
 
 The initial device pool is in-memory and not suitable for multi-worker or hostile workloads. Do not attach personal devices or expose ADB to public networks. Identical boards improve concurrency, not compatibility coverage. Human usability and applicable store testing obligations remain separate.
+
+## Durable queue evidence
+
+The original in-memory pool remains a separate local helper. The
+[operator queue](DEVICE_FARM_OPERATIONS.md) uses persistent allocation,
+lease fencing, device-loss detection and independent receipt verification
+for registered Android and iOS builds. This path does not authorize Identity
+customer submissions or establish physical-device coverage. Real hardware,
+isolated hosts, authenticated tunnels, reviewer access to retained evidence
+and operator acceptance of cleanup still require qualification.

@@ -221,12 +221,16 @@ export function analyzeSubmittedProtobuf({revisionSha256, files} = {}) {
     if (sourceSha256 !== report.sourceSha256) throw Error('Protobuf source digest mismatch');
     byPath.set(path, report);
     diagnostics.push(...report.diagnostics.map(item => ({path, ...item})));
+    if (report.status === 'PARSED' && report.sourceRanges.status !== 'RECORDED') {
+      diagnostics.push({code: 'UNVERIFIED_DECLARATION_COVERAGE', path, reason: report.sourceRanges.reason});
+    }
     for (const item of report.declarations) {
       if (symbols.has(item.name)) {
+        symbols.set(item.name, {ambiguous: true});
         diagnostics.push({code: 'DUPLICATE_DECLARATION', path, name: item.name});
         continue;
       }
-      symbols.set(item.name, {path, kind: item.kind});
+      symbols.set(item.name, {path, name: item.name, kind: item.kind, range: item.range});
     }
   }
 
@@ -255,21 +259,25 @@ export function analyzeSubmittedProtobuf({revisionSha256, files} = {}) {
       });
     }
 
-    const add = (owner, member, role, type, scope) => {
+    const add = (owner, {name: member, range}, role, type, scope) => {
       if (role === 'FIELD' && scalar.has(type)) return;
       const symbol = resolveType(type, scope, symbols, prefixes);
       const visibleSymbol = symbol && visible.has(symbol.path);
       const kindAllowed = symbol?.kind === 'MESSAGE' || (role === 'FIELD' && symbol?.kind === 'ENUM');
-      const status = !symbol ? 'UNRESOLVED_TYPE' : !visibleSymbol ? 'IMPORT_REQUIRED' : !kindAllowed ? 'WRONG_DECLARATION_KIND' : 'RESOLVED';
-      references.push({path, owner, member, role, type, targetPath: visibleSymbol && kindAllowed ? symbol.path : null, status});
+      const status = !symbol ? 'UNRESOLVED_TYPE' : symbol.ambiguous ? 'AMBIGUOUS_TYPE' :
+        !visibleSymbol ? 'IMPORT_REQUIRED' : !kindAllowed ? 'WRONG_DECLARATION_KIND' : 'RESOLVED';
+      const target = status === 'RESOLVED' ? symbol : null;
+      references.push({path, owner, member, memberRange: range ?? null, role, type, status,
+        targetPath: target?.path ?? null, targetName: target?.name ?? null,
+        targetKind: target?.kind ?? null, targetRange: target?.range ?? null});
       if (status !== 'RESOLVED') diagnostics.push({code: status, path, owner, member, role, type});
     };
     for (const item of report.declarations) {
-      for (const field of item.fields ?? []) add(item.name, field.name, 'FIELD', field.type, item.name);
+      for (const field of item.fields ?? []) add(item.name, field, 'FIELD', field.type, item.name);
       for (const method of item.methods ?? []) {
         const scope = item.name.slice(0, item.name.lastIndexOf('.'));
-        add(item.name, method.name, 'RPC_REQUEST', method.request, scope);
-        add(item.name, method.name, 'RPC_RESPONSE', method.response, scope);
+        add(item.name, method, 'RPC_REQUEST', method.request, scope);
+        add(item.name, method, 'RPC_RESPONSE', method.response, scope);
       }
     }
   }
@@ -277,6 +285,19 @@ export function analyzeSubmittedProtobuf({revisionSha256, files} = {}) {
     schemaVersion: 1, revisionSha256, scope: 'SUBMITTED_PROTO3_DIRECT_PUBLIC_AND_WEAK_IMPORTS',
     status: diagnostics.length ? 'UNRESOLVED' : 'DECLARATIONS_RESOLVED',
     files: [...byPath.values()], references, diagnostics, generatedCode: false, executed: false,
+  };
+}
+
+// A short type name can bind to a different declaration after a change in an
+// enclosing scope. Ignore file moves and range shifts for the contract itself.
+function resolvedContracts(report) {
+  const targets = new Map(report.references.map(({owner, member, role, targetName, targetKind}) =>
+    [JSON.stringify([owner, member, role]), [targetName, targetKind]]));
+  const target = (owner, member, role) => targets.get(JSON.stringify([owner, member, role]));
+  return {
+    field: (owner, field) => JSON.stringify([fieldContract(field), target(owner, field.name, 'FIELD')]),
+    method: (owner, method) => method && JSON.stringify([methodContract(method),
+      target(owner, method.name, 'RPC_REQUEST'), target(owner, method.name, 'RPC_RESPONSE')]),
   };
 }
 
@@ -290,6 +311,8 @@ export function compareProtobufDeclarations(before, after) {
     compatibility: 'NOT_ESTABLISHED', status: 'UNRESOLVED',
   };
   if (prior.status !== 'DECLARATIONS_RESOLVED' || next.status !== 'DECLARATIONS_RESOLVED') return result;
+  const previousContracts = resolvedContracts(prior);
+  const currentContracts = resolvedContracts(next);
   const current = new Map(next.files.flatMap(file => file.declarations.map(item => [item.name, item])));
   for (const item of prior.files.flatMap(file => file.declarations)) {
     const replacement = current.get(item.name);
@@ -307,7 +330,7 @@ export function compareProtobufDeclarations(before, after) {
           Array.isArray(range) && range[0] <= field.number && range[1] >= field.number)) {
           finding('REMOVED_FIELD_WITHOUT_FULL_RESERVATION', field.name);
         }
-      } else if (JSON.stringify(fieldContract(field)) !== JSON.stringify(fieldContract(nextField))) {
+      } else if (previousContracts.field(item.name, field) !== currentContracts.field(item.name, nextField)) {
         finding('FIELD_CONTRACT_CHANGED_AT_NUMBER', field.name);
       }
     }
@@ -317,7 +340,9 @@ export function compareProtobufDeclarations(before, after) {
     }
     const methods = new Map(replacement.methods?.map(method => [method.name, method]));
     for (const method of item.methods ?? []) {
-      if (JSON.stringify(methodContract(method)) !== JSON.stringify(methodContract(methods.get(method.name)))) finding('RPC_CONTRACT_CHANGED', method.name);
+      if (previousContracts.method(item.name, method) !== currentContracts.method(item.name, methods.get(method.name))) {
+        finding('RPC_CONTRACT_CHANGED', method.name);
+      }
     }
   }
   result.status = result.findings.length ? 'CHANGES_REVIEW_REQUIRED' : 'NO_MODELED_CHANGES';

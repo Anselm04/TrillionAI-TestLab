@@ -1,3 +1,4 @@
+import {reviewedTap,guestEvidence} from './fixtures/reviewed-tap.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, realpath, mkdir, rm, readFile, stat} from 'node:fs/promises';
@@ -34,7 +35,7 @@ function reviewedReport(profile, status) {
   const observation = makeObservation({
     checkId: 'node-built-in-tests',
     command: 'node --test --test-reporter=tap',
-    runnerResult: {exitCode: status === 'PASSED' ? 0 : 1, output: status === 'PASSED' ? 'ok 1' : 'not ok 1'},
+    runnerResult: reviewedTap(status),
     environment: {
       engine: 'qemu-node-v1', kernelSha256: profile.kernelSha256, initrdSha256: profile.initrdSha256,
       acceleration: 'tcg', network: 'none', sourceReadOnly: true, childUid: 1000, memoryMiB: 1024, cpus: 1,
@@ -43,7 +44,7 @@ function reviewedReport(profile, status) {
   });
   return sealReport({
     id: randomUUID(), project: profile.project, sourceRevision: {sha: profile.revisionSha256}, status,
-    observations: [observation],
+    observations: [observation],evidence:guestEvidence(observation,profile),
     execution: {
       engine: 'qemu-node-v1', kernelSha256: profile.kernelSha256, initrdSha256: profile.initrdSha256,
       cleanupVerified: true, network: 'disabled', readOnly: true, resourceLimits: true,

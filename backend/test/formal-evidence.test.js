@@ -1,3 +1,4 @@
+import {createTechnologyIntelligenceProfile} from '../src/technology-intelligence-profile.js';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync} from 'node:crypto';
 import {mkdtemp, rm} from 'node:fs/promises';
@@ -98,9 +99,53 @@ test('separate formal worker and reviewer journals attest an actual Z3 result', 
     const observation = await worker.produce({model, scope});
     const bundle = await reviewer.review({model, scope, observation});
     assert.equal(bundle.observation.report.status, 'PROVEN_WITHIN_STATED_ASSUMPTIONS');
+    await verifyControl({model,scope,bundle,trusted});
     assert.equal(verifyFormalEvidence({model, scope, bundle, ...trusted}), true);
   } finally {
     reviewer.close();
     worker.close();
   }
+});
+
+async function verifyControl({model,scope,bundle,trusted}) {
+  const pem=key=>key.export({type:'spki',format:'pem'});
+  const fixture={id:model.id,model,tenantId:scope.tenantId,solverSha256:scope.solverSha256,
+    workerPublicKeyPem:pem(trusted.workerPublicKey),reviewerPublicKeyPem:pem(trusted.reviewerPublicKey)};
+  const read=async ({caseIds,...receipt})=>{
+    assert.deepEqual(caseIds,[model.id]);
+    assert.equal(receipt.model,undefined);
+    return {...receipt,evidenceId:receipt.actorId,observations:[{id:model.id,bundle}]};
+  };
+  const registration={requirementId:'TI-04', profileId:'formal',testId:'formal',environmentId:'enrolled-solver',
+    revisionSha256:model.revisionSha256, fixtureSha256:formalDigest(fixture), fixtures:[fixture],
+    collectorId:'primary',reviewerId:'secondary',collect:read,reproduce:request=>read(request)};
+  assert.throws(()=>createTechnologyIntelligenceProfile({...registration,revisionSha256:'1'.repeat(64)}));
+  assert.throws(()=>createTechnologyIntelligenceProfile({...registration,
+    fixtures:[{...fixture,reviewerPublicKeyPem:fixture.workerPublicKeyPem}]}));
+  const profile=createTechnologyIntelligenceProfile(registration);
+  const context={runId:scope.runId,revisionSha256:model.revisionSha256,profileId:profile.id,definitionSha256:profile.definitionSha256};
+  await assert.rejects(profile.execute({...context,runId:'another'}));
+  const result=await profile.execute(context);
+  assert.equal(await profile.verify(result,context),true);
+  assert.equal(result.report.results[0].implementationLinked,false);
+  assert.equal(result.report.results[0].status,bundle.observation.report.status);
+  assert.equal(result.status,bundle.observation.report.status==='DISPROVEN_WITH_COUNTEREXAMPLE'?'FAILED':'PASSED');
+  const saved=bundle.review.signature;
+  bundle.review.signature='';
+  try { await assert.rejects(profile.execute(context)); }
+  finally { bundle.review.signature=saved; }
+}
+
+test('formal control keeps a signed counterexample failed and rejects changed scope',async t=>{
+  const report={modelId:model.id,modelSha256:formalDigest(normalizeFormalModel(model)),
+    revisionSha256:model.revisionSha256,tool:{librarySha256:solverSha256},status:'DISPROVEN_WITH_COUNTEREXAMPLE'};
+  const verifier={evaluate:async()=>report,verify:async(_,candidate)=>formalDigest(candidate)===formalDigest(report)};
+  const {workerOptions,reviewOptions,trusted}=await fixture(t,verifier);
+  const worker=createFormalEvidenceWorker(workerOptions);
+  const reviewer=createFormalEvidenceReviewer(reviewOptions);
+  try{
+    const observation=await worker.produce({model,scope});
+    const bundle=await reviewer.review({model,scope,observation});
+    await verifyControl({model,scope,bundle,trusted});
+  }finally{worker.close();reviewer.close();}
 });

@@ -35,13 +35,16 @@ export function createHcieDistributedRun({
   }
   return source;
  };
+ const workerIds = new Set(Array.isArray(workers) ? workers.map(worker => worker?.workerId) : []);
  const reviewObservation = async ({task, observation, signal}) => {
   const source = await retrieve(task, signal);
   const scope = Object.freeze({
    taskId: task.taskId, revisionSha256: task.revisionSha256, policySha256: task.policySha256,
    descriptor: source.descriptor
   });
-  return reviewMapObservation({scope, observation, review, signal, readAgain: () => source});
+  const evidence = await reviewMapObservation({scope, observation, review, signal, readAgain: () => source});
+  // Includes reused observations that bypass remote admission.
+  return workerIds.has(evidence?.reviewerId) ? null : evidence;
  };
  const reuse = incremental && createHcieIncrementalReuse({
   baseline: incremental.baseline, dependencies: incremental.dependencies,
@@ -50,6 +53,8 @@ export function createHcieDistributedRun({
  policy.incrementalSha256 = reuse?.digest;
  const coordinator = new HcieCoordinator(coordinatorPath, policy);
  try {
+  const checkpoint = coordinator.status();
+  if (checkpoint.phase !== 'INDEX' || checkpoint.cursor !== '') reuse?.assertReady();
   const acceptsWork = () => ['ANALYZE', 'REDUCE'].includes(coordinator.status().phase);
   const admission = createHcieWorkerAdmission({
    queue, workers, maxActive, leaseMs, maxAttemptMs,
@@ -65,7 +70,10 @@ export function createHcieDistributedRun({
   return {
    service,
    status: () => coordinator.status(),
-   step: ({signal} = {}) => coordinator.step({inventory, store, chunks, queue, checkCapacity, signal, incremental: reuse}),
+   async step({signal} = {}) {
+    reuse?.assertReady();
+    return coordinator.step({inventory, store, chunks, queue, checkCapacity, signal, incremental: reuse});
+   },
    close: () => coordinator.close()
   };
  } catch (error) {

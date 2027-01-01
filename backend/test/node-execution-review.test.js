@@ -1,10 +1,13 @@
+import {reviewedTap,guestEvidence} from './fixtures/reviewed-tap.js';
 import {test} from 'node:test';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,randomUUID} from 'node:crypto';
 import {mkdtemp,rm,readFile,writeFile,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {makeObservation,sealReport} from '../src/evidence.js';
+import {makeObservation,sealReport,readNodeTapSummary} from '../src/evidence.js';
 import {nodeProfileDefinition,attestNodeReport,verifyNodeAttestation,reviewNodeReport,verifyNodeReview} from '../src/node-execution-review.js';
 import {NodeReviewJournal} from '../src/node-review-journal.js';
 import {createNodeProfileRuntime} from '../src/node-profile-runtime.js';
@@ -19,9 +22,9 @@ import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 const worker=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519');
 const profile={id:'node-suite',project:'fixture',revisionSha256:'a'.repeat(64),kernelSha256:'b'.repeat(64),initrdSha256:'c'.repeat(64)};
 const context=()=>({runId:randomUUID(),profileId:profile.id,definitionSha256:nodeProfileDefinition(profile),revisionSha256:profile.revisionSha256});
-function report(status='PASSED'){
- const observation=makeObservation({checkId:'node-built-in-tests',command:'node --test --test-reporter=tap',runnerResult:{exitCode:status==='PASSED'?0:1,output:'fixture'},environment:{engine:'qemu-node-v1',kernelSha256:profile.kernelSha256,initrdSha256:profile.initrdSha256,acceleration:'tcg',network:'none',sourceReadOnly:true,childUid:1000,memoryMiB:1024,cpus:1,nodeVersion:'v22.23.5'}});
- return sealReport({id:randomUUID(),project:profile.project,sourceRevision:{sha:profile.revisionSha256},status,observations:[observation],execution:{engine:'qemu-node-v1',kernelSha256:profile.kernelSha256,initrdSha256:profile.initrdSha256,cleanupVerified:true,network:'disabled',readOnly:true,resourceLimits:true},snapshotCleanupVerified:true,productionReady:false});
+function report(status='PASSED',name){
+ const observation=makeObservation({checkId:'node-built-in-tests',command:'node --test --test-reporter=tap',runnerResult:reviewedTap(status,name),environment:{engine:'qemu-node-v1',kernelSha256:profile.kernelSha256,initrdSha256:profile.initrdSha256,acceleration:'tcg',network:'none',sourceReadOnly:true,childUid:1000,memoryMiB:1024,cpus:1,nodeVersion:'v22.23.5'}});
+ return sealReport({id:randomUUID(),project:profile.project,sourceRevision:{sha:profile.revisionSha256},status,observations:[observation],evidence:guestEvidence(observation,profile),execution:{engine:'qemu-node-v1',kernelSha256:profile.kernelSha256,initrdSha256:profile.initrdSha256,cleanupVerified:true,network:'disabled',readOnly:true,resourceLimits:true},snapshotCleanupVerified:true,productionReady:false});
 }
 const attest=(r,c)=>attestNodeReport({report:r,expected:c,profile,workerPrivateKey:worker.privateKey});
 const check=(bundle,c)=>verifyNodeReview({...bundle,expected:c,profile,workerPublicKey:worker.publicKey,reviewerPublicKey:reviewer.publicKey});
@@ -188,7 +191,8 @@ test('restore an interrupted hold and signed receipt, then reconcile a lost work
  }
 });
 
-test('cancel after durable worker commit retains hold until independently reviewed receipt; no worker redispatch',{timeout:15000},async t=>{
+for(const receiptStatus of ['FAILED','PASSED'])
+test('cancel after durable worker commit retains hold until independently reviewed receipt; no worker redispatch '+receiptStatus,{timeout:15000},async t=>{
  const root=await directory(t),workspaceRoot=join(root,'workspace');
  await mkdir(workspaceRoot);
  let workerRuns=0,reviewRuns=0,committed,release;
@@ -196,7 +200,7 @@ test('cancel after durable worker commit retains hold until independently review
  const paused=new Promise(resolve=>{release=resolve;});
  const durableWorker=createDurableNodeWorker({database:join(root,'worker.sqlite'),execute:async expected=>{
   workerRuns++;
-  const {integrity,...fixture}=report('FAILED');
+  const {integrity,...fixture}=report(receiptStatus);
   const metered=sealReport({...fixture,execution:{...fixture.execution,guestMilliseconds:240}});
   return {report:metered,attestation:attest(metered,expected)};
  }});
@@ -209,7 +213,7 @@ test('cancel after durable worker commit retains hold until independently review
  const runtime=await createNodeProfileRuntime({profiles:[profile],workspaceRoot,snapshotRoot:join(root,'snapshots'),
   reportRoot:join(root,'reports'),bundleRoot:join(root,'bundles'),workerPublicKey:worker.publicKey,
   dispatchWorker:dispatch,reviewerPublicKey:reviewer.publicKey,checkCapacity:async()=>true,
-  review:async body=>review(body.report,body.attestation,body.expected,async()=>{reviewRuns++;return report('FAILED');})});
+  review:async body=>review(body.report,body.attestation,body.expected,async()=>{reviewRuns++;return report(receiptStatus);})});
  const resources=new ApiResources(join(root,'resources.sqlite'));
  resources.configureExecutionCredits(true);
  const a={tenantId:'tenant-a',userId:'fixture-user',aal2:true,projects:['fixture'],permissions:['runs:submit','runs:read']};
@@ -234,9 +238,16 @@ test('cancel after durable worker commit retains hold until independently review
   receiptAvailable=true;
   await api.pump();await api.pump();
   const recovered=await api.get(a,job.runId);
+  if(receiptStatus==='PASSED'){
+   assert.equal(recovered.state,'BLOCKED');
+   assert.deepEqual(recovered.result,{reason:'CANCELLED_RECEIPT_RECONCILED'});
+   assert.equal(recovered.report,undefined);
+   assert.doesNotMatch(JSON.stringify(recovered),/PASSED/);
+  }else{
   assert.equal(recovered.state,'VERIFIED');
   assert.equal(recovered.result.recovery.reason,'CANCEL_REQUESTED');
   assert.equal(recovered.report.status,'FAILED');
+  }
   assert.equal(resources.executionCreditUsage(a.tenantId).spent,240);
   assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
   assert.equal(workerRuns,1);assert.equal(reviewRuns,1);
@@ -305,4 +316,95 @@ test('cancellation during partial cleanup keeps the hold while the worker receip
   resources.close();
   durableWorker.close();
  }
+});
+
+test('independent review requires reproducible named cases, not just matching exit codes',async()=>{
+ for(const status of ['PASSED','FAILED']){
+  const c=context(),r=report(status),a=attest(r,c);
+  const mismatch=await review(r,a,c,async()=>report(status,'other check'));
+  assert.equal(mismatch.review.body.decision,'BLOCKED');
+  assert.equal(check({report:r,attestation:a,...mismatch},c),true);
+  for(const edit of [
+   evidence=>{delete evidence.nodeSuite;delete evidence.nodeCases;},
+   evidence=>{evidence.stdoutStderr=evidence.stdoutStderr.replace('1..1','1..2');},
+   evidence=>{evidence.stdoutStderr=evidence.stdoutStderr.replace('# tests 1','# tests 0');},
+   evidence=>{evidence.stdoutStderr=evidence.stdoutStderr.replace('ok 1 - fixture','');}
+  ]){
+   const {integrity,...body}=structuredClone(r);
+   edit(body.observations[0].evidence);
+   assert.throws(()=>attest(sealReport(body),c),/not eligible/);
+  }
+ }
+});
+
+function nestedOutput(status){
+ const fixture=fileURLToPath(new URL('./fixtures/reviewed-nested.mjs',import.meta.url));
+ const args=['--test-reporter=tap',fixture,status==='PASSED'?'success':'failure'];
+ const run=spawnSync(process.execPath,args,{env:{NODE_TEST_CONTEXT:undefined},encoding:'utf8',timeout:15000,maxBuffer:32768});
+ assert.equal(run.status,status==='PASSED'?0:1,run.stderr);
+ assert.match(run.stdout,/# tests 5\r?\n# suites 1/);
+ return run.stdout;
+}
+function withTap(status,stdout){
+ const {integrity,...body}=report(status);
+ const observation=body.observations[0];
+ observation.evidence.stdoutStderr=stdout;
+ observation.evidence.nodeCases=readNodeTapSummary(stdout);
+ return sealReport({...body,evidence:guestEvidence(observation,profile)});
+}
+
+test('real nested Node TAP passes and failures agree across independent runs, including literal directive names',async()=>{
+ for(const status of ['PASSED','FAILED']){
+  const c=context(),workerRecord=withTap(status,nestedOutput(status));
+  const signed=attest(workerRecord,c);
+  const result=await review(workerRecord,signed,c,async()=>withTap(status,nestedOutput(status)));
+  assert.equal(result.review.body.decision,'EVIDENCE_ACCEPTED');
+  assert.equal(result.review.body.status,status);
+  assert.equal(check({...result,report:workerRecord,attestation:signed},c),true);
+ }
+});
+
+test('raw TAP with a hidden directive, malformed hierarchy or contradictory footer is refused',()=>{
+ const output=nestedOutput('PASSED');
+ for(const altered of [
+  output.replace('ok 1 - first','ok 1 - first # SKIP'),
+  output.replace('ok 1 - first','ok 1 - first # TODO optional'),
+  output.replace('ok 2 - second','ok 1 - second'),
+  output.replace('ok 1 - first','not ok 1 - first'),
+  output.replaceAll('first','first # SKIP'),
+  output.replace('ok 1 - bounded suite','not ok 1 - bounded suite'),
+  output.replace('ok 1 - bounded suite','ok 1 - bounded suite # TODO'),
+  output.replace('1..2','1..0'),
+  output.replace('1..2','Bail out! incomplete'),
+  output.replace('1..2','Bail out! incomplete\n        1..2'),
+  output.replace('# Subtest: first','# Subtest: missing'),
+  output.replace("type: 'suite'","type: 'test'"),
+  output.replace('TAP version 13',''),
+  output+'not ok 3 - trailing\n',
+ ]){
+  assert.notEqual(altered,output);
+  assert.throws(()=>attest(withTap('PASSED',altered),context()),/not eligible/);
+ }
+});
+
+test('VM review binds serial evidence, stream bytes and the observation to distinct guest boots',async()=>{
+ for(const alter of [
+  evidence=>{delete evidence.serialStdout;},
+  evidence=>{evidence.serialStdout+=evidence.serialStdout;},
+  evidence=>{evidence.stdoutBase64+='=';},
+  evidence=>{evidence.stderrBase64='eA==';},
+  evidence=>{evidence.output='other';},
+  evidence=>{evidence.verificationFailure='mismatch';},
+  evidence=>{evidence.serialStdout=report('FAILED').evidence.serialStdout;},
+ ]){
+  const {integrity,...body}=report();
+  alter(body.evidence);
+  assert.throws(()=>attest(sealReport(body),context()),/not eligible/);
+ }
+ const c=context(),r=report(),a=attest(r,c);
+ const {integrity,...body}=r;
+ const contradictory=sealReport({...body,checks:[{status:'FAILED',exitCode:1}]});
+ assert.throws(()=>attest(contradictory,c),/not eligible/);
+ const replay=await review(r,a,c,async()=>sealReport({...body,id:randomUUID()}));
+ assert.equal(replay.review.body.decision,'BLOCKED');
 });

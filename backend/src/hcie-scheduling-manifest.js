@@ -6,8 +6,8 @@ const integer=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 const pathOK=p=>typeof p==='string'&&p.length>0&&p.length<=4096&&!p.includes('\\')&&!p.includes('\0')&&p.split('/').every(x=>x&&x!=='.'&&x!=='..');
 // Derive the expected task order from an independently sealed inventory,
 // not from the map queue. All storage adapters are trusted local inputs.
-export async function deriveSchedulingManifest({inventory,chunks,revisionSha256,policySha256,expectedFileCount,expectedInventoryDigest,checkCapacity,signal,maxTasks=1000000}={}){
- if(typeof inventory?.page!=='function'||typeof chunks?.page!=='function'||![revisionSha256,policySha256,expectedInventoryDigest].every(valid)||!integer(expectedFileCount,1,10000000)||!integer(maxTasks,1,10000000)||typeof checkCapacity!=='function')throw Error('Invalid scheduling policy');
+export async function deriveSchedulingManifest({inventory,chunks,revisionSha256,policySha256,expectedFileCount,expectedInventoryDigest,checkCapacity,signal,maxTasks=1000000,verifySource}={}){
+ if((verifySource!==undefined&&typeof verifySource!=='function')||typeof inventory?.page!=='function'||typeof chunks?.page!=='function'||![revisionSha256,policySha256,expectedInventoryDigest].every(valid)||!integer(expectedFileCount,1,10000000)||!integer(maxTasks,1,10000000)||typeof checkCapacity!=='function')throw Error('Invalid scheduling policy');
  const inventoryHash=createHash('sha256').update(revisionSha256+'\n'),taskHash=createHash('sha256');
  let files=0,indexed=0,unavailable=0,empty=0,tasks=0,after='';
  const guard=async()=>{if(signal?.aborted||await checkCapacity()!==true||signal?.aborted)throw Error('Scheduling manifest paused');};
@@ -23,6 +23,7 @@ export async function deriveSchedulingManifest({inventory,chunks,revisionSha256,
     unavailable++;continue;
    }
    if(!valid(entry.sha256)||!integer(entry.bytes,0,2147483648))throw Error('Invalid indexed source');
+   if(verifySource && await verifySource(Object.freeze({...entry}),signal)!==true)throw Error('Scheduled source unavailable');
    indexed++;
    const manifestHash=createHash('sha256');let cursor=-1,offset=0,digest=null;
    while(true){

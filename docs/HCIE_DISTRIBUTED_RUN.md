@@ -63,3 +63,85 @@ docker run --rm --network none --read-only \
 ```
 
 See the [engineering completion register](ENGINEERING_COMPLETION_REGISTER.md) and [deferred production acceptance register](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md) for the evidence and deployment gates.
+
+## Independent coverage replay
+
+Register the version 2 coverage profile with distinct collector and reviewer
+worker IDs and credentials. Re-enroll the new definition digest when upgrading
+a version 1 registration. Each roster is part of the definition, without
+credential data. The reviewer must schedule a full run. The collector may
+use incremental reuse. Reserve separate identities for the independent map
+reviewers. An enrolled execution identity cannot accept an observation.
+
+The coverage profile now verifies the inventory seal, rereads every retained
+source object including empty files, rebuilds the scheduling manifest and
+compares the ordered map queue against every reduction leaf. This also runs
+when verifying an existing observation. Keep both sets of stores available.
+Missing source or inconsistent review, reuse or queue records prevent
+verification. Configure the deadline for the cost of source replay. The
+profile's existing 1,000-task and 120-second limits still apply.
+
+Credential enrollment cannot prove physical separation of machines. The
+operator must provision protected accounts, forward authentication and
+private stores as required by TL-S3-NET.
+
+If an analyzer returns while a renewal is awaiting a reply, the client waits
+for that reply before finalizing. Refused or failed renewals interrupt the
+attempt even when the analyzer already produced a candidate. Caller
+cancellation also interrupts the pending renewal. The server remains
+authoritative about any lease extension committed before disconnection.
+
+## Repeatable progressive workload
+
+Run `node scripts/acceptance/hcie-progressive.mjs /absolute/new-evidence-dir 64 512 2048`
+from the repository root. The synthetic harness writes the input fixtures,
+retained sources, journals, reductions and per-run qualification JSON beneath
+a new directory. Allow room for two complete evidence copies plus each source
+tree. Select smaller increasing file counts to constrain the disk budget.
+
+Each file holds 1,024 comment lines of 64 bytes each. For each file count
+the harness runs two independent qualifications with eight local processes,
+pauses and reopens the coordinator, and replays every leaf against the
+original bytes. It compares the inventory digest, task digest, reduction root
+and replayed outcome digest across trials. Timing includes full replay. Worker
+RSS is the largest individual process high water mark, measured separately
+from the coordinator. These figures cannot estimate simultaneous fleet usage.
+
+| Files | Source MiB | Trial times (ms) | Coordinator peaks (KiB) | Largest worker peaks (KiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 4 | 6187 / 6666 | 71096 / 70708 | 69140 / 69076 |
+| 512 | 32 | 40510 / 65741 | 106888 / 105800 | 81356 / 82968 |
+| 2048 | 128 | 227955 / 128035 | 120232 / 162904 | 121696 / 118524 |
+
+These Linux Node 24.22.3 runs used a shared cloud host under concurrent load.
+Both trials at each listed size agreed with zero incomplete chunks. The
+128 MiB pair spans the addition of durable worker provenance to the queue.
+Both returned root
+`6f6e93c4e5c559643d93fd2bdefe4d61b473c24136d0f8bf8272c1f4873e5115`
+across 2,097,152 synthetic lines. The
+measurements exercise byte-count and digest observations. They establish
+neither a memory ceiling nor production multi-host or semantic capacity.
+
+The queue retains the owning worker ID from the durable lease on completion.
+It never takes this identity from submitted observation fields. Replay matches
+each remote result to its registered role. Worker selection can vary without
+changing the reduction root. Older results without recorded worker identities
+remain readable for historical investigation. Run a fresh collector and reviewer
+pair to establish version 2 coverage for those sources.
+
+## Recovery checks for signed runs and retained quotas
+
+A quota-bound incremental run can reserve space before its target inventory
+is populated. Both signed graph scopes and the complete baseline must already
+verify. Intake may then populate or resume the target. Until all expected
+target entries match the graph and the signed inventory digest, the first
+index step fails with the checkpoint unchanged. Reopening a later checkpoint
+requires a complete target immediately. Reopening recomputes inventory digests
+for both revisions, including after a partial reuse pass.
+
+Capacity inspection and reservation recheck the stored worker, task, source
+and physical-storage amounts against the reservation bindings. Missing or
+orphaned storage rows and inconsistent counters block admission. Restore the
+protected ledger from a reconciled backup when these checks fail. They detect
+inconsistencies within an existing database. They cannot reconstruct the
+fleet ledger following complete loss of its protected storage.

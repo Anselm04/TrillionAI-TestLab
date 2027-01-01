@@ -77,7 +77,14 @@ export class DurableExecution {
   const r=this.#db.prepare('SELECT id,profile,definition,revision,state,result,digest FROM execution_runs WHERE id=?').get(runId);
   if(!r)return null;
   const integrity=r.result===null?r.digest===null:hash(r.result)===r.digest;
-  return {runId:r.id,profileId:r.profile,definitionSha256:r.definition,revisionSha256:r.revision,state:integrity?r.state:'BLOCKED',result:integrity&&r.result?JSON.parse(r.result):null,integrity,productionReady:false,deploymentAuthorized:false};
+  const result=integrity&&r.result?JSON.parse(r.result):null;
+  // A completed receipt may reconcile a charge after cancellation. Never
+  // expose a late pass as a test observation, including for older journals.
+  if(result?.recovery?.reason==='CANCEL_REQUESTED'&&result.observation?.status==='PASSED'){
+   result.settlementReceipt=result.observation;
+   delete result.observation;
+  }
+  return {runId:r.id,profileId:r.profile,definitionSha256:r.definition,revisionSha256:r.revision,state:integrity?r.state:'BLOCKED',result,integrity,productionReady:false,deploymentAuthorized:false};
  }
  // Recheck the exact stored observation with the current registered reviewer.
  async verifyStoredObservation({runId, observation, signal} = {}) {

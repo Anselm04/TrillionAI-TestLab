@@ -30,3 +30,32 @@ Owner activated 2026-12-10. These requirements supplement, not replace, the exis
 - Preserve current in-flight work and existing dependency order. Implement and test applicable TestLab source capabilities before the source freeze. Track TI qualification separately and require the actual submitted revision and applicable environment for cross-product execution. Reuse the same evidence for equivalent acceptance criteria.
 - The tester-only contract remains authoritative. No customer code repair, deployment, certification, production admission or unapproved paid resources.
 - Initial references: Shopify engineering specification-driven migration; independent benchmark verifier research; Lean and P formal verification; IETF workload authorization drafts; Erlang supervision; portable agents; NIST post-quantum standards; component reuse and continuous compliance. Confirm versions, licenses and original evidence before adopting dependencies. 
+
+## Reproducing TI-04 through TI-08 in a registered journal
+
+The classifiers in `backend/src/technology-review-controls.js` extend
+`createTechnologyIntelligenceProfile`. Only case IDs and receipt scope go
+to each callback. The coordinator checks all case IDs, the fixture policy
+and the independent reproduction. Missing, duplicate or unrecognized cases
+cannot establish a complete review.
+
+- TI-04 checks a formal bundle against enrolled Ed25519 public keys, solver,
+  tenant, journal run, revision and model. Only independently reproduced
+  definitive results qualify for reporting. Counterexamples remain failures.
+  The formal-evidence test exercises Z3 when configured. A bounded result
+  stays bounded. This does not link a model to implementation code.
+- TI-05 and TI-07 compare observed decisions to isolated workload and
+  knowledge policy fixtures. The tests cover revocation, scope, replay,
+  stale revisions, deletion, poisoning and foreign tenants.
+- TI-06 requires the configured restart and cancellation conditions before
+  classifying observed checkpoint, lease, containment and late-write behavior.
+- TI-08 independently replays a captured set of measured route rows against
+  fixed route enrollment and limits. Incomplete, timed out and unknown-policy
+  data block review. It does not launch a provider or assume repeated timings
+  will be identical across independent live runs.
+
+Run `node --test backend/test/technology-intelligence-profile.test.js backend/test/formal-evidence.test.js`
+in the configured CI environment. The whole-system fixture exercises positive,
+faulty, missing, conflicting and replayed receipts. These controls test
+classification and journal integration. Production workloads, actual provider
+accounts, live agent recovery and segregated operators remain unqualified.

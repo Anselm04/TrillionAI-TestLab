@@ -199,3 +199,21 @@ test('protected operator commands attach matching dual-role inventory evidence t
   reopened.close();
   assert.equal((await bind(review, next.id)).status, 1);
 });
+
+test('legacy retention binding preserves unknown subject coverage and unavailable credit checks', async t => {
+  const f = await layout(t);
+  const old = new DatabaseSync(f.stores.api);
+  old.exec("CREATE TABLE api_ownership(kind TEXT,id TEXT,tenant TEXT); INSERT INTO api_ownership VALUES('execution','legacy-job','tenant-a')");
+  old.close();
+  await chmod(f.stores.api, 0o600);
+  const resources = new ApiResources(f.requestDatabase);
+  t.after(() => resources.close());
+  resources.requestAccountDeletion(principal, 'legacy');
+  const bound = await bindAccountDeletionInventory({...f, resources, principal});
+  assert.equal(bound.summary.openSubjectExecutions, null);
+  assert.equal(bound.summary.unattributedExecutions, null);
+  assert.equal(bound.summary.creditReconciliation.status, 'NOT_AVAILABLE');
+  assert.equal(bound.summary.unaccountedHcieRuns, null);
+  assert.equal(bound.deletionAuthorized, false);
+  assert.equal(bound.erasureExecuted, false);
+});

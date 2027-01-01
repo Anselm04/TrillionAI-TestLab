@@ -98,3 +98,19 @@ test('loopback Appium deadline, over-budget body, and cleanup stay distinct',asy
   server.close();
  }
 });
+
+test('missing cleanup acknowledgement and malformed visibility never count as success',async()=>{
+ const malformed=fixture({body(path,options){
+  if(path==='/session')return response({sessionId:'session-1'});
+  if(path.endsWith('/elements'))return response([{'element-6066-11e4-a52e-4f735466cecf':'element-1'}]);
+  if(path.endsWith('/displayed'))return response('false');
+  if(options.method==='DELETE')return stream(Buffer.from('{}'));
+  return response(null);
+ }});
+ const negative={...journey,steps:[journey.steps[0],{action:'assertNotVisible',text:'Blocked'},journey.steps.at(-1)]};
+ const observed=await malformed.execute({...input,journey:negative});
+ assert.equal(observed.exitCode,1);
+ assert.equal(observed.failureKind,'protocol');
+ assert.equal(observed.sessionCleanupVerified,false);
+ assert.throws(()=>createAppiumExecutor({cleanupTimeoutMs:0}),/deadline/);
+});

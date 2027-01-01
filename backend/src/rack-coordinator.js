@@ -33,16 +33,22 @@ export class RackCoordinator{
    return true;
   });
  }
- claim({host,platform,jobId,ttlMs=60000}){
+ claim({host,platform,jobId,ttlMs=60000,allowed}){
   if(!valid(host)||!valid(jobId)||!['android','ios'].includes(platform)||!Number.isSafeInteger(ttlMs)||ttlMs<1000||ttlMs>300000)throw Error('Invalid claim');
   return this.#tx(()=>{
    const now=this.#clock();this.#expire(now);
    if(this.#db.prepare('SELECT id FROM rack_devices WHERE job=?').get(jobId))return null;
    const d=this.#db.prepare("SELECT d.id FROM rack_devices d JOIN rack_hosts h ON h.id=d.host WHERE d.host=? AND d.platform=? AND d.state='IDLE' AND d.seen>? AND h.expires>? ORDER BY d.id LIMIT 1").get(host,platform,now,now);
-   if(!d)return null;
+   if(!d||(allowed&&allowed.get(d.id)!==platform))return null;
    const token=randomUUID();const expiresAt=now+ttlMs;
    const row=this.#db.prepare("UPDATE rack_devices SET state='LEASED',fence=fence+1,token=?,job=?,expires=? WHERE id=? RETURNING fence").get(token,jobId,expiresAt,d.id);
    return {host,deviceId:d.id,jobId,token,fence:row.fence,expiresAt};
+  });
+ }
+ active({host,jobId},deviceId,fence){
+  return this.#tx(()=>{
+   this.#expire(this.#clock());
+   return !!this.#db.prepare("SELECT 1 FROM rack_devices WHERE host=? AND job=? AND id=? AND fence=? AND state='LEASED'").get(host,jobId,deviceId,fence);
   });
  }
  finish({host,deviceId,token,fence,cleanupVerified}){

@@ -2,6 +2,16 @@
 
 Owner authorised 2026-12-08. Mandatory TestLab engineering milestone before engineering closure; not a new product. Preserve HCIE, Testkube, existing execution and evidence architecture. Finish and reconcile in-flight work first. No deployment or spending.
 
+## Executable trace reconciliation
+
+The baseline at `512a29c` classified 182 cells as partial and 2,168 as unassessed. The trace in `backend/src/language-requirement-trace.js` now identifies the parser sources for all 47 registrations and adds scoped evidence for submitted script analysis, Go flow and imports, schema references, web resources, dependency impact, compiler comparisons, interpreter checks and native adapter registration. The 50 definitions yield 2,350 cells, with 239 partial, 2,111 unassessed and zero verified complete. No waivers apply. Added source and fixture links do not imply new execution results. The native profiles record adapter registration under LANG-19 and leave independent semantic qualification open under LANG-20.
+
+Across the 239 partial cells, 274 evidence entries link to 48 distinct implementation files and 57 fixture files. The regression checks each link and validates the definitions and source-review paths of all 50 language requirements against `docs/source-audit-inventory.json`. The audit's tracked file list is historical at `2387292`. It omits 45 of the currently linked files. File existence is checked against the tested checkout. The source and fixture links carry no additional qualification.
+
+Run `node --test backend/test/language-requirement-trace.test.js` to check the matrix and evidence paths. From `backend`, use `node --input-type=module -e "import {languageRequirementTrace} from './src/language-requirement-trace.js'; console.log(JSON.stringify(languageRequirementTrace().summary))"` to inspect current status totals.
+
+With Node 22.24.0, Buf 1.76.0 and C/C++ compiler diagnostics enabled, the focused language regression ran 90 tests in one process with 86 passes, zero failures and four configuration skips. The combined systems compiler job, Java and Rust diagnostics and the combined scripting interpreter job require additional host tools. The separate native grammar corpus passed 22 checks locally including all 20 fixture pairs. The separate-account run requires the privileged CI controller and remains unverified locally.
+
 ## Source audit baseline
 Commit ce323d6fae4e6c351aa0891954a95c15ae7bb744. hcie-chunks.js uses byte/line boundaries, not grammar. hcie-map-worker.js and hcie-remote-worker.js accept injected analyzers; map observations primarily carry status and summary. hcie-incremental-reuse.js consumes dependency manifests rather than discovering semantics. adapters.js registers Node tests as implemented; Flutter, Python and web planned. hcie-distributed-run.test.js includes a bytes.toString() analyzer; large repository processing evidence is not semantic comprehension evidence. Preserve existing qualified infrastructure and reconcile newer code before implementing gaps.
 
@@ -22,6 +32,14 @@ The catalog reports Python parsing as `PARTIAL` / `FIXTURE_QUALIFIED` and semant
 ## Submitted dependency impact
 
 `backend/src/submitted-dependency-impact.js` joins the bounded JavaScript/TypeScript declaration resolver, Python regular-package imports and Go package inputs against one revision's source inventory. It derives recheck candidates by following reverse dependencies in both revisions, so deleted files and replaced edges remain visible. Go source files within a package contribute mutual analysis inputs. Unparsed files, unknown dependencies and missing inputs keep the result partial. This graph does not grant HCIE cache reuse or establish runtime interoperability.
+
+### Proto3 references and revision comparisons
+
+`backend/src/protobuf-schema-analysis.js` records the field or RPC member span, resolved type name, kind and target declaration span for the supported Proto3 subset. A change in lexical binding can alter a field, map value or RPC type even when the source spelling stays the same. The comparison ignores pure range shifts, leaves compatibility undetermined and stays unresolved on duplicate declarations or disagreement between the declaration and span models.
+
+`analyzeSubmittedDependencies` accepts `protobuf: {files}` with path, source and sourceSha256 for each schema under the enclosing revision. Direct edges preserve the public import chain for reverse impact checks. Missing weak imports, cycles and unverified declarations keep the schema set partial. These observations do not authorize incremental reuse, generate code or qualify wire compatibility.
+
+Reproduce the descriptor, lexical shadowing and impact controls with the CI-pinned Buf 1.76.0 on PATH and `TESTLAB_PROTOBUF_REFERENCE=1 node --test backend/test/protobuf-schema-analysis.test.js backend/test/submitted-dependency-impact.test.js backend/test/web-static-dependencies.test.js`. Local Node 24.22.3 ran all 20 checks including Buf in a single test process. The independent comparison covers selected descriptors and field targets only.
 
 ## Mandatory requirements
 All items initially require reconciliation against current code; do not mark complete without executable evidence.

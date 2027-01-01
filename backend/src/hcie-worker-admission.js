@@ -14,7 +14,7 @@ export function isHcieWorkerObservation(observation) {
 }
 // Trusted coordinator-side admission. Each instance is scoped to one protected
 // tenant/revision queue. Credentials never come from customer submissions.
-// Restart forgets active sessions; durable queue leases expire naturally.
+// Rebind live sessions only after checking identity and the original durable fence.
 export function createHcieWorkerAdmission({
  queue, workers, maxActive = 32, leaseMs = 30000, maxAttemptMs = maximumHcieAttemptMs,
  checkCapacity, reviewObservation, loadSource
@@ -40,8 +40,13 @@ export function createHcieWorkerAdmission({
  }
  function prune(){const now=Date.now();for(const [worker,task] of active)if(task.expiresAt<=now)active.delete(worker);}
  function owned(workerId,taskId,leaseToken){
-  prune();const task=active.get(workerId);
-  return task?.taskId===taskId&&task.token===leaseToken?task:null;
+  prune();
+  let task=active.get(workerId);
+  if (!task && queue.recoverWorkerLease) {
+   task=queue.recoverWorkerLease({workerId,taskId,token:leaseToken});
+   if (task) active.set(workerId,task);
+  }
+  return task&&task.taskId===taskId&&task.token===leaseToken?task:null;
  }
  return {
   async claim(workerId,credential){
@@ -52,7 +57,7 @@ export function createHcieWorkerAdmission({
    pending.add(workerId);
    try{
     if(await checkCapacity()!==true)return null;
-    const claimed = queue.claim({leaseMs});
+    const claimed = queue.claim({leaseMs,workerId,maxActive,maxAttemptMs,reviewing:[...reviewing]});
     if (!claimed) return null;
     const task = {...claimed, attemptExpiresAt: claimed.expiresAt + (maxAttemptMs - leaseMs)};
     let source;
@@ -103,7 +108,7 @@ export function createHcieWorkerAdmission({
      const deadline=AbortSignal.timeout(Math.max(1,task.expiresAt-Date.now()));
      const reviewed=await reviewObservation({task:structuredClone(task),observation:structuredClone(candidate),signal:deadline});
      if(deadline.aborted||owned(workerId,taskId,leaseToken)!==task)return false;
-     if (reviewed === null) {
+     if (reviewed === null || registry.has(reviewed?.reviewerId)) {
       result = {...candidate, status: 'INCOMPLETE', summary: 'Independent review did not accept observation.'};
      } else {
       evidence=canonicalReviewEvidence(task,candidate,reviewed);

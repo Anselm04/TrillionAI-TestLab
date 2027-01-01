@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {maximumGuestMilliseconds} from './execution-credits.js';
 import {AccessError,requirePermission} from './api-access.js';
 import {recoverReviewedNodeRun} from './node-review-recovery.js';
 // One API coordinator, one durable journal. Reservation/ownership publication
@@ -13,6 +15,21 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
  function authorizeProfile(principal,profile,permission){
   if(profile.id.startsWith('submission-')&&profile.tenantId!==principal.tenantId)throw new AccessError(403,'ACCESS_DENIED');
   requirePermission(principal,permission,profile.project);
+ }
+ function offer(principal,profile){
+  const actual=runtime.profiles?.find(p=>p.id===profile.id);
+  if(!actual||typeof actual.execute!=='function'||typeof actual.verify!=='function'||
+     !/^[a-f0-9]{64}$/.test(actual.definitionSha256??'')||
+     !/^[a-f0-9]{64}$/.test(profile.revisionSha256??''))return null;
+  const details={project:profile.project,profileId:profile.id,revisionSha256:profile.revisionSha256,
+   definitionSha256:actual.definitionSha256,environmentId:'qemu-node-v1',runStatus:'NOT_EXECUTED',
+   memoryMiB:1024,cpus:1,testTimeoutMs:profile.testTimeoutMs??30000,
+   maximumCreditHold:creditMode?maximumGuestMilliseconds:0};
+  // Concurrency precondition, never a substitute for current access checks.
+  const approvalSha256=createHash('sha256').update(JSON.stringify([
+   'testlab-reviewed-offer-v1',principal.tenantId,principal.userId,details
+  ])).digest('hex');
+  return {...details,approvalSha256};
  }
  if(projects.size!==profiles.length)throw Error('One registered profile per project required');
  let active=false,stopping=false,pending=null,recoveryController=null,recoveryCursor=null;
@@ -56,7 +73,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     job=restored.job;
    }
    if(job?.state!=='VERIFIED'||!bundle||signal.aborted||
-      await runtime.verifyStored(job.result?.observation,job,bundle)!==true||signal.aborted)return;
+      await runtime.verifyStored(job.result?.observation??job.result?.settlementReceipt,job,bundle)!==true||signal.aborted)return;
    account(admission,job,bundle,{recovered:true});
   }finally{recoveryController=null;}
  }
@@ -106,7 +123,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     const completed=journal.get(admission.jobId),observation=completed?.result?.observation;
     if(completed?.state!=='VERIFIED'||!completed.integrity){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
     const bundle=await runtime.readBundle(completed.runId).catch(()=>null);
-    if(!bundle||!await runtime.verifyStored(observation,completed,bundle)){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
+    if(!bundle||await runtime.verifyStored(observation,completed,bundle)!==true){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
     try{
      account(admission,completed,bundle);
     }catch(error){
@@ -125,45 +142,46 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   // Enrollment is not a run, an entitlement, or a promise of available capacity.
   catalog(principal){
    requirePermission(principal,'runs:read');
-   const registered=new Map((runtime.profiles??[]).map(p=>[p.id,p]));
    const visible=[];
    for(const profile of projects.values()){
     try{authorizeProfile(principal,profile,'runs:read');}
     catch(error){if(error instanceof AccessError&&error.status===403)continue;throw error;}
-    const actual=registered.get(profile.id);
-    if(!actual||typeof actual.execute!=='function'||typeof actual.verify!=='function'||
-       !/^[a-f0-9]{64}$/.test(actual.definitionSha256??'')||
-       !/^[a-f0-9]{64}$/.test(profile.revisionSha256??''))continue;
-    visible.push({project:profile.project,profileId:profile.id,revisionSha256:profile.revisionSha256,
-     definitionSha256:actual.definitionSha256,environmentId:'qemu-node-v1',runStatus:'NOT_EXECUTED'});
+    const entry=offer(principal,profile);
+    if(entry)visible.push(entry);
    }
    return {schemaVersion:1,scope:'REGISTERED_REVIEWED_NODE_PROFILES',
     profiles:visible.sort((a,b)=>a.project.localeCompare(b.project)),
     productionReady:false,deploymentAuthorized:false};
   },
-  async submit(principal,project,requestId){
+  async submit(principal,project,requestId,approvalSha256){
    requirePermission(principal,'runs:submit',project);
    const profile=projects.get(project);if(!profile)throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
    authorizeProfile(principal,profile,'runs:submit');
+   let approved;
+   if(approvalSha256!==undefined){
+    authorizeProfile(principal,profile,'runs:read');
+    approved=offer(principal,profile);
+    if(!approved||approvalSha256!==approved.approvalSha256)throw new AccessError(409,'EXECUTION_APPROVAL_CHANGED');
+   }
    const authority=mayDispatch?{userId:principal.userId,tenantId:principal.tenantId,aal2:principal.aal2,sessionSha256:principal.sessionSha256}:undefined;
    if(mayDispatch && await mayDispatch(authority,project)!==true)throw new AccessError(403,'ACCESS_DENIED');
    const credit=creditMode?{requestId,project,revision:profile.revisionSha256}:undefined;
    if(credit){
     const prior=resources.findCreditExecution(principal.tenantId,credit);
-    if(prior)return submitted(prior);
+    if(prior)return submitted(prior,approved);
    }
    if(resources.hasUnconfirmedExecution()||!await mayStart()||resources.hasUnconfirmedExecution())throw new AccessError(503,'EXECUTION_PAUSED');
    const expiresAt=Math.min(now()+240000,principal.expiresAt??Number.MAX_SAFE_INTEGER);
    if(expiresAt<=now()+1000)throw new AccessError(401,'SESSION_EXPIRING');
    let job;
    const createJobId=()=>{
-    job=journal.submit({profileId:profile.id,revisionSha256:profile.revisionSha256});
+    job=journal.submit({profileId:profile.id,expectedDefinitionSha256:approved?.definitionSha256,revisionSha256:profile.revisionSha256});
     return job.runId;
    };
    try{
     const bound=resources.bindExecution({tenant:principal.tenantId,expiresAt,authority,
      ...(creditMode?{jobId:createJobId(),credit}:{createJobId})});
-    if(bound!==job.runId){journal.cancel(job.runId);return submitted(bound);}
+    if(bound!==job.runId){journal.cancel(job.runId);return submitted(bound,approved);}
    }catch(e){if(job)journal.cancel(job.runId);throw e;}
    wake();return job;
   },
@@ -176,7 +194,8 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    if(job.state!=='VERIFIED')return job;
    if(admission.state==='PENDING')return {...job,state:'RUNNING',result:null};
    const bundle=admission.state==='COMPLETE'&&await runtime.readBundle(jobId).catch(()=>null);
-   if(!bundle||!await runtime.verifyStored(job.result?.observation,job,bundle))return {...job,state:'BLOCKED',result:null,integrity:false};
+   if(!bundle||await runtime.verifyStored(job.result?.observation??job.result?.settlementReceipt,job,bundle)!==true)return {...job,state:'BLOCKED',result:null,integrity:false};
+   if(job.result?.settlementReceipt)return {...job,state:'BLOCKED',result:{reason:'CANCELLED_RECEIPT_RECONCILED'}};
    return {...job,report:bundle.report,review:bundle.review,independent:bundle.independent,attestation:bundle.attestation};
   },
   cancel(principal,jobId){
@@ -199,9 +218,11 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   },
   pump
  };
- function submitted(jobId){
+ function submitted(jobId,approved){
   const job=journal.get(jobId);
   if(!job?.integrity)throw new AccessError(503,'EXECUTION_RECONCILIATION_REQUIRED');
+  if(approved&&(job.profileId!==approved.profileId||job.definitionSha256!==approved.definitionSha256||
+     job.revisionSha256!==approved.revisionSha256))throw new AccessError(409,'EXECUTION_APPROVAL_CHANGED');
   return {...job,state:job.state==='VERIFIED'?'RUNNING':job.state,result:null};
  }
 }
