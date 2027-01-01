@@ -28,6 +28,7 @@ test('creates a revision, tenant, policy and toolchain-bound semantic index with
  const bundle=createSemanticEvidenceBundle(fixture());
  assert.equal(bundle.evidenceType,'TESTLAB_SOURCE_SEMANTIC_INDEX');
  assert.equal(bundle.schemaVersion,2);
+ assert.equal(bundle.bundleSha256,'57bbd23045395f5c3fede17b8d3a0e75ef0b08d148e2ce573b48009c5d4f2471');
  assert.equal(bundle.symbols[0].visibilityBasis,'PYTHON_PUBLIC_NAME_CONVENTION');
  assert.deepEqual(bundle.coverage,{inventoriedFiles:2,indexedFiles:2,pendingFiles:0,unreadableFiles:0,excludedFiles:0,unsupportedInventoryFiles:0,parsedFiles:1,partialFiles:1,failedFiles:0,unsupportedFiles:0,symbols:1,references:1,unresolvedReferences:0,ambiguousReferences:0,dependencies:1,unresolvedDependencies:0,externalDependencies:0});
  assert.equal(bundle.bundleSha256.length,64);

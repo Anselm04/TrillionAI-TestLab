@@ -183,11 +183,22 @@ traceShared(['javascript','typescript'], 'submitted-imported-test-calls', 'backe
   ['backend/test/typescript-test-discovery.test.js'], {
     'LANG-12': 'Direct bound ESM test and suite references for five recognized module names. Package identity, execution and coverage are unverified.',
   });
+traceShared(['python'], 'python-semantic-replay', 'backend/src/python-semantic-replay.js',
+  ['backend/test/python-semantic-replay.test.js', 'backend/test/semantic-source-review.test.js',
+    'backend/test/python-ast-vm-e2e.mjs', 'backend/test/python-semantic-source-e2e.mjs'], {
+    'LANG-21': 'Single-file CPython semantic index replay against preserved bytes and source locations. Unresolved names and unqualified semantic conclusions remain explicit.',
+  });
+
 traceShared(['python'], 'python-static-test-declarations', 'backend/src/python-test-discovery.js',
   ['backend/test/python-test-discovery.test.js', 'backend/test/python_ast_worker_test.py',
     'backend/test/isolated-sample-assurance.test.js'], {
     'LANG-12': 'Syntactic pytest function and unittest TestCase method candidates from bounded CPython AST evidence. Imports, runtime collection and coverage remain unverified.',
   });
+traceShared(['go'], 'go-reviewed-semantic-index', 'backend/src/go-semantic-evidence.js',
+  ['backend/test/go-parser-imports-e2e.mjs'], {
+    'LANG-21': 'One-file signed Go syntax replay and preserved physical ranges for named functions and methods. Grouped declarations retain ranges only. Imports remain unresolved.',
+  });
+
 traceShared(['go'], 'go-static-test-declarations', 'backend/tools/go-syntax/test_discovery.go',
   ['backend/tools/go-syntax/test_discovery_test.go', 'backend/tools/go-syntax/testdata/discovery/suite_test.go',
     'backend/test/go-parser-imports-e2e.mjs'], {

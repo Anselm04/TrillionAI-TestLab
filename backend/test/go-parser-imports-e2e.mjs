@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {canonicalGoSyntaxReport, goSyntaxRequest} from '../src/go-sample-assurance.js';
+import {canonicalGoSyntaxReport, createGoSampleRuntime, goSyntaxRequest, reviewGoSample} from '../src/go-sample-assurance.js';
 import {spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createHash, generateKeyPairSync, randomUUID} from 'node:crypto';
+import {chmod, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {DurableExecution} from '../src/durable-execution.js';
+import {reviewGoSemanticEvidence} from '../src/go-semantic-evidence.js';
+import {HcieSourceStore} from '../src/hcie-source-store.js';
+import {verifySemanticEvidenceBundle} from '../src/semantic-evidence.js';
 import {resolveParsedGoImports} from '../src/go-submitted-imports.js';
 
 const worker = process.argv[2];
@@ -140,8 +147,11 @@ function compareFixture(discovery, source, events) {
   assert.deepEqual(outcomes('pass'), runs.filter(name => name !== 'BenchmarkLength'));
   // Go 1.27.5 emits a result line instead of a pass event for the benchmark.
   // It omits ns/op if the elapsed time rounds to zero. Require one iteration.
-  const measurements = events.filter(event => event.Action === 'output' && event.Test === 'BenchmarkLength' &&
-    /^BenchmarkLength\s+1(?:\s+\d+(?:\.\d+)? ns\/op)?\s*$/.test(event.Output));
+  // go test -json can split the benchmark name and measurement across writes.
+  const output = events.filter(event => event.Action === 'output' && event.Test === 'BenchmarkLength')
+    .map(event => event.Output).join('');
+  const measurements = output.split(/\r?\n/).slice(0, -1).filter(line =>
+    /^BenchmarkLength\s+1(?:\s+\d+(?:\.\d+)? ns\/op)?\s*$/.test(line));
   assert.equal(measurements.length, 1, 'Missing or duplicate one-iteration benchmark result');
   assert.equal(events[0].Action, 'start');
   assert.equal(events.at(-1).Action, 'pass');
@@ -154,5 +164,160 @@ const changed = discover(goSyntaxRequest({...sample, source: renamed}));
 assert.throws(() => compareFixture(changed.testDiscovery, renamed, events), /Go fixture candidate drift/);
 const incomplete = events.filter(event => !(event.Test === 'BenchmarkLength' && event.Action === 'output'));
 assert.throws(() => compareFixture(first.testDiscovery, suite, incomplete), /one-iteration benchmark result/);
+const benchmark = events.find(event => event.Test === 'BenchmarkLength' && event.Action === 'output' && !event.OutputType);
+const withChunks = (...chunks) => incomplete.flatMap(event =>
+  event.Test === 'BenchmarkLength' && event.Action === 'run'
+    ? [event, ...chunks.map(Output => ({...benchmark, Output}))] : [event]);
+const prefix = 'BenchmarkLength \t', measurement = '       1\t       110.0 ns/op\n';
+compareFixture(first.testDiscovery, suite, withChunks(prefix, measurement));
+for (const output of [withChunks(prefix), withChunks(prefix, '       1'), withChunks(prefix, '       2\n'),
+  withChunks(prefix, measurement, prefix, measurement)]) {
+  assert.throws(() => compareFixture(first.testDiscovery, suite, output), /one-iteration benchmark result/);
+}
 assert.throws(() => compareFixture(first.testDiscovery, suite, events.slice(0, -1)), assert.AssertionError);
 console.log('Native Go fixture matched all candidates, ran the fuzz seed and measured one benchmark iteration');
+
+// Keep the toolchain enrollment outside the syntax reports. These are the
+// real worker and standard-library archives from the pinned local Go build.
+const sha256 = data => createHash('sha256').update(data).digest('hex');
+const digestRecord = record => sha256(JSON.stringify(record));
+const archives = Object.fromEntries(go(['list', '-export', '-f', '{{.ImportPath}} {{.Export}}', 'go/parser', 'runtime'])
+  .split(/\r?\n/).map(line => [line.slice(0, line.indexOf(' ')), line.slice(line.indexOf(' ') + 1)]));
+const measureToolchain = () => ({
+  analyzerSha256: sha256(readFileSync(worker)),
+  grammarSha256: sha256(readFileSync(archives['go/parser'])),
+  runtimeSha256: sha256(readFileSync(archives.runtime))
+});
+const workspace = await mkdtemp(join(tmpdir(), 'testlab-go-semantic-'));
+try {
+  const approvedToolchain = measureToolchain();
+  const store = new HcieSourceStore(join(workspace, 'objects'));
+  const path = 'src/π.go';
+  const source = Buffer.from([
+    'package sample', 'import (a "fmt"; b "fmt"; "strings")', 'type Counter int', 'var x, y int',
+    'const unit = 1', '// Unicode π📦', '//line forged.go:4242', 'func (v Counter) Value() int {',
+    '  return int(v)', '}', 'func local() { a.Println(b.Sprint(strings.ToLower("Δ"))) }',
+    'func init() { panic("source must not run") }', ''
+  ].join('\r\n'));
+  const sample = {path, revisionSha256, source};
+  const original = join(workspace, 'sample.go');
+  await writeFile(original, source, {mode: 0o400});
+  const captured = await store.capture(original);
+  const inventoryEntries = [{path, ...captured, status: 'INDEXED', reason: null}];
+  const producer = generateKeyPairSync('ed25519'), reviewer = generateKeyPairSync('ed25519');
+  const parse = input => {
+    assert.deepEqual(measureToolchain(), approvedToolchain);
+    return discover(goSyntaxRequest(input), []);
+  };
+  const runtime = await createGoSampleRuntime({
+    sample, parse, workerPrivateKey: producer.privateKey, reviewerPublicKey: reviewer.publicKey,
+    bundleRoot: join(workspace, 'review'),
+    review: input => reviewGoSample({...input, workerPublicKey: producer.publicKey,
+      reviewerPrivateKey: reviewer.privateKey, rerun: () => parse(input.sample)})
+  });
+  const journal = new DurableExecution(join(workspace, 'runs.sqlite'), {profiles: runtime.profiles});
+  let completed;
+  try {
+    const queued = journal.submit({profileId: 'go-1.27.5-syntax-sample', revisionSha256});
+    completed = await journal.runNext({expectedRunId: queued.runId, checkCapacity: () => true});
+    assert.equal(completed.state, 'VERIFIED');
+  } finally { journal.close(); }
+  const {observation} = completed.result;
+  const reviewed = await runtime.readBundle(completed.runId);
+  assert.equal(await runtime.verifyStored(observation, completed, reviewed), true);
+  const {report} = reviewed;
+  assert.deepEqual(report.imports, ['fmt', 'fmt', 'strings']);
+  assert.deepEqual(reviewed.independentReport.imports, report.imports);
+  const expected = {
+    tenantId: 'qualified-fixture', runId: completed.runId, profileId: completed.profileId,
+    definitionSha256: completed.definitionSha256, revisionSha256,
+    inventoryDigest: sha256(revisionSha256 + '\n' + JSON.stringify(inventoryEntries[0]) + '\n'),
+    policySha256: digestRecord(['go-semantic-fixture', approvedToolchain])
+  };
+  const replay = ({sample}) => ({report: parse(sample), toolchain: measureToolchain(), truncated: false});
+  const project = options => reviewGoSemanticEvidence({
+    sample, expected, observation, reviewed, inventoryEntries, approvedToolchain, store, replay,
+    workerPublicKey: producer.publicKey, reviewerPublicKey: reviewer.publicKey, checkCapacity: () => true, ...options
+  });
+  const result = await project();
+  const {bundle, sourceReview} = result;
+  const retained = {...expected, bundleSha256: bundle.bundleSha256};
+  assert.deepEqual(await project({expected: retained}), result);
+  assert.equal(verifySemanticEvidenceBundle(bundle), true);
+  assert.equal(bundle.schemaVersion, 2);
+  assert.equal(bundle.sourceFiles[0].toolchain.grammarSha256, approvedToolchain.grammarSha256);
+  assert.equal(sourceReview.status, 'SOURCE_RANGES_VERIFIED');
+  assert.equal(sourceReview.verifiedSymbols, 2);
+  assert.equal(sourceReview.semanticCompletenessVerified, false);
+  assert.equal(result.executed, false);
+  assert.equal(result.productionReady, false);
+  assert.equal(result.declarationsWithoutSymbols, 5);
+  assert.deepEqual(result.declarations, report.declarations);
+  assert.equal(bundle.references.length, 0);
+  assert.deepEqual(bundle.completedCapabilities, []);
+  const symbols = [...bundle.symbols].sort((a, b) => a.startByte - b.startByte);
+  assert.deepEqual(symbols.map(s => [s.name, s.kind, s.exported, s.startLine, s.endLine]), [
+    ['Value', 'METHOD', true, 8, 10], ['local', 'FUNCTION', false, 11, 11]
+  ]);
+  assert.equal(source.toString('utf8', symbols[0].startByte, symbols[0].endByte),
+    'func (v Counter) Value() int {\r\n  return int(v)\r\n}');
+  assert.deepEqual(bundle.dependencies.map(d => [d.requested, d.status]), [
+    ['fmt', 'UNRESOLVED'], ['strings', 'UNRESOLVED']
+  ]);
+  assert.equal(result.importOccurrenceCount, 3);
+  assert.equal(result.uniqueImportPathCount, 2);
+  assert.equal(result.resolutionVerified, false);
+  assert.equal(result.reportSha256, observation.reportSha256);
+  assert.equal(digestRecord(report), observation.reportSha256);
+  assert.deepEqual(report.imports, ['fmt', 'fmt', 'strings']);
+  assert.equal(await runtime.verifyStored(observation, completed, reviewed), true);
+  const collapsed = structuredClone(reviewed);
+  collapsed.report.imports.shift();
+  await assert.rejects(project({reviewed: collapsed}), /Unverified Go/);
+
+  const changed = structuredClone(reviewed);
+  changed.report.declarations[4].startLine = 4242;
+  const badReceipt = structuredClone(reviewed);
+  badReceipt.decision.body.decision = 'BLOCKED';
+  for (const options of [
+    {reviewed: changed}, {reviewed: badReceipt}, {reviewerPublicKey: producer.publicKey},
+    {expected: {...retained, tenantId: 'unrelated'}}, {expected: {...retained, policySha256: '1'.repeat(64)}},
+    {expected: {...expected, runId: randomUUID()}}, {expected: {...expected, inventoryDigest: '0'.repeat(64)}},
+    {sample: {...sample, source: Buffer.concat([source, Buffer.from(' ')])}},
+    {observation: {...observation, reportSha256: '0'.repeat(64)}},
+    {observation: {...observation, status: 'FAILED'}},
+    {inventoryEntries: []}, {inventoryEntries: [...inventoryEntries, {...inventoryEntries[0], path: 'other.go'}]},
+    {inventoryEntries: [{...inventoryEntries[0], status: 'PENDING'}]},
+    {approvedToolchain: {...approvedToolchain, runtimeSha256: '0'.repeat(64)}}
+  ]) await assert.rejects(project(options), /Unverified Go|inventory digest mismatch/);
+
+  for (const change of [
+    row => { row.truncated = true; },
+    row => { row.report.status = 'TRUNCATED'; },
+    row => { row.report.status = 'UNSUPPORTED'; },
+    row => { row.report.status = 'FAILED'; },
+    row => { row.report.declarations.pop(); },
+    row => { row.report.declarations[4].startByte++; },
+    row => { row.report.imports[0] = 'unrelated'; },
+    row => { row.report.imports.shift(); }, // Same v2 paths, missing a signed occurrence.
+    row => { row.toolchain.analyzerSha256 = 'f'.repeat(64); },
+    row => { row.toolchain.grammarSha256 = 'f'.repeat(64); }
+  ]) {
+    await assert.rejects(project({replay: input => {
+      const row = replay(input);
+      change(row);
+      return row;
+    }}), /Unverified Go/);
+  }
+  await assert.rejects(project({signal: AbortSignal.abort()}), {name: 'AbortError'});
+  await assert.rejects(project({checkCapacity: () => false}), /paused/);
+  const preserved = join(await store.root(), captured.sha256);
+  await chmod(preserved, 0o600);
+  await assert.rejects(project(), /SEMANTIC_SOURCE_NOT_IMMUTABLE/);
+  await writeFile(preserved, Buffer.alloc(source.length, 32));
+  await chmod(preserved, 0o400);
+  await assert.rejects(project(), /SEMANTIC_SOURCE_DIGEST_MISMATCH/);
+  console.log('Go semantic projection reproduced signed declarations and rejected scope, replay and HCIE object drift');
+} finally {
+  await rm(workspace, {recursive: true, force: true});
+}

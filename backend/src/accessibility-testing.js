@@ -30,7 +30,18 @@ export async function assessAccessibility({revisionSha256,environmentId,journeyI
   if(!valid(s?.id,id)||stepIds.has(s.id)||!seen.has(s.expectedNodeId)||!(s.actualNodeId===null||seen.has(s.actualNodeId))||typeof s.focusVisible!=='boolean')throw Error('Invalid keyboard step');
   stepIds.add(s.id);steps.push({id:s.id,expectedNodeId:s.expectedNodeId,actualNodeId:s.actualNodeId,focusVisible:s.focusVisible});
  }
- const evidence={revisionSha256,environmentId,journeyId,evidenceId:snapshot.evidenceId,complete:snapshot.complete,nodes,keyboardSteps:steps};
+ let layout=null;
+ if(snapshot.layout!==undefined){
+  const {width,height,clientWidth,scrollWidth,outside}=snapshot.layout??{};
+  if(![width,height].every(n=>Number.isSafeInteger(n)&&n>=240&&n<=4096)||
+     !Number.isSafeInteger(clientWidth)||clientWidth<1||clientWidth>width||
+     !Number.isSafeInteger(scrollWidth)||scrollWidth<clientWidth||
+     !Array.isArray(outside)||outside.length>nodes.length||new Set(outside).size!==outside.length||
+     outside.some(node=>!seen.has(node)))throw Error('Invalid accessibility viewport evidence');
+  layout={width,height,clientWidth,scrollWidth,outside:[...outside]};
+ }
+ const evidence={revisionSha256,environmentId,journeyId,evidenceId:snapshot.evidenceId,complete:snapshot.complete,nodes,keyboardSteps:steps,
+  ...(layout?{layout}:{})};
  const checks=[
   ...nodes.map(node=>({checkId:'node:'+node.id,issues:nodeIssues(node).map(issue=>({rule:issue.rule}))})),
   ...steps.map(step=>({checkId:'step:'+step.id,issues:stepIssues(step).map(issue=>({rule:issue.rule}))})),
@@ -39,11 +50,22 @@ export async function assessAccessibility({revisionSha256,environmentId,journeyI
   ...nodes.flatMap(node=>nodeIssues(node).map(issue=>({...issue,nodeId:node.id}))),
   ...steps.flatMap(step=>stepIssues(step).map(issue=>({...issue,stepId:step.id}))),
  ];
+ if(layout){
+  const issues=layout.scrollWidth>layout.clientWidth?[{rule:'DOCUMENT_HORIZONTAL_OVERFLOW'}]:[];
+  checks.push({checkId:'layout:document',issues});
+  findings.push(...issues);
+  const outside=new Set(layout.outside);
+  for(const [index,node] of nodes.entries()){
+   if(!outside.has(node.id))continue;
+   checks[index].issues.push({rule:'TARGET_OUTSIDE_VIEWPORT'});
+   findings.push({rule:'TARGET_OUTSIDE_VIEWPORT',nodeId:node.id});
+  }
+ }
  const report=(status,extra={})=>({schemaVersion:1,status,revisionSha256,environmentId,journeyId,evidenceSha256:hash(evidence),...extra,wcagConformance:'NOT_ESTABLISHED',humanUsability:'NOT_ASSESSED',productionReady:false,deploymentAuthorized:false});
  try{if(await verifyEvidence(structuredClone(evidence))!==true)return report('UNVERIFIED',{findings:[]});}catch{return report('UNVERIFIED',{findings:[]});}
  const gaps=[];
  if(!evidence.complete)gaps.push('PARTIAL_SNAPSHOT');
  if(!nodes.length)gaps.push('NO_NODES');
  if(!steps.length)gaps.push('NO_KEYBOARD_JOURNEY');
- return report(findings.length?'VERIFIED_RULE_FINDINGS':gaps.length?'INCOMPLETE':'DECLARED_RULES_PASSED',{findings,checks,gaps,nodeCount:nodes.length,keyboardStepCount:steps.length});
+ return report(findings.length?'VERIFIED_RULE_FINDINGS':gaps.length?'INCOMPLETE':'DECLARED_RULES_PASSED',{findings,checks,gaps,nodeCount:nodes.length,keyboardStepCount:steps.length,...(layout?{layout}:{})});
 }

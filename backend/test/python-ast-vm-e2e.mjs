@@ -10,6 +10,7 @@ import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
 import {createPythonVmExecutor} from '../src/vm-python-ast-runner.js';
 import {HcieSourceStore} from '../src/hcie-source-store.js';
 import {HcieChunkStore} from '../src/hcie-chunk-store.js';
+import {createPythonSemanticReplay} from '../src/python-semantic-replay.js';
 import {createSemanticEvidenceBundle} from '../src/semantic-evidence.js';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -77,7 +78,7 @@ try{
 
  const inventoryEntry={path:logicalPath,sha256:result.sourceSha256,bytes:sourceBytes.length,status:'INDEXED',reason:null};
  const inventoryDigest=hash(Buffer.from(revisionSha256+'\n'+JSON.stringify(inventoryEntry)+'\n'));
- const bundle=createSemanticEvidenceBundle({
+ const bundle=createSemanticEvidenceBundle({schemaVersion:3,
   tenantId:'tenant-python-e2e',runId:'run-python-e2e',revisionSha256,inventoryDigest,
   policySha256:hash('python-e2e-policy'),inventoryEntries:[inventoryEntry],
   sourceFiles:[result.sourceFile],symbols:result.symbols,references:result.references,
@@ -93,15 +94,26 @@ try{
  const captured=await sourceStore.capture(sourcePath);
  const entry={...captured,path:logicalPath,status:'INDEXED'};
  const chunks=new HcieChunkStore(join(root,'chunks.sqlite'),{revisionSha256});
- let grammarChunks=0;
+ const expected={tenantId:'tenant-python-e2e',runId:'run-python-e2e',revisionSha256,
+  inventoryDigest,policySha256:hash('python-e2e-policy'),bundleSha256:bundle.bundleSha256};
+ const verifyReplay=createPythonSemanticReplay({
+  bundle,expected,store:sourceStore,sourceBytes,original:result,
+  replay:parse,reviewerId:'python-ast-ci-replay',checkCapacity:async()=>true
+ });
+ let grammarChunks=0,replayReportId;
  try{
   const chunkReport=await chunks.index({
    store:sourceStore,entry,maxChunkBytes:1024,parserEvidence:result.parserEvidence,
    checkCapacity:async()=>true,
-   verifyParserEvidence:async evidence=>({
-    accepted:true,parserEvidenceSha256:evidence.parserEvidenceSha256,
-    reviewerId:'python-ast-ci-reviewer',reviewerDefinitionSha256:hash('python-ast-ci-reviewer-v1')
-   })
+   async verifyParserEvidence(evidence){
+    const review=await verifyReplay(evidence);
+    assert.equal(review.accepted,true,'Python guest replay or preserved source differed');
+    replayReportId=review.replayReportId;
+    assert.notEqual(replayReportId,result.executionReportId);
+    assert.equal(review.sourceReview.semanticCompletenessVerified,false);
+    assert.equal(review.sourceReview.verifiedPythonImports,2);
+    return review;
+   }
   });
   assert.ok(chunkReport.grammarBoundaryChunks>=1);
   grammarChunks=chunkReport.grammarBoundaryChunks;
@@ -111,6 +123,10 @@ try{
  }finally{chunks.close();}
  const reports=await readdir(reportRoot);
  assert.ok(reports.length>=1,'sealed VM execution report was not persisted');
+ const repeated=await readStoredReport(reportRoot,replayReportId);
+ assert.equal(repeated.sourcePath,logicalPath);
+ assert.equal(repeated.sourceRevision,revisionSha256);
+ assert.equal(repeated.parseStatus,'PARSED');
  const report=await readStoredReport(reportRoot,result.executionReportId);
  assert.equal(report.sourcePath,logicalPath);
  assert.equal(report.sourceRevision,revisionSha256);
@@ -118,7 +134,7 @@ try{
  console.log(JSON.stringify({
   status:'PASS',parseStatus:result.parseStatus,language:'python',pythonVersion:result.sourceFile.languageVersion,
   symbols:result.symbols.length,references:result.references.length,imports:result.dependencies.length,
-  grammarChunks,vmReport:result.executionReportId,
+  grammarChunks,vmReport:result.executionReportId,replayReportId,sourceReview:'SOURCE_RANGES_VERIFIED',
   toolchainSha256:toolchainManifest.runtimeSha256,reportFiles:reports.length
  }));
 }catch(error){
