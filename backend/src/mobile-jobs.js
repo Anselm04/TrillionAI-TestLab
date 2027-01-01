@@ -11,6 +11,9 @@ const signedDevice=(platform,device)=>platform==='ios'?'ios:'+device:device;
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
 const valid=x=>typeof x==='string'&&id.test(x);
 const outcome=(status,reason)=>({status,reason,productionReady:false,deploymentAuthorized:false});
+export class MobileAdmissionError extends Error {
+ constructor(status,code){super(code);this.status=status;this.code=code;}
+}
 
 // Only operator-configured profiles are executable. One coordinator owns the
 // queue. Neither restarts nor a missing worker authorize execution replay.
@@ -45,6 +48,7 @@ export class MobileJobs{
    CREATE TABLE IF NOT EXISTS mobile_jobs(id TEXT PRIMARY KEY,profile TEXT NOT NULL,platform TEXT NOT NULL,state TEXT NOT NULL,host TEXT,token TEXT,result TEXT,created INTEGER NOT NULL);
    CREATE INDEX IF NOT EXISTS mobile_jobs_queue ON mobile_jobs(state,platform,created);
    CREATE TABLE IF NOT EXISTS mobile_dispatch(job TEXT PRIMARY KEY,definition TEXT NOT NULL,deadline INTEGER,device TEXT,fence INTEGER,receipt TEXT);
+   CREATE TABLE IF NOT EXISTS mobile_requests(request_id TEXT PRIMARY KEY,job TEXT NOT NULL UNIQUE);
    CREATE INDEX IF NOT EXISTS mobile_dispatch_expiry ON mobile_dispatch(deadline);`);
   this.#db.prepare("UPDATE mobile_jobs SET state='BLOCKED',token=NULL,result=? WHERE state='RUNNING'").run(JSON.stringify(outcome('BLOCKED','Coordinator restarted')));
   // A removed or retargeted profile must not silently execute queued work.
@@ -60,15 +64,40 @@ export class MobileJobs{
    WHERE state='RUNNING' AND EXISTS(SELECT job FROM mobile_dispatch WHERE job=id AND deadline<=?)`)
    .run(JSON.stringify(outcome('BLOCKED','Worker heartbeat expired')),this.#clock());
  }
- submit(profileId){
+ catalog(){
+  return {schemaVersion:1,scope:'OPERATOR_MOBILE_PROFILES',productionReady:false,deploymentAuthorized:false,
+   profiles:Array.from(this.#profiles,([profileId,{platform,definition,buildSha256,flowSha256}])=>
+    ({profileId,platform,definitionSha256:definition,buildSha256,flowSha256}))
+    .sort((a,b)=>a.profileId<b.profileId?-1:a.profileId>b.profileId?1:0)};
+ }
+ submit(profileId,approval){
   if(!this.#profiles.has(profileId))throw Error('Unknown profile');
   const jobId=randomUUID(),{platform,definition}=this.#profiles.get(profileId);
+  if(approval!==undefined){
+   if(!approval||typeof approval.requestId!=='string'||!/^[a-f0-9]{32}$/.test(approval.requestId)||
+      !validDigest(approval.definitionSha256))throw new MobileAdmissionError(400,'INVALID_MOBILE_APPROVAL');
+   if(approval.definitionSha256!==definition)throw new MobileAdmissionError(409,'MOBILE_PROFILE_CHANGED');
+  }
   this.#db.exec('BEGIN IMMEDIATE');
   try{
+   if(approval){
+    const prior=this.#db.prepare('SELECT job FROM mobile_requests WHERE request_id=?').get(approval.requestId);
+    if(prior){
+     const previous=this.get(prior.job);
+     if(!previous||previous.profileId!==profileId||previous.definitionSha256!==definition||previous.platform!==platform)
+      throw new MobileAdmissionError(409,'MOBILE_REQUEST_CONFLICT');
+     this.#db.exec('COMMIT');
+     return previous;
+    }
+   }
+   this.#expire();
+   if(this.#db.prepare("SELECT COUNT(*) AS n FROM mobile_jobs WHERE state IN ('QUEUED','RUNNING')").get().n>=100)
+    throw new MobileAdmissionError(429,'MOBILE_QUEUE_FULL');
    this.#db.prepare("INSERT INTO mobile_jobs(id,profile,platform,state,created) VALUES (?,?,?,'QUEUED',?)").run(jobId,profileId,platform,this.#clock());
    this.#db.prepare('INSERT INTO mobile_dispatch(job,definition) VALUES (?,?)').run(jobId,definition);
+   if(approval)this.#db.prepare('INSERT INTO mobile_requests(request_id,job) VALUES (?,?)').run(approval.requestId,jobId);
    this.#db.exec('COMMIT');
-   return {jobId,profileId,platform,state:'QUEUED'};
+   return {jobId,profileId,platform,state:'QUEUED',...(approval?{definitionSha256:definition,result:null}:{})};
   }catch(e){this.#db.exec('ROLLBACK');throw e;}
  }
  cancel(jobId){
@@ -161,7 +190,7 @@ export class MobileJobs{
   const r=this.#db.prepare(`SELECT id,profile,platform,state,result,definition,device,receipt
    FROM mobile_jobs LEFT JOIN mobile_dispatch ON id=job WHERE id=?`).get(jobId);
   if(!r)return null;
-  const job={jobId:r.id,profileId:r.profile,platform:r.platform};
+  const job={jobId:r.id,profileId:r.profile,platform:r.platform,definitionSha256:r.definition};
   if(r.state==='REVIEWED'){
    if(!this.#hasReceipt(jobId,r))
     return {...job,state:'BLOCKED',result:outcome('BLOCKED','Independent receipt unavailable or inconsistent')};

@@ -323,6 +323,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   assert.equal(mutable.status,403);assert.equal((await mutable.json()).error,'IMMUTABLE_EXECUTION_REQUIRED');
  }
  assert.equal((await request('/mobile-jobs',tokenA,{profileId:'unapproved'})).status,403);
+ assert.equal((await request('/mobile-jobs/profiles',tokenA)).status,403);
  assert.equal((await request('/capabilities','forged')).status,401);
  if(!isolated) {
   const deletionPath='/account/deletion-request';

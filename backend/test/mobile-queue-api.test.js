@@ -64,6 +64,27 @@ test('local mobile API requires authenticated cancellation and independent revie
   headers:{'content-type':'application/json',authorization:'Bearer '+token},
   signal:AbortSignal.timeout(5000),
  });
+ assert.equal((await call('/profiles',null,workerToken)).status,401);
+ const catalog=await (await call('/profiles')).json();
+ assert.equal(catalog.scope,'OPERATOR_MOBILE_PROFILES');
+ assert.equal(catalog.profiles.length,1);
+ const entry=catalog.profiles[0];
+ assert.deepEqual(Object.keys(entry).sort(),['buildSha256','definitionSha256','flowSha256','platform','profileId']);
+ assert.equal(entry.profileId,'smoke');
+ assert.equal(entry.buildSha256,profiles[0].buildSha256);
+ assert.equal(entry.flowSha256,profiles[0].flowSha256);
+ const approved={profileId:'smoke',definitionSha256:entry.definitionSha256,requestId:randomBytes(16).toString('hex')};
+ assert.equal((await call('',{...approved,definitionSha256:'0'.repeat(64)})).status,409);
+ assert.equal((await call('',{...approved,deviceId:'fixture-phone'})).status,400);
+ assert.equal((await call('',{...approved,requestId:'bad'})).status,400);
+ assert.equal((await call('',{profileId:'smoke',requestId:approved.requestId})).status,400);
+ const [response,replay]=await Promise.all([call('',approved),call('',approved)]);
+ assert.equal(response.status,202);
+ const pending=await response.json();
+ assert.deepEqual(await replay.json(),pending);
+ assert.equal(pending.definitionSha256,entry.definitionSha256);
+ assert.equal((await (await call('/'+pending.jobId+'/cancel',{})).json()).state,'CANCELLED');
+ assert.equal((await (await call('',approved)).json()).state,'CANCELLED');
  const submit=async()=>{
   const res=await call('',{profileId:'smoke'});
   assert.equal(res.status,202);
