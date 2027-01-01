@@ -2,6 +2,14 @@
 
 Owner authorised 2026-12-08. Mandatory TestLab engineering milestone before engineering closure; not a new product. Preserve HCIE, Testkube, existing execution and evidence architecture. Finish and reconcile in-flight work first. No deployment or spending.
 
+## Executable trace reconciliation
+
+The baseline at `512a29c` classified 182 cells as partial and 2,168 as unassessed. The trace in `backend/src/language-requirement-trace.js` now identifies the parser sources for all 47 registrations and adds scoped evidence for submitted script analysis, Go flow and imports, schema references, web resources, dependency impact, compiler comparisons, interpreter checks and native adapter registration. The 50 definitions yield 2,350 cells, with 239 partial, 2,111 unassessed and zero verified complete. No waivers apply. Added source and fixture links do not imply new execution results. The native profiles record adapter registration under LANG-19 and leave independent semantic qualification open under LANG-20.
+
+Run `node --test backend/test/language-requirement-trace.test.js` to check the matrix and evidence paths. From `backend`, use `node --input-type=module -e "import {languageRequirementTrace} from './src/language-requirement-trace.js'; console.log(JSON.stringify(languageRequirementTrace().summary))"` to inspect current status totals.
+
+With Node 22.24.0, Buf 1.76.0 and C/C++ compiler diagnostics enabled, the focused language regression ran 90 tests in one process with 86 passes, zero failures and four configuration skips. The combined systems compiler job, Java and Rust diagnostics and the combined scripting interpreter job require additional host tools. The separate native grammar corpus passed 22 checks locally including all 20 fixture pairs. The separate-account run requires the privileged CI controller and remains unverified locally.
+
 ## Source audit baseline
 Commit ce323d6fae4e6c351aa0891954a95c15ae7bb744. hcie-chunks.js uses byte/line boundaries, not grammar. hcie-map-worker.js and hcie-remote-worker.js accept injected analyzers; map observations primarily carry status and summary. hcie-incremental-reuse.js consumes dependency manifests rather than discovering semantics. adapters.js registers Node tests as implemented; Flutter, Python and web planned. hcie-distributed-run.test.js includes a bytes.toString() analyzer; large repository processing evidence is not semantic comprehension evidence. Preserve existing qualified infrastructure and reconcile newer code before implementing gaps.
 

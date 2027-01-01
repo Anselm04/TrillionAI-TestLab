@@ -79,6 +79,8 @@ for (const [language, symbol, path, positive, negative] of replay ? [] : fixture
       const observation = await adapter.observe(bound);
       assert.equal(observation.status, expected);
       assert.deepEqual(adapter.canonicalize(observation, bound), observation);
+      assert.equal(adapter.canonicalize({...observation, toolchainSha256: '0'.repeat(64)}, bound), null);
+      assert.equal(adapter.canonicalize({...observation, sourceSha256: '0'.repeat(64)}, bound), null);
       assert.equal(observation.executed, false);
       assert.equal(observation.semanticAnalysis, 'NOT_IMPLEMENTED');
       if (expected === 'PARSED') {
@@ -86,6 +88,16 @@ for (const [language, symbol, path, positive, negative] of replay ? [] : fixture
         const [node] = observation.nodes;
         assert.equal(node[0], -1);
         assert.ok(node[2] <= bound.source.length);
+        const boundaries = observation.nodes.filter(([parent, start, end]) => parent === 0 && end > start);
+        assert.ok(boundaries.length > 0, language);
+        for (const [index, [, start, end]] of boundaries.entries()) {
+          assert.ok(start >= (boundaries[index - 1]?.[2] ?? 0) && end <= bound.source.length, language);
+        }
+        const damaged = structuredClone(observation);
+        damaged.nodes[1][0] = 1;
+        assert.equal(adapter.canonicalize(damaged, bound), null);
+      } else {
+        assert.equal(adapter.canonicalize({...observation, status: 'PARSED'}, bound), null);
       }
       if (language === 'julia' && expected === 'PARSED') {
         const node = observation.nodes.find(row => row[3] === 'function_definition');
@@ -136,7 +148,7 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
   const [worker, reviewer] = roles;
   const workerPublicKey = join(work, 'worker.pub');
   await writeFile(workerPublicKey, worker.key.publicKey.export({type: 'spki', format: 'pem'}), {mode: 0o644});
-  for (const [language, symbol, path, positive, negative] of fixtures.filter(([id]) => ['julia', 'vyper'].includes(id))) {
+  for (const [language, symbol, path, positive, negative] of fixtures) {
     const adapterId = 'grammar-syntax:' + language;
     const adapterOptions = await toolchainOptions(symbol);
     const adapter = sampleAssuranceAdapter(adapterId, adapterOptions);
@@ -173,6 +185,8 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
       assert.equal(evidence.decision.body.productionReady, false);
       assert.deepEqual(evidence.independentReport, evidence.report);
       assert.equal(await runtime.verifyStored({...observation, reportSha256: '0'.repeat(64)}, expected), false);
+      assert.equal(await runtime.verifyStored(observation, {...expected, revisionSha256: '2'.repeat(64)}), false);
+      assert.equal(await runtime.verifyStored(observation, {...expected, definitionSha256: '3'.repeat(64)}), false);
       const reviewed = {runtime, observation, expected, source: sample.source};
       if (status === 'FAILED') {
         await assert.rejects(createReviewedNativeGrammarEvidence(reviewed), /Reviewed native grammar/);
@@ -212,6 +226,9 @@ if (replay) test('separate OS accounts reproduce native syntax and supply durabl
       });
       const resolve = () => policy.resolve({entry, revisionSha256, checkCapacity});
       const grammar = await resolve();
+      assert.equal(grammar.parserEvidence.language, language);
+      assert.equal(grammar.parserEvidence.sourcePath, path);
+      assert.equal(grammar.parserEvidence.sourceSha256, entry.sha256);
       assert.ok(grammar.parserEvidence.topLevelNodes.length);
       const chunkPath = join(work, language + '-chunks.sqlite');
       let chunks = new HcieChunkStore(chunkPath, {revisionSha256});
