@@ -204,3 +204,48 @@ test('sandboxed Chromium independently checks registered HTML declarations and C
    assert.deepEqual(rejected,rules.filter((_,index) => !result.value.support[index]));
   } finally { await local.close(); }
  });
+
+test('bound viewport definitions reject unsupported values and close a session cancelled during startup',async()=>{
+ const small={width:320,height:640};
+ for(const viewport of [null,{width:320}, {...small,width:0},{...small,height:4097},{...small,scale:2}]){
+  assert.throws(()=>profile(passing,passing,{viewport}),/viewport/);
+ }
+ const a=profile(passing,passing,{viewport:small});
+ assert.notEqual(a.definitionSha256,profile(passing).definitionSha256);
+ assert.notEqual(a.contractSha256,profile(passing,passing,{viewport:{...small,width:800}}).contractSha256);
+ const controller=new AbortController();
+ let closed=0;
+ const checked=createBrowserAccessibilityProfile({
+  profileId:'ax',testId:'declared-tab-order',environmentId,revisionSha256:sha(passing),targets,tabOrder,
+  viewport:small,openReviewBrowser:async()=>{throw Error('Review after abort');},openBrowser:async()=>{
+  controller.abort();
+  return {close:async()=>{closed++;}};
+ }});
+ await assert.rejects(checked.execute({profileId:'ax',runId:'cancelled',revisionSha256:sha(passing),
+  definitionSha256:checked.definitionSha256},controller.signal));
+ assert.equal(controller.signal.aborted,true);
+ assert.equal(closed,1);
+});
+
+test('sandboxed Chromium reproduces an overflowing narrow layout and distinguishes its wide layout',
+ {skip:!binary,timeout:240000},async()=>{
+  const page=passing.replace('<style>','<style>button{width:480px}');
+  const small={viewport:{width:320,height:640}};
+  const wide={viewport:{width:1024,height:720}};
+  const narrow=await run(page,page,small);
+  assert.equal(narrow.state,'VERIFIED',JSON.stringify(narrow.result));
+  const failed=narrow.result.observation;
+  assert.equal(failed.status,'FAILED');
+  assert.equal(failed.report.layout.width,320);
+  assert.ok(failed.report.layout.scrollWidth>failed.report.layout.clientWidth);
+  assert.deepEqual(failed.report.findings,[{rule:'DOCUMENT_HORIZONTAL_OVERFLOW'},{rule:'TARGET_OUTSIDE_VIEWPORT',nodeId:'save'}]);
+  const desktop=await run(page,page,wide);
+  assert.equal(desktop.state,'VERIFIED',JSON.stringify(desktop.result));
+  assert.equal(desktop.result.observation.status,'PASSED');
+  assert.equal(desktop.result.observation.report.layout.width,1024);
+  assert.equal(desktop.result.observation.report.wcagConformance,'NOT_ESTABLISHED');
+  const comparison=await compareReviewedAccessibilityRevisions({
+   before:{profile:profile(page,page,small),record:narrow},after:{profile:profile(page,page,wide),record:desktop}
+  });
+  assert.equal(comparison.status,'CONTRACT_MISMATCH');
+});

@@ -14,7 +14,8 @@ const focusStyle = `function () {
  const color = own.outlineColor;
  const opaque = color.startsWith('rgb(') ||
   (color.startsWith('rgba(') && Number(color.slice(5, -1).split(',')[3]) > 0);
- return {visible: visible && !node, opaque, outline: [own.outlineStyle, own.outlineWidth, color]};
+ const rect = this.getBoundingClientRect();
+ return {visible: visible && !node, opaque, left:rect.left, right:rect.right, outline: [own.outlineStyle, own.outlineWidth, color]};
 }`;
 const tabKey = {key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9};
 const shiftTabKey = {...tabKey,modifiers:8}; // CDP Shift modifier.
@@ -46,10 +47,13 @@ function makeJourney(targets,tabOrder) {
 }
 
 export function createBrowserAccessibilityProfile({
- targets,tabOrder,openBrowser,openReviewBrowser,...profile
+ targets,tabOrder,openBrowser,openReviewBrowser,viewport,...profile
 }={}) {
  const journey=makeJourney(targets,tabOrder);
- const fixtureSha256=hash({version:1,...journey});
+ const dimensions=viewport===undefined?null:{width:viewport?.width,height:viewport?.height};
+ if(dimensions&&(!Object.values(dimensions).every(n=>Number.isSafeInteger(n)&&n>=240&&n<=4096)||
+    Object.keys(viewport).length!==2))throw Error('Invalid declared browser viewport');
+ const fixtureSha256=hash(dimensions?{version:2,...journey,viewport:dimensions}:{version:1,...journey});
  if (typeof openBrowser!=='function'||typeof openReviewBrowser!=='function'||openBrowser===openReviewBrowser) {
   throw Error('Separate browser collection and review configuration required');
  }
@@ -66,8 +70,9 @@ export function createBrowserAccessibilityProfile({
   const session=await openSession({...scope,fixtureSha256},starting);
   const deadline=AbortSignal.timeout(20000);
   const stop=signal?AbortSignal.any([signal,deadline]):deadline;
-  stop.throwIfAborted();
   try {
+   starting.throwIfAborted();
+   stop.throwIfAborted();
    if (session?.revisionSha256!==scope.revisionSha256||session.environmentId!==scope.environmentId||
        typeof session.send!=='function'||typeof session.close!=='function') throw Error('Browser fixture binding mismatch');
    const send=async(method,parameters={})=>{
@@ -78,7 +83,20 @@ export function createBrowserAccessibilityProfile({
    };
    const initial=(await send('Page.getFrameTree')).frameTree;
    if (!initial?.frame?.id||!initial.frame.loaderId||initial.childFrames?.length) throw Error('Expected one stable browser frame');
+   if(dimensions)await send('Emulation.setDeviceMetricsOverride',{...dimensions,deviceScaleFactor:1,mobile:false});
    const {executionContextId}=await send('Page.createIsolatedWorld',{frameId:initial.frame.id,worldName:'TestLab evidence'});
+   async function measureLayout(){
+    const metrics=await send('Runtime.evaluate',{contextId:executionContextId,returnByValue:true,
+     expression:'({width:window.innerWidth,height:window.innerHeight,clientWidth:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth})'});
+    const value=metrics.result?.value;
+    if(metrics.exceptionDetails||value?.width!==dimensions.width||value.height!==dimensions.height||
+       !Number.isSafeInteger(value.clientWidth)||value.clientWidth<1||value.clientWidth>dimensions.width||
+       !Number.isSafeInteger(value.scrollWidth)||value.scrollWidth<value.clientWidth)
+     throw Error('Declared browser viewport unavailable');
+    return {...dimensions,clientWidth:value.clientWidth,scrollWidth:value.scrollWidth};
+   }
+   const layout=dimensions?await measureLayout():null;
+   const outside=[];
    const clean=await send('Runtime.evaluate',{
     contextId:executionContextId,returnByValue:true,
     expression:'document.activeElement === document.body || document.activeElement === document.documentElement'
@@ -100,6 +118,11 @@ export function createBrowserAccessibilityProfile({
     if (!Number.isSafeInteger(backendNodeId)||byBackendId.has(backendNodeId)) throw Error('Browser target identity conflict');
     const {object}=await send('DOM.resolveNode',{backendNodeId,executionContextId});
     const before=await style(object.objectId);
+    if(layout&&before.visible){
+     if(!Number.isFinite(before.left)||!Number.isFinite(before.right)||before.right<before.left)
+      throw Error('Browser target geometry unavailable');
+     if(before.left<0||before.right>layout.clientWidth)outside.push(target.id);
+    }
     const tree=await send('Accessibility.getPartialAXTree',{backendNodeId,fetchRelatives:false});
     const ax=tree.nodes?.find(candidate=>candidate.backendDOMNodeId===backendNodeId);
     const name=ax?.name?.value??'';
@@ -138,9 +161,10 @@ export function createBrowserAccessibilityProfile({
    if (final?.frame?.id!==initial.frame.id||final.frame.loaderId!==initial.frame.loaderId||final.childFrames?.length) {
     throw Error('Browser navigated during observation');
    }
+   if(layout&&hash(await measureLayout())!==hash(layout))throw Error('Browser layout changed during observation');
    for(const node of nodes)node.keyboardReachable=visited.has(node.id);
    const evidence={revisionSha256:scope.revisionSha256,environmentId:scope.environmentId,journeyId:scope.journeyId,
-    complete:true,nodes,keyboardSteps};
+    complete:true,nodes,keyboardSteps,...(layout?{layout:{...layout,outside}}:{})};
    return {...evidence,evidenceId:hash({runId:scope.runId,fixtureSha256,evidence})};
   } finally { await session?.close?.(); }
  }
