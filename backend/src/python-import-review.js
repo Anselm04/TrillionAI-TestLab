@@ -49,7 +49,7 @@ function prepare(bundle, observations) {
   return {ordered, byPath, reports, toolchain: projection.sourceFiles[0].toolchain};
 }
 
-function candidates(files, revisionSha256, sourceRoot) {
+function candidates(files, revisionSha256, sourceRoot, lexical) {
   const locations = new Map();
   for (const file of files) {
     const direct = new Set(file.parserEvidence.topLevelNodes.filter(node => node.kind === 'ImportFrom')
@@ -66,7 +66,7 @@ function candidates(files, revisionSha256, sourceRoot) {
       Buffer.compare(Buffer.from(a.dependencyId), Buffer.from(b.dependencyId)),
   )}));
   const result = matchSubmittedPythonMemberDeclarations({files: sorted, revisionSha256, sourceRoot});
-  return result.members.map(member => {
+  const members = result.members.map(member => {
     // A parenthesized from-import has one statement range and one ID.
     // Preserve the CPython member position even for identical spellings.
     const location = locations.get(member.dependencyId);
@@ -77,13 +77,15 @@ function candidates(files, revisionSha256, sourceRoot) {
     return direct ? {...member, memberIndex, range} :
       {...member, memberIndex, range, symbolId: null, status: 'NON_TOP_LEVEL_IMPORT_UNRESOLVED'};
   });
+  if (lexical === undefined) return members;
+  return {members, occurrences: classifyImportOccurrences(members, lexical, revisionSha256)};
 }
 
 // The coordinator selects the expected tenant, run, revision, inventory,
 // policy, seal, source root and replay service independently of the worker.
 // Replaying the same parser checks reproducibility, not runtime binding.
 export async function reviewPythonImports({
-  bundle, expected, store, observations, replay, reviewerId, checkCapacity, signal, sourceRoot = '',
+  bundle, expected, store, observations, replay, reviewerId, checkCapacity, signal, sourceRoot = '', lexical,
 } = {}) {
   const incomplete = {status: 'INCOMPLETE', members: [], executed: false, runtimeResolution: 'NOT_EVALUATED'};
   try {
@@ -94,7 +96,8 @@ export async function reviewPythonImports({
       .some(key => typeof expected?.[key] !== 'string' || expected[key] !== sealed[key])) fail();
     const {revisionSha256} = sealed;
     const {ordered, byPath, reports, toolchain} = prepare(sealed, observations);
-    const members = candidates(ordered, revisionSha256, sourceRoot);
+    const produced = candidates(ordered, revisionSha256, sourceRoot, lexical);
+    const members = Array.isArray(produced) ? produced : produced.members;
     const replays = [];
     const sourceReview = await reviewSemanticSourcesAndReplay({
       bundle: sealed, expected, store, signal, checkCapacity, maxFiles, maxRecords,
@@ -118,6 +121,7 @@ export async function reviewPythonImports({
       schemaVersion: 1, scope: 'SUBMITTED_IMPORT_DECLARATION_CANDIDATES',
       status: 'DECLARATION_CANDIDATES_REVIEWED', executed: false, runtimeResolution: 'NOT_EVALUATED',
       reviewerId, reviewerDefinitionSha256, revisionSha256, sourceRoot, sourceReview, replays, members,
+      ...(Array.isArray(produced) ? {} : {occurrences: produced.occurrences}),
       candidateSha256: hash([reviewerDefinitionSha256, sealed.bundleSha256, members]),
     };
   } catch {
@@ -146,6 +150,73 @@ function encloses(outer, inner) {
 // assignment of that name in the same scope. A later read, a nested
 // shadow, a conditional import and an ambiguous declaration stay unresolved.
 // Nothing here executes the submitted program or authorizes cache reuse.
+function classifyImportOccurrences(members, lexical, revisionSha256) {
+  if (!Array.isArray(members) || members.length > 4096 || !Array.isArray(lexical) ||
+      lexical.length < 1 || lexical.length > maxFiles || typeof revisionSha256 !== 'string' ||
+      !digestText.test(revisionSha256)) fail();
+  const files = new Map();
+  for (const file of lexical) {
+    if (!file || files.has(file.path) || typeof file.path !== 'string' || file.path.length > 4096 ||
+        file.revisionSha256 !== revisionSha256 || !Array.isArray(file.loads) ||
+        !Array.isArray(file.assignments) || !Array.isArray(file.conditionalImportRanges) ||
+        file.loads.length + file.assignments.length + file.conditionalImportRanges.length > 4096) fail();
+    const seen = new Set();
+    const loads = file.loads.map(row => {
+      if (!occurrenceRange(row)) fail();
+      const key = row.name + ':' + row.startByte + ':' + row.endByte;
+      if (seen.has(key)) fail();
+      seen.add(key);
+      return row;
+    });
+    const assignments = file.assignments.map(row => {
+      if (!occurrenceRange(row)) fail();
+      return row;
+    });
+    const conditionalImportRanges = file.conditionalImportRanges.map(row => {
+      if (!occurrenceRange(row, false)) fail();
+      return row;
+    });
+    files.set(file.path, {loads, assignments, conditionalImportRanges});
+  }
+  const reads = [];
+  for (const file of [...files.keys()].sort()) {
+    const evidence = files.get(file);
+    const ordered = [...evidence.loads].sort((a, b) => a.startByte - b.startByte || a.endByte - b.endByte);
+    for (const load of ordered) {
+      const priorAssignment = evidence.assignments.some(assignment =>
+        assignment.name === load.name && assignment.scopeName === load.scopeName &&
+        assignment.scopeLine === load.scopeLine && assignment.endByte <= load.startByte);
+      const sameScope = load.scopeName === moduleScope.scopeName && load.scopeLine === moduleScope.scopeLine;
+      const related = members.filter(member => member.fromPath === file && member.localName === load.name);
+      for (const member of related) {
+        if (evidence.conditionalImportRanges.length && !member.range) fail();
+      }
+      const conditional = member => evidence.conditionalImportRanges.some(range => member.range && encloses(range, member.range));
+      const matches = related.filter(member =>
+        member.status === 'DECLARATION_CANDIDATE' && typeof member.symbolId === 'string' && !conditional(member));
+      let status = 'NO_IMPORT_CANDIDATE';
+      let symbolId = null, dependencyId = null, memberIndex = null;
+      if (!sameScope) status = 'DIFFERENT_SCOPE_UNRESOLVED';
+      else if (priorAssignment) status = 'OCCURRENCE_AFTER_ASSIGNMENT_UNRESOLVED';
+      else if (matches.length > 1 || related.some(member => member.status === 'AMBIGUOUS_DECLARATION')) {
+        status = 'AMBIGUOUS_BINDING_UNRESOLVED';
+      } else if (matches.length === 1) {
+        status = 'SAME_SCOPE_OCCURRENCE_CANDIDATE';
+        ({symbolId, dependencyId, memberIndex} = matches[0]);
+      } else if (related.some(member => member.status !== 'DECLARATION_CANDIDATE' || conditional(member))) {
+        status = 'CONDITIONAL_OR_NESTED_IMPORT_UNRESOLVED';
+      }
+      reads.push({
+        path: file, name: load.name, startByte: load.startByte, endByte: load.endByte,
+        scopeName: load.scopeName, scopeLine: load.scopeLine, status,
+        reason: status === 'SAME_SCOPE_OCCURRENCE_CANDIDATE' ? null : status,
+        symbolId, dependencyId, memberIndex,
+      });
+    }
+  }
+  return reads;
+}
+
 export function joinPythonImportOccurrences({review, lexical} = {}) {
   const incomplete = {
     status: 'INCOMPLETE', reads: [], executed: false, runtimeResolution: 'NOT_EVALUATED',
@@ -155,68 +226,8 @@ export function joinPythonImportOccurrences({review, lexical} = {}) {
     if (!review || review.schemaVersion !== 1 || review.status !== 'DECLARATION_CANDIDATES_REVIEWED' ||
         review.executed !== false || review.runtimeResolution !== 'NOT_EVALUATED' ||
         review.scope !== 'SUBMITTED_IMPORT_DECLARATION_CANDIDATES' ||
-        typeof review.revisionSha256 !== 'string' || !digestText.test(review.revisionSha256) ||
-        typeof review.candidateSha256 !== 'string' || !digestText.test(review.candidateSha256) ||
-        !Array.isArray(review.members) || review.members.length > 4096 ||
-        !Array.isArray(lexical) || lexical.length < 1 || lexical.length > maxFiles) fail();
-    const files = new Map();
-    for (const file of lexical) {
-      if (!file || files.has(file.path) || typeof file.path !== 'string' || file.path.length > 4096 ||
-          file.revisionSha256 !== review.revisionSha256 || !Array.isArray(file.loads) ||
-          !Array.isArray(file.assignments) || !Array.isArray(file.conditionalImportRanges) ||
-          file.loads.length + file.assignments.length + file.conditionalImportRanges.length > 4096) fail();
-      const seen = new Set();
-      const loads = file.loads.map(row => {
-        if (!occurrenceRange(row)) fail();
-        const key = row.name + ':' + row.startByte + ':' + row.endByte;
-        if (seen.has(key)) fail();
-        seen.add(key);
-        return row;
-      });
-      const assignments = file.assignments.map(row => {
-        if (!occurrenceRange(row)) fail();
-        return row;
-      });
-      const conditionalImportRanges = file.conditionalImportRanges.map(row => {
-        if (!occurrenceRange(row, false)) fail();
-        return row;
-      });
-      files.set(file.path, {loads, assignments, conditionalImportRanges});
-    }
-    const reads = [];
-    for (const file of [...files.keys()].sort()) {
-      const evidence = files.get(file);
-      const ordered = [...evidence.loads].sort((a, b) => a.startByte - b.startByte || a.endByte - b.endByte);
-      for (const load of ordered) {
-        const priorAssignment = evidence.assignments.some(assignment =>
-          assignment.name === load.name && assignment.scopeName === load.scopeName &&
-          assignment.scopeLine === load.scopeLine && assignment.endByte <= load.startByte);
-        const sameScope = load.scopeName === moduleScope.scopeName && load.scopeLine === moduleScope.scopeLine;
-        const related = review.members.filter(member => member.fromPath === file && member.localName === load.name);
-        for (const member of related) {
-          if (evidence.conditionalImportRanges.length && !member.range) fail();
-        }
-        const conditional = member => evidence.conditionalImportRanges.some(range => member.range && encloses(range, member.range));
-        const matches = related.filter(member =>
-          member.status === 'DECLARATION_CANDIDATE' && typeof member.symbolId === 'string' && !conditional(member));
-        let status = 'NO_IMPORT_CANDIDATE';
-        let symbolId = null, dependencyId = null, memberIndex = null;
-        if (!sameScope) status = 'DIFFERENT_SCOPE_UNRESOLVED';
-        else if (priorAssignment) status = 'OCCURRENCE_AFTER_ASSIGNMENT_UNRESOLVED';
-        else if (matches.length > 1 || related.some(member => member.status === 'AMBIGUOUS_DECLARATION')) {
-          status = 'AMBIGUOUS_BINDING_UNRESOLVED';
-        } else if (matches.length === 1) {
-          status = 'SAME_SCOPE_OCCURRENCE_CANDIDATE';
-          ({symbolId, dependencyId, memberIndex} = matches[0]);
-        } else if (related.some(member => member.status !== 'DECLARATION_CANDIDATE' || conditional(member))) {
-          status = 'CONDITIONAL_OR_NESTED_IMPORT_UNRESOLVED';
-        }
-        reads.push({
-          path: file, name: load.name, startByte: load.startByte, endByte: load.endByte,
-          scopeName: load.scopeName, scopeLine: load.scopeLine, status, symbolId, dependencyId, memberIndex,
-        });
-      }
-    }
+        typeof review.candidateSha256 !== 'string' || !digestText.test(review.candidateSha256)) fail();
+    const reads = classifyImportOccurrences(review.members, lexical, review.revisionSha256);
     return {
       schemaVersion: 1, scope: 'SAME_SCOPE_IMPORT_OCCURRENCES', status: 'OCCURRENCES_CLASSIFIED',
       executed: false, runtimeResolution: 'NOT_EVALUATED', cacheReuseAuthorized: false,

@@ -1,5 +1,27 @@
 # Engineering execution checkpoint
 
+## Python occurrence reasons on the paired import fixture
+
+`candidates()` now classifies caller-supplied lexical rows for one reviewed
+import set. A module-scope read joins a top-level declaration candidate only
+when that name has no earlier assignment in the same scope. The read after
+`first = 2` stays `OCCURRENCE_AFTER_ASSIGNMENT_UNRESOLVED`. The read inside
+`wrapped` stays `DIFFERENT_SCOPE_UNRESOLVED`. The import under `if flag`
+stays `NON_TOP_LEVEL_IMPORT_UNRESOLVED`, and its read stays
+`CONDITIONAL_OR_NESTED_IMPORT_UNRESOLVED`. Each unresolved read carries that
+status as `reason`. The first `first()` read remains a same-scope candidate.
+`executed` stays false and `runtimeResolution` stays `NOT_EVALUATED`. Cache
+reuse stays unauthorized. A changed provider still marks the client stale
+through `compareSubmittedDependencyImpact`. This is not name resolution.
+The pinned CPython 3.12.8 worker was not re-executed. This host's Node is
+v22.24.0. Reproduce with:
+
+```sh
+node --test backend/test/python-import-review.test.js
+node --test backend/test/python-semantic-replay.test.js backend/test/python-submitted-imports.test.js backend/test/semantic-source-review.test.js
+node scripts/testlab-language-trace.mjs python
+```
+
 ## Bounded components for every grammar-only language
 
 The 20 languages that previously had only a native grammar registration now
