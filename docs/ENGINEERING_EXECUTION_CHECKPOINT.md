@@ -1,5 +1,42 @@
 # Engineering execution checkpoint
 
+## Current source checkpoint after PR #405
+
+The source tree at `f258eae4d0df9e62b46630593a6f0da416050c94` includes
+[#400](https://github.com/Anselm04/TrillionAI-TestLab/pull/400) through
+[#405](https://github.com/Anselm04/TrillionAI-TestLab/pull/405).
+Use the [completion register](ENGINEERING_COMPLETION_REGISTER.md) for
+qualification and release gates. Earlier checkpoints describe historical
+states. The [language evidence](LANGUAGE_EVIDENCE_CHECKPOINT.md) lists
+all 47 registrations and all 50 requirements.
+
+### Next software acceptance
+
+Start with the existing submitted Python import resolver and review
+fixtures. Reproduce them on Node 22 from the repository root.
+
+```sh
+node --test backend/test/python-submitted-imports.test.js backend/test/python-semantic-replay.test.js backend/test/semantic-source-review.test.js
+node scripts/testlab-language-trace.mjs python
+```
+
+Add a controlled two-file case with repeated aliased imports, then change
+only the provider declaration. Require a stale client binding to become
+unresolved until a fresh observation covers both files. Verify source,
+tenant, revision, analyzer and alias evidence before admitting a
+cross-file result. The current single-file projection cannot establish
+cross-file identity. Keep runtime resolution and general coverage open.
+
+### External acceptance
+
+Qualify physical Android and iOS devices, signed callbacks, cleanup and
+crash handling, separately operated execution and reviewer hosts, and the
+real storage restoration and retention procedures. Use the registered
+Identity and provider sandbox for independently observed account and
+commercial journeys. Do not switch on live payments or expose a public
+execution service. These are additional gates alongside open software
+requirements.
+
 ## Distributed reviewed grammar integration
 
 Live baseline `4a88c8e5afef1a0bc37fbefba30bf3643db083de` includes #395 and

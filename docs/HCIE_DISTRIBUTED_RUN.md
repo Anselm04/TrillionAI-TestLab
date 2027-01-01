@@ -176,3 +176,28 @@ and verified capacity pause and reopen. Per-process maxima do not give
 total concurrent memory usage or establish a fixed bound at larger sizes.
 The source generator emits repetitive comments, so these timings do not
 characterize semantic workloads, multiple tenants or private-network hosts.
+
+## Maximum registered synthetic file count
+
+On `ea10eae7b8197a0d09e657172640be998880466a` the same Linux environment
+ran the harness at its current ceiling of 10,000 files. The Node 22 process
+used eight loopback workers and reduced scheduling priority.
+
+```sh
+nice -n 10 node scripts/acceptance/hcie-progressive.mjs /absolute/new-output 10000
+```
+
+| Trial | Files | Source MiB | Generated lines | Elapsed ms | Coordinator peak KiB | Largest worker peak KiB |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 10,000 | 625 | 10,240,000 | 209,937 | 170,744 | 131,252 |
+| 2 | 10,000 | 625 | 10,240,000 | 278,868 | 173,072 | 135,032 |
+
+Both trials analyzed all 10,000 files with zero incomplete observations.
+The capacity pause and reopen check passed. The inventory, expected tasks,
+reduction and source replay matched between trials. The reduction root was
+`16bc2c50b0f72520b320b1a7f0acb1871e1f40ff62a91d5c373491139a082238`.
+
+Each 64 KiB file consists of 1,024 repeated, padded JavaScript comment
+lines. Elapsed times depend on contention on the shared host. No scaling
+slope, aggregate memory ceiling, production throughput, realistic semantic
+workload or distributed capacity guarantee follows from these observations.

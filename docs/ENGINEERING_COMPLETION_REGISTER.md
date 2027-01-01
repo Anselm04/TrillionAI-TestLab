@@ -2,16 +2,79 @@
 
 Track engineering completion, local and simulated qualification, and live production acceptance independently. Store the tested revision, fixture or run, and any gaps with each decision. Reopen completed engineering for demonstrated defects or regressions. Production acceptance occurs through the final ecosystem qualification.
 
+## Integrated engineering and independent verification
+
+[Source revision after PR #405](https://github.com/Anselm04/TrillionAI-TestLab/commit/f258eae4d0df9e62b46630593a6f0da416050c94)
+`f258eae4d0df9e62b46630593a6f0da416050c94` matched the tested tree at
+`ea10eae7b8197a0d09e657172640be998880466a`. The source checkpoint
+advanced from `512a29c` through six merged engineering pull requests.
+The detailed entries below retain the earlier decisions and limitations.
+
+| Merged PR | Main revision | Evidence added |
+| --- | --- | --- |
+| [#400](https://github.com/Anselm04/TrillionAI-TestLab/pull/400) | `065a5f7` | VM outcome checks, signed mobile challenges, HCIE recovery and quotas, protected restore, TI controls and commercial sandbox |
+| [#401](https://github.com/Anselm04/TrillionAI-TestLab/pull/401) | `f5b42d8` | Revision-bound inventory, JavaScript and TypeScript discovery, rejected admission and retry behavior |
+| [#402](https://github.com/Anselm04/TrillionAI-TestLab/pull/402) | `4be5670` | Recoverable metered admission, history, credit reconciliation and Python test declarations |
+| [#403](https://github.com/Anselm04/TrillionAI-TestLab/pull/403) | `5569a27` | VM boot binding, paired inactive restoration, operator mobile controls and Go discovery |
+| [#404](https://github.com/Anselm04/TrillionAI-TestLab/pull/404) | `6c9ba14` | Identity-scoped mobile approval, reconnect, quotas, draining, retention and Go runtime fixture comparison |
+| [#405](https://github.com/Anselm04/TrillionAI-TestLab/pull/405) | `f258eae` | Python and Go semantic records, reproduced source locations, focus and viewport observations, real Flutter-to-Node queue integration |
+
+### Regression and Actions evidence
+
+| Revision | Core | VM | Platform builds | HCIE volume |
+| --- | --- | --- | --- | --- |
+| #404 `094bb2a` | [18 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121490732) | [3 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121490723) | [3 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121490728) | Outside PR path filter |
+| Main `6c9ba14` | [18 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53122341574) | [3 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53122341552) | [3 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53122341546) | [2 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53122341671) |
+| #405 `ea10eae` | [18 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121977101) | [3 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121977106) | [3 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121977086) | Outside PR path filter |
+| Main `f258eae` | [18 passed after retry](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167) | [3 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050152) | [3 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050150) | [2 passed](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050301) |
+
+The first [Rocq job](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430059)
+reached its 15-minute limit while downloading the OCaml dependencies for Coq.
+The [rerun](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164507803679)
+passed on the same revision. All assertions and time limits were unchanged.
+
+Fresh `npm ci` and `npm test` on merged `f258eae` passed 1,133 and
+skipped 46. The expanded run passed 1,159 and skipped 20. Both included
+the same 1,179 cases with zero failures or cancellations. Do not add
+the two pass counts. See [conditional test evidence](CONDITIONAL_TEST_EVIDENCE.md).
+The 61 CPython tests, 24 native Go parser tests, Go vet, actual Go fixture
+comparison and 22 grammar checks passed. Flutter 3.50.1 passed all 65 tests
+plus the [loopback integration](DASHBOARD_MOBILE_LOOPBACK.md). The
+configured analyzer passed. Strict `flutter analyze` returned nonzero
+for 20 Material import deprecations. Migration must preserve support for
+the current minimum Flutter SDK and the pinned Identity client.
+
+### Release decision
+
+- **Engineering remains open.** [Language evidence by registration](LANGUAGE_EVIDENCE_CHECKPOINT.md)
+  records 47 languages, 50 requirements and 2,350 applicable combinations.
+  Of these, 245 have partial evidence and 2,105 remain unassessed. Zero are
+  fully verified or excluded. The [current checkpoint](ENGINEERING_EXECUTION_CHECKPOINT.md)
+  gives the next reproducible cross-file acceptance case.
+- **Independent verification is scoped.** Separate VM roles and signed
+  evidence were exercised in CI. Parser replay can repeat a shared parser
+  defect. Synthetic fixtures cannot establish general application behavior.
+- **Production acceptance remains blocked.** [The largest HCIE trial](HCIE_DISTRIBUTED_RUN.md)
+  covered 10,000 generated files twice on one machine. Production network
+  capacity, hostile intake, worker containment, restore custody, incident
+  recovery, full collector coverage and physical device acceptance remain open.
+- **Commercial acceptance remains blocked.** The sandbox exercises controlled
+  transactions and metered admission. Live entitlements, provider reconciliation
+  and independent full customer lifecycle qualification are outstanding.
+- **External activation remains separate.** Review the [acceptance gates](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md)
+  for real host, account, callback, storage and device evidence. Testing
+  authority does not grant permission to deploy, certify or bill.
+
 ## Verified source locations, desktop layout and the live dashboard connection
 
-[Integration branch and PR](https://github.com/Anselm04/TrillionAI-TestLab/pulls?q=head%3Aengineering%2Fsemantic-source-integration)
+[PR #405](https://github.com/Anselm04/TrillionAI-TestLab/pull/405)
 includes [PR #404](https://github.com/Anselm04/TrillionAI-TestLab/pull/404)
 at `094bb2a`. The corrected Identity poll schedule passed 12 local checks.
-Recheck the [VM](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121490723),
+See the [VM](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121490723),
 [core](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121490732)
 and [build](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53121490728)
-jobs before accepting the managed queue. Keep both integrations gated on
-their actual head revisions.
+jobs on the corrected managed queue head. The table above links the
+corresponding runs after each merge.
 
 | Area | Code and exercised behavior | Limits |
 | --- | --- | --- |
@@ -96,7 +159,7 @@ Two reviewed executions polled every 1.5 seconds could consume the tenant
 window before the remaining checks. The fixture now polls every five
 seconds with the same three-minute observation allowance per job. The
 60-request limit and required HTTP 403 assertion remain in force.
-Recheck the separated-account job at the updated head.
+The separated-account job passed on `094bb2a` and merged main `6c9ba14`.
 
 ## Paired restore, boot evidence and operator mobile execution
 

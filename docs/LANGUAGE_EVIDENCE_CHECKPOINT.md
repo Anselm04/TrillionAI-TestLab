@@ -1,0 +1,139 @@
+# Language evidence at the integrated source revision
+
+[Reviewed revision](https://github.com/Anselm04/TrillionAI-TestLab/commit/f258eae4d0df9e62b46630593a6f0da416050c94)
+`f258eae4d0df9e62b46630593a6f0da416050c94` contains 47 unique language registrations
+and the 50 ordered [LANG requirements](UNIVERSAL_LANGUAGE_SEMANTIC_INTELLIGENCE.md).
+All 2,350 cells apply. **245 have partial evidence, 2,105 are unassessed
+and zero are fully verified.** No cell is exempt or counted as complete.
+
+For each language, the table lists the numeric suffix of every partial
+LANG requirement. All other numbers from 01 through 50 in that row
+are unassessed. Each partial cell has at least one evidence reference.
+The 280 references cover 53 distinct implementation files and 64
+fixture files. All cited paths were tracked, nonempty regular files at
+this revision. File presence alone cannot establish semantic correctness,
+complete negative coverage or execution on a customer submission.
+
+| Language ID | Partial LANG numbers | Partial | Unassessed |
+| --- | --- | ---: | ---: |
+| `c` | 01, 02, 04, 07, 08, 31 | 6 | 44 |
+| `cpp` | 01, 02, 04, 07, 08, 31 | 6 | 44 |
+| `rust` | 01, 02, 04, 07, 08, 31 | 6 | 44 |
+| `assembly` | 01, 02, 03, 07, 08 | 5 | 45 |
+| `zig` | 01, 02, 03, 07, 08 | 5 | 45 |
+| `ada` | 01, 02, 03, 07, 08 | 5 | 45 |
+| `javascript` | 01, 02, 04, 05, 06, 07, 08, 09, 12, 16, 21, 22 | 12 | 38 |
+| `typescript` | 01, 02, 05, 06, 07, 08, 09, 12, 21, 22 | 10 | 40 |
+| `dart` | 01, 02, 03, 07, 08 | 5 | 45 |
+| `html` | 01, 02, 03, 08, 22 | 5 | 45 |
+| `css` | 01, 02, 03, 08, 22 | 5 | 45 |
+| `webassembly` | 01, 02, 26 | 3 | 47 |
+| `go` | 01, 02, 05, 07, 08, 12, 21, 22 | 8 | 42 |
+| `java` | 01, 02, 04, 07, 08, 31 | 6 | 44 |
+| `kotlin` | 01, 02, 03, 07, 08 | 5 | 45 |
+| `csharp` | 01, 02, 03, 07, 08 | 5 | 45 |
+| `scala` | 01, 02, 03, 05, 06, 07, 08, 31 | 8 | 42 |
+| `php` | 01, 02, 04, 07, 08 | 5 | 45 |
+| `ruby` | 01, 02, 04, 07, 08 | 5 | 45 |
+| `python` | 01, 02, 03, 04, 06, 07, 08, 12, 16, 21, 22, 39, 47 | 13 | 37 |
+| `julia` | 01, 02, 03, 19 | 4 | 46 |
+| `r` | 01, 02, 03, 19 | 4 | 46 |
+| `matlab` | 01, 02, 03, 19 | 4 | 46 |
+| `shell` | 01, 02, 07, 08 | 4 | 46 |
+| `powershell` | 01, 02, 03, 19 | 4 | 46 |
+| `swift` | 01, 02, 03, 19 | 4 | 46 |
+| `objective-c` | 01, 02, 03, 19 | 4 | 46 |
+| `haskell` | 01, 02, 03, 19 | 4 | 46 |
+| `elixir` | 01, 02, 03, 19 | 4 | 46 |
+| `erlang` | 01, 02, 03, 19 | 4 | 46 |
+| `ocaml` | 01, 02, 03, 19 | 4 | 46 |
+| `fsharp` | 01, 02, 03, 19 | 4 | 46 |
+| `clojure` | 01, 02, 03, 19 | 4 | 46 |
+| `sql` | 01, 02, 05, 07, 08 | 5 | 45 |
+| `graphql` | 01, 02, 03, 05, 07, 08 | 6 | 44 |
+| `terraform` | 01, 02, 03, 19 | 4 | 46 |
+| `yaml` | 01, 02, 03 | 3 | 47 |
+| `dockerfile` | 01, 02, 03 | 3 | 47 |
+| `protobuf` | 01, 02, 03, 05, 06, 08, 21, 22, 31, 49 | 10 | 40 |
+| `solidity` | 01, 02, 03, 19 | 4 | 46 |
+| `vyper` | 01, 02, 03, 07, 19 | 5 | 45 |
+| `lua` | 01, 02, 04, 07, 08 | 5 | 45 |
+| `fortran` | 01, 02, 03, 19 | 4 | 46 |
+| `cobol` | 01, 02, 03, 19 | 4 | 46 |
+| `verilog` | 01, 02, 03, 19 | 4 | 46 |
+| `vhdl` | 01, 02, 03, 19 | 4 | 46 |
+| `systemverilog` | 01, 02, 03, 19 | 4 | 46 |
+
+## Coverage by requirement
+
+| Requirement | Registered scope | Partial | Unassessed |
+| --- | --- | ---: | ---: |
+| LANG-01 | Automatic language, dialect, version and framework identification | 47 | 0 |
+| LANG-02 | Grammar-aware source parsing | 47 | 0 |
+| LANG-03 | Abstract syntax trees with exact source ranges | 34 | 13 |
+| LANG-04 | Native compiler and interpreter integration | 9 | 38 |
+| LANG-05 | Type systems and semantic analysis | 7 | 40 |
+| LANG-06 | Functions, symbols, references and scope resolution | 5 | 42 |
+| LANG-07 | Control-flow and data-flow analysis | 22 | 25 |
+| LANG-08 | Automatic dependency graph generation | 24 | 23 |
+| LANG-09 | Cross-language interoperability analysis | 2 | 45 |
+| LANG-10 | Memory, ownership and resource analysis | 0 | 47 |
+| LANG-11 | Concurrency and asynchronous behaviour analysis | 0 | 47 |
+| LANG-12 | Framework and library intelligence | 4 | 43 |
+| LANG-13 | Language-specific vulnerability detection | 0 | 47 |
+| LANG-14 | Specialised programming language AI agents | 0 | 47 |
+| LANG-15 | Versioned authoritative programming language knowledge base | 0 | 47 |
+| LANG-16 | Language-specific execution and testing adapters | 2 | 45 |
+| LANG-17 | Implementation-linked mathematical verification | 0 | 47 |
+| LANG-18 | Automatic toolchain selection | 0 | 47 |
+| LANG-19 | Extensible language adapter architecture | 20 | 27 |
+| LANG-20 | Independent semantic analysis qualification | 0 | 47 |
+| LANG-21 | Structured semantic evidence and reporting | 5 | 42 |
+| LANG-22 | Incremental semantic and proof invalidation | 7 | 40 |
+| LANG-23 | Generated code, macros and metaprogramming analysis | 0 | 47 |
+| LANG-24 | Compiler, runtime and architecture-specific behaviour | 0 | 47 |
+| LANG-25 | Multi-language whole-system behaviour analysis | 0 | 47 |
+| LANG-26 | Binary and compiled software intelligence | 1 | 46 |
+| LANG-27 | Source-to-binary verification | 0 | 47 |
+| LANG-28 | Reproducible build verification | 0 | 47 |
+| LANG-29 | Specification completeness verification | 0 | 47 |
+| LANG-30 | Test oracle intelligence | 0 | 47 |
+| LANG-31 | Differential testing | 6 | 41 |
+| LANG-32 | Coverage-guided fuzz testing | 0 | 47 |
+| LANG-33 | Abstract interpretation | 0 | 47 |
+| LANG-34 | Advanced proof composition | 0 | 47 |
+| LANG-35 | Temporal and liveness verification | 0 | 47 |
+| LANG-36 | Numerical correctness verification | 0 | 47 |
+| LANG-37 | Real-time and embedded software testing | 0 | 47 |
+| LANG-38 | Compiler correctness and trusted computing base | 0 | 47 |
+| LANG-39 | Runtime verification | 1 | 46 |
+| LANG-40 | External dependency and environment simulation | 0 | 47 |
+| LANG-41 | Unknown and proprietary language onboarding | 0 | 47 |
+| LANG-42 | Semantic intelligence self-calibration | 0 | 47 |
+| LANG-43 | Language adapter security and governance | 0 | 47 |
+| LANG-44 | Automatic verification strategy selection | 0 | 47 |
+| LANG-45 | Compiler optimisation and transformation verification | 0 | 47 |
+| LANG-46 | Information-flow and privacy verification | 0 | 47 |
+| LANG-47 | Test generation quality and independence | 1 | 46 |
+| LANG-48 | Verification evidence lifecycle | 0 | 47 |
+| LANG-49 | Language interoperability and interface correctness | 1 | 46 |
+| LANG-50 | Whole-system assurance assessment | 0 | 47 |
+
+## Reproduce the observations
+
+From a clean checkout of the linked source revision, use Node 22.24.0
+and the installed backend dependencies. The JSON includes each exact
+scope, implementation path and fixture reference. Supplying a language
+ID narrows the output without changing classifications.
+
+```sh
+node --test backend/test/language-requirement-trace.test.js
+node scripts/testlab-language-trace.mjs > /tmp/testlab-language-trace.json
+sha256sum /tmp/testlab-language-trace.json
+node scripts/testlab-language-trace.mjs python
+```
+
+The unfiltered JSON digest at the linked revision was
+`818cf2ba52c4b53c709b3524366f3aad3ceea5755af340c58b97fd69d753b0b9`. A new commit changes
+the embedded source revision even when no classifications change.
+Regenerate the trace when accepting further engineering.

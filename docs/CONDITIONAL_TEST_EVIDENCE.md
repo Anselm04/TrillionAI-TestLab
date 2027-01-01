@@ -1,0 +1,54 @@
+# Conditional backend test results
+
+At [the source revision after PR #405](https://github.com/Anselm04/TrillionAI-TestLab/commit/f258eae4d0df9e62b46630593a6f0da416050c94), the default Node 22 test run skipped these 46 configuration-dependent cases. The second local run enabled pinned Go, Z3, TLC, Chromium, ELF inspection, Vitest, Buf and the C and C++ diagnostic checks. It passed 26 of the 46 locally. Each hosted job link below points to a successful run on the same merged revision. The job log contained a non-skipped passing result matching the test name.
+
+Numbers refer to TAP order on this revision. Match the test name when rerunning later revisions. Multiple runs may cover one test. Count each case once. The reference environments do not establish production infrastructure, live customer behavior, physical device operation or universal formal correctness.
+
+| TAP | Test skipped by default | Expanded local | Passing hosted job |
+| ---: | --- | --- | --- |
+| 66 | real sandboxed Chromium reports computed names and observed keyboard focus through the durable journal | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 67 | real sandboxed Chromium independently reproduces backward keyboard focus | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 68 | sandboxed Chromium independently checks registered HTML declarations and CSS value grammar | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 70 | sandboxed Chromium reproduces an overflowing narrow layout and distinguishes its wide layout | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 85 | pinned CBMC agrees on a holding assertion and a failing assertion | Skipped | [cbmc-bounded-fixture](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430001) |
+| 148 | pinned Dafny verifies one generated postcondition and rejects the false one | Skipped | [dafny-method-verification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502429988) |
+| 187 | ELF metadata agrees with readelf on an actual Linux executable | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 262 | z3 agrees on device fencing and produces both mutation counterexamples | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 263 | tlc agrees on device fencing and produces both mutation counterexamples | Passed | [tlc-formal-verifier](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502429786) |
+| 266 | separate formal worker and reviewer journals attest an actual Z3 result | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 269 | z3 agrees with the transactional credit projection and detects both model mutations | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 270 | tlc agrees with the transactional credit projection and detects both model mutations | Passed | [tlc-formal-verifier](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502429786) |
+| 272 | pinned Z3 agrees on plan admission and detects both negative controls | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 276 | an actual Z3 counterexample stays failed even when the simulated Testkube process exits successfully | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 282 | pinned Z3 and independent finite-state replay agree on proof, bounds and counterexample | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 283 | pinned Z3 reproduces the deletion request fence and its negative control | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 288 | one real Go 1.27.5 sample is registered, independently parsed and signed | Passed | [go-syntax-parser](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430119) |
+| 343 | isolated filesystem enforces the hard quota and the HCIE run recovers after reserve pressure | Skipped | [ext4-loopback-volume](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050301/job/164502430052) |
+| 467 | pinned Isabelle checks the authorization invariant and rejects the faulty guard | Skipped | [isabelle-authorization-invariant](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430206) |
+| 470 | submitted Go types stay unexecuted and are refused when the report is altered | Passed | [go-syntax-parser](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430119) |
+| 475 | distinct accounts isolate keys and reproduce registered source observations | Skipped | [go-syntax-parser](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430119) |
+| 476 | Python guest accounts independently parse one file and agree on a syntax error | Skipped | [isolated-python-ast-execution](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050152/job/164502430891) |
+| 477 | Python guest flow accounts independently observe one file and agree on a syntax error | Skipped | [isolated-python-ast-execution](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050152/job/164502430891) |
+| 480 | Python guest exception accounts independently record one handler and agree on a syntax error | Skipped | [isolated-python-ast-execution](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050152/job/164502430891) |
+| 481 | Python guest same-scope accounts independently classify one parameter and agree on unsupported syntax | Skipped | [isolated-python-ast-execution](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050152/job/164502430891) |
+| 483 | Python guest lexical accounts independently classify one function and agree on a scope error | Skipped | [isolated-python-ast-execution](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050152/job/164502430891) |
+| 485 | Python guest straight-line accounts independently record one assignment and agree on an unsupported branch | Skipped | [isolated-python-ast-execution](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050152/job/164502430891) |
+| 486 | Python guest straight analyzer independently reviews schema 2 syntactic control flow | Skipped | [isolated-python-ast-execution](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050152/job/164502430891) |
+| 506 | pinned Kani agrees on a holding assertion and a failing assertion | Skipped | [kani-bounded-assertion](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430037) |
+| 593 | pinned Lean compiles one generated theorem and rejects the false one | Skipped | [lean-compiled-theorem](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430137) |
+| 653 | pinned Z3 re-execution can model-check TestLab properties and still fails closed | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 754 | pinned Buf compiler independently reproduces declaration and invalid-field controls | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 820 | separate pinned Go compiler invocations reproduce the same ELF bytes | Passed | [go-syntax-parser](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430119) |
+| 850 | pinned coqc compiles one generated equality and rejects the false one | Skipped | [rocq-compiled-equality](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164507803679) |
+| 884 | host interpreters syntax-check an eligible file and do not execute it | Skipped | [scripting-language-frontends](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430057) |
+| 991 | host compilers see only an eligible bounded file and do not execute it | Skipped | [systems-language-frontends](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430092) |
+| 992 | c compiler reports a source-bound semantic rejection without running the fixture | Passed | [systems-language-frontends](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430092) |
+| 993 | cpp compiler reports a source-bound semantic rejection without running the fixture | Passed | [systems-language-frontends](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430092) |
+| 994 | rust compiler reports a source-bound semantic rejection without running the fixture | Skipped | [systems-language-frontends](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430092) |
+| 995 | java compiler reports a source-bound semantic rejection without running the fixture | Skipped | [systems-language-frontends](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430092) |
+| 996 | cancelled native command cannot become a source defect | Passed | [systems-language-frontends](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430092) |
+| 1026 | TLC and independent replay agree on a safe model, a bounded result and a violation | Passed | [tlc-formal-verifier](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502429786) |
+| 1027 | the TLC registration reuses the signed worker and independent review protocol | Passed | [tlc-formal-verifier](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502429786) |
+| 1136 | pinned Verus verifies one generated postcondition and rejects the false one | Skipped | [verus-function-postcondition](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502429968) |
+| 1139 | actual Vitest JSON reporter produces reviewed pass and fail evidence | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
+| 1171 | whole-system cycle composes protected formal and runtime evidence on each revision | Passed | [backend-tests](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53123050167/job/164502430091) |
