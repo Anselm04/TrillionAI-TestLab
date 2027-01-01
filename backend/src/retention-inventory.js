@@ -19,7 +19,7 @@ function hasTable(database, name) {
 function apiInventory(database, tenantId, subjectId) {
   const scopeAvailable = hasTable(database, 'api_execution_authority') && hasTable(database, 'api_execution_jobs');
   const subjectExecutions = scopeAvailable ? database.prepare(`
-    SELECT CASE WHEN j.state IN ('PENDING','BLOCKED','COMPLETE','NEEDS_RECONCILIATION')
+    SELECT CASE WHEN j.state IN ('PREPARED','PENDING','BLOCKED','COMPLETE','NEEDS_RECONCILIATION')
       THEN j.state ELSE 'UNKNOWN' END AS state, COUNT(*) AS count
     FROM api_execution_jobs j JOIN api_ownership o ON o.kind='execution' AND o.id=j.job_id
     JOIN api_execution_authority a ON a.job_id=j.job_id

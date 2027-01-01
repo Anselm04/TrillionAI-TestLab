@@ -171,3 +171,36 @@ test('unattributed executions and runs without storage accounting cannot appear 
   assert.deepEqual(inventory.stores.submissions.states, [{state: 'UNKNOWN', count: 1, bytes: 5}]);
   assert.doesNotMatch(JSON.stringify(inventory), /private fixture details|other-tenant|missing-job/);
 });
+
+test('prepared admission remains in subject custody before any dispatch or financial settlement', async t => {
+  const f = await layout(t);
+  const {tenantId: tenant} = f;
+  const api = new ApiResources(f.stores.api);
+  const jobId = 'dd9febc3-cf58-4d12-9f80-84e08f95fc8d';
+  try {
+    api.configureExecutionCredits(true);
+    api.applyExecutionCreditEvent({id: 'custody-plan', tenant, kind: 'ENTITLEMENT',
+      generation: 1, expires: Date.now() + 300000, spendLimit: 200000, simultaneous: 1});
+    api.applyExecutionCreditEvent({id: 'custody-credit', tenant, kind: 'CREDIT', units: 200000});
+    api.bindExecution({jobId, tenant, expiresAt: Date.now() + 60000,
+      authority: {userId: subjectId, tenantId: tenant, aal2: true},
+      credit: {requestId: 'custody-request', project: 'fixture', revision: sha},
+      preparation: {runId: jobId, profileId: 'suite', definitionSha256: 'f'.repeat(64), revisionSha256: sha}});
+    assert.deepEqual(api.recentExecutionIds(tenant), []);
+  } finally { api.close(); }
+  await chmod(f.stores.api, 0o600);
+  const options = {...f, stores: {api: f.stores.api}};
+  const report = await inventoryAccountRetention(options);
+  assert.deepEqual(report.stores.api.subjectExecutions, [{state: 'PREPARED', count: 1}]);
+  assert.equal(report.stores.api.creditReconciliation.status, 'MATCHED');
+  assert.equal(report.stores.api.creditReconciliation.heldMilliseconds, '180000');
+  assert.equal(report.deletionAuthorized, false);
+  const other = await inventoryAccountRetention({...options, subjectId: otherSubject});
+  assert.deepEqual(other.stores.api.subjectExecutions, []);
+  assert.doesNotMatch(JSON.stringify(other), /custody-request|dd9febc3/);
+  const db = new DatabaseSync(f.stores.api);
+  try { db.exec('DELETE FROM api_execution_outbox'); } finally { db.close(); }
+  const torn = await inventoryAccountRetention(options);
+  assert.equal(torn.stores.api.creditReconciliation.status, 'MISMATCH');
+  assert.equal(torn.deletionAuthorized, false);
+});
