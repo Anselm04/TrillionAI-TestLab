@@ -342,3 +342,17 @@ proxies, and HTTP protocol upgrades. The branch is
 Rust signature-range recovery is on main through PR #398 at
 `b3881328b1f53fbc328e44f02301730c90464809`. Next, enroll independently
 reviewed fixtures for sign-out and prepaid balance continuity.
+
+## Reviewed inventory and admission after PR #400
+
+Main `065a5f787893f3dfe8d4526451ef8296d4334862` merged the 16-step
+sandbox replay, VM review, mobile receipts, recovery, HCIE and TI work.
+The [completion register](ENGINEERING_COMPLETION_REGISTER.md) links all
+four successful PR workflows. On `engineering/reviewed-language-inventory`
+through `3fe7651`, regenerate the revision-specific language trace with
+`node scripts/testlab-language-trace.mjs`. It records 241 partial and
+2,109 unassessed of 2,350 applicable cells. Repeat the mixed-source
+fixture with independent reviewer and execution guests, then test a crash
+at the metered allocation boundary and resource denial during HCIE review.
+Neither a missing journal association nor an incomplete discovery report
+supports a successful conclusion.
