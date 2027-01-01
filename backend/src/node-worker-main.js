@@ -20,7 +20,7 @@ const checkCapacity=async()=>{
  return true;
 };
 const execute=createNodeWorkerExecution({
- profiles:config.profiles,workerPrivateKey,
+ profiles:config.profiles,workerPrivateKey,requireExecutionContext:true,
  execute:(profile,signal)=>executeVmNodeRun({...profile,
   workspaceRoot:roots[0],snapshotRoot:config.snapshotRoot,
   reportRoot:config.reportRoot,signal,checkCapacity})

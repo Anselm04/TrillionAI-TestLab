@@ -1,6 +1,6 @@
 import {attestNodeReport,nodeProfileDefinition} from './node-execution-review.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export function createNodeWorkerExecution({profiles,workerPrivateKey,execute}={}){
+export function createNodeWorkerExecution({profiles,workerPrivateKey,execute,requireExecutionContext=false}={}){
  if(!Array.isArray(profiles)||!profiles.length||profiles.length>500||workerPrivateKey?.type!=='private'||workerPrivateKey.asymmetricKeyType!=='ed25519'||typeof execute!=='function')throw Error('Protected worker configuration required');
  const registered=new Map();
  for(const input of profiles){
@@ -17,9 +17,9 @@ export function createNodeWorkerExecution({profiles,workerPrivateKey,execute}={}
   active=true;
   try{
    const context=structuredClone(expected);
-   const report=await execute(structuredClone(entry.p),signal);
+   const report=await execute({...structuredClone(entry.p),executionContext:structuredClone(context)},signal);
    if(signal?.aborted)throw Error('Worker interrupted');
-   return {report,attestation:attestNodeReport({report,expected:context,profile:entry.p,workerPrivateKey})};
+   return {report,attestation:attestNodeReport({report,expected:context,profile:entry.p,workerPrivateKey,requireExecutionContext})};
   }finally{active=false;}
  };
 }

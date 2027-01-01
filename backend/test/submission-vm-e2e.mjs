@@ -53,7 +53,7 @@ try{
   const workerApproval=await provisionSubmissionProject({...options,workspaceRoot:dirs.worker});
   const reviewerApproval=await provisionSubmissionProject({...options,workspaceRoot:dirs.reviewer});
   const assembled=assembleSubmissionProfiles({workerApproval,reviewerApproval,workerGuest:guest,reviewerGuest:guest});
-  const executeWorker=createNodeWorkerExecution({profiles:[assembled.workerProfile],workerPrivateKey:worker.privateKey,execute:(profile,signal)=>executeVmNodeRun({...profile,workspaceRoot:dirs.worker,snapshotRoot:dirs.wsnap,reportRoot:dirs.wreport,checkCapacity,signal})});
+  const executeWorker=createNodeWorkerExecution({requireExecutionContext:true,profiles:[assembled.workerProfile],workerPrivateKey:worker.privateKey,execute:(profile,signal)=>executeVmNodeRun({...profile,workspaceRoot:dirs.worker,snapshotRoot:dirs.wsnap,reportRoot:dirs.wreport,checkCapacity,signal})});
   let workerRuns=0, loseReply=false;
   const durableWorker=createDurableNodeWorker({database:join(root,verdict+'-worker.sqlite'),execute:async(...args)=>{
    workerRuns++;
@@ -65,10 +65,10 @@ try{
    return result;
   };
   dispatchWorker.lookup=expected=>durableWorker.lookup(expected);
-  const review=(request,signal)=>reviewNodeReport({...request,profile:assembled.reviewerProfile,workerPublicKey:worker.publicKey,reviewerPrivateKey:reviewer.privateKey,signal,rerun:(_,s)=>executeVmNodeRun({...assembled.reviewerProfile,workspaceRoot:dirs.reviewer,snapshotRoot:dirs.rsnap,reportRoot:dirs.rreport,checkCapacity,signal:s})});
+  const review=(request,signal)=>reviewNodeReport({...request,requireExecutionContext:true,profile:assembled.reviewerProfile,workerPublicKey:worker.publicKey,reviewerPrivateKey:reviewer.privateKey,signal,rerun:(_,s)=>executeVmNodeRun({...assembled.reviewerProfile,executionContext:request.expected,workspaceRoot:dirs.reviewer,snapshotRoot:dirs.rsnap,reportRoot:dirs.rreport,checkCapacity,signal:s})});
   const testId='mixed-module-boundary';
   const controllerProfile=mixed?{...assembled.controllerProfile,traceTestId:testId}:assembled.controllerProfile;
-  const runtime=await createNodeProfileRuntime({profiles:[controllerProfile],workspaceRoot:dirs.controller,snapshotRoot:dirs.csnap,reportRoot:dirs.creport,bundleRoot:dirs.bundle,workerPublicKey:worker.publicKey,reviewerPublicKey:reviewer.publicKey,dispatchWorker,review,checkCapacity});
+  const runtime=await createNodeProfileRuntime({requireExecutionContext:true,profiles:[controllerProfile],workspaceRoot:dirs.controller,snapshotRoot:dirs.csnap,reportRoot:dirs.creport,bundleRoot:dirs.bundle,workerPublicKey:worker.publicKey,reviewerPublicKey:reviewer.publicKey,dispatchWorker,review,checkCapacity});
   const runId=randomUUID(),resolveApprovedProfile=async()=>assembled.approval;
   await assert.rejects(resolveSubmissionExecution({admission,tenantId:'other',submissionId:row.id,runId,resolveApprovedProfile}),/Verified submission required/);
   const context=await resolveSubmissionExecution({admission,tenantId,submissionId:row.id,runId,resolveApprovedProfile});
@@ -89,6 +89,11 @@ try{
    await api.pump();
    const completed=await api.get(principal,job.runId);
    assert.equal(completed.state,'VERIFIED');
+   for(const report of [completed.report,completed.independent]){
+    assert.deepEqual(report.executionContext,Object.fromEntries(['runId','profileId','definitionSha256','revisionSha256'].map(k=>[k,completed[k]])));
+    assert.match(report.execution.contextNonce,/^[0-9a-f]{64}$/);
+   }
+   assert.notEqual(completed.report.execution.contextNonce,completed.independent.execution.contextNonce);
    assert.deepEqual(completed.report.languageInventory,completed.independent.languageInventory);
    assert.equal(completed.report.languageInventory.revisionSha256,row.revisionSha256);
    assert.deepEqual(completed.report.languageInventory.languages,mixed

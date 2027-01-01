@@ -20,7 +20,7 @@ async function readBundle(root,id){
 }
 // Trusted controller registry only. Private reviewer keys are deliberately not
 // accepted here. The review callback must use the separately operated reviewer.
-export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotRoot,reportRoot,bundleRoot,workerPrivateKey,workerPublicKey:remotePublicKey,dispatchWorker,reviewerPublicKey,review,checkCapacity,execute=executeVmNodeRun}={}){
+export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotRoot,reportRoot,bundleRoot,workerPrivateKey,workerPublicKey:remotePublicKey,dispatchWorker,reviewerPublicKey,review,checkCapacity,execute=executeVmNodeRun,requireExecutionContext=false}={}){
  const remote=dispatchWorker!==undefined||remotePublicKey!==undefined;
  if(remote&&(typeof dispatchWorker!=='function'||remotePublicKey?.type!=='public'||workerPrivateKey!==undefined))throw Error('Exclusive remote worker configuration required');
  if(!Array.isArray(profiles)||!profiles.length||profiles.length>500||![workspaceRoot,snapshotRoot,reportRoot,bundleRoot].every(x=>typeof x==='string'&&isAbsolute(x))||(!remote&&workerPrivateKey?.type!=='private')||reviewerPublicKey?.type!=='public'||typeof review!=='function'||typeof checkCapacity!=='function')throw Error('Protected VM runtime configuration required');
@@ -44,7 +44,7 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
    const trace=traceByProfile.get(expected.profileId);
    if(trace&&(observation.testId!==trace.testId||observation.environmentId!==trace.environmentId))return false;
    const b=bundle??await readBundle(bundleRoot,expected.runId);
-   return observation.runId===expected.runId&&observation.profileId===expected.profileId&&observation.definitionSha256===expected.definitionSha256&&observation.revisionSha256===expected.revisionSha256&&observation.evidenceId===expected.runId&&observation.reportSha256===nodeEvidenceDigest(b.report)&&observation.attestationSha256===nodeEvidenceDigest(b.attestation)&&observation.status===b.report.status&&b.review?.body.decision==='EVIDENCE_ACCEPTED'&&verifyNodeReview({...b,expected,profile:profiles.find(p=>p.id===expected.profileId),workerPublicKey,reviewerPublicKey});
+   return observation.runId===expected.runId&&observation.profileId===expected.profileId&&observation.definitionSha256===expected.definitionSha256&&observation.revisionSha256===expected.revisionSha256&&observation.evidenceId===expected.runId&&observation.reportSha256===nodeEvidenceDigest(b.report)&&observation.attestationSha256===nodeEvidenceDigest(b.attestation)&&observation.status===b.report.status&&b.review?.body.decision==='EVIDENCE_ACCEPTED'&&verifyNodeReview({...b,expected,profile:profiles.find(p=>p.id===expected.profileId),workerPublicKey,reviewerPublicKey,requireExecutionContext});
   }catch{return false;}
  }
  async function recover(expected,signal) {
@@ -60,7 +60,7 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
   }
   if(receipt?.status!=='RECORDED'||signal?.aborted)return null;
   const {report,attestation}=receipt.result??{};
-  if(!verifyNodeAttestation({report,attestation,expected,profile,workerPublicKey}))return null;
+  if(!verifyNodeAttestation({report,attestation,expected,profile,workerPublicKey,requireExecutionContext}))return null;
   const reviewed=await review({expected,report,attestation},signal);
   const bundle={report,attestation,...reviewed};
   const observation={...expected,...traceByProfile.get(expected.profileId),evidenceId:expected.runId,status:report.status,
@@ -80,10 +80,10 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
     if(remote){
      const result=await dispatchWorker(expected,signal);
      ({report,attestation}=result??{});
-     if(!verifyNodeAttestation({report,attestation,expected,profile,workerPublicKey}))throw Error('Invalid remote worker evidence');
+     if(!verifyNodeAttestation({report,attestation,expected,profile,workerPublicKey,requireExecutionContext}))throw Error('Invalid remote worker evidence');
     }else{
-     report=await execute({...profile,workspaceRoot,snapshotRoot,reportRoot,signal,checkCapacity});
-     attestation=attestNodeReport({report,expected,profile,workerPrivateKey});
+     report=await execute({...profile,executionContext:expected,workspaceRoot,snapshotRoot,reportRoot,signal,checkCapacity});
+     attestation=attestNodeReport({report,expected,profile,workerPrivateKey,requireExecutionContext});
     }
     signal?.throwIfAborted();
     await writeBundle(bundleRoot,expected.runId,{report,attestation});
@@ -94,7 +94,7 @@ export async function createNodeProfileRuntime({profiles,workspaceRoot,snapshotR
     try{
      const b=await readBundle(bundleRoot,expected.runId);
      const result=await review({expected,report:b.report,attestation:b.attestation},signal);
-     if(signal?.aborted||!verifyNodeReview({...b,...result,expected,profile,workerPublicKey,reviewerPublicKey})||result.review.body.decision!=='EVIDENCE_ACCEPTED')return false;
+     if(signal?.aborted||!verifyNodeReview({...b,...result,expected,profile,workerPublicKey,reviewerPublicKey,requireExecutionContext})||result.review.body.decision!=='EVIDENCE_ACCEPTED')return false;
      await writeBundle(bundleRoot,expected.runId,{...b,...result});
      return !signal?.aborted&&await verifyStored(observation,expected);
     }catch{return false;}
