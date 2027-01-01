@@ -108,7 +108,7 @@ export function createHcieWorkerAdmission({
      const deadline=AbortSignal.timeout(Math.max(1,task.expiresAt-Date.now()));
      const reviewed=await reviewObservation({task:structuredClone(task),observation:structuredClone(candidate),signal:deadline});
      if(deadline.aborted||owned(workerId,taskId,leaseToken)!==task)return false;
-     if (reviewed === null) {
+     if (reviewed === null || registry.has(reviewed?.reviewerId)) {
       result = {...candidate, status: 'INCOMPLETE', summary: 'Independent review did not accept observation.'};
      } else {
       evidence=canonicalReviewEvidence(task,candidate,reviewed);

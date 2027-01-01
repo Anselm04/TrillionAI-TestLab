@@ -35,13 +35,16 @@ export function createHcieDistributedRun({
   }
   return source;
  };
+ const workerIds = new Set(Array.isArray(workers) ? workers.map(worker => worker?.workerId) : []);
  const reviewObservation = async ({task, observation, signal}) => {
   const source = await retrieve(task, signal);
   const scope = Object.freeze({
    taskId: task.taskId, revisionSha256: task.revisionSha256, policySha256: task.policySha256,
    descriptor: source.descriptor
   });
-  return reviewMapObservation({scope, observation, review, signal, readAgain: () => source});
+  const evidence = await reviewMapObservation({scope, observation, review, signal, readAgain: () => source});
+  // Includes reused observations that bypass remote admission.
+  return workerIds.has(evidence?.reviewerId) ? null : evidence;
  };
  const reuse = incremental && createHcieIncrementalReuse({
   baseline: incremental.baseline, dependencies: incremental.dependencies,

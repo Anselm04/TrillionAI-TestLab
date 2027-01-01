@@ -63,3 +63,24 @@ docker run --rm --network none --read-only \
 ```
 
 See the [engineering completion register](ENGINEERING_COMPLETION_REGISTER.md) and [deferred production acceptance register](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md) for the evidence and deployment gates.
+
+## Independent coverage replay
+
+Register the version 2 coverage profile with distinct collector and reviewer
+worker IDs and credentials. Re-enroll the new definition digest when upgrading
+a version 1 registration. Each roster is part of the definition, without
+credential data. The reviewer must schedule a full run. The collector may
+use incremental reuse. Reserve separate identities for the independent map
+reviewers. An enrolled execution identity cannot accept an observation.
+
+The coverage profile now verifies the inventory seal, rereads every retained
+source object including empty files, rebuilds the scheduling manifest and
+compares the ordered map queue against every reduction leaf. This also runs
+when verifying an existing observation. Keep both sets of stores available.
+Missing source or inconsistent review, reuse or queue records prevent
+verification. Configure the deadline for the cost of source replay. The
+profile's existing 1,000-task and 120-second limits still apply.
+
+Credential enrollment cannot prove physical separation of machines. The
+operator must provision protected accounts, forward authentication and
+private stores as required by TL-S3-NET.

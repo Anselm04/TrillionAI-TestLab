@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, rename, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -179,7 +179,20 @@ test('coverage registration binds both independent runs to the same reviewed gra
   collector, reviewer, profileId: 'repository-coverage', environmentId: 'hcie-loopback',
   checkCapacity: () => true, driveWorker: () => {},
  };
+ assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
+ collector.workers = [firstWorker];
+ reviewer.workers = [{...nextWorker, token: firstWorker.token}];
+ assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
+ reviewer.workers = [{...nextWorker, workerId: firstWorker.workerId}];
+ assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
+ reviewer.workers = [nextWorker];
+ reviewer.incremental = {};
+ assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
+ delete reviewer.incremental;
  const plain = createHcieCoverageProfile(registration);
+ reviewer.workers = [{...nextWorker, workerId:'different-review-worker'}];
+ assert.notEqual(createHcieCoverageProfile(registration).definitionSha256, plain.definitionSha256);
+ reviewer.workers = [nextWorker];
  collector.reviewedGrammar = {policySha256: '1'.repeat(64), lookup: () => null};
  assert.throws(() => createHcieCoverageProfile(registration), /Separate bounded HCIE/);
  reviewer.reviewedGrammar = {policySha256: '2'.repeat(64), lookup: () => null};
@@ -201,6 +214,8 @@ test('whole-system journal independently verifies distributed repository coverag
  for (const scenario of ['complete', 'incomplete', 'disagreement']) {
   const {config:collector}=await fixture(t, {runId:'collect-'+scenario});
   const {config:reviewer}=await fixture(t, {runId:'review-'+scenario});
+  collector.workers = [firstWorker];
+  reviewer.workers = [nextWorker];
   const profileId='repository-coverage',environmentId='hcie-loopback',componentId='source-inventory';
   const profile=createHcieCoverageProfile({profileId,environmentId,collector,reviewer,checkCapacity:()=>true,
    maxSteps:40,driveWorker:({origin,role})=>work(origin,role==='reviewer'?nextWorker:firstWorker,({bytes})=>({
@@ -650,4 +665,53 @@ test('reopening preserves worker slots and lets only the original worker finish 
   assert.equal(queue.page().entries[0].state, 'ANALYZED');
   assert.ok(await request(nextWorker, 'claim'));
  } finally { await server.close(); reopened.close(); }
+});
+
+test('an enrolled map worker cannot serve as the coordinator reviewer', async t => {
+ const {config,queue}=await fixture(t);
+ const server=await start({...config,review: input=>({...config.review(input),reviewerId:firstWorker.workerId})});
+ try {
+  await until(server.run,'ANALYZE');
+  for (const worker of [firstWorker,nextWorker]) {
+   const recorded=await work(server.origin,worker,({bytes})=>({status:'ANALYZED',summary:bytes.toString()}));
+   assert.equal(recorded.status,'RECORDED');
+   const task=queue.page().entries.find(entry=>entry.taskId===recorded.taskId);
+   assert.equal(task.state,'INCOMPLETE');
+   assert.equal(task.result.reviewEvidence,null);
+  }
+ } finally { await server.close(); }
+});
+
+test('coverage reopens both retained source stores and rejects orphaned map evidence', async t => {
+ const collector = await fixture(t, {runId: 'collector-source'});
+ const reviewer = await fixture(t, {runId: 'reviewer-source'});
+ collector.config.workers = [firstWorker];
+ reviewer.config.workers = [nextWorker];
+ const profile = createHcieCoverageProfile({
+  profileId: 'source-replay', environmentId: 'loopback',
+  collector: collector.config, reviewer: reviewer.config, checkCapacity: () => true,
+  driveWorker: ({origin,role}) => work(origin, role==='collector' ? firstWorker : nextWorker,
+   ({bytes}) => ({status: 'ANALYZED', summary: bytes.toString()})),
+ });
+ const context = {profileId: profile.id, runId: 'evidence-replay', revisionSha256, definitionSha256: profile.definitionSha256};
+ const observation = await profile.execute(context);
+ assert.equal(await profile.verify(observation,context), true);
+ const conflicting = {...observation, report: {...observation.report, testingComplete: true}};
+ conflicting.evidenceId = createHash('sha256').update(JSON.stringify({runId: context.runId, report: conflicting.report})).digest('hex');
+ assert.equal(await profile.verify(conflicting,context), false);
+ for (const {config,queuePath} of [collector,reviewer]) {
+  const [entry] = config.inventory.page().entries;
+  const object = join(await config.store.root(),entry.sha256);
+  await rename(object, object + '.unavailable');
+  assert.equal(await profile.verify(observation,context), false);
+  await rename(object + '.unavailable',object);
+  assert.equal(await profile.verify(observation,context), true);
+  const db = new DatabaseSync(queuePath);
+  try {
+   db.exec("UPDATE map_tasks SET state='INCOMPLETE' WHERE seq=2");
+   assert.equal(await profile.verify(observation,context), false);
+   db.exec("UPDATE map_tasks SET state='ANALYZED' WHERE seq=2");
+   assert.equal(await profile.verify(observation,context), true);
+  } finally { db.close(); }
+ }
 });
