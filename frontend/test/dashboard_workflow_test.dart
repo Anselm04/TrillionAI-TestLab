@@ -216,6 +216,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Android · checkout').last);
     await tester.pumpAndSettle();
+    expect(find.text('Recent jobs'),findsNothing);
   }
 
   testWidgets('mobile operator approval pins digests and reuses uncertain requests, then cancels a running test',(tester)async{
