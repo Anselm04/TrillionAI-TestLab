@@ -13,6 +13,7 @@ status as `reason`. The first `first()` read remains a same-scope candidate.
 `executed` stays false and `runtimeResolution` stays `NOT_EVALUATED`. Cache
 reuse stays unauthorized. A changed provider still marks the client stale
 through `compareSubmittedDependencyImpact`. This is not name resolution.
+The implementation revision is `e824d71c2f7c167e32eb368d80b3c066ebc89f39`.
 The pinned CPython 3.12.8 worker was not re-executed. This host's Node is
 v22.24.0. Reproduce with:
 
