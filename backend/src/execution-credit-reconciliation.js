@@ -1,4 +1,5 @@
 import {maximumGuestMilliseconds, validCreditQuantity as quantity} from './execution-credits.js';
+import {readPreparedExecution} from './api-resources.js';
 import {readInactiveDatabase} from './interrupted-recovery.js';
 import {compareReviewedProviderCredits} from './provider-credit-statement.js';
 
@@ -69,10 +70,25 @@ function inspect(database, tenantId, snapshotSha256) {
     issues.add('ENTITLEMENT_MISMATCH');
   }
 
+  // Older snapshots have no outbox. A prepared hold needs all original
+  // ownership, reservation, request, authority and profile bindings.
+  const outbox = database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='api_execution_outbox'").get()
+    ? database.prepare('SELECT 1 FROM api_execution_outbox WHERE job_id=?') : null;
+  let preparedHolds = 0;
   let unresolvedHolds = 0;
   for (const job of jobs) {
     const refunded = refunds.get(job.id) ?? 0n;
-    if (job.owner !== tenantId || !jobStates.has(job.state) || jobStates.get(job.state) !== job.executionState) {
+    let matches = jobStates.has(job.state) && jobStates.get(job.state) === job.executionState;
+    if (outbox?.get(job.id)) {
+      matches = false;
+      if (job.state === 'HELD' && job.executionState === 'PREPARED') {
+        try {
+          matches = readPreparedExecution(database, job.id).tenant === tenantId;
+          if (matches) preparedHolds++;
+        } catch { /* inconsistent outbox below */ }
+      }
+    }
+    if (job.owner !== tenantId || !matches) {
       issues.add('JOB_STATE_OR_OWNERSHIP_MISMATCH');
     }
     if (job.reserved !== BigInt(maximumGuestMilliseconds) || typeof job.consumed !== 'bigint' ||
@@ -95,7 +111,7 @@ function inspect(database, tenantId, snapshotSha256) {
       Object.keys(expected).some(key => account[key] !== expected[key])) {
     issues.add('ACCOUNT_COUNTER_MISMATCH');
   }
-  return {...report, status: issues.size ? 'MISMATCH' : 'MATCHED', unresolvedHolds, credits,
+  return {...report, status: issues.size ? 'MISMATCH' : 'MATCHED', unresolvedHolds, preparedHolds, credits,
     expected: strings(expected), observed: strings({balance: account.balance, held: account.held, spent: account.spent}),
     issues: [...issues].sort()};
 }

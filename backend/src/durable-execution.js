@@ -36,11 +36,32 @@ export class DurableExecution {
  acquireSupervisor(){
   return holdSqliteSupervisor(this.#path, 'Execution coordinator lock unavailable');
  }
- submit({profileId,revisionSha256,expectedDefinitionSha256,planCycle}={}){
+ // The API may commit ownership under this UUID before allocating a row.
+ // Only a full prepared context can reuse a UUID, never a plan or retest.
+ prepareSubmission({profileId,revisionSha256,expectedDefinitionSha256}={}){
   const p=this.#profiles.get(profileId);
   if(!p||!valid(revisionSha256,sha)||(expectedDefinitionSha256!==undefined&&expectedDefinitionSha256!==p.definitionSha256))throw Error('Unknown profile or revision');
+  return {runId:randomUUID(),profileId,revisionSha256,definitionSha256:p.definitionSha256};
+ }
+ submit({profileId,revisionSha256,expectedDefinitionSha256,planCycle,preparedRunId}={}){
+  const p=this.#profiles.get(profileId);
+  if(!p||!valid(revisionSha256,sha)||(expectedDefinitionSha256!==undefined&&expectedDefinitionSha256!==p.definitionSha256))throw Error('Unknown profile or revision');
+  if(preparedRunId!==undefined){
+   if(planCycle!==undefined||!valid(preparedRunId,/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)||
+      expectedDefinitionSha256!==p.definitionSha256)throw Error('Invalid prepared execution');
+   const prior=this.get(preparedRunId);
+   if(prior){
+    const queued=prior.state==='QUEUED'&&prior.result===null;
+    const cancelled=prior.state==='BLOCKED'&&prior.result?.reason==='CANCELLED_BEFORE_EXECUTION'&&
+     prior.result.executionStarted===false;
+    if(!prior.integrity||(!queued&&!cancelled)||prior.profileId!==profileId||
+       prior.definitionSha256!==expectedDefinitionSha256||prior.revisionSha256!==revisionSha256)
+     throw Error('Prepared execution context mismatch');
+    return prior;
+   }
+  }
   const enqueue=()=>{
-   const runId=randomUUID();
+   const runId=preparedRunId??randomUUID();
    this.#db.prepare("INSERT INTO execution_runs(id,profile,definition,revision,state,created) VALUES (?,?,?,?,'QUEUED',?)").run(runId,profileId,p.definitionSha256,revisionSha256,Date.now());
    return this.get(runId);
   };
@@ -71,6 +92,12 @@ export class DurableExecution {
   if(!job)throw Error('Execution plan job missing');
   if(this.#profiles.get(job.profileId)?.definitionSha256!==job.definitionSha256)throw Error('Execution plan profile changed');
   return job;
+ }
+ reference(runId){
+  if(!valid(runId,id))return null;
+  // Never decode or disclose a result or a receipt in the discovery path.
+  return this.#db.prepare(`SELECT id AS runId,profile AS profileId,definition AS definitionSha256,
+   revision AS revisionSha256 FROM execution_runs WHERE id=?`).get(runId)??null;
  }
  get(runId){
   if(!valid(runId,id))return null;

@@ -815,3 +815,37 @@ test('damaged retained accounting cannot create worker or storage capacity on re
   } finally { restarted.close(); }
  }
 });
+
+test('capacity loss during remote review blocks completion and receipt until a fresh review',async t=>{
+ const {config,queue,reviewed} = await fixture(t);
+ let ready=true;
+ const server=await start({...config,checkCapacity:()=>ready,async review(input){
+  const accepted=await config.review(input);
+  if (reviewed.length===1) ready=false;
+  return accepted;
+ }});
+ async function request(operation,body) {
+  const response=await fetch(server.origin+'/hcie/'+operation,{
+   method:'POST', body:JSON.stringify(body),
+   headers:{'content-type':'application/json','x-worker-id':firstWorker.workerId,authorization:'Bearer '+firstWorker.token},
+  });
+  assert.equal(response.status,200);
+  return (await response.json()).result;
+ }
+ try {
+  await until(server.run,'ANALYZE');
+  const claim=await request('claim',{});
+  const submission={taskId:claim.taskId,token:claim.token,observation:{status:'ANALYZED',summary:'one '}};
+  assert.equal(await request('submit',submission),false);
+  assert.equal(await request('submit',submission),false);
+  assert.equal(queue.page().entries[0].state,'LEASED');
+  assert.equal(queue.page().entries[0].result,null);
+  assert.deepEqual(reviewed,['one ']);
+  ready=true;
+  assert.equal(await request('submit',submission),true);
+  ready=false;
+  assert.equal(await request('submit',submission),true);
+  assert.deepEqual(reviewed,['one ','one ']);
+  assert.equal(queue.page().entries[0].state,'ANALYZED');
+ } finally { await server.close(); }
+});

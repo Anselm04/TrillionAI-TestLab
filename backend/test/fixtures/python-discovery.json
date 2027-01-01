@@ -1,0 +1,1071 @@
+[
+  {
+    "text": "# π📦\r\nimport pytest as pt\r\ndef test_例():\r\n    assert '🎉'\r\ndef helper():\r\n    def test_nested(): pass\r\n",
+    "report": {
+      "schemaVersion": 1,
+      "status": "PARSED",
+      "parseStatus": "PARSED",
+      "sourcePath": "test_π.py",
+      "sourceSha256": "c9971e32147135b9891b657952653b6ba4160af971f366b5f372154c94f5986b",
+      "sourceBytes": 111,
+      "language": "python",
+      "languageVersion": "3.12.8",
+      "topLevelNodes": [
+        {
+          "nodeId": "f36947b060b631dc4b63ab0e84d7ab7301f1a6ab55af9656d7e52039e9e0f57f",
+          "kind": "Import",
+          "startByte": 10,
+          "endByte": 29,
+          "startLine": 2,
+          "endLine": 2
+        },
+        {
+          "nodeId": "9cf5b3b7e2226fe55cdf3d81da2283e9bb3370210443c5bad5bed270aa4350d0",
+          "kind": "FunctionDef",
+          "startByte": 31,
+          "endByte": 65,
+          "startLine": 3,
+          "endLine": 4
+        },
+        {
+          "nodeId": "194106ded86eac0d95fefbe65635563bdb2b5dec366f80e686b3075408a3d071",
+          "kind": "FunctionDef",
+          "startByte": 67,
+          "endByte": 109,
+          "startLine": 5,
+          "endLine": 6
+        }
+      ],
+      "symbols": [
+        {
+          "symbolId": "e06d99639eabe6e1f09f4846c50451c48f1d0f7cef1252c8bab03d1b26cfd40e",
+          "name": "test_例",
+          "kind": "function",
+          "path": "test_π.py",
+          "sourceSha256": "c9971e32147135b9891b657952653b6ba4160af971f366b5f372154c94f5986b",
+          "startByte": 31,
+          "endByte": 65,
+          "startLine": 3,
+          "endLine": 4,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        },
+        {
+          "symbolId": "44216ff498ba554359e3575a0e9ffafb975779fbe575e0b2ae7023a3ef2764a5",
+          "name": "helper",
+          "kind": "function",
+          "path": "test_π.py",
+          "sourceSha256": "c9971e32147135b9891b657952653b6ba4160af971f366b5f372154c94f5986b",
+          "startByte": 67,
+          "endByte": 109,
+          "startLine": 5,
+          "endLine": 6,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        },
+        {
+          "symbolId": "7d124b9bf5ca6f89376affc8b6bbbb9625e059d7ebaaf28b15d5e95ac78f5537",
+          "name": "test_nested",
+          "kind": "function",
+          "path": "test_π.py",
+          "sourceSha256": "c9971e32147135b9891b657952653b6ba4160af971f366b5f372154c94f5986b",
+          "startByte": 86,
+          "endByte": 109,
+          "startLine": 6,
+          "endLine": 6,
+          "scopeId": "44216ff498ba554359e3575a0e9ffafb975779fbe575e0b2ae7023a3ef2764a5",
+          "exported": false,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        }
+      ],
+      "references": [],
+      "dependencies": [
+        {
+          "dependencyId": "93781af72b8c24a6ac79e266e230f30e97fce206e767a378e536e7539867816e",
+          "fromPath": "test_π.py",
+          "toPath": null,
+          "kind": "PYTHON_IMPORT",
+          "status": "UNRESOLVED",
+          "requested": "pytest",
+          "unresolvedReason": "PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED",
+          "startByte": 10,
+          "endByte": 29,
+          "startLine": 2,
+          "endLine": 2
+        }
+      ],
+      "completedCapabilities": [
+        "AST",
+        "SYMBOLS",
+        "REFERENCES",
+        "IMPORTS"
+      ],
+      "diagnostics": [],
+      "coverage": {
+        "astNodesVisited": 12,
+        "topLevelNodes": 3,
+        "symbols": 3,
+        "references": 0,
+        "dependencies": 1,
+        "truncated": false
+      },
+      "revisionSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "text": "from unittest import TestCase as Case\nclass Example(Case):\n    def test_ok(self): pass\n    def helper(self): pass\n",
+    "report": {
+      "schemaVersion": 1,
+      "status": "PARSED",
+      "parseStatus": "PARSED",
+      "sourcePath": "test_unit.py",
+      "sourceSha256": "6b2e11c35f97dc44d49a24f5cac67f75887b7be2c6774753a1f8055910b9bcda",
+      "sourceBytes": 114,
+      "language": "python",
+      "languageVersion": "3.12.8",
+      "topLevelNodes": [
+        {
+          "nodeId": "4e4c336731e172280a1b8e8f4f7651d9c8dcc3b665be608de08118138a708ea6",
+          "kind": "ImportFrom",
+          "startByte": 0,
+          "endByte": 37,
+          "startLine": 1,
+          "endLine": 1
+        },
+        {
+          "nodeId": "9069763c37f5432a70e2ac6dbb5da1e459f95c49c5b1d82dbab18ba164dae2d5",
+          "kind": "ClassDef",
+          "startByte": 38,
+          "endByte": 113,
+          "startLine": 2,
+          "endLine": 4
+        }
+      ],
+      "symbols": [
+        {
+          "symbolId": "c300263d7426dbcab33a0bd29923dde5dc65e08ad62a45c9c450b7ea862b3048",
+          "name": "Example",
+          "kind": "class",
+          "path": "test_unit.py",
+          "sourceSha256": "6b2e11c35f97dc44d49a24f5cac67f75887b7be2c6774753a1f8055910b9bcda",
+          "startByte": 38,
+          "endByte": 113,
+          "startLine": 2,
+          "endLine": 4,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        },
+        {
+          "symbolId": "c3f5dc957c0ae4f761670a5c0c5392c74ed4ab83a95109474372b9a984718f90",
+          "name": "test_ok",
+          "kind": "function",
+          "path": "test_unit.py",
+          "sourceSha256": "6b2e11c35f97dc44d49a24f5cac67f75887b7be2c6774753a1f8055910b9bcda",
+          "startByte": 63,
+          "endByte": 86,
+          "startLine": 3,
+          "endLine": 3,
+          "scopeId": "c300263d7426dbcab33a0bd29923dde5dc65e08ad62a45c9c450b7ea862b3048",
+          "exported": false,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        },
+        {
+          "symbolId": "0c229fe6cae8e66377fdc5212b3dd687c09bf8c9dd4eb87f47a97555a2f46d31",
+          "name": "self",
+          "kind": "parameter",
+          "path": "test_unit.py",
+          "sourceSha256": "6b2e11c35f97dc44d49a24f5cac67f75887b7be2c6774753a1f8055910b9bcda",
+          "startByte": 75,
+          "endByte": 79,
+          "startLine": 3,
+          "endLine": 3,
+          "scopeId": "c3f5dc957c0ae4f761670a5c0c5392c74ed4ab83a95109474372b9a984718f90",
+          "exported": false,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        },
+        {
+          "symbolId": "bb697b6a8f457e74a4ef467c1b9b10d87898fa341f215e5d05f0e00fad1a877a",
+          "name": "helper",
+          "kind": "function",
+          "path": "test_unit.py",
+          "sourceSha256": "6b2e11c35f97dc44d49a24f5cac67f75887b7be2c6774753a1f8055910b9bcda",
+          "startByte": 91,
+          "endByte": 113,
+          "startLine": 4,
+          "endLine": 4,
+          "scopeId": "c300263d7426dbcab33a0bd29923dde5dc65e08ad62a45c9c450b7ea862b3048",
+          "exported": false,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        },
+        {
+          "symbolId": "a211262316c707eb94d0cc5d598cd39864c68ef9cc6781f5c67a34fe8ed683d5",
+          "name": "self",
+          "kind": "parameter",
+          "path": "test_unit.py",
+          "sourceSha256": "6b2e11c35f97dc44d49a24f5cac67f75887b7be2c6774753a1f8055910b9bcda",
+          "startByte": 102,
+          "endByte": 106,
+          "startLine": 4,
+          "endLine": 4,
+          "scopeId": "bb697b6a8f457e74a4ef467c1b9b10d87898fa341f215e5d05f0e00fad1a877a",
+          "exported": false,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        }
+      ],
+      "references": [
+        {
+          "referenceId": "ff56785a04da3734ca543cee3afb40910e16974cd7d6a10fd4b29ef4fc259acc",
+          "name": "Case",
+          "kind": "NAME_READ",
+          "path": "test_unit.py",
+          "sourceSha256": "6b2e11c35f97dc44d49a24f5cac67f75887b7be2c6774753a1f8055910b9bcda",
+          "startByte": 52,
+          "endByte": 56,
+          "startLine": 2,
+          "endLine": 2,
+          "resolution": "UNRESOLVED",
+          "targetSymbolIds": [],
+          "unresolvedReason": "PYTHON_LEXICAL_AND_DYNAMIC_BINDING_ANALYSIS_NOT_QUALIFIED"
+        }
+      ],
+      "dependencies": [
+        {
+          "dependencyId": "d197951842d955fc05ff258e6b0a6d89c141f6cbe2bc348f8e02e6568dcada85",
+          "fromPath": "test_unit.py",
+          "toPath": null,
+          "kind": "PYTHON_IMPORT",
+          "status": "UNRESOLVED",
+          "requested": "unittest",
+          "unresolvedReason": "PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED",
+          "startByte": 0,
+          "endByte": 37,
+          "startLine": 1,
+          "endLine": 1,
+          "importedMembers": [
+            {
+              "name": "TestCase",
+              "alias": "Case"
+            }
+          ]
+        }
+      ],
+      "completedCapabilities": [
+        "AST",
+        "SYMBOLS",
+        "REFERENCES",
+        "IMPORTS"
+      ],
+      "diagnostics": [],
+      "coverage": {
+        "astNodesVisited": 14,
+        "topLevelNodes": 2,
+        "symbols": 5,
+        "references": 1,
+        "dependencies": 1,
+        "truncated": false
+      },
+      "revisionSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "text": "import pytest_helper\ndef test_lookalike(): pass\n",
+    "report": {
+      "schemaVersion": 1,
+      "status": "PARSED",
+      "parseStatus": "PARSED",
+      "sourcePath": "test_not.py",
+      "sourceSha256": "2b1de1f94019104e3525e06bfd5f32999927e4720b32e636ce3d9f9896c26709",
+      "sourceBytes": 48,
+      "language": "python",
+      "languageVersion": "3.12.8",
+      "topLevelNodes": [
+        {
+          "nodeId": "e9dd01f70a19a9b80a5d1ace4c0dac694ecd9abe150092425cdc659a3d367422",
+          "kind": "Import",
+          "startByte": 0,
+          "endByte": 20,
+          "startLine": 1,
+          "endLine": 1
+        },
+        {
+          "nodeId": "93cb9db0d8e914012440d0eec181e7f4088e06ec1ba86462672c0364110fe75d",
+          "kind": "FunctionDef",
+          "startByte": 21,
+          "endByte": 47,
+          "startLine": 2,
+          "endLine": 2
+        }
+      ],
+      "symbols": [
+        {
+          "symbolId": "49dbda113c48c961b5a0f4d7a1dba4b6a5ef5485fa1b17cad5227818268ac3ce",
+          "name": "test_lookalike",
+          "kind": "function",
+          "path": "test_not.py",
+          "sourceSha256": "2b1de1f94019104e3525e06bfd5f32999927e4720b32e636ce3d9f9896c26709",
+          "startByte": 21,
+          "endByte": 47,
+          "startLine": 2,
+          "endLine": 2,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        }
+      ],
+      "references": [],
+      "dependencies": [
+        {
+          "dependencyId": "13bb8bdcc88992144caf04ef0fc893fe5aed778251aa272620cbb782d2aa58e1",
+          "fromPath": "test_not.py",
+          "toPath": null,
+          "kind": "PYTHON_IMPORT",
+          "status": "UNRESOLVED",
+          "requested": "pytest_helper",
+          "unresolvedReason": "PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED",
+          "startByte": 0,
+          "endByte": 20,
+          "startLine": 1,
+          "endLine": 1
+        }
+      ],
+      "completedCapabilities": [
+        "AST",
+        "SYMBOLS",
+        "REFERENCES",
+        "IMPORTS"
+      ],
+      "diagnostics": [],
+      "coverage": {
+        "astNodesVisited": 6,
+        "topLevelNodes": 2,
+        "symbols": 1,
+        "references": 0,
+        "dependencies": 1,
+        "truncated": false
+      },
+      "revisionSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "text": "import pytest\n@pytest.fixture\ndef test_decorated(): pass\n",
+    "report": {
+      "schemaVersion": 1,
+      "status": "PARSED",
+      "parseStatus": "PARSED",
+      "sourcePath": "test_lost.py",
+      "sourceSha256": "a6792867cb30b6f031589f0c16be1d5bd5095ecaedf10e353619099a236cbfcb",
+      "sourceBytes": 57,
+      "language": "python",
+      "languageVersion": "3.12.8",
+      "topLevelNodes": [
+        {
+          "nodeId": "e7b57917e082179f48ff9a06571288d9a90a0813e66c5a2ee782b295c8cc71a4",
+          "kind": "Import",
+          "startByte": 0,
+          "endByte": 13,
+          "startLine": 1,
+          "endLine": 1
+        },
+        {
+          "nodeId": "94cf769a4dee3b916a6cdef1e7224cce8b4c566c3668458af7a25dc098403446",
+          "kind": "FunctionDef",
+          "startByte": 30,
+          "endByte": 56,
+          "startLine": 3,
+          "endLine": 3
+        }
+      ],
+      "symbols": [
+        {
+          "symbolId": "8e1fff5b07865c42ea67296fec61eec60597c99397d78bbb202e67e7cd9e77db",
+          "name": "test_decorated",
+          "kind": "function",
+          "path": "test_lost.py",
+          "sourceSha256": "a6792867cb30b6f031589f0c16be1d5bd5095ecaedf10e353619099a236cbfcb",
+          "startByte": 30,
+          "endByte": 56,
+          "startLine": 3,
+          "endLine": 3,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        }
+      ],
+      "references": [
+        {
+          "referenceId": "5f4c2eeb74f321660accf81fdee2483485500c1e77f5075070e0d0e6773c2a10",
+          "name": "pytest",
+          "kind": "NAME_READ",
+          "path": "test_lost.py",
+          "sourceSha256": "a6792867cb30b6f031589f0c16be1d5bd5095ecaedf10e353619099a236cbfcb",
+          "startByte": 15,
+          "endByte": 21,
+          "startLine": 2,
+          "endLine": 2,
+          "resolution": "UNRESOLVED",
+          "targetSymbolIds": [],
+          "unresolvedReason": "PYTHON_LEXICAL_AND_DYNAMIC_BINDING_ANALYSIS_NOT_QUALIFIED"
+        }
+      ],
+      "dependencies": [
+        {
+          "dependencyId": "0c4ba0e2b8e6777b389764e794f375f89d43873189ed3aa9efa4b8054e508b5e",
+          "fromPath": "test_lost.py",
+          "toPath": null,
+          "kind": "PYTHON_IMPORT",
+          "status": "UNRESOLVED",
+          "requested": "pytest",
+          "unresolvedReason": "PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED",
+          "startByte": 0,
+          "endByte": 13,
+          "startLine": 1,
+          "endLine": 1
+        }
+      ],
+      "completedCapabilities": [
+        "AST",
+        "SYMBOLS",
+        "REFERENCES",
+        "IMPORTS"
+      ],
+      "diagnostics": [],
+      "coverage": {
+        "astNodesVisited": 10,
+        "topLevelNodes": 2,
+        "symbols": 1,
+        "references": 1,
+        "dependencies": 1,
+        "truncated": false
+      },
+      "revisionSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "text": "import unittest as ut\rclass Suite(ut.TestCase):\r    def testThis(self): pass",
+    "report": {
+      "schemaVersion": 1,
+      "status": "PARSED",
+      "parseStatus": "PARSED",
+      "sourcePath": "test_alias.py",
+      "sourceSha256": "be4e18ebc6beef3c6405b7386324a774eebc9e47e6531dde386f3f0fdd1b545d",
+      "sourceBytes": 76,
+      "language": "python",
+      "languageVersion": "3.12.8",
+      "topLevelNodes": [
+        {
+          "nodeId": "edbd8a52ec5b0dd5706a0f9ec42adcd787015337f917be6e001219e4db7c60ec",
+          "kind": "Import",
+          "startByte": 0,
+          "endByte": 21,
+          "startLine": 1,
+          "endLine": 1
+        },
+        {
+          "nodeId": "bfa835061d2ce7644823c020f403cc86136ebeea45468d6a6b04998d9f88a126",
+          "kind": "ClassDef",
+          "startByte": 22,
+          "endByte": 76,
+          "startLine": 2,
+          "endLine": 3
+        }
+      ],
+      "symbols": [
+        {
+          "symbolId": "651c4a7f5e0f07f85d56eb50d33ebe8f3c8f49f2de7fa69a65b8c05adbd95169",
+          "name": "Suite",
+          "kind": "class",
+          "path": "test_alias.py",
+          "sourceSha256": "be4e18ebc6beef3c6405b7386324a774eebc9e47e6531dde386f3f0fdd1b545d",
+          "startByte": 22,
+          "endByte": 76,
+          "startLine": 2,
+          "endLine": 3,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        },
+        {
+          "symbolId": "64ce51a79fe533bc482776a598fdef897a1b31206721d4edb0978460b63eec4b",
+          "name": "testThis",
+          "kind": "function",
+          "path": "test_alias.py",
+          "sourceSha256": "be4e18ebc6beef3c6405b7386324a774eebc9e47e6531dde386f3f0fdd1b545d",
+          "startByte": 52,
+          "endByte": 76,
+          "startLine": 3,
+          "endLine": 3,
+          "scopeId": "651c4a7f5e0f07f85d56eb50d33ebe8f3c8f49f2de7fa69a65b8c05adbd95169",
+          "exported": false,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        },
+        {
+          "symbolId": "3437e0fcf149aec8da71b277ebd4320acd50a89146ff340f4b60b014946092fe",
+          "name": "self",
+          "kind": "parameter",
+          "path": "test_alias.py",
+          "sourceSha256": "be4e18ebc6beef3c6405b7386324a774eebc9e47e6531dde386f3f0fdd1b545d",
+          "startByte": 65,
+          "endByte": 69,
+          "startLine": 3,
+          "endLine": 3,
+          "scopeId": "64ce51a79fe533bc482776a598fdef897a1b31206721d4edb0978460b63eec4b",
+          "exported": false,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        }
+      ],
+      "references": [
+        {
+          "referenceId": "ee0cdc95fc083f34036f7a33742f86ee2d1254550de930b5a9dc60c3639ee764",
+          "name": "ut",
+          "kind": "NAME_READ",
+          "path": "test_alias.py",
+          "sourceSha256": "be4e18ebc6beef3c6405b7386324a774eebc9e47e6531dde386f3f0fdd1b545d",
+          "startByte": 34,
+          "endByte": 36,
+          "startLine": 2,
+          "endLine": 2,
+          "resolution": "UNRESOLVED",
+          "targetSymbolIds": [],
+          "unresolvedReason": "PYTHON_LEXICAL_AND_DYNAMIC_BINDING_ANALYSIS_NOT_QUALIFIED"
+        }
+      ],
+      "dependencies": [
+        {
+          "dependencyId": "792bf7a04b663e66c90ecfdddd493cdad3bd8f6aaac8021eae79bd8a24a69071",
+          "fromPath": "test_alias.py",
+          "toPath": null,
+          "kind": "PYTHON_IMPORT",
+          "status": "UNRESOLVED",
+          "requested": "unittest",
+          "unresolvedReason": "PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED",
+          "startByte": 0,
+          "endByte": 21,
+          "startLine": 1,
+          "endLine": 1
+        }
+      ],
+      "completedCapabilities": [
+        "AST",
+        "SYMBOLS",
+        "REFERENCES",
+        "IMPORTS"
+      ],
+      "diagnostics": [],
+      "coverage": {
+        "astNodesVisited": 12,
+        "topLevelNodes": 2,
+        "symbols": 3,
+        "references": 1,
+        "dependencies": 1,
+        "truncated": false
+      },
+      "revisionSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "text": "import pytest\ndef test_hidden(): pass",
+    "report": {
+      "schemaVersion": 1,
+      "status": "PARSED",
+      "parseStatus": "PARSED",
+      "sourcePath": "helper.py",
+      "sourceSha256": "b814da6acc0877ba191ef813d2e9f0c76e11844be94176167dd643bbae5f7fa3",
+      "sourceBytes": 37,
+      "language": "python",
+      "languageVersion": "3.12.8",
+      "topLevelNodes": [
+        {
+          "nodeId": "ead58afb37486514fe62f6b87aa5d1fc06f39b61bb5ba91bce7276ad855e6d06",
+          "kind": "Import",
+          "startByte": 0,
+          "endByte": 13,
+          "startLine": 1,
+          "endLine": 1
+        },
+        {
+          "nodeId": "073eb7b2b6b3b49f475dd1f5308ce105427be8d7723cd8eaf2c9802b57681cd5",
+          "kind": "FunctionDef",
+          "startByte": 14,
+          "endByte": 37,
+          "startLine": 2,
+          "endLine": 2
+        }
+      ],
+      "symbols": [
+        {
+          "symbolId": "654f90bbbb4f4db5f6747ce6c84a55642d68ee5c7415cc78a0ecb94c4bc91c42",
+          "name": "test_hidden",
+          "kind": "function",
+          "path": "helper.py",
+          "sourceSha256": "b814da6acc0877ba191ef813d2e9f0c76e11844be94176167dd643bbae5f7fa3",
+          "startByte": 14,
+          "endByte": 37,
+          "startLine": 2,
+          "endLine": 2,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        }
+      ],
+      "references": [],
+      "dependencies": [
+        {
+          "dependencyId": "cc322d2a9d93de25d0373dc883c702e5ebe410e67ceac3cf15df949533401521",
+          "fromPath": "helper.py",
+          "toPath": null,
+          "kind": "PYTHON_IMPORT",
+          "status": "UNRESOLVED",
+          "requested": "pytest",
+          "unresolvedReason": "PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED",
+          "startByte": 0,
+          "endByte": 13,
+          "startLine": 1,
+          "endLine": 1
+        }
+      ],
+      "completedCapabilities": [
+        "AST",
+        "SYMBOLS",
+        "REFERENCES",
+        "IMPORTS"
+      ],
+      "diagnostics": [],
+      "coverage": {
+        "astNodesVisited": 6,
+        "topLevelNodes": 2,
+        "symbols": 1,
+        "references": 0,
+        "dependencies": 1,
+        "truncated": false
+      },
+      "revisionSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "text": "import pytest as fixture\ndef fixture(): pass\ndef test_hidden(): pass",
+    "report": {
+      "schemaVersion": 1,
+      "status": "PARSED",
+      "parseStatus": "PARSED",
+      "sourcePath": "test_rebound.py",
+      "sourceSha256": "2c4da204370d86fa363afbbc663869ae581d41884d580e898d22e11b3b45d71b",
+      "sourceBytes": 68,
+      "language": "python",
+      "languageVersion": "3.12.8",
+      "topLevelNodes": [
+        {
+          "nodeId": "c9f10ca7b1b5c3ae557a18dd39bd8ce58d0faa0779fdbf23538012df321f7c2a",
+          "kind": "Import",
+          "startByte": 0,
+          "endByte": 24,
+          "startLine": 1,
+          "endLine": 1
+        },
+        {
+          "nodeId": "4eb0c87638650e8e25637bb458f8fe24aa674cca037e76c24015934d3a3fa986",
+          "kind": "FunctionDef",
+          "startByte": 25,
+          "endByte": 44,
+          "startLine": 2,
+          "endLine": 2
+        },
+        {
+          "nodeId": "737268158351201253387482152127ee5409dee3600401bd597c6d0c4be302ab",
+          "kind": "FunctionDef",
+          "startByte": 45,
+          "endByte": 68,
+          "startLine": 3,
+          "endLine": 3
+        }
+      ],
+      "symbols": [
+        {
+          "symbolId": "bdb1afc1b34778db6e6d1ef69ebba1839cdc038f66f30856209ab71cbe8363fe",
+          "name": "fixture",
+          "kind": "function",
+          "path": "test_rebound.py",
+          "sourceSha256": "2c4da204370d86fa363afbbc663869ae581d41884d580e898d22e11b3b45d71b",
+          "startByte": 25,
+          "endByte": 44,
+          "startLine": 2,
+          "endLine": 2,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        },
+        {
+          "symbolId": "5555aaf855515d5f9a93266748e120e06d57f64459141989099cabf68ee14ec2",
+          "name": "test_hidden",
+          "kind": "function",
+          "path": "test_rebound.py",
+          "sourceSha256": "2c4da204370d86fa363afbbc663869ae581d41884d580e898d22e11b3b45d71b",
+          "startByte": 45,
+          "endByte": 68,
+          "startLine": 3,
+          "endLine": 3,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        }
+      ],
+      "references": [],
+      "dependencies": [
+        {
+          "dependencyId": "402d30337f74903d78d5da38b5c10d3ce0d6dc7a099b87d2f148940dc1137e4a",
+          "fromPath": "test_rebound.py",
+          "toPath": null,
+          "kind": "PYTHON_IMPORT",
+          "status": "UNRESOLVED",
+          "requested": "pytest",
+          "unresolvedReason": "PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED",
+          "startByte": 0,
+          "endByte": 24,
+          "startLine": 1,
+          "endLine": 1
+        }
+      ],
+      "completedCapabilities": [
+        "AST",
+        "SYMBOLS",
+        "REFERENCES",
+        "IMPORTS"
+      ],
+      "diagnostics": [],
+      "coverage": {
+        "astNodesVisited": 9,
+        "topLevelNodes": 3,
+        "symbols": 2,
+        "references": 0,
+        "dependencies": 1,
+        "truncated": false
+      },
+      "revisionSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "text": "import pytest\nimport unittest\ndef test_hidden(): pass",
+    "report": {
+      "schemaVersion": 1,
+      "status": "PARSED",
+      "parseStatus": "PARSED",
+      "sourcePath": "test_mixed.py",
+      "sourceSha256": "318c39039b2f3beab8f8c98ad1d014daf43fd5cf94b27dad6e9a77d6f14e5cff",
+      "sourceBytes": 53,
+      "language": "python",
+      "languageVersion": "3.12.8",
+      "topLevelNodes": [
+        {
+          "nodeId": "6d00cef851faa3f3a06d48a4060a9bb68e45780df808d6af9696eb5a3e927c82",
+          "kind": "Import",
+          "startByte": 0,
+          "endByte": 13,
+          "startLine": 1,
+          "endLine": 1
+        },
+        {
+          "nodeId": "492ebdd43d1efa32e281a6258cf4f32c20ba5bbfa14f27ee45d6f8f569a7157c",
+          "kind": "Import",
+          "startByte": 14,
+          "endByte": 29,
+          "startLine": 2,
+          "endLine": 2
+        },
+        {
+          "nodeId": "46c28d947d9d87ef1b6341712298f813928f0a8a10470fc4386b9044b699b103",
+          "kind": "FunctionDef",
+          "startByte": 30,
+          "endByte": 53,
+          "startLine": 3,
+          "endLine": 3
+        }
+      ],
+      "symbols": [
+        {
+          "symbolId": "d092d18e48ecbd2aac200e3a9713531e83b1be6db4f63bcd96a7d9a0eba25323",
+          "name": "test_hidden",
+          "kind": "function",
+          "path": "test_mixed.py",
+          "sourceSha256": "318c39039b2f3beab8f8c98ad1d014daf43fd5cf94b27dad6e9a77d6f14e5cff",
+          "startByte": 30,
+          "endByte": 53,
+          "startLine": 3,
+          "endLine": 3,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        }
+      ],
+      "references": [],
+      "dependencies": [
+        {
+          "dependencyId": "d080034171c0d055d50ff926bad104448b2fcb1934326bd0f2e3d65b49769760",
+          "fromPath": "test_mixed.py",
+          "toPath": null,
+          "kind": "PYTHON_IMPORT",
+          "status": "UNRESOLVED",
+          "requested": "pytest",
+          "unresolvedReason": "PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED",
+          "startByte": 0,
+          "endByte": 13,
+          "startLine": 1,
+          "endLine": 1
+        },
+        {
+          "dependencyId": "1b9642922db24ac4b958aa90c3ed130173ecf5dd6d5d1644cef80ff4058a1207",
+          "fromPath": "test_mixed.py",
+          "toPath": null,
+          "kind": "PYTHON_IMPORT",
+          "status": "UNRESOLVED",
+          "requested": "unittest",
+          "unresolvedReason": "PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED",
+          "startByte": 14,
+          "endByte": 29,
+          "startLine": 2,
+          "endLine": 2
+        }
+      ],
+      "completedCapabilities": [
+        "AST",
+        "SYMBOLS",
+        "REFERENCES",
+        "IMPORTS"
+      ],
+      "diagnostics": [],
+      "coverage": {
+        "astNodesVisited": 8,
+        "topLevelNodes": 3,
+        "symbols": 1,
+        "references": 0,
+        "dependencies": 2,
+        "truncated": false
+      },
+      "revisionSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "text": "import unittest\nclass Example(Base):\n    def test_wrong(self): pass",
+    "report": {
+      "schemaVersion": 1,
+      "status": "PARSED",
+      "parseStatus": "PARSED",
+      "sourcePath": "test_unrelated.py",
+      "sourceSha256": "e5e0bd315a45642f4d4a91effa637fe0fd6acf409de18dcbc9baa51744c0e729",
+      "sourceBytes": 67,
+      "language": "python",
+      "languageVersion": "3.12.8",
+      "topLevelNodes": [
+        {
+          "nodeId": "c46cb10acd6c28f019013f59670991cdf6f097dedaad567673b6d76e9a89f5ab",
+          "kind": "Import",
+          "startByte": 0,
+          "endByte": 15,
+          "startLine": 1,
+          "endLine": 1
+        },
+        {
+          "nodeId": "b9879387e395a7034e69828b2c19da48642e68ef0291c516f5d05c994375bee8",
+          "kind": "ClassDef",
+          "startByte": 16,
+          "endByte": 67,
+          "startLine": 2,
+          "endLine": 3
+        }
+      ],
+      "symbols": [
+        {
+          "symbolId": "a2a4cc89639970b0e8aa14ff9b2ed90e55175c3abbb7fb39d379e70a775f73c3",
+          "name": "Example",
+          "kind": "class",
+          "path": "test_unrelated.py",
+          "sourceSha256": "e5e0bd315a45642f4d4a91effa637fe0fd6acf409de18dcbc9baa51744c0e729",
+          "startByte": 16,
+          "endByte": 67,
+          "startLine": 2,
+          "endLine": 3,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        },
+        {
+          "symbolId": "0387def33f76b2a3ad17e013a742e952665d93bf982b86e167716128e48c48fe",
+          "name": "test_wrong",
+          "kind": "function",
+          "path": "test_unrelated.py",
+          "sourceSha256": "e5e0bd315a45642f4d4a91effa637fe0fd6acf409de18dcbc9baa51744c0e729",
+          "startByte": 41,
+          "endByte": 67,
+          "startLine": 3,
+          "endLine": 3,
+          "scopeId": "a2a4cc89639970b0e8aa14ff9b2ed90e55175c3abbb7fb39d379e70a775f73c3",
+          "exported": false,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        },
+        {
+          "symbolId": "c5d6fb47667ea56ff1378e53d9dc8d925e08153f76aed3326c179c6cf91c6182",
+          "name": "self",
+          "kind": "parameter",
+          "path": "test_unrelated.py",
+          "sourceSha256": "e5e0bd315a45642f4d4a91effa637fe0fd6acf409de18dcbc9baa51744c0e729",
+          "startByte": 56,
+          "endByte": 60,
+          "startLine": 3,
+          "endLine": 3,
+          "scopeId": "0387def33f76b2a3ad17e013a742e952665d93bf982b86e167716128e48c48fe",
+          "exported": false,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        }
+      ],
+      "references": [
+        {
+          "referenceId": "8dda0c4faee1d87d3a6b94fac991a0e62caddab4408f51fc9451105236202a7a",
+          "name": "Base",
+          "kind": "NAME_READ",
+          "path": "test_unrelated.py",
+          "sourceSha256": "e5e0bd315a45642f4d4a91effa637fe0fd6acf409de18dcbc9baa51744c0e729",
+          "startByte": 30,
+          "endByte": 34,
+          "startLine": 2,
+          "endLine": 2,
+          "resolution": "UNRESOLVED",
+          "targetSymbolIds": [],
+          "unresolvedReason": "PYTHON_LEXICAL_AND_DYNAMIC_BINDING_ANALYSIS_NOT_QUALIFIED"
+        }
+      ],
+      "dependencies": [
+        {
+          "dependencyId": "c9738472a59ad92f249acfc8e40ebe4a48a4dcc2bbb945109df6fe196bd4d493",
+          "fromPath": "test_unrelated.py",
+          "toPath": null,
+          "kind": "PYTHON_IMPORT",
+          "status": "UNRESOLVED",
+          "requested": "unittest",
+          "unresolvedReason": "PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED",
+          "startByte": 0,
+          "endByte": 15,
+          "startLine": 1,
+          "endLine": 1
+        }
+      ],
+      "completedCapabilities": [
+        "AST",
+        "SYMBOLS",
+        "REFERENCES",
+        "IMPORTS"
+      ],
+      "diagnostics": [],
+      "coverage": {
+        "astNodesVisited": 10,
+        "topLevelNodes": 2,
+        "symbols": 3,
+        "references": 1,
+        "dependencies": 1,
+        "truncated": false
+      },
+      "revisionSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "text": "import pytest\ndef test_f(): pass\ntest_f = None",
+    "report": {
+      "schemaVersion": 1,
+      "status": "PARSED",
+      "parseStatus": "PARSED",
+      "sourcePath": "test_changed.py",
+      "sourceSha256": "8900295ed4ceea6c29834668977454d08071173498cfcab7907f139d71485eb4",
+      "sourceBytes": 46,
+      "language": "python",
+      "languageVersion": "3.12.8",
+      "topLevelNodes": [
+        {
+          "nodeId": "50ef6e6e48aede1780b36346ce46b9276f727a56282dd817ee71ab8f0a433f8e",
+          "kind": "Import",
+          "startByte": 0,
+          "endByte": 13,
+          "startLine": 1,
+          "endLine": 1
+        },
+        {
+          "nodeId": "e285a8167a2ab7466b04fb6ce3b30ca43cd4f9d590e4c1a3cef357f6d4fa6289",
+          "kind": "FunctionDef",
+          "startByte": 14,
+          "endByte": 32,
+          "startLine": 2,
+          "endLine": 2
+        },
+        {
+          "nodeId": "835bdd047a667c7fc42f076dd59af32373b59237427ea766cad5389af6f8988c",
+          "kind": "Assign",
+          "startByte": 33,
+          "endByte": 46,
+          "startLine": 3,
+          "endLine": 3
+        }
+      ],
+      "symbols": [
+        {
+          "symbolId": "1ba3f8594b8b29a46860d0014657cb954b1d00d68ddf743e57f5842ebb2fa9ff",
+          "name": "test_f",
+          "kind": "function",
+          "path": "test_changed.py",
+          "sourceSha256": "8900295ed4ceea6c29834668977454d08071173498cfcab7907f139d71485eb4",
+          "startByte": 14,
+          "endByte": 32,
+          "startLine": 2,
+          "endLine": 2,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        },
+        {
+          "symbolId": "17bd9d4f45bd2589f80e6749b00f5e838105a1be69eb4579acace6a1eb1eb169",
+          "name": "test_f",
+          "kind": "variable",
+          "path": "test_changed.py",
+          "sourceSha256": "8900295ed4ceea6c29834668977454d08071173498cfcab7907f139d71485eb4",
+          "startByte": 33,
+          "endByte": 39,
+          "startLine": 3,
+          "endLine": 3,
+          "scopeId": null,
+          "exported": true,
+          "visibilityBasis": "PYTHON_PUBLIC_NAME_CONVENTION"
+        }
+      ],
+      "references": [],
+      "dependencies": [
+        {
+          "dependencyId": "8d31d664fe8eac360ee1c188274abeaf65fed39577b44e773448248e5750aeb3",
+          "fromPath": "test_changed.py",
+          "toPath": null,
+          "kind": "PYTHON_IMPORT",
+          "status": "UNRESOLVED",
+          "requested": "pytest",
+          "unresolvedReason": "PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED",
+          "startByte": 0,
+          "endByte": 13,
+          "startLine": 1,
+          "endLine": 1
+        }
+      ],
+      "completedCapabilities": [
+        "AST",
+        "SYMBOLS",
+        "REFERENCES",
+        "IMPORTS"
+      ],
+      "diagnostics": [],
+      "coverage": {
+        "astNodesVisited": 10,
+        "topLevelNodes": 3,
+        "symbols": 2,
+        "references": 0,
+        "dependencies": 1,
+        "truncated": false
+      },
+      "revisionSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+]

@@ -34,10 +34,47 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
  if(projects.size!==profiles.length)throw Error('One registered profile per project required');
  let active=false,stopping=false,pending=null,recoveryController=null,recoveryCursor=null;
  const mayStart=async()=>!stopping&&await checkCapacity()===true&&!stopping;
+ // The durable API intent is committed before touching the journal. This
+ // writer transaction can be retried with the same UUID on either side of
+ // a journal commit. It may never execute a worker.
+ function finishPrepared(jobId,{fresh=false,cancelPrincipal,approved}={}){
+  if(stopping)throw new AccessError(503,'EXECUTION_PAUSED');
+  let failedInsert=false;
+  try{
+   return resources.publishPrepared(jobId,scope=>{
+    const profile=byId.get(scope.profileId);
+    if(!profile||profile.project!==scope.project||profile.revisionSha256!==scope.revisionSha256||
+       (profile.id.startsWith('submission-')&&profile.tenantId!==scope.tenant))throw Error('Prepared profile unavailable');
+    if(cancelPrincipal)authorizeProfile(cancelPrincipal,profile,'runs:submit');
+    if(approved&&(approved.profileId!==scope.profileId||approved.definitionSha256!==scope.definitionSha256||
+       approved.revisionSha256!==scope.revisionSha256))throw new AccessError(409,'EXECUTION_APPROVAL_CHANGED');
+    const newRow=fresh&&journal.get(jobId)===null;
+    let job;
+    try{
+     job=journal.submit({profileId:scope.profileId,revisionSha256:scope.revisionSha256,
+      expectedDefinitionSha256:scope.definitionSha256,preparedRunId:jobId});
+    }catch(error){failedInsert=newRow;throw error;}
+    if(job.state==='QUEUED'&&(cancelPrincipal||scope.expiresAt<=now())){
+     journal.cancel(jobId);
+     job=journal.get(jobId);
+     if(job?.state!=='BLOCKED')throw Error('Prepared cancellation unavailable');
+    }
+    return job;
+   });
+  }catch(error){
+   // Never compensate an ambiguous commit, a prior intent or a retry.
+   if(failedInsert&&journal.get(jobId)===null)resources.rollbackPrepared(jobId,id=>journal.get(id)===null);
+   throw error;
+  }
+ }
+ function recoverPrepared(){
+  if(creditMode)for(const {jobId} of resources.preparedExecutions())finishPrepared(jobId);
+ }
  const releaseSupervisor=journal.acquireSupervisor();
  try{
   resources.configureExecutionCredits(creditMode);
   journal.recoverInterrupted();
+  recoverPrepared();
   for(const admission of resources.pendingExecutions()){
    const recovered=journal.get(admission.jobId);
    if(!recovered||!recovered.integrity||recovered.state==='BLOCKED')resources.blockExecution(admission.jobId,{unconfirmed:!recovered||!recovered.integrity||recovered.result?.executionStarted!==false});
@@ -82,6 +119,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   if(stopping)return Promise.resolve();active=true;
   pending=(async()=>{
   try{
+   recoverPrepared();
    if(resources.hasUnconfirmedExecution()){
     await reconcile();
     if(resources.hasUnconfirmedExecution()||stopping)return;
@@ -106,7 +144,8 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
        const project=byId.get(job.profileId)?.project;
        const authority=resources.executionAuthority(job.runId);
        if (mayDispatch && (!project || !authority || await mayDispatch(authority,project)!==true ||
-           (creditMode&&!resources.hasExecutionEntitlement(authority.tenantId,now())))) {
+           (creditMode&&!resources.hasExecutionEntitlement(authority.tenantId,now(),
+             {jobId:job.runId,project,revision:job.revisionSha256})))) {
         denied=true;
         return false;
        }
@@ -153,6 +192,21 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     profiles:visible.sort((a,b)=>a.project.localeCompare(b.project)),
     productionReady:false,deploymentAuthorized:false};
   },
+  recent(principal){
+   requirePermission(principal,'runs:read');
+   const jobs=[];
+   for(const runId of resources.recentExecutionIds(principal.tenantId)){
+    const entry=journal.reference(runId);
+    const profile=byId.get(entry?.profileId);
+    if(!profile||entry.runId!==runId)continue;
+    try{authorizeProfile(principal,profile,'runs:read');}
+    catch(error){if(error instanceof AccessError&&error.status===403)continue;throw error;}
+    const {profileId,definitionSha256,revisionSha256}=entry;
+    jobs.push({runId,project:profile.project,profileId,definitionSha256,revisionSha256});
+   }
+   return {schemaVersion:1,scope:'RECENT_EXECUTION_REFERENCES',jobs,
+    productionReady:false,deploymentAuthorized:false};
+  },
   async submit(principal,project,requestId,approvalSha256){
    requirePermission(principal,'runs:submit',project);
    const profile=projects.get(project);if(!profile)throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
@@ -173,16 +227,23 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    if(resources.hasUnconfirmedExecution()||!await mayStart()||resources.hasUnconfirmedExecution())throw new AccessError(503,'EXECUTION_PAUSED');
    const expiresAt=Math.min(now()+240000,principal.expiresAt??Number.MAX_SAFE_INTEGER);
    if(expiresAt<=now()+1000)throw new AccessError(401,'SESSION_EXPIRING');
+   if(credit){
+    const preparation=journal.prepareSubmission({profileId:profile.id,revisionSha256:profile.revisionSha256,
+     expectedDefinitionSha256:approved?.definitionSha256});
+    const jobId=resources.bindExecution({jobId:preparation.runId,tenant:principal.tenantId,
+     expiresAt,authority,credit,preparation});
+    // A concurrent request may have committed while capacity was checked.
+    if(jobId!==preparation.runId)return submitted(jobId,approved);
+    const job=finishPrepared(jobId,{fresh:true});
+    wake();return job;
+   }
    let job;
    const createJobId=()=>{
     job=journal.submit({profileId:profile.id,expectedDefinitionSha256:approved?.definitionSha256,revisionSha256:profile.revisionSha256});
     return job.runId;
    };
    try{
-    const bound=resources.bindExecution({tenant:principal.tenantId,expiresAt,authority,credit,createJobId});
-    // A competing request may have committed while capacity was checked.
-    // Its durable job is returned without ever invoking this allocation.
-    if(!job)return submitted(bound,approved);
+    const bound=resources.bindExecution({tenant:principal.tenantId,expiresAt,authority,createJobId});
     if(bound!==job.runId)throw Error('Execution admission identity mismatch');
    }catch(e){if(job)journal.cancel(job.runId);throw e;}
    wake();return job;
@@ -190,7 +251,9 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   async get(principal,jobId){
    requirePermission(principal,'runs:read');
    if(!resources.owns('execution',jobId,principal.tenantId))return null;
-   const job=journal.get(jobId),admission=resources.executionJob(jobId);if(!job||!admission)return null;
+   const admission=resources.executionJob(jobId);
+   if(admission?.state==='PREPARED')throw new AccessError(503,'EXECUTION_RECONCILIATION_REQUIRED');
+   const job=journal.get(jobId);if(!job||!admission)return null;
    const profile=byId.get(job.profileId);if(!profile)throw new AccessError(403,'PROFILE_UNAVAILABLE');
    authorizeProfile(principal,profile,'runs:read');
    if(job.state!=='VERIFIED')return job;
@@ -203,6 +266,10 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   cancel(principal,jobId){
    requirePermission(principal,'runs:submit');
    if(!resources.owns('execution',jobId,principal.tenantId))return null;
+   if(creditMode&&resources.executionJob(jobId)?.state==='PREPARED'){
+    const cancelled=finishPrepared(jobId,{cancelPrincipal:principal});
+    return {status:cancelled.result.reason,runId:jobId};
+   }
    const job=journal.get(jobId),profile=byId.get(job?.profileId);
    if(!profile)return null;authorizeProfile(principal,profile,'runs:submit');
    if(stopping)throw new AccessError(503,'EXECUTION_PAUSED');
@@ -221,6 +288,10 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   pump
  };
  function submitted(jobId,approved){
+  if(resources.executionJob(jobId)?.state==='PREPARED'){
+   finishPrepared(jobId,{approved});
+   wake();
+  }
   const job=journal.get(jobId);
   if(!job?.integrity)throw new AccessError(503,'EXECUTION_RECONCILIATION_REQUIRED');
   if(approved&&(job.profileId!==approved.profileId||job.definitionSha256!==approved.definitionSha256||

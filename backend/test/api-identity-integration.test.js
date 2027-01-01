@@ -214,6 +214,9 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  assert.equal((await request('/capabilities',weakEnrolled)).status,403);
  assert.equal((await request('/capabilities/reviewed',weak)).status,403);
  assert.equal((await request('/capabilities/reviewed','forged')).status,401);
+ assert.equal((await request('/execution-jobs/recent','forged')).status,401);
+ assert.equal((await request('/execution-jobs/recent',weak)).status,403);
+ assert.equal((await request('/execution-jobs/recent')).status,vm?200:503);
  const reviewedCatalog=await request('/capabilities/reviewed');
  assert.equal(reviewedCatalog.status,vm?200:503);
  if(vm){
@@ -258,6 +261,10 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
     assert.equal((await replay.json()).runId,queued.runId);
    }
    assert.equal((await request('/execution-jobs/'+queued.runId,tokenB)).status,404);
+   const recent=await (await request('/execution-jobs/recent')).json();
+   assert.deepEqual(recent.jobs,[{runId:queued.runId,project:'approved',profileId:queued.profileId,
+    revisionSha256:queued.revisionSha256,definitionSha256:queued.definitionSha256}]);
+   assert.deepEqual((await (await request('/execution-jobs/recent',tokenB)).json()).jobs,[]);
    assert.equal((await request('/execution-jobs/'+queued.runId+'/cancel',tokenB,{})).status,404);
    let completed;
    for(let attempt=0;attempt<120;attempt++){

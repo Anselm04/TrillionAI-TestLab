@@ -156,3 +156,11 @@ calls returns TRUNCATED with no partial list. This adds partial LANG-12
 evidence for JavaScript and TypeScript only. After these additions there are
 241 partial and 2,109 unassessed cells across 47 languages and 50 requirements.
 All 2,350 remain applicable, with zero verified complete.
+
+### Python static test declarations
+
+[Python test discovery](PYTHON_AST_ADAPTER.md#static-test-declaration-candidates)
+adds partial LANG-12 evidence for explicit pytest and unittest declarations.
+It verifies import, scope and range evidence within a bounded syntax profile.
+The trace now has 242 partial and 2,108 unassessed cells across 47 languages
+and 50 requirements. All 2,350 remain applicable with zero verified complete.

@@ -114,7 +114,9 @@ export function createHcieWorkerAdmission({
       evidence=canonicalReviewEvidence(task,candidate,reviewed);
      }
     }
-    if(owned(workerId,taskId,leaseToken)!==task)return false;
+    // A review may take the rest of a lease. Recheck both capacity and
+    // ownership after the asynchronous work and before writing a receipt.
+    if(await checkCapacity()!==true||owned(workerId,taskId,leaseToken)!==task)return false;
     const completed=queue.complete({taskId,token:leaseToken,receipt,result:{...result,reviewEvidence:evidence}});
     if(active.get(workerId)===task)active.delete(workerId);
     return completed;

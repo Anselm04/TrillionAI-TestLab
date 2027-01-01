@@ -3,6 +3,15 @@ name: hcie-volume-qualification
 on:
   pull_request:
     paths:
+      - 'backend/src/hcie-coordinator.js'
+      - 'backend/src/hcie-incremental-reuse.js'
+      - 'backend/src/hcie-map-queue.js'
+      - 'backend/src/hcie-map-worker.js'
+      - 'backend/src/hcie-worker-admission.js'
+      - 'backend/test/hcie-incremental-reuse.test.js'
+      - 'backend/test/hcie-distributed-run.test.js'
+      - 'backend/test/hcie-map-queue.test.js'
+      - 'backend/test/hcie-map-worker.test.js'
       - 'backend/src/hcie-coverage-profile.js'
       - 'backend/src/hcie-distributed-run.js'
       - 'backend/src/hcie-evidence-volume.js'

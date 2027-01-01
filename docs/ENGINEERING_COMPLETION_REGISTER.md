@@ -2,9 +2,44 @@
 
 Track engineering completion, local and simulated qualification, and live production acceptance independently. Store the tested revision, fixture or run, and any gaps with each decision. Reopen completed engineering for demonstrated defects or regressions. Production acceptance occurs through the final ecosystem qualification.
 
+## Durable admission, reviewed history and capacity recovery
+
+[Engineering branch and review](https://github.com/Anselm04/TrillionAI-TestLab/pulls?q=head%3Aengineering%2Fadmission-recovery)
+based on main `f5b42d88c2ab9e8f01ff05843249709d984dca95`.
+The main tree matched [PR #401](https://github.com/Anselm04/TrillionAI-TestLab/pull/401)
+at `24717e5`. All 24 jobs succeeded in [core CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53115846073),
+[VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53115846025)
+and [platform builds](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53115846133).
+The expanded local backend run with Chromium, Go, ELF, Vitest, Z3 and TLC
+passed 1,049, failed zero and skipped 24. Those skips covered seven additional
+proof tools, eight separated worker or guest checks, one dedicated mount,
+Buf, the interpreter suite and six compiler cases. Separate hosted jobs
+exercise these environment-dependent paths. The earlier main at `065a5f7`
+passed all four postmerge workflows, including
+[VM](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53115441290)
+and [HCIE volume](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53115441253).
+
+| Area | Implementation and reproducible evidence | Limits |
+| --- | --- | --- |
+| Metered admission and credit holds | `9f70dfc`, `ba07583`, `bd7c902`, `2a2167b` in backend/src/api-resources.js, durable-execution.js, execution-api.js, execution-credits.js, execution-credit-reconciliation.js and retention-inventory.js. Process exits before and after journal insertion and after publication each recovered one job and settlement. A 59-test run included Z3 and TLC and the 48-transition projection across direct, deferred and prepared allocations. | Preserve both stores together. Contradictory tenant totals, missing ownership and changed profile identity block publication or settlement. No recovery claim for previously unowned jobs, mismatched backup generations or external payments. |
+| Store separation | `c142ff8` backend/src/server.js and backend/test/execution-database-startup.test.js. Reject aliases, sidecar collisions and supervisor lock overlaps before opening SQLite. | Dedicated hosts, physical storage and key custody still require acceptance. |
+| HCIE | `5b31461` in backend/src/hcie-{coordinator,incremental-reuse,map-queue,map-worker,worker-admission}.js. Four negative controls exposed post-review capacity and counter errors. 116 checks passed, one mount-dependent case skipped locally. `6cc778a` extends volume workflow triggers. | Single-host tests. Validate private topology, worker credentials and volume pressure on the intended machines. |
+| Python LANG-12 | `bc6e28c` backend/src/python-test-discovery.js and backend/test/python-test-discovery.test.js. CPython 3.12.8 reproduced ten fixtures in 11 passing tests. The native grammar catalogue passed 22 checks separately. | Static pytest and unittest candidates in the supported AST subset. Package identity, collection, runtime behavior and coverage remain unverified. |
+| Job recovery and Flutter | `7c9e7f2`, `eb00350`, `80b08f9`, `7e5354d` in backend/src/execution-api.js, frontend/lib/recent_execution.dart, reviewed_jobs.dart, execution_usage.dart and main.dart. Tenant window and scope reset, current evidence recheck and credit validation. All 46 Flutter tests passed, including the SQLite controller fixture. The configured analyzer passed, strict analysis still reports 18 Material notices. | Most recent 50 ownership entries before project filtering. A missing reference cannot authorize retry. The controller fixture has no production worker, paid provider or external customer. |
+
+The language trace at `2a2167b` contains **47 languages × 50 requirements,
+2,350 applicable cells, 242 partial, 2,108 unassessed, zero verified and
+zero excluded**. The earlier integrated backend through `c818b4b` passed
+1,051 with zero failures and 45 configuration skips before the final
+aggregate hold and store preflight checks. Re-run `npm ci && npm test` under
+backend at the final head. Recheck Python guest discovery under distinct
+accounts, independent Node VM admission, platform builds and mounted HCIE
+recovery. Continue with [qualification gates](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md).
+Production, commercial operation and broad language coverage remain open.
+
 ## Reviewed language inventory and metered admission
 
-[Branch and pull request](https://github.com/Anselm04/TrillionAI-TestLab/pulls?q=head%3Aengineering%2Freviewed-language-inventory)
+[PR #401](https://github.com/Anselm04/TrillionAI-TestLab/pull/401)
 based on merged main `065a5f787893f3dfe8d4526451ef8296d4334862`.
 The tree on main matched reviewed head `5a77967` from [PR #400](https://github.com/Anselm04/TrillionAI-TestLab/pull/400).
 All 26 premerge jobs passed in [CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53114614060),

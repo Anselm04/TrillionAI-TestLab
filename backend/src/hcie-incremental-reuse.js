@@ -213,7 +213,7 @@ export function createHcieIncrementalReuse({
   assertReady() {
    if (!ready) ready = validateTarget(false);
   },
-  async apply(task, signal) {
+  async apply(task, signal, checkCapacity) {
    if (!ready) throw Error('Pending dependency inventory');
    inventory.assertSealed({revisionSha256: target.revisionSha256, inventoryDigest: target.expectedInventoryDigest});
    if (lastPath !== task.path) {
@@ -241,6 +241,8 @@ export function createHcieIncrementalReuse({
     if (stop.aborted) return;
     throw error;
    }
+   // Capacity loss must not publish a reused result or advance its checkpoint.
+   if (await checkCapacity() !== true || signal?.aborted) return 'PAUSED';
    if (stop.aborted || !reviewEvidence) return;
    queue.recordReviewedReuse({
     taskId: task.taskId, summary: observation.summary, reviewEvidence,

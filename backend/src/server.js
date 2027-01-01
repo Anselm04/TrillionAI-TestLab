@@ -1,6 +1,6 @@
 import http from 'node:http';
-import { resolve } from 'node:path';
-import {mkdir} from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import {lstat,mkdir,realpath} from 'node:fs/promises';
 import { executeRun, readStoredReport } from './core.js';
 import { compareRunReports } from './report-comparison.js';
 import { catalogCapabilities } from './capability-registry.js';
@@ -49,6 +49,29 @@ if(sessionRevocation&&!grantPath)throw Error('Session revocation requires manage
 if(authMode==='identity'&&!database)throw Error('Identity mode requires a persistent ownership and admission database');
 if(grantPath && (authMode!=='identity'||process.env.TESTLAB_ACCESS_GRANTS!==undefined)) {
  throw Error('Managed grants require Identity mode and one grant source');
+}
+// Check both names before SQLite can create, overwrite or unlink either
+// database's sidecars. The journal writes while the API transaction is open.
+const executionConfig=process.env.TESTLAB_NODE_EXECUTION_CONFIG
+ ?await readProtectedConfig(process.env.TESTLAB_NODE_EXECUTION_CONFIG):null;
+if(executionConfig){
+ if(!database)throw Error('Durable node execution requires persistent API resources');
+ const {profiles,database:journal}=executionConfig;
+ if(!Array.isArray(profiles)||!profiles.length||typeof journal!=='string'||resolve(journal)!==journal)throw Error('Registered node profiles and journal required');
+ await requireProtectedDatabase(journal,workspaceRoot);
+ const api=join(await realpath(dirname(database)),basename(database));
+ const files=path=>[path,path+'-wal',path+'-shm',path+'-journal'];
+ const reserved=new Set([...files(journal),...files(journal+'.supervisor-lock')]);
+ if(files(api).some(path=>reserved.has(path)))throw Error('Separate API and execution databases required');
+ // A local API path may refer to an existing file. Refuse aliases before
+ // opening it, including a dangling link to the future journal.
+ const existing=path=>lstat(path,{bigint:true}).catch(error=>{
+  if(error.code!=='ENOENT')throw error;
+  return null;
+ });
+ const [state,log]=await Promise.all([existing(api),existing(journal)]);
+ if(state?.isSymbolicLink()||(state&&log&&state.dev===log.dev&&state.ino===log.ino))
+  throw Error('Separate API and execution databases required');
 }
 if(grantPath)await prepareManagedGrantDatabase(database,workspaceRoot);
 const resources=database?new ApiResources(database):null;
@@ -112,11 +135,9 @@ if(jobs){
 const testkube = process.env.TESTLAB_TESTKUBE_ORIGIN ? createTestkubeClient({origin:process.env.TESTLAB_TESTKUBE_ORIGIN,approvedTests:(process.env.TESTLAB_TESTKUBE_TESTS||'').split(',').map(x=>x.trim()).filter(Boolean)}) : null;
 let active = false;
 let executionApi=null,executionJournal=null,isolatedWorkerMode=false;
-if(process.env.TESTLAB_NODE_EXECUTION_CONFIG){
+if(executionConfig){
  process.umask(0o077);
- if(!resources)throw Error('Durable node execution requires persistent API resources');
- const config=await readProtectedConfig(process.env.TESTLAB_NODE_EXECUTION_CONFIG);
- if(!Array.isArray(config.profiles)||!config.profiles.length||typeof config.database!=='string'||resolve(config.database)!==config.database)throw Error('Registered node profiles and journal required');
+ const config=executionConfig;
  await requireProtectedDatabase(config.database,workspaceRoot);
  const remote=['workerPort','workerToken','workerPublicKey','workerUid','controllerUid','reviewerUid'].some(k=>Object.hasOwn(config,k));
  if(remote){
@@ -221,6 +242,11 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
    if(!creditMode)return send(res,503,{error:'EXECUTION_CREDITS_NOT_CONFIGURED'});
    const usage=resources.executionCreditUsage(principal.tenantId,Date.now(),usageBefore?.[1]);
    return send(res,usage?200:404,usage??{error:'EXECUTION_ENTITLEMENT_REQUIRED'});
+  }
+  if(req.url==='/execution-jobs/recent'&&req.method==='GET'){
+   requirePermission(principal,'runs:read');
+   if(!executionApi)return send(res,503,{error:'DURABLE_EXECUTION_NOT_CONFIGURED'});
+   return send(res,200,executionApi.recent(principal));
   }
   if(req.url==='/execution-jobs'&&req.method==='POST'){
    requirePermission(principal,'runs:submit');

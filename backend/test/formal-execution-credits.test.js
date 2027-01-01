@@ -5,6 +5,7 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
+import {DurableExecution} from '../src/durable-execution.js';
 import {ApiResources} from '../src/api-resources.js';
 import {maximumGuestMilliseconds} from '../src/execution-credits.js';
 import {checkReachability, normalizeFormalModel} from '../src/formal-model.js';
@@ -13,7 +14,7 @@ import {createRegisteredFormalVerifier} from '../src/registered-formal-verifier.
 import {TLC_SHA256} from '../src/tlc-formal-verification.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
-const sourceFiles = ['api-resources.js', 'execution-credits.js'];
+const sourceFiles = ['api-resources.js', 'execution-credits.js', 'durable-execution.js'];
 const revisionSha256 = digest(JSON.stringify(sourceFiles.map(path =>
   [path, digest(readFileSync(new URL('../src/' + path, import.meta.url)))])));
 const definitionSha256 = digest(readFileSync(new URL(import.meta.url)));
@@ -46,13 +47,15 @@ function creditModel(mutation) {
 
 const tenant = 'fixture-owner';
 const foreignTenant = 'fixture-other';
-const jobId = 'fixture-job';
 const actualCharge = 17;
 const initialBalance = maximumGuestMilliseconds + actualCharge;
 const credit = {requestId: 'fixture-request', project: 'fixture-project', revision: revisionSha256};
 const authority = {tenantId: tenant, userId: 'fixture-user', aal2: true};
 
-function observeTransition(path, trace, action, deferred) {
+function observeTransition(path, trace, action, mode) {
+  const deferred = mode === 'deferred';
+  const prepared = mode === 'prepared';
+  const jobId = prepared ? '7a709c32-fae6-4656-9f6a-74533aad1ffb' : 'fixture-job';
   let resources = new ApiResources(path);
   const reopen = () => {
     resources.close();
@@ -97,8 +100,28 @@ function observeTransition(path, trace, action, deferred) {
       case 'reserve': {
         let allocations = 0;
         const identity = deferred ? {createJobId: () => { allocations++; return jobId; }} : {jobId};
+        if (prepared) identity.preparation = {runId: jobId, profileId: 'fixture-profile', revisionSha256, definitionSha256};
         const bound = resources.bindExecution({...identity, tenant, credit, authority, expiresAt: Date.now() + 30000});
         assert.equal(bound, jobId);
+        if (prepared && !job) {
+          reopen();
+          assert.equal(resources.executionJob(jobId).state, 'PREPARED');
+          assert.deepEqual(resources.pendingExecutions(), []);
+          assert.equal(resources.executionCreditUsage(tenant).held, maximumGuestMilliseconds);
+          const unexpected = () => assert.fail('No dispatch allowed in a reservation witness');
+          const journal = new DurableExecution(path + '.journal', {profiles: [
+            {id: 'fixture-profile', definitionSha256, execute: unexpected, verify: unexpected},
+          ]});
+          try {
+            resources.publishPrepared(jobId, intent => journal.submit({profileId: intent.profileId,
+              revisionSha256: intent.revisionSha256, expectedDefinitionSha256: intent.definitionSha256,
+              preparedRunId: intent.runId}));
+            assert.equal(journal.get(jobId).state, 'QUEUED');
+            assert.deepEqual(resources.preparedExecutions(), []);
+          } finally {
+            journal.close();
+          }
+        }
         assert.equal(allocations, deferred && !job ? 1 : 0);
         return job === null && resources.executionJob(jobId) !== null;
       }
@@ -161,9 +184,11 @@ function fixtureProjection(root) {
     observe({revisionSha256: revision, trace, action}) {
       assert.equal(revision, revisionSha256);
       const path = join(root, 'witness-' + counter++);
-      const direct = observeTransition(path + '.sqlite', trace, action, false);
-      const deferred = observeTransition(path + '-deferred.sqlite', trace, action, true);
+      const direct = observeTransition(path + '.sqlite', trace, action, 'direct');
+      const deferred = observeTransition(path + '-deferred.sqlite', trace, action, 'deferred');
       assert.deepEqual(deferred, direct, 'Credit transition differs for deferred allocation');
+      const prepared = observeTransition(path + '-prepared.sqlite', trace, action, 'prepared');
+      assert.deepEqual(prepared, direct, 'Credit transition differs for prepared allocation');
       return direct;
     },
   };

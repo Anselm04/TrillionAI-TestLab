@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import {randomUUID} from 'node:crypto';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import {DatabaseSync} from 'node:sqlite';
 import assert from 'node:assert/strict';
@@ -533,4 +533,291 @@ test('metered allocation requires a transaction and never calls the allocator on
  assert.throws(()=>resources.bindExecution({...options,createJobId,credit:{...credit,revision:'d'.repeat(64)}}),/EXECUTION_REQUEST_CONFLICT/);
  assert.equal(resources.executionCreditUsage(tenant).held,maximumGuestMilliseconds);
  assert.equal(resources.pendingExecutions().length,1);
+});
+
+test('recent execution references recheck ownership and grants and never publish a result',async t=>{
+ const {api,journal,resources}=await fixture(t);
+ const a=principal('tenant-a'),b=principal('tenant-b');
+ const first=await api.submit(a,'fixture');
+ await api.pump();
+ const second=await api.submit(a,'fixture');
+ api.cancel(a,second.runId);
+ await api.submit(b,'fixture');
+ const orphan=journal.submit({profileId:profile.id,revisionSha256:profile.revisionSha256});
+ resources.bind('execution',orphan.runId,a.tenantId);
+ const response=api.recent(a);
+ assert.equal(response.scope,'RECENT_EXECUTION_REFERENCES');
+ assert.equal(response.productionReady,false);
+ assert.equal(response.deploymentAuthorized,false);
+ assert.deepEqual(response.jobs,[second,first].map(({runId})=>({
+  runId,project:profile.project,profileId:profile.id,definitionSha256:profile.definitionSha256,
+  revisionSha256:profile.revisionSha256
+ })));
+ assert.deepEqual(api.recent({...a,projects:[]}).jobs,[]);
+ assert.deepEqual(api.recent(principal('tenant-c')).jobs,[]);
+ assert.throws(()=>api.recent({...a,permissions:['runs:submit']}),/ACCESS_DENIED/);
+ assert.throws(()=>api.recent({...a,tenantId:null}),/ACCESS_DENIED/);
+ assert.equal((await api.get(a,response.jobs[1].runId)).result.observation.status,'FAILED');
+});
+
+test('recent references bound the tenant window before journal lookup and skip unpublished requests',async t=>{
+ const {api,journal,resources,root}=await fixture(t);
+ const a=principal('tenant-a');
+ const ids=[];
+ const db=new DatabaseSync(join(root,'resources.sqlite'));
+ try {
+  const insert=db.prepare('INSERT INTO api_execution_jobs(job_id,reservation_id,expires,state,created) VALUES (?,?,?,?,?)');
+  for(let i=0;i<53;i++){
+   const {runId}=journal.submit({profileId:profile.id,revisionSha256:profile.revisionSha256});
+   resources.bind('execution',runId,a.tenantId);
+   insert.run(runId,randomUUID(),Date.now()+10000,i===52?'PREPARED':'COMPLETE',Date.now());
+   ids.unshift(runId);
+   resources.bind('execution',randomUUID(),'other');
+  }
+ } finally {db.close();}
+ assert.deepEqual(api.recent(a).jobs.map(j=>j.runId),ids.slice(1,50));
+});
+for(const point of ['before journal insert','after journal insert','after publishing']){
+ test('metered coordinator restart '+point+' recovers one approved execution',async t=>{
+  let executions=0;
+  const {api,root,journal,resources,runtime}=await fixture(t,{creditMode:true,mayDispatch:()=>true,
+   execute:async c=>{executions++;return {...c,evidenceId:c.runId,status:'FAILED'};}});
+  const a={...creditedPrincipal(),sessionSha256:'d'.repeat(64)};
+  activateCredits(resources);
+  await api.stop();
+  const module=name=>JSON.stringify(new URL('../src/'+name+'.js',import.meta.url).href);
+  // Exit without unwinding the SQLite writer or releasing the supervisor.
+  const crash=spawnSync(process.execPath,['--input-type=module','-e',`
+   import {DurableExecution} from ${module('durable-execution')};
+   import {ApiResources} from ${module('api-resources')};
+   import {createExecutionApi} from ${module('execution-api')};
+   const profile=${JSON.stringify(profile)},point=${JSON.stringify(point)};
+   const journal=new DurableExecution(process.argv[1],{profiles:[{...profile,
+    execute:async()=>process.exit(95),verify:async()=>true}]});
+   const resources=new ApiResources(process.argv[2]);
+   const api=createExecutionApi({journal,resources,runtime:{},profiles:[profile],checkCapacity:()=>true,
+    creditMode:true,mayDispatch:()=>true,schedule:()=>{}});
+   const submit=journal.submit.bind(journal);
+   journal.submit=options=>{
+    if(point==='before journal insert')process.exit(91);
+    const job=submit(options);
+    if(point==='after journal insert')process.exit(92);
+    return job;
+   };
+   await api.submit(${JSON.stringify(a)},'fixture','resume');
+   process.exit(93);
+  `,join(root,'journal.sqlite'),join(root,'resources.sqlite')],{encoding:'utf8',timeout:10000});
+  assert.equal(crash.status,point==='before journal insert'?91:point==='after journal insert'?92:93,crash.stderr);
+  const usage=()=>resources.executionCreditUsage(a.tenantId);
+  const id=usage().latestExecutions[0].jobId;
+  assert.equal(usage().held,maximumGuestMilliseconds);
+  assert.equal(usage().latestExecutions.length,1);
+  assert.equal(resources.owns('execution',id,a.tenantId),true);
+  assert.equal(resources.executionJob(id).state,point==='after publishing'?'PENDING':'PREPARED');
+  assert.equal(resources.pendingExecutions().length,point==='after publishing'?1:0);
+  assert.equal(journal.historyPage().entries.length,point==='before journal insert'?0:1);
+  const restarted=createExecutionApi({journal,resources,runtime,profiles:[profile],checkCapacity:()=>true,
+   creditMode:true,mayDispatch:authority=>authority.sessionSha256===a.sessionSha256,schedule:()=>{}});
+  try{
+   assert.deepEqual(resources.preparedExecutions(),[]);
+   assert.equal(resources.executionJob(id).state,'PENDING');
+   assert.equal((await restarted.submit(a,'fixture','resume')).runId,id);
+   assert.equal(executions,0);
+   await restarted.pump();
+   await restarted.pump();
+   assert.equal(executions,1);
+   assert.equal(usage().held,0);
+   assert.equal(usage().spent,125);
+   assert.equal(resources.executionJob(id).state,'COMPLETE');
+   assert.deepEqual(journal.historyPage().entries.map(entry=>entry.runId),[id]);
+  }finally{await restarted.stop();}
+ });
+}
+
+test('prepared holds remain fenced across cancellation, expiry and a torn cancellation response',async t=>{
+ let clock=Date.now(),executions=0;
+ const {api,resources,journal}=await fixture(t,{creditMode:true,mayDispatch:()=>true,
+  now:()=>clock,execute:async()=>{executions++;}});
+ const a=creditedPrincipal();
+ activateCredits(resources);
+ for(const point of ['cancel','torn','expired']){
+  const publish=resources.publishPrepared.bind(resources);
+  resources.publishPrepared=()=>{throw Error('Fixture deferred publish');};
+  await assert.rejects(api.submit(a,'fixture',point),/Fixture deferred publish/);
+  resources.publishPrepared=publish;
+  const [{jobId}]=resources.preparedExecutions();
+  const {reservationId}=resources.executionJob(jobId);
+  assert.equal(api.cancel(creditedPrincipal('tenant-b'),jobId),null);
+  assert.throws(()=>api.cancel({...a,projects:[]},jobId),/ACCESS_DENIED/);
+  assert.throws(()=>resources.completeRun(reservationId,{jobId,bytes:1,consumed:1,runId:'not-executed'}),/Execution job unavailable/);
+  await assert.rejects(api.get(a,jobId),/EXECUTION_RECONCILIATION_REQUIRED/);
+  assert.equal(journal.get(jobId),null);
+  if(point==='cancel')assert.equal(api.cancel(a,jobId).status,'CANCELLED_BEFORE_EXECUTION');
+  if(point==='torn'){
+   const cancel=journal.cancel.bind(journal);
+   journal.cancel=id=>{cancel(id);throw Error('Fixture torn cancellation');};
+   assert.throws(()=>api.cancel(a,jobId),/Fixture torn cancellation/);
+   journal.cancel=cancel;
+   assert.equal(resources.executionJob(jobId).state,'PREPARED');
+   assert.equal(journal.get(jobId).state,'BLOCKED');
+  }
+  if(point==='expired')clock+=245000;
+  await api.pump();
+  const retry=await api.submit(a,'fixture',point);
+  assert.equal(retry.runId,jobId);
+  assert.equal(retry.state,'BLOCKED');
+  assert.equal(resources.executionJob(jobId).state,'BLOCKED');
+  assert.equal(journal.get(jobId).result.executionStarted,false);
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
+  assert.equal(resources.executionCreditUsage(a.tenantId).spent,0);
+  assert.equal(executions,0);
+ }
+});
+
+test('prepared replay rejects changed context and never adopts an unrelated journal entry',async t=>{
+ const {api,resources,journal,root}=await fixture(t,{creditMode:true,mayDispatch:()=>true});
+ const a=creditedPrincipal();
+ activateCredits(resources);
+ const submit=journal.submit.bind(journal);
+ journal.submit=options=>{submit(options);throw Error('Fixture post-insert failure');};
+ await assert.rejects(api.submit(a,'fixture','interrupted'),/Fixture post-insert failure/);
+ journal.submit=submit;
+ const [{jobId}]=resources.preparedExecutions();
+ const db=new DatabaseSync(join(root,'resources.sqlite'));
+ try{
+  db.exec("UPDATE api_execution_authority SET user_id='another-user'");
+  await assert.rejects(api.pump(),/Prepared admission changed/);
+  db.prepare("UPDATE api_execution_authority SET user_id=?").run(a.userId);
+ }finally{db.close();}
+ const changed=new DatabaseSync(join(root,'journal.sqlite'));
+ try{
+  changed.prepare('UPDATE execution_runs SET revision=?').run('e'.repeat(64));
+  await assert.rejects(api.submit(a,'fixture','interrupted'),/Prepared execution context mismatch/);
+  await assert.rejects(api.pump(),/Prepared execution context mismatch/);
+  assert.equal(resources.pendingExecutions().length,0);
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,maximumGuestMilliseconds);
+  assert.equal(journal.historyPage().entries.length,1);
+  changed.prepare('UPDATE execution_runs SET revision=?').run(profile.revisionSha256);
+ }finally{changed.close();}
+ assert.equal((await api.submit(a,'fixture','interrupted')).runId,jobId);
+ assert.equal(resources.executionJob(jobId).state,'PENDING');
+ assert.equal(journal.historyPage().entries.length,1);
+ await api.pump();
+ assert.equal(resources.executionJob(jobId).state,'COMPLETE');
+});
+
+test('prepared restart requires the original profile and rechecks current dispatch grants',async t=>{
+ let executions=0;
+ const {api,journal,resources,runtime}=await fixture(t,{creditMode:true,mayDispatch:()=>true,
+  execute:async()=>{executions++;}});
+ activateCredits(resources);
+ const publish=resources.publishPrepared.bind(resources);
+ resources.publishPrepared=()=>{throw Error('Fixture deferred publish');};
+ await assert.rejects(api.submit(creditedPrincipal(),'fixture','revocation'),/Fixture deferred publish/);
+ resources.publishPrepared=publish;
+ const [{jobId}]=resources.preparedExecutions();
+ await api.stop();
+ const deps={journal,resources,runtime,checkCapacity:()=>true,schedule:()=>{},creditMode:true,mayDispatch:()=>false};
+ assert.throws(()=>createExecutionApi({...deps,profiles:[{...profile,revisionSha256:'f'.repeat(64)}]}),
+  /Prepared profile unavailable/);
+ assert.equal(journal.get(jobId),null);
+ assert.equal(resources.executionJob(jobId).state,'PREPARED');
+ const recovered=createExecutionApi({...deps,profiles:[profile]});
+ try{
+  await recovered.pump();
+  assert.equal(executions,0);
+  assert.equal(resources.executionJob(jobId).state,'BLOCKED');
+  assert.equal(journal.get(jobId).result.executionStarted,false);
+  assert.equal(resources.executionCreditUsage('tenant-a').held,0);
+ }finally{await recovered.stop();}
+});
+
+test('prepared journal insertion refuses to replay a completed run or an uncertain interruption',async t=>{
+ let release,started,interrupted=false;
+ const executing=new Promise(resolve=>{started=resolve;});
+ const hold=new Promise(resolve=>{release=resolve;});
+ const {api,journal}=await fixture(t,{execute:async c=>{
+  if(interrupted){started();await hold;}
+  return {...c,evidenceId:c.runId,status:'FAILED'};
+ }});
+ const options={profileId:profile.id,revisionSha256:profile.revisionSha256,expectedDefinitionSha256:profile.definitionSha256};
+ for(const cancel of [false,true]){
+  interrupted=cancel;
+  const {runId}=journal.prepareSubmission(options);
+  const prepared={...options,preparedRunId:runId};
+  journal.submit(prepared);
+  assert.equal(journal.submit(prepared).runId,runId);
+  assert.throws(()=>journal.submit({...prepared,planCycle:{}}),/Invalid prepared execution/);
+  const run=journal.runNext({expectedRunId:runId,checkCapacity:()=>true});
+  if(cancel){
+   await executing;
+   try{
+    assert.equal(journal.get(runId).state,'RUNNING');
+    assert.throws(()=>journal.submit(prepared),/Prepared execution context mismatch/);
+    assert.equal(journal.cancel(runId).status,'CANCEL_REQUESTED');
+   }finally{release();}
+  }
+  await run;
+  assert.equal(journal.get(runId).state,cancel?'BLOCKED':'VERIFIED');
+  assert.throws(()=>journal.submit(prepared),/Prepared execution context mismatch/);
+ }
+ assert.equal(journal.historyPage().entries.length,2);
+ await api.stop();
+});
+
+test('a damaged aggregate hold cannot publish, release, dispatch or settle even if each individual reservation fits',async t=>{
+ let calls=0;
+ const {api,resources,root}=await fixture(t,{creditMode:true,mayDispatch:()=>true,execute:async()=>{calls++;}});
+ const a=creditedPrincipal(),tenant=a.tenantId;
+ activateCredits(resources);
+ resources.applyExecutionCreditEvent({id:'increase-concurrency',tenant,kind:'ENTITLEMENT',generation:2,
+  expires:Date.now()+900000,spendLimit:500000,simultaneous:2});
+ const first=await api.submit(a,'fixture','first');
+ const second=randomUUID();
+ resources.bindExecution({jobId:second,tenant,authority:a,expiresAt:Date.now()+60000,
+  credit:{requestId:'second',project:'fixture',revision:profile.revisionSha256},
+  preparation:{...profile,profileId:profile.id,runId:second}});
+ const db=new DatabaseSync(join(root,'resources.sqlite'));
+ try{
+  db.prepare('UPDATE api_credit_accounts SET held=? WHERE tenant=?').run(maximumGuestMilliseconds,tenant);
+  const unavailable=/EXECUTION_CREDIT_RECONCILIATION_REQUIRED|Prepared admission unavailable/;
+  assert.throws(()=>resources.hasExecutionEntitlement(tenant,Date.now()),unavailable);
+  assert.throws(()=>resources.executionCreditUsage(tenant),unavailable);
+  await assert.rejects(api.pump(),unavailable);
+  assert.equal(calls,0);
+  assert.equal(resources.executionJob(second).state,'PREPARED');
+  assert.throws(()=>resources.blockExecution(first.runId),unavailable);
+  const {reservationId,state}=resources.executionJob(first.runId);
+  assert.equal(state,'PENDING');
+  assert.throws(()=>resources.completeRun(reservationId,{runId:'example',jobId:first.runId,bytes:5,consumed:1}),unavailable);
+  assert.equal(resources.executionJob(first.runId).state,'PENDING');
+  assert.equal(db.prepare("SELECT count(*) AS n FROM api_credit_jobs WHERE state='HELD'").get().n,2);
+  db.prepare('UPDATE api_credit_accounts SET held=? WHERE tenant=?').run(2*maximumGuestMilliseconds,tenant);
+  api.cancel(a,first.runId);
+  api.cancel(a,second);
+  await api.pump();
+  assert.equal(calls,0);
+  assert.equal(resources.executionCreditUsage(tenant).held,0);
+ }finally{db.close();}
+});
+
+test('a missing credit account or reservation cannot silently release or charge an owned job',async t=>{
+ const {api,resources,root}=await fixture(t,{creditMode:true,mayDispatch:()=>true});
+ const a=creditedPrincipal();
+ activateCredits(resources);
+ const job=await api.submit(a,'fixture','first');
+ const db=new DatabaseSync(join(root,'resources.sqlite'));
+ try{
+  for(const table of ['api_credit_accounts','api_credit_jobs','api_ownership']){
+   db.exec('CREATE TEMP TABLE saved AS SELECT * FROM '+table);
+   db.exec('DELETE FROM '+table);
+   const {reservationId}=resources.executionJob(job.runId);
+   assert.throws(()=>resources.completeRun(reservationId,{runId:'example',jobId:job.runId,bytes:1,consumed:1}));
+   assert.throws(()=>resources.blockExecution(job.runId));
+   assert.equal(resources.executionJob(job.runId).state,'PENDING');
+   db.exec('INSERT INTO '+table+' SELECT * FROM saved; DROP TABLE saved');
+  }
+  api.cancel(a,job.runId);
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
+ }finally{db.close();}
 });

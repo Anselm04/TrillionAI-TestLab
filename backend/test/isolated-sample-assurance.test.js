@@ -1,3 +1,4 @@
+import {discoverReviewedPythonTests} from '../src/python-test-discovery.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash, generateKeyPairSync} from 'node:crypto';
@@ -869,8 +870,8 @@ test('Python guest accounts independently parse one file and agree on a syntax e
     await chown(path, uid, uid);
     return path;
   }
-  async function runGuest(text, revisionLabel, observationStatus) {
-    const input = {path: 'src/example.py', revisionSha256: digest(revisionLabel), source: Buffer.from(text)};
+  async function runGuest(text, revisionLabel, observationStatus, path = 'src/example.py') {
+    const input = {path, revisionSha256: digest(revisionLabel), source: Buffer.from(text)};
     const workerConfig = await config(workerDir, identities.workerUid, {
       ...identities, adapter: 'python-ast', workerPrivateKey: workerPrivate, workerKeyId,
       adapterOptions: {
@@ -913,10 +914,11 @@ test('Python guest accounts independently parse one file and agree on a syntax e
       assert.equal(bundle.report.classification.runtimeVerification, 'NOT_PERFORMED');
       assert.notEqual(bundle.decision.body.workerKeyId, bundle.decision.body.reviewerKeyId);
       assert.notEqual(bundle.decision.body.workerUid, bundle.decision.body.reviewerUid);
-      return {bundle, observation: completed.result.observation, runtime};
+      return {bundle, observation: completed.result.observation, runtime, source: input.source};
     } finally { journal.close(); }
   }
-  const parsed = await runGuest('import math\nvalue = 1\n', 'python-guest-parsed', 'PASSED');
+  const parsed = await runGuest('import math\nimport pytest\ndef test_square():\n    assert math.sqrt(4) == 2\n',
+    'python-guest-parsed', 'PASSED', 'src/test_example.py');
   assert.equal(parsed.bundle.report.status, 'PARSED');
   assert.equal(parsed.bundle.report.dependencies.some(item => item.requested === 'math' && item.status === 'UNRESOLVED'), true);
   assert.equal(parsed.bundle.report.references.every(item => item.resolution === 'UNRESOLVED'), true);
@@ -924,6 +926,11 @@ test('Python guest accounts independently parse one file and agree on a syntax e
   assert.equal(broken.bundle.report.status, 'FAILED');
   assert.equal(broken.bundle.report.parserEvidence, null);
   assert.equal(broken.bundle.report.diagnostics[0].code, 'SYNTAX_ERROR');
+  const discover = file => discoverReviewedPythonTests({
+    files: [file], revisionSha256: file.observation.revisionSha256, checkCapacity: async () => true
+  });
+  assert.equal((await discover(parsed)).files[0].tests[0].framework, 'pytest');
+  assert.equal((await discover(broken)).status, 'INCOMPLETE');
   const runId = parsed.bundle.decision.body.runId;
   const original = await readFile(join(bundleRoot, runId + '.json'));
   await writeFile(join(bundleRoot, runId + '.json'), original.toString('utf8').replace('ACCEPTED', 'ALTERED'));
@@ -931,6 +938,7 @@ test('Python guest accounts independently parse one file and agree on a syntax e
     runId, profileId: adapter.id, definitionSha256: parsed.observation.definitionSha256,
     revisionSha256: parsed.observation.revisionSha256
   }), false);
+  await assert.rejects(discover(parsed), /Inconsistent Python discovery evidence/);
 });
 
 test('Python guest flow accounts independently observe one file and agree on a syntax error', {

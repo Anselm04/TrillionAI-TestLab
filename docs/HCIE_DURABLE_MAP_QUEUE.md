@@ -18,3 +18,20 @@ The protected queue stores no worker credential. Keep the original run identity,
 worker enrollment and trusted clock on restart. Stop the previous supervisor
 before reopening. This protocol does not allow concurrent supervisors or
 guarantee connectivity during a private forward outage.
+
+## Capacity changes during review
+
+Remote submission checks host capacity after the asynchronous review, then
+checks lease ownership again before committing a result and receipt. If
+capacity is refused, the original submission may be retried under the same
+live fence once capacity recovers. It must be reviewed again. An identical
+receipt already committed remains readable without repeating a review.
+The local worker defers the task within the existing attempt budget.
+Incremental reuse preserves its cursor on a capacity pause and reviews the
+candidate again on resume. None of these capacity checks replace the hard
+filesystem or worker resource limits.
+
+When reopening a queue, the coordinator compares the durable task count,
+row count and last sequence number in one SQLite snapshot. An inconsistent
+count or a queue exceeding its task limit blocks reopening. Restore from a
+consistent protected checkpoint before continuing work.

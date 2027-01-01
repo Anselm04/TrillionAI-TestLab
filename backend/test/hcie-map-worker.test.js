@@ -72,3 +72,44 @@ test('transient capacity refusal after claim or analysis defers rather than fina
  assert.equal((await runMapWorkerOnce({...f,analyze})).status,'ANALYZED');
  assert.equal(f.queue.page().entries[0].attempt,3);
 });
+
+test('capacity loss during local review defers the exact task without publishing a result', async t => {
+ const f = await fixture(t);
+ let ready = true;
+ const analyze = ({bytes}) => ({status: 'ANALYZED',summary: bytes.toString()});
+ const paused = await runMapWorkerOnce({...f,analyze,checkCapacity: () => ready, async review(input) {
+  const accepted = await f.review(input);
+  ready = false;
+  return accepted;
+ }});
+ assert.equal(paused.status,'PAUSED');
+ const [pending] = f.queue.page().entries;
+ assert.equal(pending.state,'QUEUED');
+ assert.equal(pending.result,null);
+ ready = true;
+ const retried = await runMapWorkerOnce({...f,analyze,checkCapacity: () => ready});
+ assert.equal(retried.taskId,pending.taskId);
+ assert.equal(retried.status,'ANALYZED');
+ assert.equal(f.queue.page().entries[0].attempt,2);
+});
+
+test('a final capacity check cannot overrule cancellation while the reviewer returns', async t => {
+ const f = await fixture(t);
+ const stop = new AbortController();
+ let reviewed = false;
+ const outcome = await runMapWorkerOnce({
+  ...f,signal:stop.signal,
+  analyze:({bytes})=>({status:'ANALYZED',summary:bytes.toString()}),
+  async review(input) {
+   const evidence=await f.review(input);
+   reviewed=true;
+   return evidence;
+  },
+  async checkCapacity() {
+   if (reviewed) stop.abort();
+   return true;
+  },
+ });
+ assert.equal(outcome.status,'INTERRUPTED');
+ assert.equal(f.queue.page().entries[0].result,null);
+});
