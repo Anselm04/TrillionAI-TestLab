@@ -83,7 +83,14 @@ The v2 bundle contains whole-declaration ranges for named functions and
 methods. Export visibility reflects identifier spelling only. Package
 initializers, blank identifiers and import, type, constant and variable
 groups retain their signed ranges in the separate declarations list.
-Imports remain unresolved. The scope excludes reference binding, type
+Each distinct Go import path produces one unresolved v2 dependency.
+For example, `import (a "fmt"; b "fmt")` contributes two occurrences to
+`importOccurrenceCount` and one path to `uniqueImportPathCount`. The signed
+report preserves both path occurrences in order, and replay rejects a missing
+occurrence even if the dependency set is identical. The syntax profile
+does not record aliases or resolve their bindings.
+
+The scope excludes reference binding, type
 resolution, build selection, execution and any claim of complete semantic
 coverage. The wrapper reports the signed decision and report digests
 alongside the bundle for retention with the original receipt.
