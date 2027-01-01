@@ -4,7 +4,7 @@ import {randomUUID,randomBytes} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import {createServer} from 'node:https';
-import {mkdir,mkdtemp,readFile,rename,rm,writeFile} from 'node:fs/promises';
+import {link,mkdir,mkdtemp,readFile,rename,rm,symlink,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -95,6 +95,16 @@ test('managed mobile HTTP enforces account and profile scope, cancellation and r
   assert.notEqual(invalid.status,0);
   assert.match(invalid.stderr,/Separate mobile state databases required/);
  }
+ const deviceAlias=join(root,'device-link'),other=join(root,'other-device.db');
+ await symlink(env.TESTLAB_MOBILE_JOB_DB+'.supervisor-lock',deviceAlias);
+ await writeFile(other,'',{mode:0o600});
+ await link(other,other+'.link');
+ for(const file of [deviceAlias,other]){
+  const invalid=spawnSync(process.execPath,[entry],{env:{...env,TESTLAB_DEVICE_DB:file,TESTLAB_DEVICE_ALLOWLIST:'one'},
+   encoding:'utf8',timeout:10000});
+  assert.notEqual(invalid.status,0);
+  assert.match(invalid.stderr,/Private database file required/);
+ }
  const child=spawn(process.execPath,[entry],{env,stdio:['ignore','pipe','pipe']});
  t.after(async()=>{
   if(child.exitCode!==null||child.signalCode!==null)return;
@@ -154,7 +164,13 @@ test('managed mobile HTTP enforces account and profile scope, cancellation and r
  for(const user of [outsider,colleague]){
   assert.equal((await call(lookup,user)).status,404);
   assert.equal((await call(lookup+'/cancel',user,{})).status,404);
+  for(const id of [first.jobId,randomUUID()]){
+   const response=await call(base+'/'+id+'/cancel',user,{invalid:true});
+   assert.equal(response.status,404);
+   assert.deepEqual(await response.json(),{error:'NOT_FOUND'});
+  }
  }
+ assert.equal((await call(lookup+'/cancel',owner,{invalid:true})).status,400);
  assert.equal((await call('/mobile-jobs/'+first.jobId)).status,403);
  assert.equal((await (await call(lookup+'/cancel',owner,{})).json()).state,'CANCELLED');
  const client=createRackClient({...host,port:rackPort});

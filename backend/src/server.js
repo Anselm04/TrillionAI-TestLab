@@ -66,11 +66,10 @@ const executionConfig=process.env.TESTLAB_NODE_EXECUTION_CONFIG
 if(process.env.TESTLAB_MOBILE_JOB_DB){
  process.umask(0o077);
  const mobile=[process.env.TESTLAB_MOBILE_JOB_DB,process.env.TESTLAB_RACK_DB];
- for(const path of mobile)await requireProtectedDatabase(path,workspaceRoot);
  const names=new Set();
  for(const path of [...mobile,database,executionConfig?.database,process.env.TESTLAB_DEVICE_DB].filter(Boolean)){
-  const canonical=join(await realpath(dirname(resolve(path))),basename(resolve(path)));
-  for(const base of [canonical,canonical+'.supervisor-lock']){
+  await requireProtectedDatabase(path,workspaceRoot);
+  for(const base of [path,path+'.supervisor-lock']){
    for(const suffix of ['','-shm','-wal','-journal']){
     if(names.has(base+suffix))throw Error('Separate mobile state databases required');
     names.add(base+suffix);
@@ -166,9 +165,7 @@ if(jobs){
  if(!rack||!process.env.TESTLAB_RACK_HOSTS)throw Error('Mobile jobs require rack and host configuration');
  const hosts=JSON.parse(process.env.TESTLAB_RACK_HOSTS);
  if(hosts.some(h=>h.token===process.env.TESTLAB_SCHEDULER_TOKEN))throw Error('Separate scheduler and rack credentials required');
- mobileTransport=createRackTransport({rack,jobs,hosts});
- const address=await mobileTransport.listen(Number(process.env.TESTLAB_RACK_PORT||8788));
- console.log('TestLab mobile rack listening on loopback port '+address.port);
+ mobileTransport=createRackTransport({rack,jobs,hosts,accepting:()=>!stopping});
 }
 const testkube = process.env.TESTLAB_TESTKUBE_ORIGIN ? createTestkubeClient({origin:process.env.TESTLAB_TESTKUBE_ORIGIN,approvedTests:(process.env.TESTLAB_TESTKUBE_TESTS||'').split(',').map(x=>x.trim()).filter(Boolean)}) : null;
 let active = false;
@@ -330,8 +327,12 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
    const target=/^\/managed-mobile-jobs\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(\/cancel)?$/.exec(req.url);
    if(!target||req.method!==(target[2]?'POST':'GET')||!resources.owns('mobile',target[1],principal.tenantId))
     return send(res,404,{error:'NOT_FOUND'});
-   if(target[2]&&Object.keys(await readJsonBody(req)).length!==0)throw new AccessError(400,'EMPTY_CANCEL_REQUEST_REQUIRED');
-   const job=target[2]?jobs.cancelManaged(await currentMobilePrincipal(principal),target[1]):jobs.getManaged(principal,target[1]);
+   // Hide other subjects' jobs before reporting any body validation errors.
+   const visible=jobs.getManaged(principal,target[1]);
+   if(!visible)return send(res,404,{error:'NOT_FOUND'});
+   if(!target[2])return send(res,200,visible);
+   if(Object.keys(await readJsonBody(req)).length!==0)throw new AccessError(400,'EMPTY_CANCEL_REQUEST_REQUIRED');
+   const job=jobs.cancelManaged(await currentMobilePrincipal(principal),target[1]);
    return send(res,job?200:404,job??{error:'NOT_FOUND'});
   }
   if(managedMobile&&(req.url==='/mobile-jobs'||req.url?.startsWith('/mobile-jobs/')))
@@ -468,6 +469,10 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
 });
 server.maxConnections=64;
 server.keepAliveTimeout=5000;
+if(mobileTransport){
+ const address=await mobileTransport.listen(Number(process.env.TESTLAB_RACK_PORT||8788));
+ console.log('TestLab mobile rack listening on loopback port '+address.port);
+}
 server.listen(port, host, () => console.log('TestLab local API listening on http://' + host + ':' + server.address().port));
 if(executionApi||mobileTransport){
  executionApi?.wake();
