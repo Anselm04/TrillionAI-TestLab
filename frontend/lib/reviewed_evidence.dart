@@ -184,7 +184,24 @@ class ReviewedEvidence {
         independent['id'] != review['independentReportId'])
       invalid();
     final counts = <String, int>{};
+    final nonces = <String>{};
     for (final run in [report, independent]) {
+      final execution = run['execution'];
+      if (run.containsKey('executionContext') ||
+          (execution is Map && execution.containsKey('contextNonce'))) {
+        final binding = record(run['executionContext']);
+        if (binding.length != context.length ||
+            context.entries.any((e) => binding[e.key] != e.value) ||
+            run['schemaVersion'] != 1 ||
+            run['profile'] != 'node-built-in-tests' ||
+            run['productionReady'] != false ||
+            run['deploymentAuthorized'] == true ||
+            run['snapshotCleanupVerified'] != true ||
+            record(execution)['cleanupVerified'] != true ||
+            !nonces.add(field(record(execution)['contextNonce'], _sha))) {
+          invalid();
+        }
+      }
       final observations = run['observations'];
       if (run['project'] != project ||
           run['status'] != status ||
@@ -230,6 +247,9 @@ class ReviewedEvidence {
     final replay = _inventory(independent, context['revisionSha256']!);
     // Both records have been rebuilt in canonical field order.
     if (jsonEncode(inventory) != jsonEncode(replay)) invalid();
+    if (nonces.isNotEmpty && (nonces.length != 2 || inventory == null)) {
+      invalid();
+    }
     return ReviewedEvidence._({
       'scope': 'API_REVIEW_SUMMARY',
       'project': project,

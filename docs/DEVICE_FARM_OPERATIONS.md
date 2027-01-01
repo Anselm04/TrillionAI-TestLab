@@ -4,7 +4,33 @@ Configure TESTLAB_DEVICE_ALLOWLIST with dedicated Android serials and TESTLAB_DE
 
 Use loadServiceKey for operator-provisioned Ed25519 key files on separate worker and reviewer service accounts. Private files must be owned by the service account and inaccessible to group and other users. Parent directories must be trusted. Never commit keys or accept paths from jobs. Key rotation, service transport and multi-host orchestration remain outstanding. No paid services are required.
 
-The dashboard is read-only. CI includes Flutter analysis and mocked-HTTP widget fixtures, including Android/iOS inventory filtering, availability/quarantine counts, and clearing stale inventory after an unavailable refresh. These checks do not establish native platform builds, physical device execution or production readiness.
+## Reviewed operator submissions
+
+The dashboard's inventory view remains observational. Local operators can
+also load registered Android and iOS profiles via `GET /mobile-jobs/profiles`.
+This requires both mobile permissions. The route exposes profile ID,
+platform and three SHA-256 digests. It never accepts a client-supplied build,
+shell command, device ID or file path. Inventory presence alone does not
+authorize jobs. Identity sessions have no operator approval controls and
+cannot call the profile catalog.
+
+Select a profile, compare its build and flow digests with the approved
+artifacts and explicitly queue the test. The dashboard sends `profileId`,
+`definitionSha256` and a random 32-character lowercase hex `requestId` to
+`POST /mobile-jobs`. The definition covers both digests, platform, profile
+ID and both signing authorities. Retrying an uncertain request within the
+same dashboard session reuses its ID. The durable operator queue returns the
+original job, including a terminal cancellation, and refuses retargeting.
+Existing operator scripts that supply only a profile ID do not have this
+retry guarantee. Retain the mobile database during recovery.
+
+A full queue (100 queued or running jobs) refuses new submissions while
+allowing an exact replay. Save the job ID to inspect it after reconnecting.
+Polling and cancellation check the same job, profile and definition.
+`CANCEL_REQUESTED` means the outcome and cleanup are uncertain. Preserve
+device quarantine until operator inspection. A reviewed receipt establishes
+only the scoped execution observation. CI exercises loopback transport and
+offline artifacts. No production rack or physical device is implied.
 
 ## Durable operator queue and review
 

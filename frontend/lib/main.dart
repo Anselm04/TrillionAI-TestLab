@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:trillionai_identity/trillionai_identity.dart';
 import 'identity_gate.dart';
 import 'reviewed_jobs.dart';
+import 'mobile_queue.dart';
 import 'execution_usage.dart';
 import 'account_deletion.dart';
 import 'formal_results.dart';
@@ -481,6 +482,10 @@ class _TestLabHomeState extends State<TestLabHome> {
             )),
         ],
         const Divider(height: 32),
+        if (widget.accessToken == null) ...[
+          OperatorMobileQueue(key: ValueKey('mobile-$localScope'), request: request),
+          const Divider(height: 32),
+        ],
         Text('Testing capabilities', style: Theme.of(context).textTheme.headlineSmall),
         OutlinedButton.icon(onPressed: running ? null : inspectCapabilities, icon: const Icon(Icons.refresh), label: const Text('Refresh capabilities')),
         const Text('Declared local runner capabilities only; no customer tests have been executed by this view.'),

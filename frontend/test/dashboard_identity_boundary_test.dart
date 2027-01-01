@@ -33,6 +33,19 @@ void main() {
     expect(find.text('first-session'), findsNothing);
   });
 
+  testWidgets('Identity sessions cannot open operator mobile approvals', (tester) async {
+    final client = MockClient((_) async => throw StateError('No automatic request allowed'));
+    await tester.pumpWidget(MaterialApp(home: TestLabHome(
+      apiOrigin: 'https://testlab.example', accessToken: () => 'test-session',
+      httpClient: client,
+    )));
+    await tester.scrollUntilVisible(find.text('Testing capabilities'), 100,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Load operator mobile profiles'), findsNothing);
+    expect(find.text('Approve and queue mobile test'), findsNothing);
+  });
+
   testWidgets('TestLab revokes the current session before requesting Identity sign-out', (tester) async {
     final events = <String>[];
     final client = MockClient((request) async {
