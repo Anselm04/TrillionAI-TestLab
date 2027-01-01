@@ -69,9 +69,11 @@ function verifyReview(review, body) {
 }
 
 function bindingSummary(inventory) {
-  const executions = Array.isArray(inventory.stores.api.subjectExecutions) ? inventory.stores.api.subjectExecutions : [];
+  const {subjectExecutions, unattributedExecutions, creditReconciliation} = inventory.stores.api;
   return {
-    openSubjectExecutions: executions.filter(row => ['PENDING', 'BLOCKED', 'NEEDS_RECONCILIATION'].includes(row.state)),
+    openSubjectExecutions: subjectExecutions?.filter(row => row.state !== 'COMPLETE') ?? null,
+    unattributedExecutions, creditReconciliation,
+    unaccountedHcieRuns: inventory.stores.hcie.unaccountedRuns ?? null,
     financialRecords: 'RETAIN',
     evidenceRecords: 'RETAIN',
     sharedAssets: 'RETAIN_TENANT_CUSTODY',

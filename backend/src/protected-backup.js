@@ -12,10 +12,19 @@ const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}
 const flags=constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK;
 const inside=(root,path)=>{const p=relative(root,path);return !p||p!=='..'&&!p.startsWith('..'+sep)&&!isAbsolute(p);};
 async function ensureStorage(path,bytes,reserveBytes=64*1024*1024){const s=await statfs(path,{bigint:true});if(s.bavail<0n||s.bsize<=0n||s.bavail*s.bsize<BigInt(bytes)+BigInt(reserveBytes))throw Error('Insufficient backup/restore storage');}
-const logical=p=>typeof p==='string'&&p&&Buffer.byteLength(p)<=1024&&Buffer.from(p).toString('utf8')===p&&!isAbsolute(p)&&!p.includes('\\')&&!(/[\u0000-\u001f\u007f]/).test(p)&&p.split('/').length<=32&&!p.split('/').some(x=>!x||x==='.'||x==='..')&&!p.startsWith('.testlab-restore');
-function validateHierarchy(names){
+const logical=p=>typeof p==='string'&&p&&Buffer.byteLength(p)<=1024&&Buffer.from(p).toString('utf8')===p&&!isAbsolute(p)&&!p.includes('\\')&&!(/[\u0000-\u001f\u007f]/).test(p)&&p.split('/').length<=32&&!p.split('/').some(x=>!x||Buffer.byteLength(x)>255||x==='.'||x==='..')&&!p.startsWith('.testlab-restore');
+function validateHierarchy(names,entries){
  const directories=new Set();
  for(const name of names){let i=name.lastIndexOf('/');while(i>0){const parent=name.slice(0,i);if(names.has(parent))throw Error('Conflicting file/directory paths');directories.add(parent);if(directories.size>20000)throw Error('Directory budget exceeded');i=name.lastIndexOf('/',i-1);}}
+ // A restored SQLite database must open exactly as snapshotted. Reserving
+ // both files and directory names prevents replay of an unrelated journal.
+ for(const entry of entries){
+  if(entry.kind!=='sqlite')continue;
+  const path=entry.path;
+  for(const suffix of ['-journal','-wal','-shm']){
+   if(names.has(path+suffix)||directories.has(path+suffix))throw Error('SQLite sidecar conflicts with restored snapshot');
+  }
+ }
 }
 function deadlineSignal(signal,maxDurationMs){
  if(!Number.isSafeInteger(maxDurationMs)||maxDurationMs<1000||maxDurationMs>900000)throw Error('Invalid backup deadline');
@@ -75,7 +84,7 @@ export async function createProtectedBackup({files=[],databases=[],backupRoot,en
  if(!Array.isArray(files)||!Array.isArray(databases)||!files.length&&!databases.length||files.length+databases.length>10000||!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>1024*1024*1024||!Number.isSafeInteger(maxFileBytes)||maxFileBytes<4096||maxFileBytes>512*1024*1024)throw Error('Invalid backup budget');
  const configured=[...files.map(x=>({...x,kind:'file'})),...databases.map(x=>({...x,kind:'sqlite'}))],names=new Set();
  for(const item of configured){if(!logical(item?.name)||names.has(item.name)||typeof item.path!=='string'||!isAbsolute(item.path))throw Error('Invalid backup source');names.add(item.name);}
- validateHierarchy(names);
+ validateHierarchy(names,configured.map(({name,kind})=>({path:name,kind})));
  const root=await privateRoot(backupRoot),backupId=randomUUID(),stage=join(root,'.stage-'+backupId),final=join(root,backupId);
  await ensureStorage(root,maxBytes+32*1024*1024+configured.length*4096);
  await mkdir(join(stage,'objects'),{recursive:true,mode:0o700});let committed=false,plaintextStage=null;
@@ -113,6 +122,27 @@ export async function createProtectedBackup({files=[],databases=[],backupRoot,en
   return {backupId,path:final,manifestSha256:hash(serialized),signerKeyId:body.signerKeyId,encryptionKeyId:body.encryptionKeyId,fileCount:entries.length,totalBytes,consistency:body.consistency};
  }finally{if(plaintextStage)await rm(plaintextStage,{recursive:true,force:true});if(!committed)await rm(stage,{recursive:true,force:true});}
 }
+// Check the synchronized file itself, not only the stream sent to the writer.
+async function verifyRestoredFile(destination,entry,signal){
+ const path=join(destination,entry.path);
+ if(await realpath(path)!==path)throw Error('Restored path changed');
+ const fd=await open(path,flags);
+ try{
+  const before=await fd.stat({bigint:true});
+  if(!before.isFile()||before.nlink!==1n||before.uid!==BigInt(process.getuid())||
+     (before.mode&0o077n)!==0n||before.size!==BigInt(entry.bytes))throw Error('Restored file changed');
+  const hash=createHash('sha256'),buffer=Buffer.alloc(Math.min(entry.bytes,65536));
+  let offset=0;
+  while(offset<entry.bytes){
+   signal.throwIfAborted();
+   const {bytesRead}=await fd.read(buffer,0,Math.min(buffer.length,entry.bytes-offset),offset);
+   if(!bytesRead)throw Error('Short restored file read');
+   hash.update(buffer.subarray(0,bytesRead));offset+=bytesRead;
+  }
+  if(hash.digest('hex')!==entry.sha256||!same(before,await lstat(path,{bigint:true})))throw Error('Restored file changed');
+ }finally{await fd.close();}
+}
+
 export async function restoreProtectedBackup({backupPath,restoreRoot,encryptionKey,signerPublicKey,expectedManifestSha256,signal,maxBytes=1024*1024*1024,maxDurationMs=300000}={}){
  signal=deadlineSignal(signal,maxDurationMs);
  validateKeys(encryptionKey,signerPublicKey);
@@ -132,12 +162,13 @@ export async function restoreProtectedBackup({backupPath,restoreRoot,encryptionK
   if(!logical(e.path)||names.has(e.path)||!uuid.test(e.objectId??'')||objects.has(e.objectId)||!['file','sqlite'].includes(e.kind)||!Number.isSafeInteger(e.bytes)||e.bytes<0||e.bytes>512*1024*1024||![e.sha256,e.cipherSha256].every(x=>typeof x==='string'&&sha.test(x))||!(/^[a-f0-9]{24}$/).test(e.nonce??'')||!(/^[a-f0-9]{32}$/).test(e.tag??''))throw Error('Backup entry rejected');
   total+=e.bytes;if(total>maxBytes)throw Error('Restore budget exceeded');names.add(e.path);objects.add(e.objectId);
  }
- validateHierarchy(names);
+ validateHierarchy(names,index.entries);
  if(total!==b.totalBytes)throw Error('Restore accounting mismatch');
  if(await realpath(join(backupPath,'objects'))!==join(backupPath,'objects'))throw Error('Canonical backup objects required');
  if(typeof restoreRoot!=='string'||!isAbsolute(restoreRoot)||inside(backupPath,resolve(restoreRoot))||inside(resolve(restoreRoot),backupPath))throw Error('Separate backup and restore roots required');
  const root=await privateRoot(restoreRoot);await ensureStorage(root,b.totalBytes+b.fileCount*4096);
- const destination=join(root,randomUUID());await mkdir(destination,{mode:0o700});const directories=new Set([destination]);let complete=false,restoredBytes=0;
+ const restoreId=randomUUID(),destination=join(root,'.stage-'+restoreId),published=join(root,restoreId);
+ await mkdir(destination,{mode:0o700});const directories=new Set([destination]);let complete=false,restoredBytes=0;
  try{
   for(const e of index.entries){
    if(signal?.aborted)throw Error('Cancelled');
@@ -154,6 +185,10 @@ export async function restoreProtectedBackup({backupPath,restoreRoot,encryptionK
     output=await open(target,'r');await output.sync();restoredBytes+=e.bytes;
    }finally{await input.close().catch(()=>{});await output?.close();}
   }
+  for(const entry of index.entries){
+   signal.throwIfAborted();
+   await verifyRestoredFile(destination,entry,signal);
+  }
   const receipt={version:1,backupId:b.backupId,manifestSha256:expectedManifestSha256,restoredFiles:b.fileCount,totalBytes:b.totalBytes,consistency:b.consistency,activationAuthorized:false};
   const receiptDirectory=join(destination,'.testlab-restore'),receiptPath=join(receiptDirectory,'receipt.json');
   await mkdir(receiptDirectory,{mode:0o700});directories.add(receiptDirectory);await writeFile(receiptPath,JSON.stringify(receipt),{flag:'wx',mode:0o600});
@@ -161,7 +196,10 @@ export async function restoreProtectedBackup({backupPath,restoreRoot,encryptionK
   for(const path of [...directories].sort((a,b)=>b.length-a.length)){
    if(signal?.aborted)throw Error('Cancelled');const directory=await open(path,'r');try{await directory.sync();}finally{await directory.close();}
   }
+  signal.throwIfAborted();
+  await rename(destination,published);
+  complete=true;
   const parent=await open(root,'r');try{await parent.sync();}finally{await parent.close();}
-  complete=true;return {...receipt,path:destination};
+  return {...receipt,path:published};
  }finally{if(!complete)await rm(destination,{recursive:true,force:true});}
 }

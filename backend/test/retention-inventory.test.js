@@ -67,11 +67,22 @@ test('inactive snapshots report account-specific execution and retain shared, fi
   assert.deepEqual(observed.stores.api.subjectExecutions, [{state: 'NEEDS_RECONCILIATION', count: 1}]);
   assert.deepEqual(observed.stores.api.tenantAssets, [{kind: 'execution', count: 2}, {kind: 'run', count: 1}]);
   assert.equal(observed.stores.api.creditEvents, 2);
+  assert.deepEqual(observed.stores.api.creditReconciliation, {
+    status: 'MATCHED', heldMilliseconds: '360000', unresolvedHolds: 1, issues: []
+  });
+  assert.equal(observed.stores.api.unattributedExecutions, 0);
   assert.deepEqual(observed.stores.submissions.states, [{state: 'RESERVED', count: 1, bytes: 5}]);
   assert.equal(observed.stores.hcie.count, 1);
   assert.equal(observed.stores.hcie.accountedStorageBytes, 1000);
   assert.equal(observed.stores.api.storeSha256, createHash('sha256').update(await readFile(f.stores.api)).digest('hex'));
   assert.doesNotMatch(JSON.stringify(observed), /foreign-job|other-job|tenant-b/);
+  const damaged = new DatabaseSync(f.stores.api);
+  damaged.exec("UPDATE api_credit_accounts SET held=0 WHERE tenant='tenant-a'");
+  damaged.close();
+  const checked = await inventoryAccountRetention(f);
+  assert.equal(checked.stores.api.creditReconciliation.status, 'MISMATCH');
+  assert.deepEqual(checked.stores.api.creditReconciliation.issues, ['ACCOUNT_COUNTER_MISMATCH']);
+  assert.equal(checked.deletionAuthorized, false);
 });
 
 test('live SQLite stores and symlinks are refused and omitted stores are disclosed', async t => {
@@ -136,4 +147,27 @@ test('retention hashes the inspected snapshot without writing under the inactive
   } finally {
     await chmod(archive, 0o700);
   }
+});
+
+test('unattributed executions and runs without storage accounting cannot appear fully inventoried', async t => {
+  const f = await layout(t);
+  const api = new ApiResources(f.stores.api);
+  api.bind('execution', 'missing-job', f.tenantId);
+  api.bind('execution', 'other-tenant', 'tenant-b');
+  api.close();
+  const limits = {runs: 2, sourceBytes: 1000, tasks: 2, workers: 2};
+  const hcie = new HcieRunAdmission(f.stores.hcie, {tenant: limits, global: limits});
+  hcie.reserve({runId: 'retained', tenantId: f.tenantId, coordinatorPath: join(f.root, 'analysis'),
+    revisionSha256: sha, policySha256: sha, maxSourceBytes: 100, maxTasks: 1, maxActive: 1});
+  hcie.close();
+  const submissions = new DatabaseSync(f.stores.submissions);
+  submissions.exec("CREATE TABLE submissions(tenant TEXT,state TEXT,bytes INTEGER); INSERT INTO submissions VALUES('tenant-a','private fixture details',5)");
+  submissions.close();
+  await Promise.all(Object.values(f.stores).map(path => chmod(path, 0o600)));
+  const inventory = await inventoryAccountRetention(f);
+  assert.equal(inventory.stores.api.unattributedExecutions, 1);
+  assert.equal(inventory.stores.hcie.unaccountedRuns, 1);
+  assert.equal(inventory.stores.hcie.accountedStorageBytes, null);
+  assert.deepEqual(inventory.stores.submissions.states, [{state: 'UNKNOWN', count: 1, bytes: 5}]);
+  assert.doesNotMatch(JSON.stringify(inventory), /private fixture details|other-tenant|missing-job/);
 });

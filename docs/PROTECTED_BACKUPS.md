@@ -115,3 +115,19 @@ through the actual CLI. Actual protected media, key custody, offsite copies,
 retention schedules and disaster-recovery timing still require owner enrollment
 and direct operational acceptance. No production data or production credentials are
 used by these tests.
+
+## Restore publication checks
+
+Backup creation and restoration reject logical names that occupy a SQLite
+snapshot's `-wal`, `-shm` or `-journal` path, even as a directory. This keeps
+a separately supplied file from affecting the database when it is first
+opened. Each logical path component must fit the Linux 255-byte limit.
+
+Restore writes to a private `.stage-<uuid>` directory, synchronizes each file
+and reads back every file in chunks of at most 64 KiB. The readback checks
+ownership, type, link count, byte count, path identity and SHA-256 against
+the authenticated inventory before writing the inactive receipt. The complete
+directory is renamed to its final UUID and its parent synchronized. Allow
+for one additional full read pass when sizing restore deadlines. After a
+host interruption, treat leftover staging directories as sensitive,
+incomplete plaintext. Never select a staging directory for activation.

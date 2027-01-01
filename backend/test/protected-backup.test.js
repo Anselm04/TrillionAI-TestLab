@@ -67,3 +67,34 @@ test('operator CLI enrolls protected independent keys once and restores only to 
  assert.equal(command('restore',restore).status,1,'A different valid signed backup must not replace the independently pinned receipt');
  assert.deepEqual(await readdir(f.restoreRoot),[result.path.split('/').at(-1)]);
 });
+
+test('logical SQLite journals and sidecar directories cannot override a restored snapshot',async t=>{
+ const f=await fixture(t);
+ const dbPath=join(f.root,'state.sqlite');
+ const db=new DatabaseSync(dbPath);
+ db.exec('CREATE TABLE fixture(id INTEGER PRIMARY KEY)');
+ db.close();
+ const databases=[{name:'state/api',path:dbPath}];
+ for(const suffix of ['-wal','-shm','-journal','-wal/content']){
+  const files=[{name:'state/api'+suffix,path:f.file}];
+  await assert.rejects(createProtectedBackup({...f,databases,files}),/SQLite sidecar/);
+ }
+ const files=[{name:'a'.repeat(256),path:f.file}];
+ await assert.rejects(createProtectedBackup({...f,files}),/Invalid backup source/);
+});
+
+test('only a fully verified inactive directory is published, including empty and multi-buffer files',async t=>{
+ const f=await fixture(t);
+ const path=join(f.root,'empty');
+ await writeFile(path,'');
+ const bytes=randomBytes(131073);
+ await writeFile(f.file,bytes);
+ const saved=await createProtectedBackup({...f,files:[{name:'empty',path},{name:'nested/large',path:f.file}]});
+ const options={...f,backupPath:saved.path,expectedManifestSha256:saved.manifestSha256};
+ const result=await restoreProtectedBackup(options);
+ assert.deepEqual(await readdir(f.restoreRoot),[result.path.split('/').at(-1)]);
+ assert.equal(await readFile(join(result.path,'empty'),'utf8'),'');
+ assert.deepEqual(await readFile(join(result.path,'nested/large')),bytes);
+ assert.equal(result.activationAuthorized,false);
+ assert.equal(result.totalBytes,bytes.length);
+});
