@@ -1,5 +1,6 @@
 import {catalogLanguageCapabilities} from './language-capabilities.js';
 import {dispositionForUnassessed} from './language-closure.js';
+import {structuredSyntaxLanguageIds} from './structured-syntax-evidence.js';
 import auditInventory from '../../docs/source-audit-inventory.json' with {type: 'json'};
 
 const requirementId = /^LANG-(?:0[1-9]|[1-4]\d|50)$/;
@@ -249,6 +250,10 @@ traceShared(['php', 'ruby', 'lua'], 'script-interpreter-observation',
 traceShared(['scala'], 'scala-compiler-comparison',
   'backend/src/scala-bounded-syntax.js', ['backend/test/scala-compiler-qualification.mjs'], {
     'LANG-31': 'Bounded Scala fixtures compared with the Scala 3.3.8 compiler. Other profiles remain unassessed.',
+  });
+traceShared(structuredSyntaxLanguageIds, 'bounded-structured-syntax',
+  'backend/src/structured-syntax-evidence.js', ['backend/test/structured-syntax-evidence.test.js'], {
+    'LANG-21': 'Structured declaration spans, syntactic successors or alias reads from the existing bounded parser. Semantic analysis, name resolution and execution stay unimplemented.',
   });
 
 function evidenceFrom(language, rule) {

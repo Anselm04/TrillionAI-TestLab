@@ -1,5 +1,22 @@
 # Engineering execution checkpoint
 
+## Structured syntactic evidence for bounded parsers
+
+`structuredSyntaxEvidence` projects declaration spans, syntactic successors
+or alias reads from the parsers already registered for 41 languages. A
+rejected import stays `NOT_RECORDED`. The record keeps `executed: false`,
+`semanticAnalysis: NOT_IMPLEMENTED`, `proof: NOT_A_PROOF` and
+`productionReady: false`. This is not name resolution and not a semantic
+analysis. WebAssembly still has no structured evidence profile here because
+its validator is a separate binary check. Reproduce with Node v22.24.0:
+
+```sh
+node --test backend/test/structured-syntax-evidence.test.js backend/test/language-requirement-trace.test.js
+```
+
+Independent qualification remains `NOT_QUALIFIED`. Zero language cells are
+fully verified.
+
 ## Python occurrence reasons on the paired import fixture
 
 `candidates()` now classifies caller-supplied lexical rows for one reviewed
