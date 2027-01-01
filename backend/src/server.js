@@ -14,7 +14,7 @@ import { createRackTransport } from './rack-transport.js';
 import { RackCoordinator } from './rack-coordinator.js';
 import { inspectDeviceFarm } from './device-farm-status.js';
 import {createApiAccess,requirePermission,AccessError} from './api-access.js';
-import {ApiResources} from './api-resources.js';
+import {ApiResources,managedRackRequestLimit} from './api-resources.js';
 import {readJsonBody} from './http-boundary.js';
 import {executeImmutableNodeRun} from './immutable-node-runner.js';
 import {executeBudgetedRun} from './budgeted-run.js';
@@ -50,10 +50,33 @@ if(authMode==='identity'&&!database)throw Error('Identity mode requires a persis
 if(grantPath && (authMode!=='identity'||process.env.TESTLAB_ACCESS_GRANTS!==undefined)) {
  throw Error('Managed grants require Identity mode and one grant source');
 }
+const managedMobile=process.env.TESTLAB_MANAGED_MOBILE_JOBS==='1';
+const mobileLimit=process.env.TESTLAB_MOBILE_TENANT_LIMIT;
+if(mobileLimit!==undefined&&(!managedMobile||!/^([1-9][0-9]?|100)$/.test(mobileLimit)))
+ throw Error('Invalid managed mobile tenant limit');
+if(process.env.TESTLAB_MANAGED_MOBILE_JOBS!==undefined&&(!managedMobile||
+   authMode!=='identity'||!grantPath||!sessionRevocation||!database||!process.env.TESTLAB_MOBILE_JOB_DB||
+   !process.env.TESTLAB_RACK_DB||!process.env.TESTLAB_RACK_HOSTS)){
+ throw Error('Managed mobile execution requires Identity grants, session revocation and a dedicated rack');
+}
 // Check both names before SQLite can create, overwrite or unlink either
 // database's sidecars. The journal writes while the API transaction is open.
 const executionConfig=process.env.TESTLAB_NODE_EXECUTION_CONFIG
  ?await readProtectedConfig(process.env.TESTLAB_NODE_EXECUTION_CONFIG):null;
+if(process.env.TESTLAB_MOBILE_JOB_DB){
+ process.umask(0o077);
+ const mobile=[process.env.TESTLAB_MOBILE_JOB_DB,process.env.TESTLAB_RACK_DB];
+ const names=new Set();
+ for(const path of [...mobile,database,executionConfig?.database,process.env.TESTLAB_DEVICE_DB].filter(Boolean)){
+  await requireProtectedDatabase(path,workspaceRoot);
+  for(const base of [path,path+'.supervisor-lock']){
+   for(const suffix of ['','-shm','-wal','-journal']){
+    if(names.has(base+suffix))throw Error('Separate mobile state databases required');
+    names.add(base+suffix);
+   }
+  }
+ }
+}
 if(executionConfig){
  if(!database)throw Error('Durable node execution requires persistent API resources');
  const {profiles,database:journal}=executionConfig;
@@ -111,26 +134,38 @@ if([...trustedProjects.values()].some(p=>p.engine==='qemu-node')){
 const approvedDevices=(process.env.TESTLAB_DEVICE_ALLOWLIST||'').split(',').map(x=>x.trim()).filter(Boolean);
 const farmEnabled=approvedDevices.length>0&&!!process.env.TESTLAB_DEVICE_DB;
 const leases=farmEnabled?new DurableDeviceLeases(resolve(process.env.TESTLAB_DEVICE_DB)):null;
-if(process.env.TESTLAB_MOBILE_JOB_DB){
- process.umask(0o077);
- const databases=[process.env.TESTLAB_MOBILE_JOB_DB,process.env.TESTLAB_RACK_DB];
- for(const path of databases)await requireProtectedDatabase(path,workspaceRoot);
- if(new Set(databases).size!==databases.length)throw Error('Separate mobile state databases required');
+let stopping=false;
+const mobileAccess=principal=>managedMobile&&!principal.local&&principal.aal2===true&&
+ principal.permissions.includes('mobile:submit')&&principal.permissions.includes('mobile:read');
+// A client can delay completing a POST body. Re-evaluate the active policy
+// after the last asynchronous read before mutating or releasing queue state.
+async function currentMobilePrincipal(principal){
+ const grant=(await managedGrants.loadGrants()).get(principal.userId);
+ if(stopping)throw new AccessError(503,'API_STOPPING');
+ if(!resources.hasActiveSession(principal.sessionSha256)||principal.expiresAt<=Date.now())
+  throw new AccessError(401,'SESSION_EXPIRED_OR_REVOKED');
+ if(!grant||grant.tenantId!==principal.tenantId||!mobileAccess({...principal,...grant}))
+  throw new AccessError(403,'MOBILE_PROFILE_GRANTS_REQUIRED');
+ return {...principal,...grant};
 }
 const rack=process.env.TESTLAB_RACK_DB?new RackCoordinator(resolve(process.env.TESTLAB_RACK_DB)):null;
 const jobs=process.env.TESTLAB_MOBILE_JOB_DB?new MobileJobs(resolve(process.env.TESTLAB_MOBILE_JOB_DB),{
  profiles:JSON.parse(process.env.TESTLAB_MOBILE_PROFILES||'[]'),
+ ...(managedMobile?{managed:{tenantLimit:mobileLimit===undefined?undefined:Number(mobileLimit),async mayDispatch(authority,project){
+   if(!authority||!Number.isSafeInteger(authority.expiresAt))return false;
+   const current=await currentMobilePrincipal(authority);
+   return current.projects.includes(project)&&resources.owns('mobile',authority.jobId,current.tenantId);
+ }}}:{}),
  workerPublicKey:await loadServiceKey(process.env.TESTLAB_WORKER_PUBLIC_KEY),
  reviewerPublicKey:await loadServiceKey(process.env.TESTLAB_REVIEWER_PUBLIC_KEY),
  issueChallenge:createReviewerClient({port:Number(process.env.TESTLAB_REVIEW_PORT||8789),token:process.env.TESTLAB_SCHEDULER_TOKEN,role:'scheduler'})
 }):null;
+let mobileTransport;
 if(jobs){
  if(!rack||!process.env.TESTLAB_RACK_HOSTS)throw Error('Mobile jobs require rack and host configuration');
  const hosts=JSON.parse(process.env.TESTLAB_RACK_HOSTS);
  if(hosts.some(h=>h.token===process.env.TESTLAB_SCHEDULER_TOKEN))throw Error('Separate scheduler and rack credentials required');
- const transport=createRackTransport({rack,jobs,hosts});
- const address=await transport.listen(Number(process.env.TESTLAB_RACK_PORT||8788));
- console.log('TestLab mobile rack listening on loopback port '+address.port);
+ mobileTransport=createRackTransport({rack,jobs,hosts,accepting:()=>!stopping});
 }
 const testkube = process.env.TESTLAB_TESTKUBE_ORIGIN ? createTestkubeClient({origin:process.env.TESTLAB_TESTKUBE_ORIGIN,approvedTests:(process.env.TESTLAB_TESTKUBE_TESTS||'').split(',').map(x=>x.trim()).filter(Boolean)}) : null;
 let active = false;
@@ -175,12 +210,12 @@ function send(res, code, data) { if(res.destroyed||res.writableEnded)return;res.
 const owns=(principal,kind,id)=>principal.local||resources?.owns(kind,id,principal.tenantId)===true;
 let admitted=0;
 const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHeaderSize:12288},async (req, res) => {
- if(admitted>=32){res.setHeader('retry-after','1');return send(res,503,{error:'API_BUSY'});}
+ if(stopping||admitted>=32){res.setHeader('retry-after','1');return send(res,503,{error:'API_BUSY'});}
  admitted++;
  try{
   if (req.url === '/health' && req.method === 'GET') return send(res, 200, { ok: true, service: 'TrillionAI-TestLab', version: '0.1.0' });
   const principal=await access.authenticate(req.headers.authorization);
-  resources?.admit(principal.tenantId);
+  resources?.admit(principal.tenantId,managedMobile?{limit:managedRackRequestLimit(req.method,req.url)}:undefined);
   if(req.url==='/identity/session/revoke'&&req.method==='POST'){
    if(!sessionRevocation)return send(res,503,{error:'TESTLAB_SESSION_REVOCATION_NOT_CONFIGURED'});
    const body=await readJsonBody(req);
@@ -192,6 +227,7 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   if(sessionRevocation&&!resources.hasActiveSession(principal.sessionSha256))throw new AccessError(401,'TESTLAB_SESSION_REVOKED');
   if (req.url === '/capabilities' && req.method === 'GET') {
     return send(res,200,{schemaVersion:1,scope:'DECLARED_LOCAL_RUNNER',domains:catalogCapabilities(),productionReady:false,
+      supportsManagedMobileJobs:mobileAccess(principal)&&jobs.managedCatalog(principal).profiles.length>0,
       usesExecutionCredits:creditMode,supportsSessionRevocation:sessionRevocation,
       supportsAccountDeletionRequests:accountRequests&&!principal.local&&principal.aal2===true&&principal.permissions.includes('account:erasure'),
       supportsFormalResults:Boolean(formalCatalog)});
@@ -273,6 +309,44 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
     try{return send(res,200,await inspectDeviceFarm({approvedDevices,leases}));}
     catch{return send(res,503,{status:'INFRASTRUCTURE_ERROR',devices:[],productionReady:false});}
   }
+  if(req.url==='/managed-mobile-jobs'||req.url?.startsWith('/managed-mobile-jobs/')){
+   if(!mobileAccess(principal))throw new AccessError(403,'MOBILE_PROFILE_GRANTS_REQUIRED');
+   if(req.url==='/managed-mobile-jobs/profiles'&&req.method==='GET')
+    return send(res,200,jobs.managedCatalog(principal));
+   const recent=/^\/managed-mobile-jobs\/recent\/([a-f0-9]{64})$/.exec(req.url);
+   if(recent&&req.method==='GET'){
+    const history=jobs.recentManaged(principal,recent[1]);
+    if(!history)return send(res,404,{error:'NOT_FOUND'});
+    // Unknown API ownership after an interrupted admission must not
+    // disclose a job or make a partial list appear complete.
+    if(history.jobs.some(job=>!resources.owns('mobile',job.jobId,principal.tenantId)))
+     throw new AccessError(503,'MOBILE_HISTORY_UNAVAILABLE');
+    return send(res,200,history);
+   }
+   if(req.url==='/managed-mobile-jobs'&&req.method==='POST'){
+    const body=await readJsonBody(req);
+    const keys=Object.keys(body).sort();
+    if(keys.length!==3||keys.join()!=='definitionSha256,profileId,requestId'||keys.some(k=>typeof body[k]!=='string'))
+     throw new AccessError(400,'INVALID_MOBILE_APPROVAL');
+    const job=jobs.submitManaged(await currentMobilePrincipal(principal),body);
+    // Durable ownership in the queue precedes the API index. The dispatch
+    // fence also requires this separate index to have committed.
+    resources.bind('mobile',job.jobId,principal.tenantId);
+    return send(res,202,job);
+   }
+   const target=/^\/managed-mobile-jobs\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(\/cancel)?$/.exec(req.url);
+   if(!target||req.method!==(target[2]?'POST':'GET')||!resources.owns('mobile',target[1],principal.tenantId))
+    return send(res,404,{error:'NOT_FOUND'});
+   // Hide other subjects' jobs before reporting any body validation errors.
+   const visible=jobs.getManaged(principal,target[1]);
+   if(!visible)return send(res,404,{error:'NOT_FOUND'});
+   if(!target[2])return send(res,200,visible);
+   if(Object.keys(await readJsonBody(req)).length!==0)throw new AccessError(400,'EMPTY_CANCEL_REQUEST_REQUIRED');
+   const job=jobs.cancelManaged(await currentMobilePrincipal(principal),target[1]);
+   return send(res,job?200:404,job??{error:'NOT_FOUND'});
+  }
+  if(managedMobile&&(req.url==='/mobile-jobs'||req.url?.startsWith('/mobile-jobs/')))
+   throw new AccessError(403,'MOBILE_PROFILE_GRANTS_REQUIRED');
   if(req.url==='/mobile-jobs/profiles'&&req.method==='GET'){
     requirePermission(principal,'mobile:read');
     requirePermission(principal,'mobile:submit');
@@ -394,6 +468,7 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   }
   return send(res, 404, { error: 'Not found' });
  }catch(e){
+  if(e instanceof MobileAdmissionError)return send(res,e.status,{error:e.code});
   if(e instanceof AccessError){
    if(e.code==='REQUEST_LIMIT')res.setHeader('retry-after','60');
    if(e.code==='RUN_BUDGET')res.setHeader('retry-after',String(Math.ceil((86400000-Date.now()%86400000)/1000)));
@@ -404,10 +479,27 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
 });
 server.maxConnections=64;
 server.keepAliveTimeout=5000;
+if(mobileTransport){
+ const address=await mobileTransport.listen(Number(process.env.TESTLAB_RACK_PORT||8788));
+ console.log('TestLab mobile rack listening on loopback port '+address.port);
+}
 server.listen(port, host, () => console.log('TestLab local API listening on http://' + host + ':' + server.address().port));
-if(executionApi){
- executionApi.wake();const timer=setInterval(()=>executionApi.wake(),5000);timer.unref();
- const stop=()=>{clearInterval(timer);server.close();executionApi.stop().then(()=>{executionJournal.close();resources.close();}).catch(()=>{process.exitCode=1;});};
+if(executionApi||mobileTransport){
+ executionApi?.wake();
+ const timer=executionApi?setInterval(()=>executionApi.wake(),5000):null;
+ timer?.unref();
+ const drain=listener=>new Promise(resolve=>listener.close(resolve));
+ const stop=async()=>{
+  if(stopping)return;
+  stopping=true;
+  clearInterval(timer);
+  const tasks=[drain(server),executionApi?.stop()];
+  if(mobileTransport)tasks.push(drain(mobileTransport.server));
+  const results=await Promise.allSettled(tasks);
+  if(results.some(result=>result.status==='rejected'))process.exitCode=1;
+  for(const store of [jobs,rack,leases,executionJournal,resources]){
+   try{store?.close();}catch{process.exitCode=1;}
+  }
+ };
  process.once('SIGINT',stop);process.once('SIGTERM',stop);
 }
-

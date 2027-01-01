@@ -4,7 +4,7 @@ const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
 const tokenPattern=/^[a-f0-9]{64}$/;
 const hash=x=>createHash('sha256').update(x).digest();
 const maxBody=131072;
-const send=(res,status,body)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
+const send=(res,status,body)=>{if(res.destroyed||res.writableEnded)return;res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
 async function read(req){
  let n=0;const chunks=[];
  for await(const chunk of req){n+=chunk.length;if(n>maxBody)throw Error('Request limit');chunks.push(chunk);}
@@ -14,7 +14,8 @@ async function read(req){
 }
 // Bind only to loopback. Remote workers require an operator-managed TLS tunnel.
 // Each credential is bound to a host and a fixed device allowlist.
-export function createRackTransport({rack,hosts,jobs}={}){
+export function createRackTransport({rack,hosts,jobs,accepting=()=>true}={}){
+ if(typeof accepting!=='function')throw Error('Rack admission callback required');
  if(!rack||!Array.isArray(hosts)||!hosts.length||hosts.length>500)throw Error('Trusted rack configuration required');
  const auth=new Map(),tokens=new Set(),devices=new Set();
  for(const h of hosts){
@@ -32,15 +33,25 @@ export function createRackTransport({rack,hosts,jobs}={}){
   const host=req.headers['x-testlab-host'],header=req.headers.authorization,entry=auth.get(host);
   if(!entry||typeof header!=='string'||!header.startsWith('Bearer ')||!tokenPattern.test(header.slice(7))||!timingSafeEqual(hash(header.slice(7)),entry.digest))return send(res,401,{error:'UNAUTHORIZED'});
   if(req.headers['content-type']!=='application/json')return send(res,415,{error:'JSON_REQUIRED'});
+  // A draining listener must still accept cleanup and completion. Fence
+  // new work both before reading the body and after each asynchronous wait.
+  const admission=req.url==='/jobs/poll'||req.url==='/claim';
+  const canStart=()=>{
+   try{return !res.destroyed&&!res.writableEnded&&accepting()===true;}
+   catch{return false;}
+  };
+  if(admission&&!canStart())return send(res,503,{error:'RACK_STOPPING'});
   if(active>=16)return send(res,429,{error:'BUSY'});
   active++;
   try{
    const b=await read(req);
+   if(admission&&!canStart())return send(res,503,{error:'RACK_STOPPING'});
    const job={host,jobId:b.jobId,platform:b.platform,token:b.jobToken};
    if(req.url==='/jobs/poll'){
     if(!jobs||![...entry.allowed.values()].includes(b.platform))throw Error('Unauthorized platform');
-    const available=rack.inventory().some(d=>d.host===host&&d.platform===b.platform&&d.available&&entry.allowed.get(d.id)===d.platform);
-    return send(res,200,{job:available?jobs.claim({host,platform:b.platform}):null});
+    const available=()=>rack.inventory().some(d=>d.host===host&&d.platform===b.platform&&d.available&&entry.allowed.get(d.id)===d.platform);
+    const worker={host,platform:b.platform};
+    return send(res,200,{job:await jobs.poll(worker,{accepting:canStart,available})});
    }
    if(req.url==='/jobs/finish'){
     if(!jobs)throw Error('Jobs unavailable');
@@ -55,7 +66,7 @@ export function createRackTransport({rack,hosts,jobs}={}){
    }
    if(req.url==='/claim'){
     if(![...entry.allowed.values()].includes(b.platform))throw Error('Unauthorized platform');
-    return send(res,200,{lease:jobs?await jobs.allocate(job,rack,entry.allowed):rack.claim({host,platform:b.platform,jobId:b.jobId,ttlMs:300000,allowed:entry.allowed})});
+    return send(res,200,{lease:jobs?await jobs.allocate(job,rack,entry.allowed,canStart):rack.claim({host,platform:b.platform,jobId:b.jobId,ttlMs:300000,allowed:entry.allowed})});
    }
    if(!entry.allowed.has(b.deviceId))throw Error('Unauthorized device');
    const lease={host,deviceId:b.deviceId,token:b.token,fence:b.fence,cleanupVerified:b.cleanupVerified===true};

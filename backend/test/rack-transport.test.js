@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {request} from 'node:http';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -21,4 +22,32 @@ test('host credentials bind inventory and lease completion across real HTTP',asy
  await assert.rejects(linux.finish({...lease,cleanupVerified:true}));
  assert.equal((await mac.finish({...lease,cleanupVerified:true})).accepted,true);
  assert.equal((await mac.finish({...lease,cleanupVerified:true})).accepted,false);
+});
+
+test('rack-only claims are rejected before and after reading a delayed body when shutting down',{timeout:10000},async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'rack-drain-'));
+ const rack=new RackCoordinator(join(dir,'rack.db'));
+ const worker={host:'mac',token:'a'.repeat(64),devices:[{id:'iphone',platform:'ios'}]};
+ const entered=Promise.withResolvers();
+ let accepting=true;
+ const service=createRackTransport({rack,hosts:[worker],accepting:()=>{entered.resolve();return accepting;}});
+ t.after(async()=>{await new Promise(resolve=>service.server.close(resolve));rack.close();await rm(dir,{recursive:true,force:true});});
+ const {port}=await service.listen();
+ const client=createRackClient({port,...worker});
+ await client.heartbeat([{...worker.devices[0],ready:true}]);
+ const headers={'content-type':'application/json',authorization:'Bearer '+worker.token,'x-testlab-host':worker.host};
+ const response=Promise.withResolvers();
+ const req=request({host:'127.0.0.1',port,path:'/claim',method:'POST',headers},res=>{
+  res.resume();res.on('end',()=>response.resolve(res.statusCode));
+ });
+ req.on('error',response.reject);
+ req.write('{"platform":"ios",');
+ await entered.promise;
+ accepting=false;
+ req.end('"jobId":"already-open"}');
+ assert.equal(await response.promise,503);
+ const stopped=await fetch('http://127.0.0.1:'+port+'/claim',{headers,method:'POST',body:'invalid'});
+ assert.equal(stopped.status,503);
+ assert.deepEqual(await stopped.json(),{error:'RACK_STOPPING'});
+ assert.equal(rack.inventory()[0].state,'IDLE');
 });

@@ -266,11 +266,15 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
     revisionSha256:queued.revisionSha256,definitionSha256:queued.definitionSha256}]);
    assert.deepEqual((await (await request('/execution-jobs/recent',tokenB)).json()).jobs,[]);
    assert.equal((await request('/execution-jobs/'+queued.runId+'/cancel',tokenB,{})).status,404);
+   // Both VM jobs share the same API tenant as the authorization and
+   // accounting assertions. Use the dashboard cadence, leaving space
+   // within 60 requests/min even if both jobs finish in one window.
+   const pollMs=5000,observationMs=180000;
    let completed;
-   for(let attempt=0;attempt<120;attempt++){
+   for(let elapsed=0;elapsed<observationMs;elapsed+=pollMs){
     const polled=await request('/execution-jobs/'+queued.runId);assert.equal(polled.status,200);completed=await polled.json();
     if(['VERIFIED','BLOCKED'].includes(completed.state))break;
-    await new Promise(r=>setTimeout(r,1500));
+    await new Promise(r=>setTimeout(r,pollMs));
    }
    assert.equal(completed.state,'VERIFIED',JSON.stringify(completed));assert.equal(completed.result.observation.status,'PASSED');
    assert.equal(completed.review.body.decision,'EVIDENCE_ACCEPTED');assert.notEqual(completed.independent.id,completed.report.id);assert.notEqual(completed.review.body.reviewerKeyId,completed.attestation.body.workerKeyId);
@@ -303,11 +307,11 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
     assert.equal((await request('/execution-jobs/'+submittedJob.runId,tokenB)).status,404);
     assert.equal((await request('/execution-jobs/'+submittedJob.runId+'/cancel',tokenB,{})).status,404);
     let verified;
-    for(let attempt=0;attempt<120;attempt++){
+    for(let elapsed=0;elapsed<observationMs;elapsed+=pollMs){
      const response=await request('/execution-jobs/'+submittedJob.runId);
      assert.equal(response.status,200);verified=await response.json();
      if(['VERIFIED','BLOCKED'].includes(verified.state))break;
-     await new Promise(r=>setTimeout(r,1500));
+     await new Promise(r=>setTimeout(r,pollMs));
     }
     assert.equal(verified.state,'VERIFIED',JSON.stringify(verified));
     assert.equal(verified.result.observation.status,'PASSED');

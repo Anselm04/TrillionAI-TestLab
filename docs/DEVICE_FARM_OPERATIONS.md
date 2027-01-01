@@ -12,7 +12,7 @@ This requires both mobile permissions. The route exposes profile ID,
 platform and three SHA-256 digests. It never accepts a client-supplied build,
 shell command, device ID or file path. Inventory presence alone does not
 authorize jobs. Identity sessions have no operator approval controls and
-cannot call the profile catalog.
+cannot call the operator profile catalog.
 
 Select a profile, compare its build and flow digests with the approved
 artifacts and explicitly queue the test. The dashboard sends `profileId`,
@@ -32,13 +32,75 @@ device quarantine until operator inspection. A reviewed receipt establishes
 only the scoped execution observation. CI exercises loopback transport and
 offline artifacts. No production rack or physical device is implied.
 
-## Durable operator queue and review
+## Managed Identity enrollment
+
+The managed queue is opt-in for approved, controlled builds. Retain the
+rack and reviewer settings below. Use a new mobile queue file for this mode.
+Its persisted mode blocks reopening it as an operator queue. Keep the rack,
+queue, API, device lease and VM databases separate, including their SQLite
+sidecars and supervisor locks. Stop both listeners before copying state.
+
+1. Use [managed Identity grants](PRODUCTION_READINESS.md) with a private
+   `TESTLAB_API_DB`, `TESTLAB_ACCESS_GRANTS_FILE`,
+   `TESTLAB_IDENTITY_SESSION_REVOCATION=1` and `TESTLAB_MANAGED_MOBILE_JOBS=1`.
+2. Add `tenantId` and `project` to each registered mobile profile. Use a
+   unique profile ID. Register at most 500 profiles per tenant or 500 total
+   in operator mode. The definition digest binds these fields, the build,
+   flow, platform and signing authorities. Never accept a path or bearer
+   supplied by a build as configuration.
+3. Give the approved subject both `mobile:read` and `mobile:submit` in a
+   grant for the same tenant and project. Require an active AAL2 session.
+   The API advertises `supportsManagedMobileJobs` only when the caller
+   can see at least one matching profile.
+4. Inspect `GET /managed-mobile-jobs/profiles`. Confirm the digests before
+   sending exactly `profileId`, `definitionSha256` and `requestId` to
+   `POST /managed-mobile-jobs`. Reuse that request ID for a retry.
+   Read `GET /managed-mobile-jobs/<id>` or send an empty JSON object to
+   `POST /managed-mobile-jobs/<id>/cancel`. A different subject cannot
+   read or cancel that job even with access to the same project.
+
+After reconnecting, `GET /managed-mobile-jobs/recent/<definitionSha256>`
+lists up to ten jobs for the same Identity subject and currently authorized
+profile definition, newest first. The server rechecks each job and its
+stored receipt before returning a reviewed result. It withholds the list
+if the API owner index is incomplete. Retry the original submission with
+the original request ID to repair an interrupted index update. Use the
+exact job ID for older jobs. Profile rotation can hide historical jobs.
+Retain their records for independent inspection.
+
+The default limit is ten queued or running jobs per tenant across all
+subjects and profiles. `TESTLAB_MOBILE_TENANT_LIMIT` accepts an integer
+from 1 to 100. The global ceiling stays at 100. An exact retry remains
+available when full. HTTP 429 refuses new work without creating a job.
+Queue capacity does not authorize reuse of a quarantined device.
+
+The single durable limit of 60 requests per minute per tenant still
+applies. Managed mode stops ordinary requests at 48 to reserve capacity
+for cancellations until 58 and session revocation until 60. Respect
+`Retry-After` on rate-limited requests.
+
+Both queue ownership and the API index must be durable before dispatch.
+If admission loses its response, retry the same approval to recover its ID.
+The scheduler checks grant scope, original session expiry, local revocation
+and API ownership when polling and again after requesting a challenge.
+A failed check blocks dispatch. A new session cannot reactivate expired
+authority. Check for an uncertain lease and quarantine before resubmission.
+A local revocation cannot physically stop an already dispatched device.
+
+The HTTPS, private rack and reviewer integration test in
+`backend/test/managed-mobile-api.test.js` uses a local Identity provider
+fixture and signed offline artifacts. This path has no mobile credit
+settlement or paid activation. Live Identity, physical devices, production
+isolation, actual cleanup, credential custody and incident recovery still
+require independent qualification.
+
+## Durable queue and review
 
 Deploy the API, rack workers and reviewer together. A worker configured for the old
 challenge protocol cannot use this queue. Stop the previous coordinator before
-opening its SQLite files. Use one active coordinator on a trusted host. Only local
-operator mode permits submission and cancellation. Identity customers still need
-separate profile grants and tenancy qualification.
+opening its SQLite files. Use one active coordinator on a trusted host. Local and
+managed modes use distinct queues and routes. Use the operator submission
+example below only for a local queue.
 
 * Set `TESTLAB_RACK_DB` and `TESTLAB_MOBILE_JOB_DB` to distinct absolute SQLite
   paths in canonical owner-only directories outside the workspace under test.
