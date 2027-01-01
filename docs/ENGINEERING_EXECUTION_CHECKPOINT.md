@@ -15,7 +15,7 @@ node --test backend/test/structured-syntax-evidence.test.js backend/test/languag
 ```
 
 Independent qualification remains `NOT_QUALIFIED`. Zero language cells are
-fully verified.
+fully verified. The implementation revision is `c52cd36`.
 
 ## Python occurrence reasons on the paired import fixture
 
