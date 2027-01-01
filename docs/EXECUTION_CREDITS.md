@@ -29,3 +29,17 @@ This milestone uses simulated operator events. Provider transaction reconciliati
 Run `node scripts/testlab-credit-reconciliation.mjs CONFIG` with a private operator JSON file containing `database`, `workspaceRoot` and `tenantId`. Point the database to an inactive protected copy outside submitted source. The command reconstructs account counters from one tenant's recorded credit events and metered job states, and compares entitlements, refunds, holds and execution ownership. Its report binds to the snapshot digest, retains the unresolved hold count and returns decimal strings for exact totals. A mismatch, unavailable account or exceeded budget returns a nonzero exit. Use independently retained receipts to establish provider or worker authenticity. The counter comparison cannot grant credits, settle an execution or release a hold.
 
 The optional `providerEvidence` object compares all recorded tenant credit events to a normalized provider statement. It contains `expectedProvider`, `collectorPublicKeyPem`, `reviewerPublicKeyPem`, `collectorSignature`, `reviewerSignature` and `body`. The body binds the provider, tenant, exact snapshot digest, separately retained source statement digest, and normalized event/transaction IDs and integer credit units. Both Ed25519 reviewers sign the domain-separated bytes returned by `providerCreditStatementPayload(body)`. Distinct enrolled keys are required. Normalization and signing involve operator-reviewed inputs. This path never calls a provider or applies events. A match is consistency evidence for the normalized statement and ledger copy, with raw provider authenticity remaining an external acceptance requirement.
+
+## Review before submission
+
+The Flutter dashboard loads GET /capabilities/reviewed and shows only
+registered projects visible to the current principal. Selecting a project
+displays its immutable revision, VM definition, CPU, memory, timeout and
+maximum hold. Approval sends the catalog's approvalSha256 with the project
+and, when metered, a session-stable request ID for uncertain retries.
+The digest binds the offer to the same tenant and user. A stale offer is
+rejected before creating a reservation. HTTP 409 requires refreshing the
+catalog and checking prior submissions before retrying. The digest is a
+precondition only. The API still checks permissions, entitlement, available
+credits, capacity and admission limits. Existing programmatic callers without
+the optional precondition retain their earlier submission contract.

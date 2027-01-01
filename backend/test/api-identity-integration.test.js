@@ -248,7 +248,10 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
   if(vm){
    assert.equal((await submit('approved',tokenA,{command:'echo fake'})).status,400);
    const requestId='qualified-reviewed-run';
-   const submitted=await submit('approved',tokenA,{requestId});assert.equal(submitted.status,202);const queued=await submitted.json();
+   const {profiles}=await (await request('/capabilities/reviewed')).json();
+   const {approvalSha256}=profiles.find(p=>p.project==='approved');
+   assert.equal((await submit('approved',tokenA,{requestId,approvalSha256:'bad'})).status,409);
+   const submitted=await submit('approved',tokenA,{requestId,approvalSha256});assert.equal(submitted.status,202);const queued=await submitted.json();
    if(separated){
     const replay=await submit('approved',tokenA,{requestId});
     assert.equal(replay.status,202);

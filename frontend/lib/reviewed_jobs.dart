@@ -1,3 +1,4 @@
+import 'reviewed_offer.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -31,6 +32,9 @@ class _ReviewedJob {
   String get message {
     if (outcome != null) return 'Independently observed result: $outcome';
     if (state == 'BLOCKED') {
+      if (reason == 'CANCELLED_RECEIPT_RECONCILED') {
+        return 'Cancelled. Usage reconciled. No passing result was published.';
+      }
       if (reason == 'CANCELLED_BEFORE_EXECUTION') {
         return 'Cancelled before execution.';
       }
@@ -39,7 +43,7 @@ class _ReviewedJob {
     return 'Job state: $state';
   }
 
-  static _ReviewedJob parse(Object? data, {String? expected}) {
+  static _ReviewedJob parse(Object? data, {String? expected, ReviewedOffer? offer}) {
     if (data is! Map<String, dynamic>) {
       throw const FormatException('Invalid execution job');
     }
@@ -47,6 +51,8 @@ class _ReviewedJob {
     final state = data['state'];
     final revision = data['revisionSha256'];
     if (id is! String || !_id.hasMatch(id) ||
+        (offer != null && (revision != offer.revision || data['profileId'] != offer.profile ||
+            data['definitionSha256'] != offer.definition)) ||
         (expected != null && id != expected) ||
         !['QUEUED', 'RUNNING', 'VERIFIED', 'BLOCKED'].contains(state) ||
         (revision != null && (revision is! String || !_revision.hasMatch(revision))) ||
@@ -78,7 +84,8 @@ class _ReviewedJob {
 
 
 class ReviewedJobs extends StatefulWidget {
-  const ReviewedJobs({super.key, required this.request, this.discoverMetering});
+  const ReviewedJobs({super.key, required this.request, this.discoverMetering, this.useCatalog = false});
+  final bool useCatalog;
   final JobRequest request;
   final Future<bool> Function()? discoverMetering;
   @override
@@ -96,6 +103,33 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
   bool cancellationPending = false;
   int remainingReviewPolls = 0;
   final pendingRequestIds = <String, String>{};
+
+  List<ReviewedOffer> offers = [];
+  ReviewedOffer? selectedOffer;
+  ReviewedOffer? activeOffer;
+
+  Future<void> loadOffers() async {
+    if (busy || preventsSubmission) return;
+    final current = ++generation;
+    setState(() {
+      busy = true;
+      offers = [];
+      selectedOffer = null;
+      status = 'Loading authorized projects...';
+    });
+    try {
+      final entries = ReviewedOffer.catalog(await widget.request('/capabilities/reviewed', expectedStatus: 200));
+      if (!mounted || current != generation) return;
+      setState(() {
+        offers = entries;
+        status = entries.isEmpty ? 'No approved VM projects available.' : 'Choose a project and review its limits before starting.';
+      });
+    } catch (_) {
+      if (mounted && current == generation) setState(() => status = 'Approved projects unavailable. Reload to retry.');
+    } finally {
+      if (mounted && current == generation) setState(() => busy = false);
+    }
+  }
 
   bool get preventsSubmission =>
       job?.running == true || job?.awaitingReview == true || cancellationPending;
@@ -124,19 +158,22 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
     timer?.cancel(); final current = ++generation;
     setState(() { busy = true; job = null; status = 'Submitting approved project...'; });
     try {
-      final selected = project.text.trim();
-      final metered = await widget.discoverMetering?.call() ?? false;
+      final offer = selectedOffer;
+      if (widget.useCatalog && offer == null) throw StateError('Select a project');
+      final selected = offer?.project ?? project.text.trim();
+      final metered = offer != null ? offer.hold > 0 : await widget.discoverMetering?.call() ?? false;
       if (!mounted || current != generation) return;
       final requestId = metered ? pendingRequestIds.putIfAbsent(selected, () {
         final random = Random.secure();
         return List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
       }) : null;
       final value = _ReviewedJob.parse(await widget.request('/execution-jobs',
-          body: {'project': selected, if (requestId != null) 'requestId': requestId}, expectedStatus: 202));
+          body: {'project': selected, if (offer != null) 'approvalSha256': offer.approval, if (requestId != null) 'requestId': requestId}, expectedStatus: 202), offer: offer);
+      activeOffer = offer;
       pendingRequestIds.remove(selected);
       if (mounted && current == generation) display(value);
     } catch (_) {
-      if (mounted && current == generation) setState(() => status = pendingRequestIds.containsKey(project.text.trim())
+      if (mounted && current == generation) setState(() => status = pendingRequestIds.containsKey(selectedOffer?.project ?? project.text.trim())
           ? 'Submission unconfirmed. Retrying this project in this session reuses the same request ID.'
           : 'Submission unconfirmed. Check saved jobs before retrying.');
     } finally { if (mounted && current == generation) setState(() => busy = false); }
@@ -148,7 +185,7 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
     setState(() => busy = true);
     try {
       if (!_id.hasMatch(selected)) throw const FormatException('Invalid job');
-      final value = _ReviewedJob.parse(await widget.request('/execution-jobs/$selected', expectedStatus: 200), expected: selected);
+      final value = _ReviewedJob.parse(await widget.request('/execution-jobs/$selected', expectedStatus: 200), expected: selected, offer: activeOffer);
       if (mounted && current == generation) display(value);
     } catch (_) {
       if (mounted && current == generation) setState(() {
@@ -194,14 +231,20 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     Text('Independently reviewed VM tests', style: Theme.of(context).textTheme.headlineSmall),
+    if (widget.useCatalog)
+      ReviewedSelection(offers: offers, selected: selectedOffer,
+        load: busy || preventsSubmission ? null : loadOffers,
+        onChanged: busy || preventsSubmission ? null : (value) => setState(() => selectedOffer = value))
+    else
     TextField(controller: project, enabled: !busy, decoration: const InputDecoration(labelText: 'Approved VM project')),
-    FilledButton(onPressed: busy || preventsSubmission ? null : start, child: const Text('Start reviewed job')),
+    FilledButton(onPressed: busy || preventsSubmission || (widget.useCatalog && selectedOffer == null) ? null : start, child: Text(widget.useCatalog ? 'Approve and start reviewed job' : 'Start reviewed job')),
     TextField(controller: jobId, enabled: !busy, onChanged: (_) {
       generation++;
       timer?.cancel();
       setState(() {
         job = null;
         cancellationPending = false;
+        activeOffer = null;
         status = 'Refresh to view the selected job.';
       });
     }, decoration: const InputDecoration(labelText: 'Execution job ID')),

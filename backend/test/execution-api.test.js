@@ -405,3 +405,32 @@ test('non-boolean reviewer responses cannot release reservations or publish evid
  assert.equal(resources.executionJob(job.runId).state,'NEEDS_RECONCILIATION');
  assert.equal((await api.get(a,job.runId)).state,'BLOCKED');
 });
+
+test('reviewed approval binds tenant, user, revision, VM definition and credit reservation before admission',async t=>{
+ const registered={...profile,execute:async()=>{},verify:async()=>true};
+ const {api,resources,journal}=await fixture(t,{runtime:{profiles:[registered]},creditMode:true,mayDispatch:async()=>true});
+ const a=creditedPrincipal();
+ activateCredits(resources);
+ const offer=api.catalog(a).profiles[0];
+ assert.equal(offer.maximumCreditHold,maximumGuestMilliseconds);
+ assert.equal(offer.cpus,1);
+ assert.equal(offer.memoryMiB,1024);
+ assert.equal(offer.testTimeoutMs,30000);
+ const submit=(who=a,key=offer.approvalSha256)=>api.submit(who,'fixture','request',key);
+ for(const who of [{...a,userId:'other'},creditedPrincipal('tenant-b')]){
+  await assert.rejects(submit(who),/EXECUTION_APPROVAL_CHANGED/);
+ }
+ await assert.rejects(submit({...a,permissions:['runs:submit']}),/ACCESS_DENIED/);
+ await assert.rejects(submit(a,''),/EXECUTION_APPROVAL_CHANGED/);
+ registered.definitionSha256='c'.repeat(64);
+ await assert.rejects(submit(),/EXECUTION_APPROVAL_CHANGED/);
+ assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
+ assert.deepEqual(journal.historyPage().entries,[]);
+ registered.definitionSha256=profile.definitionSha256;
+ const admitted=await submit();
+ assert.equal((await submit()).runId,admitted.runId);
+ registered.definitionSha256='c'.repeat(64);
+ await assert.rejects(submit(a,api.catalog(a).profiles[0].approvalSha256),/EXECUTION_APPROVAL_CHANGED/);
+ assert.equal(resources.executionCreditUsage(a.tenantId).held,maximumGuestMilliseconds);
+ assert.equal(journal.historyPage().entries.length,1);
+});
