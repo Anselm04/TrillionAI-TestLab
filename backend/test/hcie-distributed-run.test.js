@@ -782,3 +782,36 @@ test('caller interruption aborts a pending renewal before the capacity gate reop
   assert.equal(queue.page().entries[0].result,null);
  } finally { release.resolve(false); await server.close(); }
 });
+
+test('damaged retained accounting cannot create worker or storage capacity on restart', async t => {
+ const dir = await mkdtemp(join(tmpdir(),'hcie-accounting-'));
+ t.after(() => rm(dir,{recursive:true,force:true}));
+ const budget = {runs:4,workers:2,tasks:3,sourceBytes:20,storageBytes:10};
+ const policy = {tenant:budget,global:budget};
+ const run = {runId:'one',tenantId:'t',coordinatorPath:join(dir,'coordinator'),revisionSha256,policySha256,
+  maxActive:2,maxTasks:1,maxSourceBytes:3,maxStorageBytes:10};
+ const other = {...run,runId:'two',tenantId:'other',coordinatorPath:join(dir,'other'),maxActive:1,maxStorageBytes:1};
+ for (const [i, query] of [
+  'UPDATE hcie_runs SET workers=1',
+  'UPDATE hcie_runs SET source_bytes=1',
+  'UPDATE hcie_runs SET tasks=2',
+  'DELETE FROM hcie_run_storage',
+  'UPDATE hcie_run_storage SET bytes=1',
+  'DELETE FROM hcie_runs',
+ ].entries()) {
+  const path=join(dir,i+'.sqlite');
+  const ledger=new HcieRunAdmission(path,policy);
+  try {
+   ledger.reserve(run);
+   assert.equal(ledger.inspectCapacity('t').available.workers,0);
+  } finally { ledger.close(); }
+  const db=new DatabaseSync(path);
+  try { db.exec(query); } finally { db.close(); }
+  const restarted=new HcieRunAdmission(path,policy);
+  try {
+   assert.throws(()=>restarted.inspectCapacity('other'),/accounting mismatch/);
+   assert.throws(()=>restarted.reserve(run),/accounting mismatch/);
+   assert.throws(()=>restarted.reserve(other),/accounting mismatch/);
+  } finally { restarted.close(); }
+ }
+});

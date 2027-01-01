@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {lstat} from 'node:fs/promises';
+import auditInventory from '../../docs/source-audit-inventory.json' with {type: 'json'};
 import {listLanguageCatalog} from '../src/language-intelligence.js';
 import {languageRequirementTrace} from '../src/language-requirement-trace.js';
 
@@ -128,26 +130,70 @@ test('reviewed Vyper successors contribute only partial structural evidence', ()
   assert.equal(flow.evidence[0].evidence.independentQualification, 'NOT_QUALIFIED');
 });
 
-test('each registered parser and shared evidence row links to real source and fixtures', async () => {
-  const {access} = await import('node:fs/promises');
-  const {languages} = languageRequirementTrace();
+async function requireEvidenceFiles(languages) {
   const paths = new Set();
+  const add = (path, category, label) => {
+    assert.equal(typeof path, 'string', label);
+    assert.match(path, category, label);
+    assert.ok(!path.split('/').some(segment => !segment || segment === '.' || segment === '..'), label);
+    paths.add(path);
+  };
   for (const language of languages) {
     const grammar = language.requirements.find(row => row.id === 'LANG-02');
     assert.ok(grammar.evidence.length, language.id);
-    for (const profile of grammar.evidence) assert.ok(profile.implementation, profile.profileId);
     for (const row of language.requirements) {
+      const label = language.id + ' ' + row.id;
+      if (row.status === 'PARTIALLY_IMPLEMENTED') assert.ok(row.evidence.length, label);
       for (const profile of row.evidence) {
-        if (!profile.implementation) continue;
         assert.equal(row.status, 'PARTIALLY_IMPLEMENTED');
-        paths.add(profile.implementation);
-        const fixtures = profile.fixture ? [profile.fixture] : profile.evidence.fixtures;
-        assert.ok(fixtures.length, profile.profileId);
-        for (const fixture of fixtures) paths.add(fixture);
+        add(profile.implementation, /^backend\/(src|tools)\/[a-zA-Z0-9_./-]+$/, label + ' implementation');
+        const fixtures = profile.fixture !== undefined ? [profile.fixture] : profile.evidence?.fixtures;
+        assert.ok(Array.isArray(fixtures) && fixtures.length, label + ' fixtures');
+        for (const fixture of fixtures) add(fixture, /^backend\/(test|tools)\/[a-zA-Z0-9_./-]+$/, label + ' fixture');
       }
     }
   }
-  await Promise.all([...paths].map(path => access(new URL('../../' + path, import.meta.url))));
+  await Promise.all([...paths].map(async path => {
+    const file = await lstat(new URL('../../' + path, import.meta.url));
+    assert.ok(file.isFile() && file.size > 0, path);
+  }));
+}
+
+test('every partial row links to real source and fixtures, including all registered parsers', async () => {
+  const trace = languageRequirementTrace();
+  await requireEvidenceFiles(trace.languages);
+  const rows = auditInventory.requirements.filter(row => row.id.startsWith('LANG-'));
+  assert.deepEqual(trace.requirements, rows.map(({id, requirement, source}) => ({id, requirement, source})));
+  // The audit's trackedFiles list is a historical snapshot. Verify the files
+  // cited by its source review on this revision, including later additions.
+  const paths = new Set();
+  for (const {source, sourceReview} of rows) {
+    paths.add(source);
+    assert.ok(sourceReview.implementationPaths.length && sourceReview.fixturePaths.length);
+    for (const path of [...sourceReview.implementationPaths, ...sourceReview.fixturePaths]) paths.add(path);
+  }
+  await Promise.all([...paths].map(async path => {
+    const file = await lstat(new URL('../../' + path, import.meta.url));
+    assert.ok(file.isFile() && file.size > 0, path);
+  }));
+});
+
+test('missing or broken implementation and fixture references fail the trace guard', async () => {
+  const {languages} = languageRequirementTrace({languageId: 'typescript'});
+  const flow = languages[0].requirements.find(row => row.id === 'LANG-07');
+  const profile = flow.evidence.at(-1);
+  assert.equal(profile.implementation, 'backend/src/typescript-syntactic-dataflow.js');
+  profile.implementation = 'backend/src/nonexistent-profile.js';
+  await assert.rejects(requireEvidenceFiles(languages), {code: 'ENOENT'});
+  delete profile.implementation;
+  await assert.rejects(requireEvidenceFiles(languages), /implementation/);
+  profile.implementation = 'backend/src/typescript-syntactic-dataflow.js';
+  profile.evidence.fixtures = ['backend/test/nonexistent-fixture.test.js'];
+  await assert.rejects(requireEvidenceFiles(languages), {code: 'ENOENT'});
+  profile.evidence.fixtures = [];
+  await assert.rejects(requireEvidenceFiles(languages), /fixtures/);
+  flow.evidence = [];
+  await assert.rejects(requireEvidenceFiles(languages), /typescript LANG-07/);
 });
 
 test('shared evidence remains limited to the languages and observations exercised', () => {
@@ -165,4 +211,20 @@ test('shared evidence remains limited to the languages and observations exercise
   const native = languages.filter(language => enrolled('LANG-19', 'grammar-syntax:' + language.id).includes(language.id));
   assert.equal(native.length, 20);
   assert.ok(native.every(language => language.requirements.find(row => row.id === 'LANG-20').status === 'UNASSESSED'));
+});
+
+test('shared parser and execution evidence resolve to the implementing component for each observation', () => {
+  const {languages} = languageRequirementTrace();
+  function implementations(language, id) {
+    return languages.find(item => item.id === language).requirements.find(row => row.id === id)
+      .evidence.map(profile => profile.implementation);
+  }
+  assert.deepEqual(implementations('javascript', 'LANG-16'), ['backend/src/core.js', 'backend/src/vm-node-runner.js']);
+  assert.deepEqual(implementations('go', 'LANG-05'), ['backend/tools/go-syntax/submitted_types.go']);
+  assert.deepEqual(implementations('python', 'LANG-06'),
+    ['backend/tools/python-lexical-scopes.py', 'backend/tools/python-same-scope-loads.py']);
+  assert.deepEqual(implementations('python', 'LANG-39'), ['backend/src/vm-python-ast-runner.js']);
+  assert.deepEqual(implementations('vyper', 'LANG-07'), ['backend/src/reviewed-native-grammar-evidence.js']);
+  assert.deepEqual(implementations('sql', 'LANG-05'), ['backend/src/query-schema-validation.js']);
+  assert.deepEqual(implementations('graphql', 'LANG-05'), ['backend/src/query-schema-validation.js']);
 });

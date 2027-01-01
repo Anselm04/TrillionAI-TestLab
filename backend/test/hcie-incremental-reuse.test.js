@@ -1,6 +1,7 @@
 import {createHash, generateKeyPairSync, sign} from 'node:crypto';
 import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {DatabaseSync} from 'node:sqlite';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -222,6 +223,34 @@ test('incremental scheduling reuses only complete signed closures and matches in
  assert.throws(() => createHcieDistributedRun({
   ...current, incremental: {...current.incremental, dependencies: []}
  }), /Dependency manifest coverage mismatch/);
+ // Quota-bound composition reserves before ingesting a target inventory.
+ // Reopen with a partial inventory, retaining its exact original reservation.
+ const physical = {...budget,storageBytes:100};
+ const storageLedger = new HcieRunAdmission(join(root,'quota.sqlite'), {tenant:physical,global:physical});
+ t.after(() => storageLedger.close());
+ const pending = await fixture(t,root,storageLedger,'pending',after);
+ const rows = pending.inventory.page().entries;
+ pending.inventory = new HcieInventoryStore(join(root,'pending-intake.sqlite'),pending.options);
+ t.after(() => pending.inventory.close());
+ pending.options.maxStorageBytes = 100;
+ pending.dependencyTrust = current.dependencyTrust;
+ pending.incremental = current.incremental;
+ assert.throws(() => createHcieDistributedRun({...pending,incremental:{...pending.incremental,signature:baseline.signature}}),
+  /signature or scope mismatch/);
+ assert.equal(storageLedger.inspectCapacity('tenant').used.global.storageBytes,0);
+ let intake = createHcieDistributedRun(pending);
+ try {
+  assert.equal(storageLedger.inspectCapacity('tenant').available.storageBytes,0);
+  await assert.rejects(intake.step(), /Dependency manifest coverage mismatch/);
+  pending.inventory.append(rows.slice(0,3));
+  intake.close();
+  intake = createHcieDistributedRun(pending);
+  await assert.rejects(intake.step(), /Dependency manifest coverage mismatch/);
+  assert.equal(intake.status().cursor,'');
+  pending.inventory.append(rows.slice(3));
+  await until(intake,'REUSE');
+  assert.equal(storageLedger.inspectCapacity('tenant').used.global.runs,1);
+ } finally { intake.close(); }
  let run = createHcieDistributedRun(current);
  let cached = [];
  let report;
@@ -231,6 +260,18 @@ test('incremental scheduling reuses only complete signed closures and matches in
   await run.step();
   assert.deepEqual(reviewed, ['a']);
   run.close();
+  // A seal row alone does not establish that both inventories still match
+  // the signed scope on restart.
+  for (const dir of ['old','new']) {
+   const db = new DatabaseSync(join(root,dir,'inventory.sqlite'));
+   try {
+    const original = db.prepare("SELECT entry FROM hcie_files WHERE path='d'").get().entry;
+    const update = db.prepare("UPDATE hcie_files SET entry=? WHERE path='d'");
+    update.run(JSON.stringify({...JSON.parse(original),sha256:hash('corrupted')}));
+    assert.throws(() => createHcieDistributedRun(current), /Dependency inventory digest mismatch/);
+    update.run(original);
+   } finally { db.close(); }
+  }
   const changedExternalGraph = newGraph.map(row => row.path === 'u' ? {...row, unresolvedExternal: ['npm:other-package']} : row);
   assert.throws(() => createHcieDistributedRun({
    ...current, incremental: {...current.incremental, dependencies: changedExternalGraph,

@@ -104,7 +104,8 @@ function verifyGraphs(trust, before, after, baseline, target, signature) {
  };
 }
 
-function validateDependencyGraphCoverage(graph, inventory, expectedFileCount) {
+function validateDependencyGraphCoverage(graph, inventory, expectedFileCount, revision, expectedDigest, pending = false) {
+ const digest = createHash('sha256').update(revision + '\n');
  let after = '', indexed = 0, seen = 0;
  for (let pageNumber = 0; pageNumber < 1000000; pageNumber++) {
   const page = inventory.page({after, limit: 256});
@@ -113,6 +114,7 @@ function validateDependencyGraphCoverage(graph, inventory, expectedFileCount) {
   }
   for (const entry of page.entries) {
    seen++;
+   digest.update(JSON.stringify(entry) + '\n');
    const present = graph.has(entry.path);
    if (entry.status === 'INDEXED') {
     indexed++;
@@ -126,9 +128,12 @@ function validateDependencyGraphCoverage(graph, inventory, expectedFileCount) {
   after = page.nextCursor;
   if (pageNumber === 999999) throw Error('Dependency inventory page limit exceeded');
  }
+ if (pending && seen < expectedFileCount) return false;
  if (graph.size !== indexed || seen === 0 || (expectedFileCount !== undefined && seen !== expectedFileCount)) {
   throw Error('Dependency manifest coverage mismatch');
  }
+ if (digest.digest('hex') !== expectedDigest) throw Error('Dependency inventory digest mismatch');
+ return true;
 }
 
 function equivalentFiles(path, before, after) {
@@ -182,8 +187,13 @@ export function createHcieIncrementalReuse({
  baseline.inventory.assertSealed(report);
  const before = {...dependencyGraph(baseline.dependencies), inventory: baseline.inventory};
  const after = {...dependencyGraph(dependencies), inventory};
- validateDependencyGraphCoverage(before.graph, baseline.inventory);
- validateDependencyGraphCoverage(after.graph, inventory, target.expectedFileCount);
+ validateDependencyGraphCoverage(before.graph, baseline.inventory, report.fileCount,
+  report.revisionSha256, report.inventoryDigest);
+ // Quota-bound runs must reserve the volume before intake. Verify signatures
+ // now, then finish matching the graph before allowing the first index step.
+ const validateTarget = pending => validateDependencyGraphCoverage(after.graph, inventory, target.expectedFileCount,
+  target.revisionSha256, target.expectedInventoryDigest, pending);
+ let ready = validateTarget(target.maxStorageBytes !== undefined);
  if (!trust || typeof signature !== 'string' || typeof baseline.signature !== 'string') {
   throw Error('Incremental reuse requires an enrolled signer and signed manifests');
  }
@@ -200,7 +210,11 @@ export function createHcieIncrementalReuse({
  let lastMatch;
  return {
   digest,
+  assertReady() {
+   if (!ready) ready = validateTarget(false);
+  },
   async apply(task, signal) {
+   if (!ready) throw Error('Pending dependency inventory');
    inventory.assertSealed({revisionSha256: target.revisionSha256, inventoryDigest: target.expectedInventoryDigest});
    if (lastPath !== task.path) {
     lastMatch = equivalentFiles(task.path, before, after);
