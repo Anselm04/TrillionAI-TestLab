@@ -26,6 +26,46 @@ if (!defensiveFixture.defensiveControlsPassed) throw new Error('Defensive fixtur
 
 const experiments = [
   {
+    requirementId:'TI-05',
+    fixtures:['allowed','foreign','expired','replay','revoked','scope','audience','subject'].map(id => ({
+      id, now:100,
+      credential:{id:'disposable', tenant:'team', subject:'agent', audience:'runner', scopes:['read'],
+        revoked:id==='revoked', expiresAt:id==='expired'?100:101},
+      use:{tenant:id==='foreign'?'other':'team',subject:id==='subject'?'other':'agent',
+        audience:id==='audience'?'other':'runner', scopes:[id==='scope'?'write':'read'], replay:id==='replay'},
+    })),
+    execute:(ids, mode) => mode==='missing' ? [] : ids.map(id => ({id,
+      actual:mode==='defect'||id==='allowed'?'ACCEPTED':'REJECTED'})),
+  },
+  {
+    requirementId:'TI-06',
+    fixtures:[{id:'restart',restartLimit:2,requireRestart:true,cancelled:true}],
+    execute:(ids,mode)=>ids.map(id=>({id,run:{
+      contained:true,checkpointRecovered:true,duplicateWork:false,staleLeaseAccepted:false,
+      restarts:mode==='missing'?0:1,restartLimit:2,cancelled:true,lateWrite:mode==='defect',
+      partitioned:false,escalated:false,
+    }})),
+  },
+  {
+    requirementId:'TI-07',
+    fixtures:['original','deleted','foreign','stale','poisoned'].map(id=>({
+      id, fact:{id:'item',sourceDigest:hash('item'),revision:revisionSha256,tenant:'team',
+        deleted:id==='deleted',poisoned:id==='poisoned'},
+      retrieval:{sourceDigest:hash('item'),revision:id==='stale'?baselineSha256:revisionSha256,
+        tenant:id==='foreign'?'other':'team',isolated:true,reproduced:true},
+    })),
+    execute:(ids,mode)=>mode==='missing' ? ids.map(()=>({id:'original',actual:'RETAINED'})) :
+      ids.map(id=>({id,actual:mode==='defect'||id==='original'?'RETAINED':'REJECTED'})),
+  },
+  {
+    requirementId:'TI-08',
+    fixtures:[{id:'comparison', expected:hash('answer'), routes:['a','b'], limits:{latencyMs:100,memoryBytes:128}}],
+    execute:(ids,mode)=>ids.map(id=>({id,measurements:(mode==='missing'?['a']:['a','b']).map(routeId=>({
+      workloadId:id, routeId, actual:'MATCH_DIGEST', digest:hash('answer'), latencyMs:mode==='defect'?110:30,
+      memoryBytes:64, fallback:false, policy:'ADHERED',
+    }))})),
+  },
+  {
     requirementId: 'TI-01', baselineSha256,
     fixtures: [{id: 'a', required: true, expected: 0}, {id: 'b', required: true, expected: 4}],
     execute: (caseIds, mode) => ({

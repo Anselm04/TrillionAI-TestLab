@@ -1,3 +1,4 @@
+import {technologyReviewControls} from './technology-review-controls.js';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {assessSpecificationDifferential} from './specification-differential.js';
@@ -14,6 +15,7 @@ const digest = value => createHash('sha256').update(JSON.stringify(value)).diges
 const valid = (value, pattern) => typeof value === 'string' && pattern.test(value);
 
 const classifiers = {
+  ...technologyReviewControls,
   'TI-01': {
     assess: (fixtures, observations) => assessSpecificationDifferential(fixtures, observations.baseline, observations.candidate),
     validate: fixtures => assessSpecificationDifferential(fixtures, {}, {}),
@@ -98,7 +100,7 @@ export function createTechnologyIntelligenceProfile({
     throw Error('Invalid technology intelligence registration');
   }
   const classifier = classifiers[requirementId];
-  classifier.validate(fixtures);
+  classifier.validate(fixtures, revisionSha256);
   const enrolled = structuredClone(fixtures);
   const caseIds = enrolled.map(fixture => fixture.id);
   const baseline = baselineSha256 === undefined ? {} : {baselineSha256};
@@ -121,7 +123,7 @@ export function createTechnologyIntelligenceProfile({
       throw Error('Technology intelligence observation budget exceeded');
     }
     const observations = JSON.parse(encoded);
-    const report = classifier.assess(enrolled, observations);
+    const report = classifier.assess(enrolled, observations, scope);
     if (!classifier.complete(report)) throw Error('Incomplete technology intelligence observations');
     return {
       ...scope, status: classifier.pass(report) ? 'PASSED' : 'FAILED',
