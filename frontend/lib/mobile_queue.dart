@@ -20,6 +20,32 @@ const _states = {
       'No reviewed outcome. Check the worker, evidence and device cleanup.',
 };
 
+// Only the managed HTTP adapter constructs these from known API errors.
+// Unexpected responses cannot establish whether an approval was accepted.
+class MobileQueueLimit implements Exception {
+  const MobileQueueLimit.tenant()
+    : message =
+          'Your organization has reached its active mobile job limit. Wait for an earlier job to finish or cancel it.',
+      retryAfter = null;
+  const MobileQueueLimit.full()
+    : message = 'The mobile queue is full. Try again when a slot is available.',
+      retryAfter = null;
+  MobileQueueLimit.requests(String? seconds)
+    : message = 'Mobile request limit reached.',
+      retryAfter = Duration(seconds: _delay(seconds));
+
+  static int _delay(String? value) {
+    final seconds = int.tryParse(value ?? '', radix: 10);
+    return seconds != null && seconds > 0 && seconds <= 86400 ? seconds : 60;
+  }
+
+  final String message;
+  final Duration? retryAfter;
+  String get guidance => retryAfter == null
+      ? message
+      : '$message Try again in ${retryAfter!.inSeconds} seconds.';
+}
+
 class _Profile {
   const _Profile(
     this.id,
@@ -105,6 +131,7 @@ class _MobileQueueState extends State<MobileQueue>
   final _id = TextEditingController();
   Timer? _timer;
   bool _busy = false;
+  bool _pollDelayed = false;
   String _message =
       'Only registered mobile builds and test flows can be queued.';
   String? _state;
@@ -137,6 +164,8 @@ class _MobileQueueState extends State<MobileQueue>
             ? 'No mobile profiles configured.'
             : 'Choose a profile and verify its build and flow digests.';
       });
+    } on MobileQueueLimit catch (limit) {
+      if (mounted) setState(() => _message = limit.guidance);
     } catch (_) {
       if (mounted)
         setState(
@@ -252,6 +281,8 @@ class _MobileQueueState extends State<MobileQueue>
             ? 'No recent jobs for this mobile profile.'
             : 'Newest jobs first. Open a job to check its current state.';
       });
+    } on MobileQueueLimit catch (limit) {
+      if (mounted) setState(() => _message = limit.guidance);
     } catch (_) {
       if (mounted)
         setState(
@@ -276,6 +307,7 @@ class _MobileQueueState extends State<MobileQueue>
     final profile = _selected;
     if (_busy ||
         profile == null ||
+        (!cancel && _pollDelayed) ||
         (submit && (_active || _uncertain)) ||
         (cancel && !_active))
       return;
@@ -287,6 +319,7 @@ class _MobileQueueState extends State<MobileQueue>
     _timer?.cancel();
     setState(() {
       _busy = true;
+      _pollDelayed = false;
       _recent.clear();
       if (submit) _id.clear();
       _message = submit
@@ -336,6 +369,27 @@ class _MobileQueueState extends State<MobileQueue>
         _message = _states[state]!;
       });
       if (_active) _timer = Timer(const Duration(seconds: 5), () => _request());
+    } on MobileQueueLimit catch (limit) {
+      if (!mounted) return;
+      final delay = limit.retryAfter;
+      setState(() {
+        // Only a status GET can be retried automatically. A throttled POST
+        // keeps its original approval key, or leaves cancellation available.
+        if (submit) _state = null;
+        if (!submit && !cancel && delay != null && (_active || _uncertain)) {
+          _pollDelayed = true;
+          _message =
+              '${limit.message} Checking again in ${delay.inSeconds} seconds.';
+          _timer = Timer(delay, () {
+            _pollDelayed = false;
+            _request();
+          });
+        } else {
+          _message = cancel
+              ? 'Cancellation unconfirmed. ${limit.guidance}'
+              : limit.guidance;
+        }
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -449,7 +503,7 @@ class _MobileQueueState extends State<MobileQueue>
                   child: const Text('Recent jobs'),
                 ),
               OutlinedButton(
-                onPressed: _busy ? null : () => _request(),
+                onPressed: _busy || _pollDelayed ? null : () => _request(),
                 child: const Text('Refresh mobile job'),
               ),
               OutlinedButton(
