@@ -352,6 +352,10 @@ jobs:
           flutter-version: '3.50.1'
           channel: stable
       - run: cd frontend && flutter pub get && flutter analyze --no-fatal-infos && flutter test
+      - name: Exercise Flutter mobile approvals and cancellation against the loopback API
+        run: |
+          npm ci --ignore-scripts --prefix backend
+          node scripts/test-dashboard-mobile.mjs
 
 
   go-syntax-parser:
