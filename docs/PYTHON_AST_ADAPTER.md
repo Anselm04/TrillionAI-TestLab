@@ -61,3 +61,35 @@ The Python unit tests and VM integration test are qualification evidence, not a 
 ## Signed toolchain enrollment
 
 Set `toolchainTrust` and `toolchainApproval` on the VM executor for enrolled use. An approval from `signPythonToolchainApproval` binds the approved guest image, kernel, initrd, parser, grammar and runtime hashes. The executor checks the enrolled operator public key and rejects changed, expired or revoked approvals. Deploy changes to the protected revoked-ID list before accepting further work. The pinned VM fixture exercises the signature check using a disposable test authority. Physical key custody and independent production enrollment remain distinct gates.
+
+## Static test declaration candidates
+
+`backend/src/python-test-discovery.js` projects CPython 3.12.8 AST reports into
+a list of candidate declarations. Use `discoverReviewedPythonTests` with the
+trusted isolated sample runtimes, observations and source buffers for a single
+revision. The coordinator checks capacity, cancellation and the stored worker
+and reviewer evidence for each input before projection. The lower-level
+`discoverPythonTestDeclarations` accepts parser data directly and provides no
+identity or attestation checks.
+
+An explicit `import pytest` admits top-level `def test_…` functions in
+`test_*.py` and `*_test.py`. In `test*.py`, an explicit `import unittest` or
+`from unittest import TestCase` admits immediate `test…` methods on classes
+with that single base. Both profiles allow simple import aliases. Results
+include module names, paths, source hashes, half-open UTF-8 byte ranges and
+one-based start and end lines. Function names and source text stay local.
+
+The projection accepts up to 32 files of 1 MiB each and 4 MiB in total.
+`SCANNED` covers only this syntax profile. A file with no recognized import
+can have an empty candidate list even when a runner would collect tests.
+Decorators, module-level reassignment, mixed frameworks in a module,
+unmodeled class bodies and incomplete parser results yield `INCOMPLETE`.
+More than 256 declarations yield `TRUNCATED`. Both outcomes withhold all
+file results. Conflicting evidence, including changed source, revision,
+scope or dependency identities, prevents an observation.
+
+The pinned worker reproduces the stored fixtures in
+`backend/test/python_ast_worker_test.py`. Separate-account replay and
+altered-bundle rejection require the Python guest environment in
+`backend/test/isolated-sample-assurance.test.js`. This profile leaves package
+identity, dynamic collection, test execution and coverage unverified.
