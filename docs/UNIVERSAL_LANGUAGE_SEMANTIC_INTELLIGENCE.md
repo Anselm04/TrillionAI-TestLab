@@ -164,3 +164,12 @@ adds partial LANG-12 evidence for explicit pytest and unittest declarations.
 It verifies import, scope and range evidence within a bounded syntax profile.
 The trace now has 242 partial and 2,108 unassessed cells across 47 languages
 and 50 requirements. All 2,350 remain applicable with zero verified complete.
+
+### Go static test declarations
+
+[Go test discovery](GO_SYNTAX_WORKER.md#static-test-discovery) adds
+partial LANG-12 evidence for the `testing` import, candidate signatures
+and the separate `TestMain` harness. Runtime collection and package
+identity stay open. The matrix records 243 partial and 2,107 unassessed
+cells across 47 languages and 50 requirements. All 2,350 remain
+applicable and zero are verified complete.
