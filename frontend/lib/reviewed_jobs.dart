@@ -1,3 +1,4 @@
+import 'reviewed_evidence.dart';
 import 'reviewed_offer.dart';
 import 'dart:async';
 import 'dart:math';
@@ -17,7 +18,8 @@ const _pendingReviewMessages = {
 };
 
 class _ReviewedJob {
-  const _ReviewedJob(this.id, this.state, this.revision, this.outcome, this.reason);
+  const _ReviewedJob(this.id, this.state, this.revision, this.outcome, this.reason, this.evidence);
+  final ReviewedEvidence? evidence;
 
   final String id;
   final String state;
@@ -60,25 +62,11 @@ class _ReviewedJob {
       throw const FormatException('Invalid execution job');
     }
     final result = data['result'];
-    String? outcome;
-    if (state == 'VERIFIED') {
-      final observation = result is Map ? result['observation'] : null;
-      final observed = observation is Map ? observation['status'] : null;
-      final review = data['review'];
-      final reviewBody = review is Map ? review['body'] : null;
-      final report = data['report'];
-      if (data['integrity'] != true ||
-          (observed != 'PASSED' && observed != 'FAILED') ||
-          reviewBody is! Map || reviewBody['decision'] != 'EVIDENCE_ACCEPTED' ||
-          reviewBody['status'] != observed || reviewBody['runId'] != id ||
-          report is! Map || report['status'] != observed) {
-        throw const FormatException('Missing independent review');
-      }
-      outcome = observed as String;
-    }
+    final evidence = state == 'VERIFIED' ? ReviewedEvidence.parse(data) : null;
+    final outcome = evidence?.summary['status'] as String?;
     final reason = data['integrity'] == true && result is Map ? result['reason'] : null;
     return _ReviewedJob(id, state as String, revision as String?, outcome,
-      reason is String ? reason : null);
+      reason is String ? reason : null, evidence);
   }
 }
 
@@ -256,6 +244,7 @@ class _ReviewedJobsState extends State<ReviewedJobs> {
     if (busy) const LinearProgressIndicator(),
     SelectableText(status),
     if (job?.revision != null) SelectableText('Source revision: ${job!.revision}'),
+    if (job?.evidence != null) EvidencePanel(evidence: job!.evidence!),
     const Text('The API verifies signatures from separate worker and reviewer keys. Matching named test results are not product certification.'),
   ]);
 }
