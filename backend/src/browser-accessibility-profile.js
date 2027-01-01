@@ -15,7 +15,10 @@ const focusStyle = `function () {
  const opaque = color.startsWith('rgb(') ||
   (color.startsWith('rgba(') && Number(color.slice(5, -1).split(',')[3]) > 0);
  const rect = this.getBoundingClientRect();
- return {visible: visible && !node, opaque, left:rect.left, right:rect.right, outline: [own.outlineStyle, own.outlineWidth, color]};
+ const bounds = document.documentElement;
+ const intersectsViewport = rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0 &&
+  rect.left < bounds.clientWidth && rect.top < bounds.clientHeight;
+ return {visible: visible && !node, opaque, intersectsViewport, left:rect.left, right:rect.right, outline: [own.outlineStyle, own.outlineWidth, color]};
 }`;
 const tabKey = {key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9};
 const shiftTabKey = {...tabKey,modifiers:8}; // CDP Shift modifier.
@@ -107,7 +110,7 @@ export function createBrowserAccessibilityProfile({
    async function style(objectId){
     const value=await send('Runtime.callFunctionOn',{objectId,functionDeclaration:focusStyle,returnByValue:true});
     if (value.exceptionDetails||typeof value.result?.value?.visible!=='boolean'||typeof value.result?.value?.opaque!=='boolean'||
-        value.result.value.outline?.length!==3) throw Error('Browser focus evidence incomplete');
+        typeof value.result.value.intersectsViewport!=='boolean'||value.result.value.outline?.length!==3) throw Error('Browser focus evidence incomplete');
     return value.result.value;
    }
    for (const target of journey.targets) {
@@ -152,7 +155,7 @@ export function createBrowserAccessibilityProfile({
      const current=await style(previous.objectId);
      // Qualify the declared outline indication, without inferring that a
      // color, shadow or animation establishes equivalent visual evidence.
-     focusVisible=current.visible&&current.opaque&&!['none','hidden'].includes(current.outline[0])&&
+     focusVisible=current.visible&&current.intersectsViewport&&current.opaque&&!['none','hidden'].includes(current.outline[0])&&
       parseFloat(current.outline[1])>0&&hash(current.outline)!==hash(previous.outline);
     }
     keyboardSteps.push({id:'tab-'+(index+1),expectedNodeId,actualNodeId,focusVisible});

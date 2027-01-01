@@ -175,7 +175,8 @@ selector declarations and keyboard journey. The collector sets desktop
 layout metrics at scale one in the private Chromium session, checks
 the actual dimensions before and after the journey, records document
 overflow and identifies visible targets whose initial horizontal bounds
-extend outside the available width. The independent browser factory
+extend outside the available width. Each focused target must intersect the
+current viewport before its outline can count. The independent browser factory
 must reproduce the observation. A changed layout or missing measurement
 cannot support a passing report. Comparisons require matching contracts.
 

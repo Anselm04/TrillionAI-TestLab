@@ -239,6 +239,15 @@ test('sandboxed Chromium reproduces an overflowing narrow layout and distinguish
   assert.equal(failed.report.layout.width,320);
   assert.ok(failed.report.layout.scrollWidth>failed.report.layout.clientWidth);
   assert.deepEqual(failed.report.findings,[{rule:'DOCUMENT_HORIZONTAL_OVERFLOW'},{rule:'TARGET_OUTSIDE_VIEWPORT',nodeId:'save'}]);
+  // :focus may move a formerly visible control completely off screen
+  // without changing the document dimensions.
+  const moved=passing.replace('<style>','<style>button:focus{transform:translateX(-200vw)}');
+  const offscreen=await run(moved,moved,small);
+  assert.equal(offscreen.state,'VERIFIED',JSON.stringify(offscreen.result));
+  assert.equal(offscreen.result.observation.status,'FAILED');
+  assert.deepEqual(offscreen.result.observation.report.layout.outside,[]);
+  assert.deepEqual(offscreen.result.observation.report.findings,
+   [{rule:'FOCUS_INDICATOR_NOT_OBSERVED',wcag:'2.4.7',stepId:'tab-1'}]);
   const desktop=await run(page,page,wide);
   assert.equal(desktop.state,'VERIFIED',JSON.stringify(desktop.result));
   assert.equal(desktop.result.observation.status,'PASSED');
