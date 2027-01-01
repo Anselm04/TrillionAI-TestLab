@@ -1,0 +1,372 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {DatabaseSync} from 'node:sqlite';
+import {MobileJobs,MobileAdmissionError,runMobileJob} from '../src/mobile-jobs.js';
+import {AccessError} from '../src/api-access.js';
+import {RackCoordinator} from '../src/rack-coordinator.js';
+import {mobileFixture} from './fixtures/mobile-queue.mjs';
+
+const tenantId='internal-tenant',project='internal-project';
+const owner={tenantId,userId:'primary-user',projects:[project],local:false,
+ permissions:['mobile:read','mobile:submit'],aal2:true,sessionSha256:'c'.repeat(64),expiresAt:60000};
+const other={...owner,userId:'secondary-user'};
+const foreign={...owner,tenantId:'foreign-tenant'};
+const host='registered-host';
+const reviewed={status:'EVIDENCE_REVIEWED',rackReleased:true};
+const request=n=>n.toString(16).padStart(32,'0');
+const rejectsWith=(status,code)=>error=>error instanceof MobileAdmissionError&&error.status===status&&error.code===code;
+const hidden=value=>assert.doesNotMatch(JSON.stringify(value),/internal-|foreign-|primary-user|secondary-user|tenantId|project|sessionSha256|requestId|receipt|authority|expiresAt/);
+function edit(path,sql,...values){
+ const db=new DatabaseSync(path);
+ try{return db.prepare(sql).all(...values);}finally{db.close();}
+}
+async function setup(t,{platform='android',authorize=async()=>true,challenge}={}){
+ const root=await mkdtemp(join(tmpdir(),'managed-mobile-'));
+ const fixture=mobileFixture(t,root,'smoke',platform);
+ const profile={...fixture.options.profiles[0],tenantId,project};
+ const profiles=[profile,{...profile,id:'second'},{...profile,id:'different',project:'other-project'},
+  {...profile,id:'isolated',tenantId:foreign.tenantId}];
+ const path=join(root,'jobs.db');
+ let now=1000;
+ const clock=()=>now;
+ const calls=[];
+ const options={...fixture.options,profiles,clock,
+  issueChallenge:challenge?context=>challenge(context,fixture.options.issueChallenge):fixture.options.issueChallenge,
+  managed:{mayDispatch:async(authority,project)=>{
+   calls.push({authority,project});
+   return authorize(authority,project,calls.length);
+  }}};
+ const rack=new RackCoordinator(join(root,'rack.db'),{clock});
+ rack.heartbeatHost(host,[{id:'device',platform,ready:true}]);
+ const f={jobs:new MobileJobs(path,options),platform,root,rack,profile,options,path,calls,execute:fixture.execute,
+  worker:{host,platform},advance:ms=>{now+=ms;},
+  stop(){f.jobs?.close();f.jobs=null;},
+  restart(change={}){f.stop();f.jobs=new MobileJobs(path,{...options,...change});return f.jobs;},
+  approval(n=1,p=owner,profileId='smoke'){
+   const {definitionSha256}=f.jobs.managedCatalog(p).profiles.find(entry=>entry.profileId===profileId);
+   return {profileId,definitionSha256,requestId:request(n)};
+  },
+  submit(n=1){return f.jobs.submitManaged(owner,f.approval(n));},
+  state(job){return f.jobs.getManaged(owner,job.jobId)?.state;},
+ };
+ t.after(async()=>{f.stop();rack.close();await rm(root,{recursive:true,force:true});});
+ return f;
+}
+
+test('managed profiles require the original tenant, project grant and explicit approved request',async t=>{
+ const f=await setup(t);
+ const {jobs,options,profile,root}=f;
+ for(const scope of [{tenantId:undefined},{project:undefined},{project:'*'}]){
+  assert.throws(()=>new MobileJobs(join(root,'invalid.db'),{...options,profiles:[{...profile,...scope}]}),/tenant and project/);
+ }
+ assert.throws(()=>new MobileJobs(join(root,'invalid.db'),{...options,managed:{}}),/authorization/);
+ const catalog=jobs.managedCatalog(owner);
+ assert.equal(catalog.scope,'MANAGED_MOBILE_PROFILES');
+ assert.deepEqual(catalog.profiles.map(p=>p.profileId),['second','smoke']);
+ assert.deepEqual(jobs.managedCatalog(foreign).profiles.map(p=>p.profileId),['isolated']);
+ assert.deepEqual(jobs.managedCatalog({...owner,projects:[]}).profiles,[]);
+ hidden(catalog);
+ const approval=f.approval();
+ for(const malformed of [null,{},'bad',{...approval,requestId:'bad'},{...approval,deviceId:'device'},
+  {...approval,tenantId},{...approval,project},{...approval,requestId:undefined},{profileId:'smoke'}]){
+  assert.throws(()=>jobs.submitManaged(owner,malformed),rejectsWith(400,'INVALID_MOBILE_APPROVAL'));
+ }
+ assert.throws(()=>jobs.submitManaged(owner,{...approval,definitionSha256:'0'.repeat(64)}),rejectsWith(409,'MOBILE_PROFILE_CHANGED'));
+ assert.throws(()=>jobs.submitManaged(foreign,approval),AccessError);
+ assert.throws(()=>jobs.submitManaged({...owner,projects:[]},approval),AccessError);
+ assert.throws(()=>jobs.submitManaged(owner,{...approval,profileId:'unavailable'}),AccessError);
+ const queued=f.submit();
+ hidden(queued);
+ for(const change of [{local:true},{projects:null},{permissions:['mobile:submit']},{permissions:['mobile:read']},
+  {aal2:false},{sessionSha256:'bad'},{sessionSha256:undefined},{expiresAt:1000},{expiresAt:undefined}]){
+  const denied={...owner,...change};
+  assert.throws(()=>jobs.submitManaged(denied,approval),AccessError);
+  assert.throws(()=>jobs.cancelManaged(denied,queued.jobId),AccessError);
+ }
+ for(const principal of [other,foreign,{...owner,projects:[]}]){
+  assert.equal(jobs.getManaged(principal,queued.jobId),null);
+  assert.equal(jobs.cancelManaged(principal,queued.jobId),null);
+ }
+ const reader={...owner,permissions:['mobile:read'],aal2:false};
+ assert.deepEqual(jobs.getManaged(reader,queued.jobId),queued);
+ assert.throws(()=>jobs.getManaged({...reader,permissions:[]},queued.jobId),AccessError);
+ assert.equal(jobs.cancelManaged(owner,queued.jobId).state,'CANCELLED');
+ assert.equal(f.submit().state,'CANCELLED');
+ assert.equal(await jobs.poll(f.worker),null);
+});
+
+test('owner and retry key commit atomically, remain isolated and survive capacity and restart',async t=>{
+ const f=await setup(t);
+ const {jobs,path}=f;
+ edit(path,"CREATE TRIGGER fail_binding BEFORE INSERT ON mobile_managed_jobs BEGIN SELECT RAISE(ABORT,'Fixture fault'); END");
+ assert.throws(()=>f.submit(),/Fixture fault/);
+ for(const table of ['mobile_jobs','mobile_dispatch','mobile_managed_jobs','mobile_requests'])
+  assert.equal(edit(path,'SELECT count(*) AS n FROM '+table)[0].n,0);
+ edit(path,'DROP TRIGGER fail_binding');
+ const first=f.submit(),second=jobs.submitManaged(other,f.approval());
+ const third=jobs.submitManaged(foreign,f.approval(1,foreign,'isolated'));
+ assert.equal(new Set([first.jobId,second.jobId,third.jobId]).size,3);
+ assert.throws(()=>jobs.submitManaged(owner,f.approval(1,owner,'second')),rejectsWith(409,'MOBILE_REQUEST_CONFLICT'));
+ for(let i=2;i<=98;i++)f.submit(i);
+ assert.throws(()=>f.submit(99),rejectsWith(429,'MOBILE_QUEUE_FULL'));
+ assert.equal(edit(path,'SELECT count(*) AS n FROM mobile_managed_jobs')[0].n,100);
+ f.restart();
+ assert.deepEqual(f.submit(),first);
+ assert.equal(f.jobs.cancelManaged(other,second.jobId).state,'CANCELLED');
+ assert.equal(f.submit(99).state,'QUEUED');
+});
+
+test('operator and managed queues cannot mix through calls, reopen or legacy adoption',async t=>{
+ const f=await setup(t);
+ const {jobs,path,options,root}=f;
+ const first=f.submit();
+ for(const call of [()=>jobs.catalog(),()=>jobs.submit('smoke'),()=>jobs.claim(f.worker),
+  ()=>jobs.get(first.jobId),()=>jobs.cancel(first.jobId)])assert.throws(call,AccessError);
+ f.stop();
+ const operator={...options,managed:undefined};
+ assert.throws(()=>new MobileJobs(path,operator),/mode mismatch/);
+ assert.deepEqual(f.restart().getManaged(owner,first.jobId),first);
+ const legacy=join(root,'operator.db');
+ const old=new MobileJobs(legacy,operator);
+ try{
+  assert.throws(()=>old.managedCatalog(owner),AccessError);
+  assert.throws(()=>old.submitManaged(owner,f.approval()),AccessError);
+  const queued=old.submit('smoke');
+  assert.equal((await old.poll(f.worker)).jobId,queued.jobId);
+ }finally{old.close();}
+ assert.throws(()=>new MobileJobs(legacy,options),/mode mismatch/);
+ edit(legacy,'DROP TABLE mobile_queue_mode');
+ assert.throws(()=>new MobileJobs(legacy,options),/Separate managed/);
+ assert.equal(edit(legacy,'SELECT state FROM mobile_jobs')[0].state,'RUNNING');
+});
+
+for(const field of ['tenantId','project'])test('profile '+field+' retargeting fences former ownership and dispatch',async t=>{
+ const f=await setup(t);
+ const previous=f.submit(),changed={...f.profile,[field]:'changed'};
+ const principal=field==='project'?{...owner,projects:[project,'changed']}:{...owner,tenantId:'changed'};
+ const jobs=f.restart({profiles:[changed]});
+ const {definitionSha256}=jobs.managedCatalog(principal).profiles[0];
+ assert.notEqual(definitionSha256,previous.definitionSha256);
+ for(const p of [owner,principal]){
+  assert.equal(jobs.getManaged(p,previous.jobId),null);
+  assert.equal(jobs.cancelManaged(p,previous.jobId),null);
+ }
+ assert.equal(await jobs.poll(f.worker),null);
+ assert.equal(f.calls.length,0);
+ f.restart();
+ assert.equal(f.state(previous),'BLOCKED');
+ assert.equal(f.submit().jobId,previous.jobId);
+ assert.equal(f.submit().state,'BLOCKED');
+});
+
+for(const platform of ['android','ios'])test('managed '+platform+' verifies a signed run with the original authority after retry and restart',async t=>{
+ const f=await setup(t,{platform});
+ const first=f.submit();
+ const jobs=f.restart();
+ assert.deepEqual(jobs.submitManaged({...owner,sessionSha256:'a'.repeat(64),expiresAt:99999},f.approval()),first);
+ const job=await jobs.poll(f.worker);
+ assert.equal(job.jobId,first.jobId);
+ hidden(job);
+ assert.equal(await jobs.allocate({...job,token:'bad'},f.rack),null);
+ const rackClient={
+  claim:async()=>({lease:await jobs.allocate(job,f.rack)}),
+  finish:async lease=>({accepted:jobs.release(job,lease,f.rack,lease.receipt)}),
+ };
+ const result=await runMobileJob({job,rackClient,execute:f.execute});
+ assert.equal(result.status,'EVIDENCE_REVIEWED');
+ const authority={jobId:first.jobId,tenantId,userId:owner.userId,aal2:true,
+  sessionSha256:owner.sessionSha256,expiresAt:owner.expiresAt};
+ assert.deepEqual(f.calls,[{authority,project},{authority,project}]);
+ assert.equal(jobs.finish({...job,result}),true);
+ assert.equal(jobs.finish({...job,result}),false);
+ assert.equal(f.state(first),'REVIEWED');
+ hidden(jobs.getManaged(owner,first.jobId));
+ assert.equal(f.rack.inventory()[0].state,'IDLE');
+ assert.equal(jobs.getManaged(other,first.jobId),null);
+ f.restart();
+ assert.equal(f.state(first),'REVIEWED');
+ edit(f.path,"UPDATE mobile_dispatch SET receipt='{}'");
+ assert.equal(f.state(first),'BLOCKED');
+ assert.equal(await f.jobs.poll(f.worker),null);
+});
+
+test('cancellation while Identity checks a queued job cannot transfer approval to the next job',async t=>{
+ const gate=Promise.withResolvers();
+ const f=await setup(t,{authorize:()=>gate.promise});
+ const job=f.submit();
+ const poll=f.jobs.poll(f.worker);
+ assert.equal(f.calls.length,1);
+ assert.equal(f.state(job),'QUEUED');
+ f.advance(1);
+ const next=f.submit(2);
+ assert.equal(f.jobs.cancelManaged(owner,job.jobId).state,'CANCELLED');
+ gate.resolve(true);
+ assert.equal(await poll,null);
+ assert.equal(f.state(job),'CANCELLED');
+ assert.equal(f.state(next),'QUEUED');
+ assert.equal((await f.jobs.poll(f.worker)).jobId,next.jobId);
+ assert.equal(f.calls.length,2);
+});
+
+test('concurrent authorized polls cannot double-claim or take an unchecked job',async t=>{
+ const gate=Promise.withResolvers();
+ const f=await setup(t,{authorize:()=>gate.promise});
+ const first=f.submit();
+ f.advance(1);
+ const next=f.submit(2);
+ const polls=[f.jobs.poll(f.worker),f.jobs.poll({...f.worker,host:'other-host'})];
+ assert.deepEqual(f.calls.map(c=>c.authority.jobId),[first.jobId,first.jobId]);
+ gate.resolve(true);
+ const winners=(await Promise.all(polls)).filter(Boolean);
+ assert.equal(winners.length,1);
+ assert.equal(winners[0].jobId,first.jobId);
+ assert.equal(await f.jobs.poll({...f.worker,host:winners[0].host}),null);
+ assert.equal(f.state(next),'QUEUED');
+ assert.equal(f.calls.length,2);
+});
+
+test('grant denial, unavailable Identity and truthy responses cannot claim a job',async t=>{
+ const f=await setup(t,{authorize:async(a,p,n)=>{
+  if(n===1)return false;
+  if(n===2)throw Error('Offline');
+  return 'true';
+ }});
+ for(let i=1;i<=3;i++){
+  const job=f.submit(i);
+  assert.equal(await f.jobs.poll(f.worker),null);
+  assert.equal(f.state(job),'BLOCKED');
+  assert.equal(f.submit(i).state,'BLOCKED');
+ }
+ assert.equal(f.calls.length,3);
+ assert.equal(f.rack.inventory()[0].state,'IDLE');
+});
+
+test('original session expiry and authority substitution fence stale jobs before claim',async t=>{
+ const gate=Promise.withResolvers();
+ const f=await setup(t,{authorize:()=>gate.promise});
+ const expired=f.submit();
+ const pending=f.jobs.poll(f.worker);
+ f.advance(owner.expiresAt);
+ gate.resolve(true);
+ assert.equal(await pending,null);
+ assert.equal(f.state(expired),'BLOCKED');
+ const refreshed={...owner,expiresAt:100000,sessionSha256:'9'.repeat(64)};
+ assert.equal(f.jobs.submitManaged(refreshed,f.approval()).state,'BLOCKED');
+ const tampered=f.jobs.submitManaged(refreshed,f.approval(2));
+ edit(f.path,'UPDATE mobile_managed_jobs SET session=? WHERE job=?','d'.repeat(64),tampered.jobId);
+ assert.equal(await f.jobs.poll(f.worker),null);
+ assert.equal(f.calls.length,1);
+ assert.equal(f.jobs.getManaged(refreshed,tampered.jobId),null);
+ assert.equal(edit(f.path,'SELECT state FROM mobile_jobs WHERE id=?',tampered.jobId)[0].state,'BLOCKED');
+});
+
+test('authorization revoked while a signed challenge is pending prevents lease handoff',async t=>{
+ const gate=Promise.withResolvers();
+ let allowed=true;
+ const f=await setup(t,{authorize:()=>allowed,challenge:async(input,issue)=>{
+  const challenge=issue(input);
+  await gate.promise;
+  return challenge;
+ }});
+ const job=f.submit();
+ const worker=await f.jobs.poll(f.worker);
+ const pending=f.jobs.allocate(worker,f.rack);
+ assert.equal(f.rack.inventory()[0].state,'LEASED');
+ assert.equal(f.calls.length,1);
+ allowed=false;
+ gate.resolve();
+ assert.equal(await pending,null);
+ assert.equal(f.calls.length,2);
+ assert.equal(f.rack.inventory()[0].state,'QUARANTINED');
+ assert.equal(f.state(job),'BLOCKED');
+ assert.equal(f.jobs.finish({...worker,result:reviewed}),false);
+});
+
+for(const loss of ['cancellation','expiry','shutdown','lost device','grant lookup failure']){
+ test('managed handoff rejects '+loss+' during the final Identity check',async t=>{
+  const gate=Promise.withResolvers(),waiting=Promise.withResolvers();
+  const f=await setup(t,{authorize:async(a,p,n)=>{
+   if(n===1)return true;
+   waiting.resolve();
+   return gate.promise;
+  }});
+  const job=f.submit();
+  const worker=await f.jobs.poll(f.worker);
+  const pending=f.jobs.allocate(worker,f.rack);
+  await waiting.promise;
+  assert.equal(f.rack.inventory()[0].state,'LEASED');
+  if(loss==='cancellation')assert.equal(f.jobs.cancelManaged(owner,job.jobId).state,'CANCEL_REQUESTED');
+  if(loss==='expiry')f.advance(owner.expiresAt);
+  if(loss==='shutdown')f.restart();
+  if(loss==='lost device')f.rack.heartbeatHost(host,[]);
+  if(loss==='grant lookup failure')gate.reject(Error('Unavailable'));
+  else gate.resolve(true);
+  assert.equal(await pending,null);
+  assert.equal(f.rack.inventory()[0].state,'QUARANTINED');
+  assert.equal(f.state(job),loss==='cancellation'?'CANCEL_REQUESTED':'BLOCKED');
+  assert.equal(f.jobs.finish({...worker,result:reviewed}),false);
+  assert.equal(f.jobs.heartbeat(worker,f.rack),false);
+  assert.equal(await f.jobs.poll(f.worker),null);
+ });
+}
+
+test('a cancelled managed execution cannot recycle its device using a late signed receipt',async t=>{
+ const f=await setup(t);
+ const job=f.submit();
+ const worker=await f.jobs.poll(f.worker);
+ const lease=await f.jobs.allocate(worker,f.rack);
+ const receipt=await f.execute({reviewChallenge:lease.challenge,journalRunId:job.jobId,deviceId:lease.deviceId});
+ assert.equal(receipt.review.body.decision,'EVIDENCE_ACCEPTED');
+ assert.equal(f.jobs.cancelManaged(owner,job.jobId).state,'CANCEL_REQUESTED');
+ assert.equal(f.jobs.release(worker,{...lease,cleanupVerified:true},f.rack,receipt),false);
+ assert.equal(f.jobs.finish({...worker,result:reviewed}),false);
+ assert.equal(f.rack.inventory()[0].state,'QUARANTINED');
+ f.restart();
+ assert.equal(f.state(job),'CANCEL_REQUESTED');
+ assert.equal(await f.jobs.poll(f.worker),null);
+});
+
+test('a failed lease binding is quarantined before challenge or worker access',async t=>{
+ let challenges=0;
+ const f=await setup(t,{challenge:()=>{challenges++;assert.fail('Unexpected challenge');}});
+ const queued=f.submit();
+ const worker=await f.jobs.poll(f.worker);
+ edit(f.path,"CREATE TRIGGER no_lease BEFORE UPDATE OF device ON mobile_dispatch BEGIN SELECT RAISE(ABORT,'Fixture fault'); END");
+ assert.equal(await f.jobs.allocate(worker,f.rack),null);
+ assert.equal(f.state(queued),'BLOCKED');
+ assert.equal(challenges,0);
+ assert.equal(f.calls.length,1);
+ assert.equal(f.rack.inventory()[0].state,'QUARANTINED');
+ assert.equal(f.jobs.finish({...worker,result:reviewed}),false);
+});
+
+test('malformed stored outcomes cannot disclose unreviewed material on read or retry',async t=>{
+ const f=await setup(t);
+ const original=f.submit();
+ f.jobs.cancelManaged(owner,original.jobId);
+ const result=JSON.stringify({status:'REVIEWED',tenantId,project,receipt:'private'});
+ edit(f.path,'UPDATE mobile_jobs SET result=? WHERE id=?',result,original.jobId);
+ assert.equal(f.state(original),'BLOCKED');
+ const replay=f.submit();
+ hidden(replay);
+ assert.equal(replay.state,'BLOCKED');
+ assert.equal(await f.jobs.poll(f.worker),null);
+});
+
+test('a stale allocation cannot be claimed by rolling the queue state back to queued',async t=>{
+ const f=await setup(t);
+ const queued=f.submit();
+ const first=await f.jobs.poll(f.worker);
+ const lease=await f.jobs.allocate(first,f.rack);
+ assert.ok(lease);
+ edit(f.path,"UPDATE mobile_jobs SET state='QUEUED' WHERE id=?",queued.jobId);
+ assert.equal(await f.jobs.poll({...f.worker,host:'another'}),null);
+ assert.equal(f.calls.length,2);
+ assert.equal(f.state(queued),'BLOCKED');
+ assert.equal(f.jobs.release(first,lease,f.rack),false);
+ assert.equal(f.rack.inventory()[0].state,'QUARANTINED');
+ assert.equal(f.jobs.finish({...first,result:reviewed}),false);
+});
