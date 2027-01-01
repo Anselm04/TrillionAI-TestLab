@@ -179,9 +179,11 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     return job.runId;
    };
    try{
-    const bound=resources.bindExecution({tenant:principal.tenantId,expiresAt,authority,
-     ...(creditMode?{jobId:createJobId(),credit}:{createJobId})});
-    if(bound!==job.runId){journal.cancel(job.runId);return submitted(bound,approved);}
+    const bound=resources.bindExecution({tenant:principal.tenantId,expiresAt,authority,credit,createJobId});
+    // A competing request may have committed while capacity was checked.
+    // Its durable job is returned without ever invoking this allocation.
+    if(!job)return submitted(bound,approved);
+    if(bound!==job.runId)throw Error('Execution admission identity mismatch');
    }catch(e){if(job)journal.cancel(job.runId);throw e;}
    wake();return job;
   },

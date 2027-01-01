@@ -112,7 +112,12 @@ export class ExecutionCredits {
     return row?.job_id ?? null;
   }
 
+  // Direct callers supply an existing job ID. Deferred creation runs only
+  // inside the admission transaction, after deduplication and a provisional
+  // hold. A queue, storage or journal error rolls the hold back with admission.
   reserve(tenant, jobId, request, now) {
+    const deferred = typeof jobId === 'function';
+    if (deferred && !this.#db.isTransaction) throw Error('Deferred admission requires a transaction');
     const prior = this.find(tenant, request);
     if (prior) return prior;
     if (!this.active(tenant, now)) throw new AccessError(403, 'EXECUTION_ENTITLEMENT_REQUIRED');
@@ -124,6 +129,7 @@ export class ExecutionCredits {
       WHERE tenant=? AND balance-held>=? AND spend_limit-spent-held>=? AND simultaneous>?
     `).run(maximumGuestMilliseconds, tenant, maximumGuestMilliseconds, maximumGuestMilliseconds, active);
     if (reserve.changes !== 1) throw new AccessError(429, 'EXECUTION_CREDIT_LIMIT');
+    if (deferred) jobId = jobId();
     this.#db.prepare(`
       INSERT INTO api_credit_jobs(job_id,tenant,request_id,project,revision,reserved,state)
       VALUES (?,?,?,?,?,?,'HELD')
