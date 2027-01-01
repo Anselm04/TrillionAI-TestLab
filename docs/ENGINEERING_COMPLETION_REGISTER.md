@@ -2,6 +2,42 @@
 
 Track engineering completion, local and simulated qualification, and live production acceptance independently. Store the tested revision, fixture or run, and any gaps with each decision. Reopen completed engineering for demonstrated defects or regressions. Production acceptance occurs through the final ecosystem qualification.
 
+## Cross-file Python import evidence
+
+[Qualification record #406](https://github.com/Anselm04/TrillionAI-TestLab/pull/406)
+merged as `5b571bc` after [18 checks](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53125079500).
+[Core](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53125314271) and
+[volume](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53125314330)
+passed all 20 jobs on the merge. The tested source was unchanged from #405.
+
+The following [Python review changes in #407](https://github.com/Anselm04/TrillionAI-TestLab/pull/407)
+extend the [pinned adapter](PYTHON_AST_ADAPTER.md). Implementation
+`15ab0d0`, controlled CPython fixture `3afa9a4`, guest fixture `fbc1d42`,
+negative checks `330b650` and evidence integration `516a794` cover
+revision-bound candidates across a single submitted set. The first trace
+test rejected a duplicate LANG-21 row. The corrected registration retains
+all older references. Every previously recorded classification is unchanged.
+
+- The 51 targeted tests and the CPython 3.12.8 host fixture passed at
+  `516a794`. The fixture rejected an old client report after renaming only
+  the provider function. Fresh observations reported both aliases without
+  direct declarations. The ordering checks also cover changed replay IDs.
+- Review found that two aliases within a single import have a shared
+  dependency ID. The controlled CPython case failed on the missing
+  position. The correction in `c02d688` passed all 51 scoped tests plus the
+  host fixtures, including grouped alias order and rejection of swapped
+  evidence. The [first core run](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53125884131)
+  predates the grouping correction and cannot qualify the new head.
+- The development regression run passed 1,145 of 1,191 with zero failures,
+  zero cancellations and 46 configuration skips. The expanded local run
+  on this development branch passed 1,171 with 20 skipped. Its trace and
+  ordering changes were retested in the targeted run. Check the integrated
+  revision and VM workflow separately before accepting the branch.
+- [Language evidence](LANGUAGE_EVIDENCE_CHECKPOINT.md) still has 245
+  partial and 2,105 unassessed cells. Runtime alias binding, dynamic
+  imports, full application qualification, physical devices and production
+  controls remain open. The release decision below continues to apply.
+
 ## Integrated engineering and independent verification
 
 [Source revision after PR #405](https://github.com/Anselm04/TrillionAI-TestLab/commit/f258eae4d0df9e62b46630593a6f0da416050c94)

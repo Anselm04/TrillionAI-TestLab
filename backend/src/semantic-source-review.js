@@ -30,6 +30,15 @@ function checkedBundle(bundle, expected, maxFiles, maxRecords) {
   if (bundle.symbols.length + bundle.references.length + bundle.dependencies.length > maxRecords) {
     throw Error('SEMANTIC_RECORD_LIMIT');
   }
+  const copy = copySemanticMetadata(bundle);
+  if (!verifySemanticEvidenceBundle(copy) || scopeFields.some(key => copy[key] !== expected[key])) {
+    throw Error('INVALID_SEMANTIC_BUNDLE');
+  }
+  return copy;
+}
+
+// Apply the same metadata budget to original observations and parser replay.
+export function copySemanticMetadata(value) {
   let remaining = 16 * mib;
   function measure(value, depth) {
     if (depth > 8 || remaining < 0) throw Error('SEMANTIC_METADATA_LIMIT');
@@ -55,12 +64,8 @@ function checkedBundle(bundle, expected, maxFiles, maxRecords) {
       throw Error('INVALID_SEMANTIC_RECORD');
     }
   }
-  measure(bundle, 0);
-  const copy = structuredClone(bundle);
-  if (!verifySemanticEvidenceBundle(copy) || scopeFields.some(key => copy[key] !== expected[key])) {
-    throw Error('INVALID_SEMANTIC_BUNDLE');
-  }
-  return copy;
+  measure(value, 0);
+  return structuredClone(value);
 }
 
 function groupRecords(bundle) {
@@ -314,6 +319,7 @@ async function readObject(root, group, guard, seen) {
       throw Error('SEMANTIC_SOURCE_CHANGED');
     }
     seen.set(sourceSha256, stamp);
+    return source;
   } finally { await fd.close(); }
 }
 
@@ -322,8 +328,15 @@ async function readObject(root, group, guard, seen) {
  * This checks physical evidence only. It never runs a parser, authorizes an
  * analyzer, resolves a name or certifies semantic coverage.
  */
-export async function reviewSemanticSources({bundle, store, expected, signal, checkCapacity = () => true,
-  maxFiles = 4096, maxRecords = 100000, maxFileBytes = 16 * mib, maxTotalBytes = 128 * mib} = {}) {
+export async function reviewSemanticSources(options) {
+  return reviewSemanticSourcesAndReplay(options);
+}
+
+// Only trusted coordinator code supplies the replay callback. The descriptor
+// is closed before replay. All previously read objects are checked again after
+// the final callback. A failed review invalidates every intermediate result.
+export async function reviewSemanticSourcesAndReplay({bundle, store, expected, signal, checkCapacity = () => true,
+  maxFiles = 4096, maxRecords = 100000, maxFileBytes = 16 * mib, maxTotalBytes = 128 * mib} = {}, replay) {
   if (!(store instanceof HcieSourceStore) || typeof checkCapacity !== 'function' ||
       (signal !== undefined && !(signal instanceof AbortSignal)) ||
       !bound(maxFiles, 50000) || !bound(maxRecords, 200000) ||
@@ -355,7 +368,11 @@ export async function reviewSemanticSources({bundle, store, expected, signal, ch
   const seen = new Map();
   for (const group of groups.values()) {
     await guard();
-    await readObject(root, group, guard, seen);
+    const bytes = await readObject(root, group, guard, seen);
+    if (replay !== undefined) {
+      await guard();
+      await replay(group.file.path, bytes);
+    }
   }
   await guard();
   for (const [sha256, stamp] of seen) {
