@@ -238,6 +238,13 @@ test('incremental scheduling reuses only complete signed closures and matches in
  assert.throws(() => createHcieDistributedRun({...pending,incremental:{...pending.incremental,signature:baseline.signature}}),
   /signature or scope mismatch/);
  assert.equal(storageLedger.inspectCapacity('tenant').used.global.storageBytes,0);
+ let pendingCapacity = true;
+ const pendingReview = pending.review;
+ pending.checkCapacity = () => pendingCapacity;
+ pending.review = input => {
+  pendingCapacity = false;
+  return pendingReview(input);
+ };
  let intake = createHcieDistributedRun(pending);
  try {
   assert.equal(storageLedger.inspectCapacity('tenant').available.storageBytes,0);
@@ -249,6 +256,21 @@ test('incremental scheduling reuses only complete signed closures and matches in
   assert.equal(intake.status().cursor,'');
   pending.inventory.append(rows.slice(3));
   await until(intake,'REUSE');
+  const checkpoint = intake.status();
+  assert.deepEqual(await intake.step(),{status:'PAUSED',phase:'REUSE'});
+  assert.deepEqual(intake.status(),checkpoint);
+  assert.equal(pending.queue.page().entries[0].state,'QUEUED');
+  assert.equal(pending.queue.page().entries[0].result,null);
+  intake.close();
+  pendingCapacity = true;
+  pending.review = pendingReview;
+  intake = createHcieDistributedRun(pending);
+  assert.deepEqual(intake.status(),checkpoint);
+  await intake.step();
+  const [reused] = pending.queue.page().entries;
+  assert.equal(reused.state,'ANALYZED');
+  assert.equal(reused.attempt,0);
+  assert.equal(reused.result.reuseEvidence.baselineRunId,baseline.runId);
   assert.equal(storageLedger.inspectCapacity('tenant').used.global.runs,1);
  } finally { intake.close(); }
  let run = createHcieDistributedRun(current);
