@@ -4,7 +4,7 @@ Track engineering completion, local and simulated qualification, and live produc
 
 ## Managed mobile access, recovery and retention
 
-[Engineering branch and PR](https://github.com/Anselm04/TrillionAI-TestLab/pulls?q=head%3Aengineering%2Fmanaged-mobile-enrollment)
+[PR #404](https://github.com/Anselm04/TrillionAI-TestLab/pull/404)
 based on main `5569a27793a818d3325af454ac8fe6b3cc176069`. Its tree matched
 [PR #403](https://github.com/Anselm04/TrillionAI-TestLab/pull/403) at
 `e406ba9306f6edb19d8a23973fa5070ed16c6590`. All 24 PR jobs passed in
@@ -46,6 +46,14 @@ The final backend revision `3350418` passed `npm ci` and `npm test`
 with 1,111 passes, 45 configuration skips and no failures. All 71
 targeted mobile, rack, admission and retention tests passed. The
 [production gates](PRODUCTION_READINESS.md) remain open.
+
+The first [separated VM job](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53120613998/job/164494791407)
+on `bc92263` reached HTTP 429 at the operator catalog denial assertion.
+Two reviewed executions polled every 1.5 seconds could consume the tenant
+window before the remaining checks. The fixture now polls every five
+seconds with the same three-minute observation allowance per job. The
+60-request limit and required HTTP 403 assertion remain in force.
+Recheck the separated-account job at the updated head.
 
 ## Paired restore, boot evidence and operator mobile execution
 
