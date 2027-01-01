@@ -133,3 +133,43 @@ test('scoped distinct reviewers reconcile normalized provider rows without credi
   assert.throws(() => review({...body, entries: [...body.entries,
     {...body.entries[0], eventId: 'tenant-a-topup-2'}]}), /duplicate/);
 });
+
+test('prepared credit holds reconcile only with complete matching admission bindings', async t => {
+  const options = await snapshot(t);
+  const api = new ApiResources(options.database);
+  const jobId = 'dd9febc3-cf58-4d12-9f80-84e08f95fc8d';
+  const revision = 'd'.repeat(64);
+  try {
+    api.configureExecutionCredits(true);
+    api.bindExecution({jobId, tenant: options.tenantId, expiresAt: Date.now() + 60000,
+      authority: {userId: 'fixture', tenantId: options.tenantId, aal2: true},
+      credit: {requestId: 'prepared-request', project: 'fixture', revision},
+      preparation: {runId: jobId, profileId: 'suite', definitionSha256: 'f'.repeat(64), revisionSha256: revision}});
+  } finally {
+    api.close();
+  }
+  const report = await reconcileInactiveExecutionCredits(options);
+  assert.equal(report.status, 'MATCHED');
+  assert.equal(report.preparedHolds, 1);
+  assert.equal(report.unresolvedHolds, 1);
+  assert.equal(report.expected.held, '540000');
+  assert.equal(report.settlementAuthorized, false);
+  for (const sql of ["UPDATE api_execution_outbox SET profile='other'", "DROP TABLE api_execution_outbox"]) {
+    const db = new DatabaseSync(options.database);
+    try { db.exec(sql); } finally { db.close(); }
+    const drift = await reconcileInactiveExecutionCredits(options);
+    assert.equal(drift.status, 'MISMATCH');
+    assert.deepEqual(drift.issues, ['JOB_STATE_OR_OWNERSHIP_MISMATCH']);
+    assert.equal(drift.preparedHolds, 0);
+  }
+});
+
+test('older ledger snapshots without an outbox still reconcile pending holds', async t => {
+  const options = await snapshot(t);
+  const db = new DatabaseSync(options.database);
+  try { db.exec('DROP TABLE api_execution_outbox'); } finally { db.close(); }
+  const report = await reconcileInactiveExecutionCredits(options);
+  assert.equal(report.status, 'MATCHED');
+  assert.equal(report.preparedHolds, 0);
+  assert.equal(report.expected.held, '360000');
+});

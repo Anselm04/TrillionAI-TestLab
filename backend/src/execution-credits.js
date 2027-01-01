@@ -38,7 +38,7 @@ export class ExecutionCredits {
     if (enabled) {
       if (this.#db.prepare(`
         SELECT 1 FROM api_execution_jobs j LEFT JOIN api_credit_jobs c ON c.job_id=j.job_id
-        WHERE j.state IN ('PENDING','NEEDS_RECONCILIATION') AND c.job_id IS NULL LIMIT 1
+        WHERE j.state IN ('PREPARED','PENDING','NEEDS_RECONCILIATION') AND c.job_id IS NULL LIMIT 1
       `).get()) throw Error('Resolve existing unmetered executions before enabling credits');
       this.#db.prepare('INSERT OR IGNORE INTO api_credit_mode VALUES(1)').run();
     }

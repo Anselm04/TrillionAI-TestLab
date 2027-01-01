@@ -1,13 +1,38 @@
 import {DatabaseSync} from 'node:sqlite';
 import {isAbsolute} from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {AccessError} from './api-access.js';
 import {ExecutionCredits} from './execution-credits.js';
 import {AccountDeletionRequests} from './account-deletion-requests.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha=/^[a-f0-9]{64}$/;
+const intentDigest=scope=>createHash('sha256').update('testlab-metered-admission-v1\0'+JSON.stringify(scope)).digest('hex');
 const resourceKinds=new Set(['run','mobile','execution']);
 const validResourceScope=(kind,resourceId,tenant)=>resourceKinds.has(kind)&&[resourceId,tenant].every(value=>typeof value==='string'&&id.test(value));
+function preparedScope(db,jobId,profileId,definitionSha256){
+  const row=db.prepare(`
+   SELECT j.job_id AS runId,j.reservation_id AS reservationId,j.expires AS expiresAt,j.created,
+          o.tenant,c.request_id AS requestId,c.project,c.revision AS revisionSha256,c.reserved,
+          a.user_id AS userId,a.aal2,s.digest AS sessionSha256,r.bytes
+   FROM api_execution_jobs j
+   JOIN api_ownership o ON o.id=j.job_id AND o.kind='execution'
+   JOIN api_credit_jobs c ON c.job_id=j.job_id AND c.tenant=o.tenant AND c.state='HELD'
+   JOIN api_credit_accounts ledger ON ledger.tenant=o.tenant AND ledger.held>=c.reserved AND ledger.balance>=ledger.held
+   JOIN api_execution_authority a ON a.job_id=j.job_id
+   JOIN api_run_reservations r ON r.id=j.reservation_id AND r.tenant=o.tenant AND r.state='RESERVED'
+   LEFT JOIN api_execution_session s ON s.job_id=j.job_id
+   WHERE j.job_id=? AND j.state='PREPARED' AND c.consumed=0 AND c.refunded=0`).get(jobId);
+  if(!row)throw Error('Prepared admission unavailable');
+  return {...row,profileId,definitionSha256};
+}
+export function readPreparedExecution(db,jobId){
+  const outbox=db.prepare('SELECT profile,definition,digest FROM api_execution_outbox WHERE job_id=?').get(jobId);
+  if(!outbox)throw Error('Prepared admission unavailable');
+  const scope=preparedScope(db,jobId,outbox.profile,outbox.definition);
+  if(intentDigest(scope)!==outbox.digest)throw Error('Prepared admission changed');
+  return scope;
+}
+
 // One API coordinator owns durable admission, ownership and usage accounting.
 export class ApiResources {
  #db; #credits; #creditMode=false;
@@ -25,6 +50,8 @@ export class ApiResources {
   this.#db.exec(`CREATE TABLE IF NOT EXISTS api_execution_jobs(job_id TEXT PRIMARY KEY,reservation_id TEXT NOT NULL UNIQUE,expires INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'PENDING',created INTEGER NOT NULL);`);
   this.#db.exec(`
    CREATE TABLE IF NOT EXISTS api_grant_revision(id INTEGER PRIMARY KEY CHECK(id=1),generation INTEGER NOT NULL,digest TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS api_execution_outbox(
+    job_id TEXT PRIMARY KEY,profile TEXT NOT NULL,definition TEXT NOT NULL,digest TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS api_execution_authority(job_id TEXT PRIMARY KEY,user_id TEXT NOT NULL,aal2 INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS api_session_mode(id INTEGER PRIMARY KEY CHECK(id=1));
    CREATE TABLE IF NOT EXISTS api_revoked_sessions(digest TEXT PRIMARY KEY,revoked INTEGER NOT NULL);
@@ -126,7 +153,14 @@ export class ApiResources {
   if(!validResourceScope(kind,resourceId,tenant))return false;
   return this.#db.prepare('SELECT tenant FROM api_ownership WHERE kind=? AND id=?').get(kind,resourceId)?.tenant===tenant;
  }
- bindExecution({jobId,reservationId,tenant,expiresAt,authority,credit,createJobId}){
+ bindExecution({jobId,reservationId,tenant,expiresAt,authority,credit,createJobId,preparation}){
+  const prepared=preparation!==undefined;
+  if(prepared&&(!this.#creditMode||!credit||!preparation||typeof jobId!=='string'||
+     !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(jobId)||
+     !validResourceScope('execution',preparation.profileId,tenant)||
+     typeof preparation.definitionSha256!=='string'||!sha.test(preparation.definitionSha256)||
+     preparation.revisionSha256!==credit.revision||preparation.runId!==jobId))
+   throw Error('Invalid prepared admission');
   const deferred=createJobId!==undefined;
   const validJob=deferred
    ? typeof createJobId==='function'&&jobId===undefined&&reservationId===undefined
@@ -145,7 +179,7 @@ export class ApiResources {
    const now=Date.now();
    if(expiresAt<=now||expiresAt>now+300000)throw Error('Invalid execution admission');
    const allocate=()=>{
-    if(this.#db.prepare("SELECT COUNT(*) AS n FROM api_execution_jobs WHERE state='PENDING'").get().n>=100)throw new AccessError(429,'QUEUE_BUDGET');
+    if(this.#db.prepare("SELECT COUNT(*) AS n FROM api_execution_jobs WHERE state IN ('PENDING','PREPARED')").get().n>=100)throw new AccessError(429,'QUEUE_BUDGET');
     if(credit||deferred)reservationId=this.#reserveRun(tenant,{now});
     if(this.#db.prepare("SELECT tenant FROM api_run_reservations WHERE id=? AND state='RESERVED'").get(reservationId)?.tenant!==tenant)throw Error('Execution reservation unavailable');
     if(deferred){
@@ -159,10 +193,17 @@ export class ApiResources {
     if(prior)return prior;
    }else allocate();
    this.bind('execution',jobId,tenant);
-   this.#db.prepare('INSERT INTO api_execution_jobs(job_id,reservation_id,expires,created) VALUES (?,?,?,?)').run(jobId,reservationId,expiresAt,Date.now());
+   this.#db.prepare('INSERT INTO api_execution_jobs(job_id,reservation_id,expires,created,state) VALUES (?,?,?,?,?)')
+    .run(jobId,reservationId,expiresAt,now,prepared?'PREPARED':'PENDING');
    if (authority) this.#db.prepare('INSERT INTO api_execution_authority VALUES(?,?,?)')
     .run(jobId,authority.userId,Number(authority.aal2));
    if(authority?.sessionSha256)this.#db.prepare('INSERT INTO api_execution_session VALUES(?,?)').run(jobId,authority.sessionSha256);
+   if(prepared){
+    const {profileId,definitionSha256}=preparation;
+    const scope=preparedScope(this.#db,jobId,profileId,definitionSha256);
+    this.#db.prepare('INSERT INTO api_execution_outbox VALUES(?,?,?,?)')
+     .run(jobId,profileId,definitionSha256,intentDigest(scope));
+   }
    return jobId;
   });
  }
@@ -174,7 +215,53 @@ export class ApiResources {
     SELECT id,rowid AS sequence FROM api_ownership
     WHERE tenant=? AND kind='execution' ORDER BY rowid DESC LIMIT 50
    ) recent JOIN api_execution_jobs j ON j.job_id=recent.id
-   WHERE j.state!='PREPARED' ORDER BY recent.sequence DESC`).all(tenant).map(row=>row.id);
+   WHERE j.state IN ('PENDING','COMPLETE','BLOCKED','NEEDS_RECONCILIATION') ORDER BY recent.sequence DESC`).all(tenant).map(row=>row.id);
+ }
+ // PREPARED is owner-bound and counted against all limits, but cannot
+ // dispatch or settle. Rebuild the scope under the writer lock before use.
+ preparedExecutions(){
+  if(this.#db.prepare(`SELECT 1 FROM api_execution_outbox b LEFT JOIN api_execution_jobs j ON j.job_id=b.job_id
+    WHERE j.state IS NOT 'PREPARED' LIMIT 1`).get())throw Error('Prepared admission state mismatch');
+  return this.#db.prepare("SELECT job_id AS jobId FROM api_execution_jobs WHERE state='PREPARED' ORDER BY created,job_id LIMIT 100").all();
+ }
+ publishPrepared(jobId,materialize){
+  if(!this.#creditMode)throw Error('Prepared admission unavailable');
+  return this.#transaction(()=>{
+   const scope=readPreparedExecution(this.#db,jobId);
+   const job=materialize({...scope});
+   const cancelled=job?.state==='BLOCKED'&&job.result?.reason==='CANCELLED_BEFORE_EXECUTION'&&
+    job.result.executionStarted===false;
+   const queued=job?.state==='QUEUED'&&job.result===null;
+   if(!job?.integrity||(!queued&&!cancelled)||job.runId!==jobId||
+      job.profileId!==scope.profileId||job.definitionSha256!==scope.definitionSha256||
+      job.revisionSha256!==scope.revisionSha256)throw Error('Prepared execution mismatch');
+   this.#db.prepare("UPDATE api_execution_jobs SET state=? WHERE job_id=? AND state='PREPARED'")
+    .run(cancelled?'BLOCKED':'PENDING',jobId);
+   if(cancelled){
+    this.#credits.finish(jobId);
+    this.#db.prepare("DELETE FROM api_run_reservations WHERE id=? AND state='RESERVED'").run(scope.reservationId);
+   }
+   this.#db.prepare('DELETE FROM api_execution_outbox WHERE job_id=?').run(jobId);
+   return job;
+  });
+ }
+ // Compensation is only for a synchronous new allocation failure. Never
+ // infer non-execution from missing worker evidence or a restored journal.
+ rollbackPrepared(jobId,confirmAbsent){
+  if(!this.#creditMode)throw Error('Prepared admission unavailable');
+  this.#transaction(()=>{
+   const {tenant,reservationId,created}=readPreparedExecution(this.#db,jobId);
+   if(confirmAbsent(jobId)!==true)throw Error('Prepared execution not confirmed absent');
+   this.#credits.finish(jobId);
+   this.#db.prepare("DELETE FROM api_credit_jobs WHERE job_id=? AND state='RELEASED'").run(jobId);
+   this.#db.prepare("DELETE FROM api_ownership WHERE id=? AND kind='execution' AND tenant=?").run(jobId,tenant);
+   for(const table of ['api_execution_outbox','api_execution_session','api_execution_authority','api_execution_jobs'])
+    this.#db.prepare('DELETE FROM '+table+' WHERE job_id=?').run(jobId);
+   this.#db.prepare("DELETE FROM api_run_reservations WHERE id=? AND state='RESERVED'").run(reservationId);
+   const day=Math.floor(created/86400000);
+   this.#db.prepare('UPDATE api_run_days SET attempts=attempts-1 WHERE tenant=? AND day=? AND attempts>0').run(tenant,day);
+   this.#db.prepare('DELETE FROM api_run_days WHERE tenant=? AND day=? AND attempts=0').run(tenant,day);
+  });
  }
  executionJob(jobId){return this.#db.prepare('SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt,state FROM api_execution_jobs WHERE job_id=?').get(jobId)??null;}
  pendingExecutions(){return this.#db.prepare("SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt FROM api_execution_jobs WHERE state='PENDING' ORDER BY created,job_id LIMIT 100").all();}
