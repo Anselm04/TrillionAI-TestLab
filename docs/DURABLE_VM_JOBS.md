@@ -123,3 +123,18 @@ The existing production readiness record retains those unfulfilled gates.
 The reviewed Node API acquires a nonblocking OS-backed SQLite lock beside its canonical journal before it runs interruption recovery. A second process opening the same journal is refused while the active controller holds the lock. A normal shutdown waits for the current pump before releasing ownership. Process exit releases the lock and permits the next controller to recover the journal. Interrupted dispatch remains blocked until the existing independent receipt review accepts its evidence.
 
 Keep the journal and adjacent supervisor lock in the same operator-owned directory on the supported local SQLite filesystem. Each worker fleet can retain its own protected journal. The coordinator lock does not grant deployment or execution authority.
+
+## Independent case agreement and cancellation
+
+The VM review path re-reads the captured TAP summary and checks the top-level
+plan, number of test and suite records, named result lines in order and exact
+Node version. A run with skipped or todo tests cannot establish a reviewed pass.
+A missing case summary (including an old exit-only report) is ineligible for
+new VM review. Preserve old receipts for operator reconciliation. Raw TAP
+is still guest output and does not establish hostile-submission containment.
+
+After a cancellation request, a late independently verified passing receipt
+is available for charge reconciliation only. It is excluded from journal test
+observations. After settlement the API returns BLOCKED with reason
+CANCELLED_RECEIPT_RECONCILED without a pass or report. Independently reproduced
+failures remain visible with the cancellation context.

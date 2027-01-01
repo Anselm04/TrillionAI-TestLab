@@ -1,3 +1,4 @@
+import {reviewedTap} from './fixtures/reviewed-tap.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,randomUUID} from 'node:crypto';
@@ -19,8 +20,8 @@ import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 const worker=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519');
 const profile={id:'node-suite',project:'fixture',revisionSha256:'a'.repeat(64),kernelSha256:'b'.repeat(64),initrdSha256:'c'.repeat(64)};
 const context=()=>({runId:randomUUID(),profileId:profile.id,definitionSha256:nodeProfileDefinition(profile),revisionSha256:profile.revisionSha256});
-function report(status='PASSED'){
- const observation=makeObservation({checkId:'node-built-in-tests',command:'node --test --test-reporter=tap',runnerResult:{exitCode:status==='PASSED'?0:1,output:'fixture'},environment:{engine:'qemu-node-v1',kernelSha256:profile.kernelSha256,initrdSha256:profile.initrdSha256,acceleration:'tcg',network:'none',sourceReadOnly:true,childUid:1000,memoryMiB:1024,cpus:1,nodeVersion:'v22.23.5'}});
+function report(status='PASSED',name){
+ const observation=makeObservation({checkId:'node-built-in-tests',command:'node --test --test-reporter=tap',runnerResult:reviewedTap(status,name),environment:{engine:'qemu-node-v1',kernelSha256:profile.kernelSha256,initrdSha256:profile.initrdSha256,acceleration:'tcg',network:'none',sourceReadOnly:true,childUid:1000,memoryMiB:1024,cpus:1,nodeVersion:'v22.23.5'}});
  return sealReport({id:randomUUID(),project:profile.project,sourceRevision:{sha:profile.revisionSha256},status,observations:[observation],execution:{engine:'qemu-node-v1',kernelSha256:profile.kernelSha256,initrdSha256:profile.initrdSha256,cleanupVerified:true,network:'disabled',readOnly:true,resourceLimits:true},snapshotCleanupVerified:true,productionReady:false});
 }
 const attest=(r,c)=>attestNodeReport({report:r,expected:c,profile,workerPrivateKey:worker.privateKey});
@@ -188,7 +189,8 @@ test('restore an interrupted hold and signed receipt, then reconcile a lost work
  }
 });
 
-test('cancel after durable worker commit retains hold until independently reviewed receipt; no worker redispatch',{timeout:15000},async t=>{
+for(const receiptStatus of ['FAILED','PASSED'])
+test('cancel after durable worker commit retains hold until independently reviewed receipt; no worker redispatch '+receiptStatus,{timeout:15000},async t=>{
  const root=await directory(t),workspaceRoot=join(root,'workspace');
  await mkdir(workspaceRoot);
  let workerRuns=0,reviewRuns=0,committed,release;
@@ -196,7 +198,7 @@ test('cancel after durable worker commit retains hold until independently review
  const paused=new Promise(resolve=>{release=resolve;});
  const durableWorker=createDurableNodeWorker({database:join(root,'worker.sqlite'),execute:async expected=>{
   workerRuns++;
-  const {integrity,...fixture}=report('FAILED');
+  const {integrity,...fixture}=report(receiptStatus);
   const metered=sealReport({...fixture,execution:{...fixture.execution,guestMilliseconds:240}});
   return {report:metered,attestation:attest(metered,expected)};
  }});
@@ -209,7 +211,7 @@ test('cancel after durable worker commit retains hold until independently review
  const runtime=await createNodeProfileRuntime({profiles:[profile],workspaceRoot,snapshotRoot:join(root,'snapshots'),
   reportRoot:join(root,'reports'),bundleRoot:join(root,'bundles'),workerPublicKey:worker.publicKey,
   dispatchWorker:dispatch,reviewerPublicKey:reviewer.publicKey,checkCapacity:async()=>true,
-  review:async body=>review(body.report,body.attestation,body.expected,async()=>{reviewRuns++;return report('FAILED');})});
+  review:async body=>review(body.report,body.attestation,body.expected,async()=>{reviewRuns++;return report(receiptStatus);})});
  const resources=new ApiResources(join(root,'resources.sqlite'));
  resources.configureExecutionCredits(true);
  const a={tenantId:'tenant-a',userId:'fixture-user',aal2:true,projects:['fixture'],permissions:['runs:submit','runs:read']};
@@ -234,9 +236,16 @@ test('cancel after durable worker commit retains hold until independently review
   receiptAvailable=true;
   await api.pump();await api.pump();
   const recovered=await api.get(a,job.runId);
+  if(receiptStatus==='PASSED'){
+   assert.equal(recovered.state,'BLOCKED');
+   assert.deepEqual(recovered.result,{reason:'CANCELLED_RECEIPT_RECONCILED'});
+   assert.equal(recovered.report,undefined);
+   assert.doesNotMatch(JSON.stringify(recovered),/PASSED/);
+  }else{
   assert.equal(recovered.state,'VERIFIED');
   assert.equal(recovered.result.recovery.reason,'CANCEL_REQUESTED');
   assert.equal(recovered.report.status,'FAILED');
+  }
   assert.equal(resources.executionCreditUsage(a.tenantId).spent,240);
   assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
   assert.equal(workerRuns,1);assert.equal(reviewRuns,1);
@@ -304,5 +313,24 @@ test('cancellation during partial cleanup keeps the hold while the worker receip
   journal.close();
   resources.close();
   durableWorker.close();
+ }
+});
+
+test('independent review requires reproducible named cases, not just matching exit codes',async()=>{
+ for(const status of ['PASSED','FAILED']){
+  const c=context(),r=report(status),a=attest(r,c);
+  const mismatch=await review(r,a,c,async()=>report(status,'other check'));
+  assert.equal(mismatch.review.body.decision,'BLOCKED');
+  assert.equal(check({report:r,attestation:a,...mismatch},c),true);
+  for(const edit of [
+   evidence=>{delete evidence.nodeSuite;delete evidence.nodeCases;},
+   evidence=>{evidence.stdoutStderr=evidence.stdoutStderr.replace('1..1','1..2');},
+   evidence=>{evidence.stdoutStderr=evidence.stdoutStderr.replace('# tests 1','# tests 0');},
+   evidence=>{evidence.stdoutStderr=evidence.stdoutStderr.replace('ok 1 - fixture','');}
+  ]){
+   const {integrity,...body}=structuredClone(r);
+   edit(body.observations[0].evidence);
+   assert.throws(()=>attest(sealReport(body),c),/not eligible/);
+  }
  }
 });

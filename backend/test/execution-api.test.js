@@ -395,3 +395,13 @@ test('shutdown fences admission waiting for capacity before supervisor takeover'
   assert.equal(job.state,'QUEUED');
  }finally{await restarted.stop();}
 });
+
+test('non-boolean reviewer responses cannot release reservations or publish evidence',async t=>{
+ const {api,resources,runtime}=await fixture(t);
+ const a=principal('tenant-a');
+ const job=await api.submit(a,'fixture');
+ runtime.verifyStored=async()=>({verified:false});
+ await api.pump();
+ assert.equal(resources.executionJob(job.runId).state,'NEEDS_RECONCILIATION');
+ assert.equal((await api.get(a,job.runId)).state,'BLOCKED');
+});

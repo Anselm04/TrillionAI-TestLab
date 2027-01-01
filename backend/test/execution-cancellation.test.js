@@ -62,6 +62,9 @@ test('cancelled execution retains its blocked state until independently verified
  assert.equal(await j.confirmRecovered({runId:run.runId,observation:{...observation,revisionSha256:'c'.repeat(64)},verifyStored:async()=>assert.fail('Wrong revision reached verifier')}),null);
  const recovered=await j.confirmRecovered({runId:run.runId,observation,verifyStored:async()=>true});
  assert.equal(recovered.state,'VERIFIED');
+ assert.equal(recovered.result.observation,undefined);
+ assert.deepEqual(recovered.result.settlementReceipt,observation);
+ assert.equal(await j.verifyStoredObservation({runId:run.runId,observation}),false);
  assert.deepEqual(recovered.result.recovery,{reason:'CANCEL_REQUESTED',disposition:'COMPLETED_RECEIPT_INDEPENDENTLY_VERIFIED'});
  assert.equal(await j.confirmRecovered({runId:run.runId,observation,verifyStored:async()=>true}),null);
 });

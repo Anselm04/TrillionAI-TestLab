@@ -56,7 +56,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     job=restored.job;
    }
    if(job?.state!=='VERIFIED'||!bundle||signal.aborted||
-      await runtime.verifyStored(job.result?.observation,job,bundle)!==true||signal.aborted)return;
+      await runtime.verifyStored(job.result?.observation??job.result?.settlementReceipt,job,bundle)!==true||signal.aborted)return;
    account(admission,job,bundle,{recovered:true});
   }finally{recoveryController=null;}
  }
@@ -106,7 +106,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     const completed=journal.get(admission.jobId),observation=completed?.result?.observation;
     if(completed?.state!=='VERIFIED'||!completed.integrity){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
     const bundle=await runtime.readBundle(completed.runId).catch(()=>null);
-    if(!bundle||!await runtime.verifyStored(observation,completed,bundle)){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
+    if(!bundle||await runtime.verifyStored(observation,completed,bundle)!==true){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
     try{
      account(admission,completed,bundle);
     }catch(error){
@@ -176,7 +176,8 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    if(job.state!=='VERIFIED')return job;
    if(admission.state==='PENDING')return {...job,state:'RUNNING',result:null};
    const bundle=admission.state==='COMPLETE'&&await runtime.readBundle(jobId).catch(()=>null);
-   if(!bundle||!await runtime.verifyStored(job.result?.observation,job,bundle))return {...job,state:'BLOCKED',result:null,integrity:false};
+   if(!bundle||await runtime.verifyStored(job.result?.observation??job.result?.settlementReceipt,job,bundle)!==true)return {...job,state:'BLOCKED',result:null,integrity:false};
+   if(job.result?.settlementReceipt)return {...job,state:'BLOCKED',result:{reason:'CANCELLED_RECEIPT_RECONCILED'}};
    return {...job,report:bundle.report,review:bundle.review,independent:bundle.independent,attestation:bundle.attestation};
   },
   cancel(principal,jobId){
