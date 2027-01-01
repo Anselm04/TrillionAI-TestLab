@@ -1,3 +1,4 @@
+import {discoverSubmittedTests} from './typescript-test-discovery.js';
 import ts from 'typescript';
 import {loadPinnedStandardLibrary} from './typescript-standard-library.js';
 import {isValueReference} from './typescript-bindings.js';
@@ -63,7 +64,8 @@ function typeCheckSubmittedFiles(files, bindings, includeJavaScript, includeBind
   }
   if (!accepted.size) {
     const unsupportedReport = report('UNSUPPORTED', [...byPath.keys()].sort().map(path => ({path, status: 'UNSUPPORTED'})), [], 0, total, 0, includeJavaScript);
-    return includeBindings ? bindingReport(unsupportedReport) : unsupportedReport;
+    return includeBindings ? {...bindingReport(unsupportedReport),
+      testDiscovery:discoverSubmittedTests(null,bound,unsupported.sort())} : unsupportedReport;
   }
   const library = useStandardLibrary ? loadPinnedStandardLibrary() : null;
   const available = new Map([...accepted, ...(library?.sources ?? [])]);
@@ -154,7 +156,8 @@ function typeCheckSubmittedFiles(files, bindings, includeJavaScript, includeBind
     libTypes: 'PINNED_ES2022', standardLibrary: library.scope,
   });
   if (!includeBindings) return typeReport;
-  return bindingReport(typeReport, typeStatus === 'CHECKED' ? program : undefined);
+  return {...bindingReport(typeReport, typeStatus === 'CHECKED' ? program : undefined),
+    testDiscovery:discoverSubmittedTests(program,bound,[...byPath.keys()].sort())};
 }
 
 function bindingReport(typeCheck, program) {

@@ -4,9 +4,9 @@ Owner authorised 2026-12-08. Mandatory TestLab engineering milestone before engi
 
 ## Executable trace reconciliation
 
-The baseline at `512a29c` classified 182 cells as partial and 2,168 as unassessed. The trace in `backend/src/language-requirement-trace.js` now identifies the parser sources for all 47 registrations and adds scoped evidence for submitted script analysis, Go flow and imports, schema references, web resources, dependency impact, compiler comparisons, interpreter checks and native adapter registration. The 50 definitions yield 2,350 cells, with 239 partial, 2,111 unassessed and zero verified complete. No waivers apply. Added source and fixture links do not imply new execution results. The native profiles record adapter registration under LANG-19 and leave independent semantic qualification open under LANG-20.
+The baseline at `512a29c` classified 182 cells as partial and 2,168 as unassessed. The trace at `5a77967` in `backend/src/language-requirement-trace.js` identifies the parser sources for all 47 registrations and adds scoped evidence for submitted script analysis, Go flow and imports, schema references, web resources, dependency impact, compiler comparisons, interpreter checks and native adapter registration. The 50 definitions yield 2,350 cells, with 239 partial, 2,111 unassessed and zero verified complete. No waivers apply. Added source and fixture links do not imply new execution results. The native profiles record adapter registration under LANG-19 and leave independent semantic qualification open under LANG-20.
 
-Across the 239 partial cells, 274 evidence entries link to 48 distinct implementation files and 57 fixture files. The regression checks each link and validates the definitions and source-review paths of all 50 language requirements against `docs/source-audit-inventory.json`. The audit's tracked file list is historical at `2387292`. It omits 45 of the currently linked files. File existence is checked against the tested checkout. The source and fixture links carry no additional qualification.
+At `5a77967`, across the 239 partial cells, 274 evidence entries link to 48 distinct implementation files and 57 fixture files. The regression checks each link and validates the definitions and source-review paths of all 50 language requirements against `docs/source-audit-inventory.json`. The audit's tracked file list is historical at `2387292`. It omits 45 of the currently linked files. File existence is checked against the tested checkout. The source and fixture links carry no additional qualification.
 
 Run `node --test backend/test/language-requirement-trace.test.js` to check the matrix and evidence paths. From `backend`, use `node --input-type=module -e "import {languageRequirementTrace} from './src/language-requirement-trace.js'; console.log(JSON.stringify(languageRequirementTrace().summary))"` to inspect current status totals.
 
@@ -133,3 +133,24 @@ Web, mobile, desktop, games, AI, robotics, security, operating systems, database
 
 ### Assurance distinctions and completion
 Report source indexed, syntax validated, semantically analysed, compiled, named tests passed, bounded verification passed, property proven under assumptions, implementation-linked verified, and whole-system qualified as separate statuses with explicit scope and evidence. No universal correctness claims for arbitrary programs. Account for undecidability, incomplete specifications and unsupported features. Require independently reproduced positive and deliberately faulty cases, resource limits, failure handling and traceable evidence for each applicable requirement. Engineering closure requires a reconciled finite acceptance inventory with applicable LANG-01–50 and FV-01–06 implemented and qualified; new languages remain extensible, not an infinite completion condition. FV-07 remains later ecosystem qualification. Do not alter customer source, deploy, spend or change unrelated products.
+
+
+## Static test references in mixed submissions
+
+The bounded submitted-program adapter now includes `symbols.testDiscovery`
+in its analysis digest. The compiler host supplies the same in-memory syntax
+trees and symbol table used for submitted bindings. Calls with direct named
+imports, local renames, namespace members or the Node test default import
+can identify test and suite declarations for `node:test`, `vitest`,
+`@jest/globals`, `mocha` and `@playwright/test`. Counts describe syntax.
+The recorded half-open UTF-8 ranges locate calls without exporting titles.
+A known module name establishes neither package identity nor its version.
+No tests run during this analysis.
+
+A caller-supplied module substitution, type-only import, shadowed binding,
+dynamic loader, chained modifier or optional call is outside this profile.
+Unsupported files and syntax errors remain unassessed. More than 256 matching
+calls returns TRUNCATED with no partial list. This adds partial LANG-12
+evidence for JavaScript and TypeScript only. After these additions there are
+241 partial and 2,109 unassessed cells across 47 languages and 50 requirements.
+All 2,350 remain applicable, with zero verified complete.
