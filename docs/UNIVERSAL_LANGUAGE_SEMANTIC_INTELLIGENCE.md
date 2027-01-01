@@ -23,6 +23,14 @@ The catalog reports Python parsing as `PARTIAL` / `FIXTURE_QUALIFIED` and semant
 
 `backend/src/submitted-dependency-impact.js` joins the bounded JavaScript/TypeScript declaration resolver, Python regular-package imports and Go package inputs against one revision's source inventory. It derives recheck candidates by following reverse dependencies in both revisions, so deleted files and replaced edges remain visible. Go source files within a package contribute mutual analysis inputs. Unparsed files, unknown dependencies and missing inputs keep the result partial. This graph does not grant HCIE cache reuse or establish runtime interoperability.
 
+### Proto3 references and revision comparisons
+
+`backend/src/protobuf-schema-analysis.js` records the field or RPC member span, resolved type name, kind and target declaration span for the supported Proto3 subset. A change in lexical binding can alter a field, map value or RPC type even when the source spelling stays the same. The comparison ignores pure range shifts, leaves compatibility undetermined and stays unresolved on duplicate declarations or disagreement between the declaration and span models.
+
+`analyzeSubmittedDependencies` accepts `protobuf: {files}` with path, source and sourceSha256 for each schema under the enclosing revision. Direct edges preserve the public import chain for reverse impact checks. Missing weak imports, cycles and unverified declarations keep the schema set partial. These observations do not authorize incremental reuse, generate code or qualify wire compatibility.
+
+Reproduce the descriptor, lexical shadowing and impact controls with the CI-pinned Buf 1.76.0 on PATH and `TESTLAB_PROTOBUF_REFERENCE=1 node --test backend/test/protobuf-schema-analysis.test.js backend/test/submitted-dependency-impact.test.js backend/test/web-static-dependencies.test.js`. Local Node 24.22.3 ran all 20 checks including Buf in a single test process. The independent comparison covers selected descriptors and field targets only.
+
 ## Mandatory requirements
 All items initially require reconciliation against current code; do not mark complete without executable evidence.
 

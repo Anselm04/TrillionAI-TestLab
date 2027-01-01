@@ -95,3 +95,58 @@ test('unmodeled and stale inputs leave impact partial or fail the inventory bind
   modified.scripts.files[0].source = 'import("unknown");';
   assert.throws(() => analyzeSubmittedDependencies(modified), /does not match inventory/);
 });
+
+function schemaSnapshot(label, entries) {
+  const files = entries.map(([path, body]) => {
+    const source = 'syntax = "proto3"; ' + body;
+    return {...inventory(path, source), source};
+  });
+  return {
+    revisionSha256: hash(label), inventory: files.map(({path, sourceSha256}) => ({path, sourceSha256})),
+    protobuf: {files},
+  };
+}
+
+test('Proto3 impact follows public re-exports across edits and removed files without granting reuse', () => {
+  const shared = ['shared.proto', 'message Request { string id = 1; }'];
+  const facade = ['facade.proto', 'import public "shared.proto";'];
+  const service = ['api.proto', 'import "facade.proto"; service API { rpc Get(Request) returns (Request); }'];
+  const other = ['other.proto', 'message Other {}'];
+  const before = schemaSnapshot('before', [service, facade, shared, other]);
+  const after = schemaSnapshot('after', [other, facade, service, [shared[0], shared[1].replace('string', 'bytes')]]);
+  const report = analyzeSubmittedDependencies(before);
+  assert.equal(report.status, 'DECLARATIONS_RECORDED');
+  assert.deepEqual(report.graph.edges, [
+    {from: 'api.proto', to: 'facade.proto'}, {from: 'facade.proto', to: 'shared.proto'},
+  ]);
+  const impact = compareSubmittedDependencyImpact(before, after);
+  assert.deepEqual(impact.changed, ['shared.proto']);
+  assert.deepEqual(impact.recheck, ['api.proto', 'facade.proto', 'shared.proto']);
+  assert.equal(impact.cacheReuseAuthorized, false);
+  const missing = compareSubmittedDependencyImpact(before, schemaSnapshot('missing', [service, facade]));
+  assert.deepEqual(missing.removed, ['other.proto', 'shared.proto']);
+  assert.equal(missing.status, 'PARTIAL');
+  assert.deepEqual(missing.unresolved, ['api.proto', 'facade.proto']);
+  assert.deepEqual(missing.recheck, ['api.proto', 'facade.proto']);
+});
+
+test('Proto3 impact fails closed on mixed revisions, mismatched bytes, cycles and uncovered declarations', () => {
+  const input = schemaSnapshot('valid', [['a.proto', 'message A {}']]);
+  assert.throws(() => analyzeSubmittedDependencies({...input,
+    protobuf: {...input.protobuf, revisionSha256: hash('different')}}), /revision/);
+  assert.throws(() => analyzeSubmittedDependencies({...input,
+    inventory: [inventory('a.proto', 'stale')]}), /inventory/);
+  assert.throws(() => analyzeSubmittedDependencies({...input, protobuf: {files: [
+    {...input.protobuf.files[0], source: 'message B {}'},
+  ]}}), /digest/);
+  for (const entries of [
+    [['a.proto', 'import "b.proto";'], ['b.proto', 'import "a.proto";']],
+    [['a.proto', 'extend Missing { string extra = 1; }']],
+    [['a.proto', 'import weak "absent.proto";']],
+    [['a.proto', 'message Invalid { string bad = ; }']],
+  ]) {
+    const partial = analyzeSubmittedDependencies(schemaSnapshot('invalid', entries));
+    assert.equal(partial.status, 'PARTIAL');
+    assert.ok(partial.rows.every(row => row.language === 'protobuf' && !row.complete));
+  }
+});
