@@ -17,6 +17,7 @@ export class ApiResources {
   this.#db=new DatabaseSync(path);
   this.#db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
    CREATE TABLE IF NOT EXISTS api_ownership(kind TEXT NOT NULL,id TEXT NOT NULL,tenant TEXT NOT NULL,PRIMARY KEY(kind,id));
+   CREATE INDEX IF NOT EXISTS api_owned_by_tenant ON api_ownership(tenant,kind);
    CREATE TABLE IF NOT EXISTS api_limits(tenant TEXT PRIMARY KEY,window INTEGER NOT NULL,count INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS api_run_days(tenant TEXT PRIMARY KEY,day INTEGER NOT NULL,attempts INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS api_run_reservations(id TEXT PRIMARY KEY,tenant TEXT NOT NULL,state TEXT NOT NULL,bytes INTEGER NOT NULL);
@@ -164,6 +165,16 @@ export class ApiResources {
    if(authority?.sessionSha256)this.#db.prepare('INSERT INTO api_execution_session VALUES(?,?)').run(jobId,authority.sessionSha256);
    return jobId;
   });
+ }
+ recentExecutionIds(tenant) {
+  if(typeof tenant!=='string'||!id.test(tenant))throw new AccessError(403,'ACCESS_DENIED');
+  // Limit the indexed tenant scan before consulting the journal or grants.
+  // Ownership insertion order is only a recent window, never a durable cursor.
+  return this.#db.prepare(`SELECT recent.id FROM (
+    SELECT id,rowid AS sequence FROM api_ownership
+    WHERE tenant=? AND kind='execution' ORDER BY rowid DESC LIMIT 50
+   ) recent JOIN api_execution_jobs j ON j.job_id=recent.id
+   WHERE j.state!='PREPARED' ORDER BY recent.sequence DESC`).all(tenant).map(row=>row.id);
  }
  executionJob(jobId){return this.#db.prepare('SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt,state FROM api_execution_jobs WHERE job_id=?').get(jobId)??null;}
  pendingExecutions(){return this.#db.prepare("SELECT job_id AS jobId,reservation_id AS reservationId,expires AS expiresAt FROM api_execution_jobs WHERE state='PENDING' ORDER BY created,job_id LIMIT 100").all();}

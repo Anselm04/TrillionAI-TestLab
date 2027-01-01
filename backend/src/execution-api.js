@@ -153,6 +153,21 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     profiles:visible.sort((a,b)=>a.project.localeCompare(b.project)),
     productionReady:false,deploymentAuthorized:false};
   },
+  recent(principal){
+   requirePermission(principal,'runs:read');
+   const jobs=[];
+   for(const runId of resources.recentExecutionIds(principal.tenantId)){
+    const entry=journal.reference(runId);
+    const profile=byId.get(entry?.profileId);
+    if(!profile||entry.runId!==runId)continue;
+    try{authorizeProfile(principal,profile,'runs:read');}
+    catch(error){if(error instanceof AccessError&&error.status===403)continue;throw error;}
+    const {profileId,definitionSha256,revisionSha256}=entry;
+    jobs.push({runId,project:profile.project,profileId,definitionSha256,revisionSha256});
+   }
+   return {schemaVersion:1,scope:'RECENT_EXECUTION_REFERENCES',jobs,
+    productionReady:false,deploymentAuthorized:false};
+  },
   async submit(principal,project,requestId,approvalSha256){
    requirePermission(principal,'runs:submit',project);
    const profile=projects.get(project);if(!profile)throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');

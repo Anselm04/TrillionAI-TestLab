@@ -72,6 +72,12 @@ export class DurableExecution {
   if(this.#profiles.get(job.profileId)?.definitionSha256!==job.definitionSha256)throw Error('Execution plan profile changed');
   return job;
  }
+ reference(runId){
+  if(!valid(runId,id))return null;
+  // Never decode or disclose a result or a receipt in the discovery path.
+  return this.#db.prepare(`SELECT id AS runId,profile AS profileId,definition AS definitionSha256,
+   revision AS revisionSha256 FROM execution_runs WHERE id=?`).get(runId)??null;
+ }
  get(runId){
   if(!valid(runId,id))return null;
   const r=this.#db.prepare('SELECT id,profile,definition,revision,state,result,digest FROM execution_runs WHERE id=?').get(runId);

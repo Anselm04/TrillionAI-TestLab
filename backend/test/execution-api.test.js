@@ -534,3 +534,46 @@ test('metered allocation requires a transaction and never calls the allocator on
  assert.equal(resources.executionCreditUsage(tenant).held,maximumGuestMilliseconds);
  assert.equal(resources.pendingExecutions().length,1);
 });
+
+test('recent execution references recheck ownership and grants and never publish a result',async t=>{
+ const {api,journal,resources}=await fixture(t);
+ const a=principal('tenant-a'),b=principal('tenant-b');
+ const first=await api.submit(a,'fixture');
+ await api.pump();
+ const second=await api.submit(a,'fixture');
+ api.cancel(a,second.runId);
+ await api.submit(b,'fixture');
+ const orphan=journal.submit({profileId:profile.id,revisionSha256:profile.revisionSha256});
+ resources.bind('execution',orphan.runId,a.tenantId);
+ const response=api.recent(a);
+ assert.equal(response.scope,'RECENT_EXECUTION_REFERENCES');
+ assert.equal(response.productionReady,false);
+ assert.equal(response.deploymentAuthorized,false);
+ assert.deepEqual(response.jobs,[second,first].map(({runId})=>({
+  runId,project:profile.project,profileId:profile.id,definitionSha256:profile.definitionSha256,
+  revisionSha256:profile.revisionSha256
+ })));
+ assert.deepEqual(api.recent({...a,projects:[]}).jobs,[]);
+ assert.deepEqual(api.recent(principal('tenant-c')).jobs,[]);
+ assert.throws(()=>api.recent({...a,permissions:['runs:submit']}),/ACCESS_DENIED/);
+ assert.throws(()=>api.recent({...a,tenantId:null}),/ACCESS_DENIED/);
+ assert.equal((await api.get(a,response.jobs[1].runId)).result.observation.status,'FAILED');
+});
+
+test('recent references bound the tenant window before journal lookup and skip unpublished requests',async t=>{
+ const {api,journal,resources,root}=await fixture(t);
+ const a=principal('tenant-a');
+ const ids=[];
+ const db=new DatabaseSync(join(root,'resources.sqlite'));
+ try {
+  const insert=db.prepare('INSERT INTO api_execution_jobs(job_id,reservation_id,expires,state,created) VALUES (?,?,?,?,?)');
+  for(let i=0;i<53;i++){
+   const {runId}=journal.submit({profileId:profile.id,revisionSha256:profile.revisionSha256});
+   resources.bind('execution',runId,a.tenantId);
+   insert.run(runId,randomUUID(),Date.now()+10000,i===52?'PREPARED':'COMPLETE',Date.now());
+   ids.unshift(runId);
+   resources.bind('execution',randomUUID(),'other');
+  }
+ } finally {db.close();}
+ assert.deepEqual(api.recent(a).jobs.map(j=>j.runId),ids.slice(1,50));
+});

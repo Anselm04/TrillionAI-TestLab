@@ -222,6 +222,11 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
    const usage=resources.executionCreditUsage(principal.tenantId,Date.now(),usageBefore?.[1]);
    return send(res,usage?200:404,usage??{error:'EXECUTION_ENTITLEMENT_REQUIRED'});
   }
+  if(req.url==='/execution-jobs/recent'&&req.method==='GET'){
+   requirePermission(principal,'runs:read');
+   if(!executionApi)return send(res,503,{error:'DURABLE_EXECUTION_NOT_CONFIGURED'});
+   return send(res,200,executionApi.recent(principal));
+  }
   if(req.url==='/execution-jobs'&&req.method==='POST'){
    requirePermission(principal,'runs:submit');
    if(!executionApi)return send(res,503,{error:'DURABLE_EXECUTION_NOT_CONFIGURED'});
