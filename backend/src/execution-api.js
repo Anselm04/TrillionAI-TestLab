@@ -144,7 +144,8 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
        const project=byId.get(job.profileId)?.project;
        const authority=resources.executionAuthority(job.runId);
        if (mayDispatch && (!project || !authority || await mayDispatch(authority,project)!==true ||
-           (creditMode&&!resources.hasExecutionEntitlement(authority.tenantId,now())))) {
+           (creditMode&&!resources.hasExecutionEntitlement(authority.tenantId,now(),
+             {jobId:job.runId,project,revision:job.revisionSha256})))) {
         denied=true;
         return false;
        }

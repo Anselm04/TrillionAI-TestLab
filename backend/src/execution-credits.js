@@ -9,6 +9,24 @@ const validId = value => typeof value === 'string' && identifier.test(value);
 const units = (value, max = maxCredits) => Number.isSafeInteger(value) && value > 0 && value <= max;
 export const validCreditQuantity = value => units(value);
 
+// Only open holds belong in the online check. Historical charge and refund
+// reconciliation remains a separate check against the inactive event log.
+export function assertCreditHolds(database,tenant) {
+  const row=database.prepare(`
+    SELECT a.held,a.balance,count(c.job_id) AS active,
+      count(CASE WHEN c.reserved=? AND c.consumed=0 AND c.refunded=0 THEN 1 END) AS valid
+    FROM api_credit_accounts a
+    LEFT JOIN api_credit_jobs c ON c.tenant=a.tenant AND c.state IN ('HELD','RECONCILIATION')
+    WHERE a.tenant=? GROUP BY a.tenant
+  `).get(maximumGuestMilliseconds,tenant);
+  if(!row || row.active!==row.valid || row.active>100 ||
+      row.held!==row.active*maximumGuestMilliseconds || row.balance<row.held ||
+      !Number.isSafeInteger(row.balance) || row.balance>maxCredits) {
+    throw new AccessError(503,'EXECUTION_CREDIT_RECONCILIATION_REQUIRED');
+  }
+  return row.active;
+}
+
 // This ledger shares the API admission transaction. Reservations cannot
 // get ahead of ownership, queue admission, or the existing quota records.
 export class ExecutionCredits {
@@ -31,7 +49,9 @@ export class ExecutionCredits {
         refunded INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL,
         UNIQUE(tenant,request_id)
       );
-      CREATE INDEX IF NOT EXISTS api_credit_jobs_tenant ON api_credit_jobs(tenant);`);
+      CREATE INDEX IF NOT EXISTS api_credit_jobs_tenant ON api_credit_jobs(tenant);
+      CREATE INDEX IF NOT EXISTS api_credit_open_holds ON api_credit_jobs(tenant)
+        WHERE state IN ('HELD','RECONCILIATION');`);
   }
 
   configureMode(enabled) {
@@ -121,9 +141,7 @@ export class ExecutionCredits {
     const prior = this.find(tenant, request);
     if (prior) return prior;
     if (!this.active(tenant, now)) throw new AccessError(403, 'EXECUTION_ENTITLEMENT_REQUIRED');
-    const active = this.#db.prepare(`
-      SELECT COUNT(*) AS n FROM api_credit_jobs WHERE tenant=? AND state IN ('HELD','RECONCILIATION')
-    `).get(tenant).n;
+    const active = assertCreditHolds(this.#db,tenant);
     const reserve = this.#db.prepare(`
       UPDATE api_credit_accounts SET held=held+?
       WHERE tenant=? AND balance-held>=? AND spend_limit-spent-held>=? AND simultaneous>?
@@ -140,7 +158,13 @@ export class ExecutionCredits {
   active(tenant, now) {
     return Boolean(this.#db.prepare('SELECT 1 FROM api_credit_accounts WHERE tenant=? AND expires>?').get(tenant, now));
   }
-  mayStart(tenant, now) {
+  mayStart(tenant, now, request) {
+    assertCreditHolds(this.#db,tenant);
+    if(request && !this.#db.prepare(`SELECT 1 FROM api_credit_jobs
+      WHERE job_id=? AND tenant=? AND project=? AND revision=? AND state='HELD'`)
+      .get(request.jobId,tenant,request.project,request.revision)) {
+      throw new AccessError(503,'EXECUTION_CREDIT_RECONCILIATION_REQUIRED');
+    }
     return Boolean(this.#db.prepare(`
       SELECT 1 FROM api_credit_accounts WHERE tenant=? AND expires>? AND spent+held<=spend_limit
     `).get(tenant, now));
@@ -150,20 +174,27 @@ export class ExecutionCredits {
     return this.#db.prepare('SELECT tenant,reserved,state FROM api_credit_jobs WHERE job_id=?').get(jobId);
   }
 
-  finish(jobId, {consumed, unconfirmed = false, recovered = false} = {}) {
+  finish(jobId, {consumed, unconfirmed = false, recovered = false, expectedTenant} = {}) {
     const job = this.#job(jobId);
+    if(expectedTenant!==undefined && (job?.tenant!==expectedTenant ||
+        job.state!==(recovered?'RECONCILIATION':'HELD'))) {
+      throw new AccessError(503,'EXECUTION_CREDIT_RECONCILIATION_REQUIRED');
+    }
     if (!job || job.state !== (recovered ? 'RECONCILIATION' : 'HELD')) {
       if (consumed !== undefined) throw Error('Execution credit reservation unavailable');
       return;
     }
+    assertCreditHolds(this.#db,job.tenant);
     if (unconfirmed) {
       this.#db.prepare("UPDATE api_credit_jobs SET state='RECONCILIATION' WHERE job_id=?").run(jobId);
       return;
     }
     const charge = consumed ?? 0;
     if (consumed !== undefined && !units(charge, job.reserved)) throw Error('Verified usage exceeds reservation');
-    this.#db.prepare('UPDATE api_credit_accounts SET held=held-?,balance=balance-?,spent=spent+? WHERE tenant=?')
-      .run(job.reserved, charge, charge, job.tenant);
+    const account=this.#db.prepare(`UPDATE api_credit_accounts SET held=held-?,balance=balance-?,spent=spent+?
+      WHERE tenant=? AND held>=? AND balance>=held`)
+      .run(job.reserved, charge, charge, job.tenant, job.reserved);
+    if(account.changes!==1)throw new AccessError(503,'EXECUTION_CREDIT_RECONCILIATION_REQUIRED');
     this.#db.prepare('UPDATE api_credit_jobs SET state=?,consumed=? WHERE job_id=?')
       .run(consumed === undefined ? 'RELEASED' : 'SETTLED', charge, jobId);
   }
@@ -174,6 +205,7 @@ export class ExecutionCredits {
         balance,held,spent FROM api_credit_accounts WHERE tenant=?
     `).get(tenant);
     if (!account) return null;
+    assertCreditHolds(this.#db,tenant);
     const pageSize = 50;
     const columns = 'job_id AS jobId,state,reserved,consumed,refunded';
     let executions;

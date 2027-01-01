@@ -2,7 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {isAbsolute} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {AccessError} from './api-access.js';
-import {ExecutionCredits} from './execution-credits.js';
+import {ExecutionCredits,assertCreditHolds} from './execution-credits.js';
 import {AccountDeletionRequests} from './account-deletion-requests.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha=/^[a-f0-9]{64}$/;
@@ -23,6 +23,7 @@ function preparedScope(db,jobId,profileId,definitionSha256){
    LEFT JOIN api_execution_session s ON s.job_id=j.job_id
    WHERE j.job_id=? AND j.state='PREPARED' AND c.consumed=0 AND c.refunded=0`).get(jobId);
   if(!row)throw Error('Prepared admission unavailable');
+  assertCreditHolds(db,row.tenant);
   return {...row,profileId,definitionSha256};
 }
 export function readPreparedExecution(db,jobId){
@@ -108,7 +109,7 @@ export class ApiResources {
   return this.#credits.usage(tenant,now,before);
  }
  findCreditExecution(tenant,request) { return this.#credits.find(tenant,request); }
- hasExecutionEntitlement(tenant,now) { return this.#credits.mayStart(tenant,now); }
+ hasExecutionEntitlement(tenant,now,request) { return this.#credits.mayStart(tenant,now,request); }
  #transaction(operation) {
   this.#db.exec('BEGIN IMMEDIATE');
   try {
@@ -291,7 +292,11 @@ export class ApiResources {
    if(job?.state!=='PENDING')return;
    this.#db.prepare('UPDATE api_execution_jobs SET state=? WHERE job_id=?')
     .run(unconfirmed?'NEEDS_RECONCILIATION':'BLOCKED',jobId);
-   this.#credits.finish(jobId,{unconfirmed});
+   if(this.#creditMode){
+    const reservation=this.#db.prepare("SELECT tenant FROM api_run_reservations WHERE id=? AND state='RESERVED'").get(job.reservationId);
+    if(!reservation||!this.owns('execution',jobId,reservation.tenant))throw Error('Execution reservation unavailable');
+    this.#credits.finish(jobId,{unconfirmed,expectedTenant:reservation.tenant});
+   }
    if(this.#creditMode&&!unconfirmed)this.#db.prepare(
     "DELETE FROM api_run_reservations WHERE id=? AND state='RESERVED'"
    ).run(job.reservationId);
@@ -330,7 +335,8 @@ export class ApiResources {
     // checksum report must not become an alternative verified-result route.
     if(this.#creditMode) {
      if(!Number.isSafeInteger(consumed)||consumed<1)throw Error('Verified execution usage required');
-     this.#credits.finish(jobId,{consumed,recovered});
+     if(!this.owns('execution',jobId,reservation.tenant))throw Error('Execution reservation unavailable');
+     this.#credits.finish(jobId,{consumed,recovered,expectedTenant:reservation.tenant});
     }
     this.#db.prepare("UPDATE api_execution_jobs SET state='COMPLETE' WHERE job_id=?").run(jobId);
    }else this.bind('run',runId,reservation.tenant);

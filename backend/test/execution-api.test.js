@@ -764,3 +764,60 @@ test('prepared journal insertion refuses to replay a completed run or an uncerta
  assert.equal(journal.historyPage().entries.length,2);
  await api.stop();
 });
+
+test('a damaged aggregate hold cannot publish, release, dispatch or settle even if each individual reservation fits',async t=>{
+ let calls=0;
+ const {api,resources,root}=await fixture(t,{creditMode:true,mayDispatch:()=>true,execute:async()=>{calls++;}});
+ const a=creditedPrincipal(),tenant=a.tenantId;
+ activateCredits(resources);
+ resources.applyExecutionCreditEvent({id:'increase-concurrency',tenant,kind:'ENTITLEMENT',generation:2,
+  expires:Date.now()+900000,spendLimit:500000,simultaneous:2});
+ const first=await api.submit(a,'fixture','first');
+ const second=randomUUID();
+ resources.bindExecution({jobId:second,tenant,authority:a,expiresAt:Date.now()+60000,
+  credit:{requestId:'second',project:'fixture',revision:profile.revisionSha256},
+  preparation:{...profile,profileId:profile.id,runId:second}});
+ const db=new DatabaseSync(join(root,'resources.sqlite'));
+ try{
+  db.prepare('UPDATE api_credit_accounts SET held=? WHERE tenant=?').run(maximumGuestMilliseconds,tenant);
+  const unavailable=/EXECUTION_CREDIT_RECONCILIATION_REQUIRED|Prepared admission unavailable/;
+  assert.throws(()=>resources.hasExecutionEntitlement(tenant,Date.now()),unavailable);
+  assert.throws(()=>resources.executionCreditUsage(tenant),unavailable);
+  await assert.rejects(api.pump(),unavailable);
+  assert.equal(calls,0);
+  assert.equal(resources.executionJob(second).state,'PREPARED');
+  assert.throws(()=>resources.blockExecution(first.runId),unavailable);
+  const {reservationId,state}=resources.executionJob(first.runId);
+  assert.equal(state,'PENDING');
+  assert.throws(()=>resources.completeRun(reservationId,{runId:'example',jobId:first.runId,bytes:5,consumed:1}),unavailable);
+  assert.equal(resources.executionJob(first.runId).state,'PENDING');
+  assert.equal(db.prepare("SELECT count(*) AS n FROM api_credit_jobs WHERE state='HELD'").get().n,2);
+  db.prepare('UPDATE api_credit_accounts SET held=? WHERE tenant=?').run(2*maximumGuestMilliseconds,tenant);
+  api.cancel(a,first.runId);
+  api.cancel(a,second);
+  await api.pump();
+  assert.equal(calls,0);
+  assert.equal(resources.executionCreditUsage(tenant).held,0);
+ }finally{db.close();}
+});
+
+test('a missing credit account or reservation cannot silently release or charge an owned job',async t=>{
+ const {api,resources,root}=await fixture(t,{creditMode:true,mayDispatch:()=>true});
+ const a=creditedPrincipal();
+ activateCredits(resources);
+ const job=await api.submit(a,'fixture','first');
+ const db=new DatabaseSync(join(root,'resources.sqlite'));
+ try{
+  for(const table of ['api_credit_accounts','api_credit_jobs','api_ownership']){
+   db.exec('CREATE TEMP TABLE saved AS SELECT * FROM '+table);
+   db.exec('DELETE FROM '+table);
+   const {reservationId}=resources.executionJob(job.runId);
+   assert.throws(()=>resources.completeRun(reservationId,{runId:'example',jobId:job.runId,bytes:1,consumed:1}));
+   assert.throws(()=>resources.blockExecution(job.runId));
+   assert.equal(resources.executionJob(job.runId).state,'PENDING');
+   db.exec('INSERT INTO '+table+' SELECT * FROM saved; DROP TABLE saved');
+  }
+  api.cancel(a,job.runId);
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
+ }finally{db.close();}
+});

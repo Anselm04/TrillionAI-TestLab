@@ -96,3 +96,26 @@ compares each of its 48 transitions across direct, deferred and prepared
 allocation after database reopen. It models reservation through publication
 as one transition. The separate process-exit tests cover interruptions
 within that transition.
+
+## Online credit consistency
+
+Preparation, admission, the dispatch check, balance display, release and
+settlement compare the tenant's aggregate held units with all active HELD
+and RECONCILIATION rows. Each active row must retain the full unused
+180,000-unit reservation. Dispatch additionally binds the held row to the
+selected job, tenant, project and revision. Release and settlement require
+a matching API owner, reservation and credit tenant. A missing account or a
+contradiction blocks financial mutation. Do not recreate a missing account
+by replaying only its last entitlement. Preserve both protected databases
+and reconcile against the original credit events and signed usage records.
+The online check uses an index on open holds. It does not reconstruct the
+history of settled charges, payments or refunds.
+
+The Flutter dashboard checks clamped availability, charge and refund bounds,
+page totals and repeated execution IDs. It discards replies after a change of
+request provider. The cross-runtime fixture in
+`frontend/test/support/reviewed-admission.mjs` issues a local controller
+admission and cancellation using SQLite, then supplies the controller's
+actual responses to Flutter assertions. It has no running execution worker
+and no provider connection. Hosted VM tests separately exercise HTTP,
+Identity and process isolation.
