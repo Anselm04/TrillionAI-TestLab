@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {TextDecoder} from 'node:util';
+import {isUtf8} from 'node:buffer';
 
 const definitions = [
   ['c','C','programming',['.c','.h']],
@@ -68,21 +68,26 @@ for (const definition of definitions) {
 for (const [key,value] of extensionIndex) extensionIndex.set(key,Object.freeze([...new Set(value)]));
 
 const shebangs = [
-  [/^python(?:[0-9]+(?:\.[0-9]+)*)?$/,'python'],
+  [/^python([0-9]{1,3}(?:\.[0-9]{1,3}){0,2})?$/,'python'],
   [/^node$/,'javascript'],
   [/^(?:bash|zsh|sh|dash)$/,'shell'],
   [/^pwsh$/,'powershell'],
-  [/^ruby$/,'ruby'],
-  [/^php$/,'php'],
-  [/^lua$/,'lua'],
+  [/^ruby([0-9]{1,3}(?:\.[0-9]{1,3}){0,2})?$/,'ruby'],
+  [/^php([0-9]{1,3}(?:\.[0-9]{1,3}){0,2})?$/,'php'],
+  [/^lua([0-9]{1,3}(?:\.[0-9]{1,3}){0,2})?$/,'lua'],
   [/^julia$/,'julia'],
   [/^Rscript$/,'r'],
   [/^swift$/,'swift'],
   [/^dart$/,'dart'],
+  [/^escript$/,'erlang'],
+  [/^elixir$/,'elixir'],
+  [/^(?:runghc|runhaskell)$/,'haskell'],
+  [/^ocaml$/,'ocaml'],
+  [/^clojure$/,'clojure'],
 ];
 
 const validPath = path => typeof path === 'string' && path.length > 0 && path.length <= 4096 &&
-  !path.includes('\\') && !path.includes('\0') && !path.startsWith('/') &&
+  path.isWellFormed() && !/[\\\x00-\x1f\x7f]/.test(path) && !path.startsWith('/') &&
   path.split('/').every(part => part && part !== '.' && part !== '..');
 
 function bytesOf(value) {
@@ -90,6 +95,7 @@ function bytesOf(value) {
   if (!string && !(value instanceof Uint8Array)) throw new TypeError('Source bytes are required');
   const length = string ? Buffer.byteLength(value,'utf8') : value.byteLength;
   if (length > 64 * 1024 * 1024) throw new RangeError('Language identification input exceeds 64 MiB');
+  if (string && !value.isWellFormed()) throw new TypeError('Well-formed UTF-8 source required');
   return string ? Buffer.from(value,'utf8') : Buffer.from(value);
 }
 
@@ -106,21 +112,65 @@ function candidatesForPath(path) {
   return [...(extensionIndex.get(extension) ?? [])];
 }
 
-function shebangLanguage(text) {
-  const firstLine = text.split(/\r?\n/,1)[0];
-  if (!firstLine.startsWith('#!')) return null;
+function shebangInterpreter(firstLine) {
+  if (!firstLine?.startsWith('#!')) return null;
+  if (!/^#![\t\x20-\x7e]*$/.test(firstLine)) return null;
   const invocation = firstLine.slice(2).trim();
-  if (!invocation || invocation.length > 512) return null;
-  const words = invocation.split(/\s+/);
+  if (!invocation) return null;
+  const words = invocation.split(/[ \t]+/);
   const basename = word => word.slice(word.lastIndexOf('/') + 1);
   let interpreter = basename(words[0]);
   if (interpreter === 'env') {
     const command = words[words[1] === '-S' ? 2 : 1];
-    if (!command) return null;
+    // Assignments and env option values may themselves end in interpreter names.
+    if (!command || command.startsWith('-') || command.includes('=')) return null;
     interpreter = basename(command);
   }
-  for (const [pattern,id] of shebangs) if (pattern.test(interpreter)) return id;
+  for (const [pattern, language] of shebangs) {
+    const match = pattern.exec(interpreter);
+    if (match) return {language, interpreter, requestedVersion: match[1]};
+  }
   return null;
+}
+
+// A truncated line must never look like a complete directive. Retain just
+// the first two bounded lines for explicit format and interpreter evidence.
+function initialLines(source) {
+  const prefix = source.subarray(0, 8192);
+  const lines = [];
+  let start = 0;
+  for (let index = 0; index < 2; index++) {
+    const newline = prefix.indexOf(10, start);
+    if (newline < 0 && prefix.length !== source.length) break;
+    const end = newline < 0 ? prefix.length : newline;
+    if (end - start > 514) break;
+    lines.push(prefix.toString('utf8', start, end).replace(/\r$/, ''));
+    if (newline < 0) break;
+    start = newline + 1;
+  }
+  return lines;
+}
+
+function declaredFormat(language, lines, shebang, evidence) {
+  const [first, second] = lines;
+  let dialect;
+  if (language === 'shell' && ['bash', 'dash', 'zsh'].includes(shebang?.interpreter)) {
+    dialect = shebang.interpreter;
+  } else if (language === 'protobuf') {
+    dialect = /^[ \t]*syntax[ \t]*=[ \t]*(["'])(proto[23])\1[ \t]*;[ \t]*$/.exec(first)?.[2];
+  }
+  if (dialect) {
+    evidence.push({kind: 'DIALECT', value: dialect});
+    return {dialect};
+  }
+  if (language === 'yaml' && /^---[ \t]*$/.test(second)) {
+    const version = /^%YAML[ \t]+(1\.[12])[ \t]*$/.exec(first)?.[1];
+    if (version) {
+      evidence.push({kind: 'DECLARED_YAML_VERSION', value: version});
+      return {languageVersion: version};
+    }
+  }
+  return {};
 }
 
 function result(status,candidates,evidence,extra={}) {
@@ -156,27 +206,46 @@ export function identifySourceLanguage({path,bytes,declaredLanguage}={}) {
   const extensionCandidates = candidatesForPath(path);
   const evidence = [];
   if (declaredLanguage) evidence.push({kind:'DECLARED_LANGUAGE',value:declaredLanguage});
-  if (extensionCandidates.length) { const name=path.slice(path.lastIndexOf('/')+1); const special=/^(?:Dockerfile|Containerfile)(?:\..*)?$/i.test(name); evidence.push({kind:'FILE_EXTENSION',value:special?name:name.slice(name.lastIndexOf('.'))}); }
+  if (extensionCandidates.length) {
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    const special = /^(?:Dockerfile|Containerfile)(?:\..*)?$/i.test(name);
+    evidence.push({kind:'FILE_EXTENSION', value:special ? name : name.slice(name.lastIndexOf('.'))});
+  }
   const binaryWasm = source.length >= 4 && source.subarray(0,4).equals(Buffer.from([0,0x61,0x73,0x6d]));
   if (binaryWasm) {
     const wasmCandidates = [...extensionCandidates];
     if (declaredLanguage && !wasmCandidates.includes(declaredLanguage)) wasmCandidates.push(declaredLanguage);
     if (wasmCandidates.some(id => id !== 'webassembly')) wasmCandidates.push('webassembly');
-    const binaryEvidence = [{kind:'BINARY_MAGIC',value:'\\0asm'}];
+    const binaryEvidence = [{kind:'BINARY_MAGIC',value:'\\0asm'}, ...evidence];
     if (wasmCandidates.some(id => id !== 'webassembly')) return identify('CONFLICT',wasmCandidates,binaryEvidence,{sourceKind:'BINARY'});
+    if (source.length >= 8 && source.readUInt32LE(4) === 1) {
+      binaryEvidence.push({kind:'BINARY_FORMAT_VERSION',value:'1'});
+    }
     return identify('IDENTIFIED',['webassembly'],binaryEvidence,{sourceKind:'BINARY'});
   }
-  let text;
-  const prefix = source.subarray(0,8192);
-  try { text = new TextDecoder('utf-8',{fatal:true}).decode(prefix,{stream:prefix.length < source.length}); }
-  catch { return identify('UNIDENTIFIED',[],[{kind:'DECODING',value:'INVALID_UTF8_OR_BINARY'}],{sourceKind:'NON_TEXT'}); }
-  const shebang = shebangLanguage(text);
-  if (shebang) evidence.push({kind:'SHEBANG',value:shebang});
+  // Validate every submitted byte without decoding the full input to a
+  // second 64 MiB string. WebAssembly magic is handled before the NUL gate.
+  if (source.includes(0) || !isUtf8(source)) {
+    return identify('UNIDENTIFIED',[],[{kind:'DECODING',value:'INVALID_UTF8_OR_BINARY'}],{sourceKind:'NON_TEXT'});
+  }
+  const lines = initialLines(source);
+  const interpreter = shebangInterpreter(lines[0]);
+  const shebang = interpreter?.language;
+  if (shebang) {
+    evidence.push({kind:'SHEBANG',value:shebang});
+    evidence.push({kind:'INTERPRETER',value:interpreter.interpreter});
+    if (interpreter.requestedVersion) {
+      evidence.push({kind:'REQUESTED_INTERPRETER_VERSION',value:interpreter.requestedVersion});
+    }
+  }
   const candidates = [...extensionCandidates];
   if (shebang && !candidates.includes(shebang)) candidates.push(shebang);
   if (declaredLanguage && !candidates.includes(declaredLanguage)) candidates.push(declaredLanguage);
   if (candidates.length > 1) return identify('CONFLICT',candidates,evidence,{sourceKind:'TEXT'});
-  if (candidates.length === 1) return identify('IDENTIFIED',candidates,evidence,{sourceKind:'TEXT'});
+  if (candidates.length === 1) {
+    const format = declaredFormat(candidates[0], lines, interpreter, evidence);
+    return identify('IDENTIFIED',candidates,evidence,{sourceKind:'TEXT',...format});
+  }
   return identify('UNIDENTIFIED',[],evidence,{sourceKind:'TEXT'});
 }
 
