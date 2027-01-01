@@ -14,7 +14,18 @@ const cardNumber = /^(?:\d[ -]?){13,19}$/;
 const STEP_ORDER = Object.freeze([
   'register', 'verify', 'signIn', 'plans', 'subscribe', 'invoice', 'deliver', 'refund', 'cancel'
 ]);
+const PREPAID_ORDER = Object.freeze([
+  ...STEP_ORDER.slice(0, 7), 'balance', 'useCredits', 'signOut', 'signedOutBalance',
+  'reauthenticate', 'revokedBalance', 'restoredBalance', ...STEP_ORDER.slice(7)
+]);
 const EXPECTED = Object.freeze({
+  balance: {method: 'GET', status: 200, state: 'BALANCE_RECORDED', order: 'continue'},
+  useCredits: {method: 'POST', status: 200, state: 'USAGE_SETTLED', order: 'continue'},
+  signOut: {method: 'POST', status: 200, state: 'SIGNED_OUT'},
+  signedOutBalance: {method: 'GET', status: 401, state: 'SESSION_DENIED', sameRoute: 'balance'},
+  reauthenticate: {method: 'POST', status: 200, state: 'SIGNED_IN', sameRoute: 'signIn'},
+  revokedBalance: {method: 'GET', status: 401, state: 'SESSION_DENIED', sameRoute: 'balance'},
+  restoredBalance: {method: 'GET', status: 200, state: 'BALANCE_RECORDED', order: 'continue', sameRoute: 'balance'},
   register: {method: 'POST', status: 201, state: 'ACCOUNT_CREATED'},
   verify: {method: 'POST', status: 200, state: 'ACCOUNT_VERIFIED'},
   signIn: {method: 'POST', status: 200, state: 'SIGNED_IN'},
@@ -34,12 +45,14 @@ function localOrigin(value) {
   return url.origin;
 }
 
-function registerSteps(steps) {
-  if (!Array.isArray(steps) || steps.length !== STEP_ORDER.length) throw Error('Invalid commercial sandbox journey');
-  return STEP_ORDER.map((stepId, index) => {
+function registerSteps(steps, prepaid) {
+  const order = prepaid ? PREPAID_ORDER : STEP_ORDER;
+  if (!Array.isArray(steps) || steps.length !== order.length) throw Error('Invalid commercial sandbox journey');
+  return order.map((stepId, index) => {
     const step = steps[index];
     const expected = EXPECTED[stepId];
-    if (step?.id !== stepId || step.method !== expected.method || !valid(step.route, path) || step.route.length > 256) {
+    if (step?.id !== stepId || step.method !== expected.method || !valid(step.route, path) || step.route.length > 256 ||
+        (expected.sameRoute && step.route !== steps[order.indexOf(expected.sameRoute)].route)) {
       throw Error('Invalid commercial sandbox journey');
     }
     return {id: stepId, method: step.method, route: step.route};
@@ -122,7 +135,40 @@ function stepFinding(step, status, body, priceMinor, refundMinor, orderRef) {
   };
 }
 
-async function walk(origin, steps, token, priceMinor, refundMinor, signal, checkCapacity, agent) {
+// Only operator-enrolled units enter the evidence. Session, account and
+// order references are compared within a role and never leave its walk.
+function checkContinuity(finding, document, session, prepaid) {
+  const {id: step, issues} = finding;
+  if (step === 'register') {
+    if (!valid(document.accountRef, id)) issues.push({rule: 'ACCOUNT_NOT_CONTINUOUS'});
+    else session.account = document.accountRef;
+  }
+  if (step === 'signIn' || step === 'reauthenticate') {
+    if (document.accountRef !== session.account) issues.push({rule: 'ACCOUNT_NOT_CONTINUOUS'});
+    if (!valid(document.sessionRef, id) || document.sessionRef === session.revoked) {
+      issues.push({rule: 'SESSION_NOT_ROTATED'});
+    } else session.active = document.sessionRef;
+  }
+  if (step === 'signOut') {
+    session.revoked = session.active;
+    session.active = null;
+  }
+  if (step === 'signedOutBalance' || step === 'revokedBalance') {
+    if (Object.keys(document).some(key => key !== 'state')) issues.push({rule: 'DENIED_RESPONSE_EXPOSED_DATA'});
+  }
+  if (step === 'balance' || step === 'useCredits' || step === 'restoredBalance') {
+    if (document.accountRef !== session.account) issues.push({rule: 'ACCOUNT_NOT_CONTINUOUS'});
+    const used = step === 'balance' ? 0 : prepaid.usageUnits;
+    const balance = prepaid.grantedUnits - used;
+    if (document.balanceUnits !== balance) issues.push({rule: 'BALANCE_MISMATCH'});
+    if (document.usedUnits !== used) issues.push({rule: 'USAGE_MISMATCH'});
+    finding.balanceUnits = document.balanceUnits === balance ? balance : null;
+    finding.usedUnits = document.usedUnits === used ? used : null;
+  }
+}
+
+async function walk(origin, steps, token, priceMinor, refundMinor, signal, checkCapacity, agent, prepaid) {
+  const session = {};
   const findings = [];
   let orderRef;
   let blocked = false;
@@ -136,11 +182,15 @@ async function walk(origin, steps, token, priceMinor, refundMinor, signal, check
     signal.throwIfAborted();
     const url = new URL(step.route, origin);
     const payload = {schemaVersion: 1, journeyToken: token, paymentInstrument: 'SANDBOX'};
+    if (step.id === 'useCredits') payload.units = prepaid.usageUnits;
+    const sessionRef = step.id === 'signedOutBalance' || step.id === 'revokedBalance'
+      ? session.revoked : session.active;
     if (step.method === 'GET') url.searchParams.set('journeyToken', token);
     const response = await new Promise((resolve, reject) => {
       const req = request(url, {
         method: step.method, agent, signal,
-        headers: {accept: 'application/json', ...(step.method === 'POST' ? {'content-type': 'application/json'} : {})},
+        headers: {accept: 'application/json', ...(sessionRef ? {'x-sandbox-session': sessionRef} : {}),
+          ...(step.method === 'POST' ? {'content-type': 'application/json'} : {})},
       }, resolve);
       req.once('error', reject);
       req.once('upgrade', (_response, socket) => {
@@ -159,6 +209,7 @@ async function walk(origin, steps, token, priceMinor, refundMinor, signal, check
     }
     const body = await readJson(response);
     const result = stepFinding(step, status, body, priceMinor, refundMinor, orderRef);
+    if (prepaid && body.document) checkContinuity(result.finding, body.document, session, prepaid);
     findings.push(result.finding);
     orderRef = result.orderRef;
     blocked = result.finding.issues.length > 0;
@@ -170,7 +221,7 @@ async function walk(origin, steps, token, priceMinor, refundMinor, signal, check
 // or customer product is contacted by this profile.
 export function createCommercialSandboxJourney({
   profileId, environmentId, revisionSha256, fixtureSha256, priceMinor, refundMinor, steps,
-  openFixture, openReviewer, checkCapacity
+  openFixture, openReviewer, checkCapacity, prepaid
 } = {}) {
   if (![profileId, environmentId].every(value => valid(value, id)) ||
       ![revisionSha256, fixtureSha256].every(value => valid(value, sha)) ||
@@ -178,9 +229,16 @@ export function createCommercialSandboxJourney({
       !Number.isSafeInteger(refundMinor) || refundMinor < 0 || refundMinor > priceMinor ||
       [openFixture, openReviewer, checkCapacity].some(callback => typeof callback !== 'function') ||
       openFixture === openReviewer) throw Error('Invalid commercial sandbox journey');
-  const config = registerSteps(steps);
-  const definitionSha256 = hash({version: 1, profileId, environmentId, revisionSha256, fixtureSha256,
-    priceMinor, refundMinor, steps: config});
+  let credits;
+  if (prepaid !== undefined) {
+    const {grantedUnits, usageUnits} = prepaid ?? {};
+    if (!Number.isSafeInteger(grantedUnits) || !Number.isSafeInteger(usageUnits) ||
+        usageUnits < 1 || usageUnits > grantedUnits) throw Error('Invalid commercial sandbox journey');
+    credits = Object.freeze({grantedUnits, usageUnits});
+  }
+  const config = registerSteps(steps, credits);
+  const definitionSha256 = hash({version: credits ? 2 : 1, profileId, environmentId, revisionSha256, fixtureSha256,
+    priceMinor, refundMinor, steps: config, ...(credits ? {prepaid: credits} : {})});
   const bound = context => context?.profileId === profileId && valid(context.runId, id) &&
     context.revisionSha256 === revisionSha256 && context.definitionSha256 === definitionSha256;
 
@@ -200,11 +258,13 @@ export function createCommercialSandboxJourney({
           fixture.environmentId !== environmentId || typeof fixture.close !== 'function') {
         throw Error('Commercial sandbox fixture binding mismatch');
       }
-      const journeyToken = hash(['commercial-sandbox-journey-v1', definitionSha256, context.runId, role]);
+      const journeyToken = hash([credits ? 'commercial-sandbox-journey-v2' : 'commercial-sandbox-journey-v1',
+        definitionSha256, context.runId, role]);
       const steps = await walk(localOrigin(fixture.origin), config, journeyToken, priceMinor, refundMinor,
-        signal, checkCapacity, agent);
+        signal, checkCapacity, agent, credits);
       signal.throwIfAborted();
-      return {environmentId, fixtureSha256, paymentMode: 'SANDBOX_NOT_LIVE', priceMinor, refundMinor, steps};
+      return {environmentId, fixtureSha256, paymentMode: 'SANDBOX_NOT_LIVE', priceMinor, refundMinor, steps,
+        ...(credits ? {prepaid: credits} : {})};
     } finally {
       agent.destroy();
       if (typeof fixture?.close === 'function') await fixture.close();
