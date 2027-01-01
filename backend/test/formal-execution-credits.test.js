@@ -52,7 +52,7 @@ const initialBalance = maximumGuestMilliseconds + actualCharge;
 const credit = {requestId: 'fixture-request', project: 'fixture-project', revision: revisionSha256};
 const authority = {tenantId: tenant, userId: 'fixture-user', aal2: true};
 
-function observeTransition(path, trace, action) {
+function observeTransition(path, trace, action, deferred) {
   let resources = new ApiResources(path);
   const reopen = () => {
     resources.close();
@@ -94,9 +94,14 @@ function observeTransition(path, trace, action) {
   function apply(id) {
     const job = resources.executionJob(jobId);
     switch (id) {
-      case 'reserve':
-        resources.bindExecution({jobId, tenant, credit, authority, expiresAt: Date.now() + 30000});
+      case 'reserve': {
+        let allocations = 0;
+        const identity = deferred ? {createJobId: () => { allocations++; return jobId; }} : {jobId};
+        const bound = resources.bindExecution({...identity, tenant, credit, authority, expiresAt: Date.now() + 30000});
+        assert.equal(bound, jobId);
+        assert.equal(allocations, deferred && !job ? 1 : 0);
         return job === null && resources.executionJob(jobId) !== null;
+      }
       case 'interrupt':
       case 'release':
         resources.blockExecution(jobId, {unconfirmed: id === 'interrupt'});
@@ -155,7 +160,11 @@ function fixtureProjection(root) {
     maxTransitions: 64,
     observe({revisionSha256: revision, trace, action}) {
       assert.equal(revision, revisionSha256);
-      return observeTransition(join(root, 'witness-' + counter++ + '.sqlite'), trace, action);
+      const path = join(root, 'witness-' + counter++);
+      const direct = observeTransition(path + '.sqlite', trace, action, false);
+      const deferred = observeTransition(path + '-deferred.sqlite', trace, action, true);
+      assert.deepEqual(deferred, direct, 'Credit transition differs for deferred allocation');
+      return direct;
     },
   };
 }

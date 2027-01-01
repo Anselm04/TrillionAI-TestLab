@@ -43,3 +43,26 @@ catalog and checking prior submissions before retrying. The digest is a
 precondition only. The API still checks permissions, entitlement, available
 credits, capacity and admission limits. Existing programmatic callers without
 the optional precondition retain their earlier submission contract.
+
+## Admission order and recovery boundary
+
+Metered API submissions defer journal allocation until the API state
+database holds its SQLite writer lock. The transaction rechecks the request
+ID, validates entitlement and reserves provisional credits. It then checks
+the coordinator queue, tenant storage and UTC attempt budgets before calling
+the synchronous journal allocator. Concurrent retries return the previously
+bound job without creating another journal entry. A policy refusal writes
+no journal entry. If the journal write fails, the API transaction releases
+its provisional hold and rolls back the attempt and storage reservation.
+
+The journal and admission database remain separate. If a crash occurs after
+the journal insert and before the API commit, an unowned journal row may
+remain. Dispatch still requires committed ownership and a matching pending
+admission. Preserve both stores during recovery. Existing internal callers
+with an already assigned job ID can still bind it directly.
+
+The admission regression tests exercise duplicate submissions, missing
+entitlement, insufficient balance, spending and concurrency caps, a full
+queue, storage and daily limits, and failed journal allocation. The finite
+credit model checks each of its 48 transitions against both allocation paths
+after reopening the database. This verifies the stated projection only.

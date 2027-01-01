@@ -434,3 +434,103 @@ test('reviewed approval binds tenant, user, revision, VM definition and credit r
  assert.equal(resources.executionCreditUsage(a.tenantId).held,maximumGuestMilliseconds);
  assert.equal(journal.historyPage().entries.length,1);
 });
+
+test('metered denial and simultaneous retries leave only the admitted journal row',async t=>{
+ const {api,journal,resources}=await fixture(t,{creditMode:true,mayDispatch:async()=>true});
+ const a=creditedPrincipal();
+ for(let i=0;i<4;i++)await assert.rejects(api.submit(a,'fixture','denied-'+i),/EXECUTION_ENTITLEMENT_REQUIRED/);
+ activateCredits(resources,'underfunded',{credits:maximumGuestMilliseconds-1});
+ activateCredits(resources,'capped',{cap:maximumGuestMilliseconds-1});
+ for(const tenant of ['underfunded','capped']){
+  await assert.rejects(api.submit(creditedPrincipal(tenant),'fixture','denied'),/EXECUTION_CREDIT_LIMIT/);
+  assert.equal(resources.executionCreditUsage(tenant).held,0);
+ }
+ assert.deepEqual(journal.historyPage().entries,[]);
+ activateCredits(resources);
+ const jobs=await Promise.all(Array.from({length:12},()=>api.submit(a,'fixture','same-request')));
+ assert.equal(new Set(jobs.map(job=>job.runId)).size,1);
+ await assert.rejects(api.submit(a,'fixture','other'),/EXECUTION_CREDIT_LIMIT/);
+ assert.deepEqual(journal.historyPage().entries.map(job=>job.runId),[jobs[0].runId]);
+ assert.equal(resources.executionCreditUsage(a.tenantId).held,maximumGuestMilliseconds);
+ assert.equal(resources.pendingExecutions().length,1);
+});
+
+test('metered queue, storage and daily limits precede journal writes and roll back provisional holds',async t=>{
+ const {api,resources,journal,root}=await fixture(t,{creditMode:true,mayDispatch:async()=>true});
+ const a=creditedPrincipal();
+ activateCredits(resources);
+ const state=new DatabaseSync(join(root,'resources.sqlite'));
+ t.after(()=>state.close());
+ const rejected=async(pattern)=>{
+  await assert.rejects(api.submit(a,'fixture','budget'),pattern);
+  assert.deepEqual(journal.historyPage().entries,[]);
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
+  assert.deepEqual(resources.executionCreditUsage(a.tenantId).latestExecutions,[]);
+  assert.equal(state.prepare('SELECT COUNT(*) AS n FROM api_ownership WHERE tenant=?').get(a.tenantId).n,0);
+ };
+ // Fill the real coordinator-wide queue using other tenants.
+ for(let group=0;group<5;group++){
+  const tenant='other-'+group;
+  const authority=creditedPrincipal(tenant);
+  const {entitlement}=activateCredits(resources,tenant,{credits:maximumGuestMilliseconds*20});
+  resources.applyExecutionCreditEvent({...entitlement,id:tenant+'-expanded',generation:2,simultaneous:20});
+  for(let i=0;i<20;i++)resources.bindExecution({
+   jobId:tenant+'-'+i,tenant,authority,expiresAt:Date.now()+60000,
+   credit:{requestId:'request-'+i,project:'fixture',revision:profile.revisionSha256},
+  });
+ }
+ await rejected(/QUEUE_BUDGET/);
+ resources.blockExecution('other-0-0');
+ // Seed retained storage from an earlier UTC day without using today's attempts.
+ resources.reserveRun(a.tenantId,{now:0,reserveBytes:128*1024*1024});
+ await rejected(/STORAGE_BUDGET/);
+ const b=creditedPrincipal('daily');
+ activateCredits(resources,b.tenantId);
+ for(let i=0;i<20;i++)resources.reserveRun(b.tenantId);
+ await assert.rejects(api.submit(b,'fixture','daily'),/RUN_BUDGET/);
+ assert.equal(resources.executionCreditUsage(b.tenantId).held,0);
+ assert.deepEqual(journal.historyPage().entries,[]);
+});
+
+test('failed metered journal allocation rolls back credits, ownership and run attempts before retry',async t=>{
+ const {api,resources,journal,root}=await fixture(t,{creditMode:true,mayDispatch:async()=>true});
+ const a=creditedPrincipal();
+ activateCredits(resources);
+ const submit=journal.submit.bind(journal);
+ journal.submit=()=>{throw Error('Fixture journal failure');};
+ await assert.rejects(api.submit(a,'fixture','retry'),/Fixture journal failure/);
+ const state=new DatabaseSync(join(root,'resources.sqlite'));
+ try{
+  for(const table of ['api_run_days','api_run_reservations','api_credit_jobs','api_ownership','api_execution_jobs']){
+   assert.equal(state.prepare('SELECT COUNT(*) AS n FROM '+table).get().n,0,table);
+  }
+ }finally{state.close();}
+ assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
+ journal.submit=submit;
+ const admitted=await api.submit(a,'fixture','retry');
+ assert.deepEqual(journal.historyPage().entries.map(job=>job.runId),[admitted.runId]);
+ assert.equal(resources.executionCreditUsage(a.tenantId).held,maximumGuestMilliseconds);
+});
+
+test('metered allocation requires a transaction and never calls the allocator on replay or conflict',async t=>{
+ const {root,resources}=await fixture(t,{creditMode:true,mayDispatch:async()=>true});
+ const authority=creditedPrincipal(),tenant=authority.tenantId;
+ const credit={requestId:'same-request',project:profile.project,revision:profile.revisionSha256};
+ const options={credit,tenant,authority,expiresAt:Date.now()+60000};
+ activateCredits(resources);
+ const database=new DatabaseSync(join(root,'resources.sqlite'));
+ try{
+  const ledger=new ExecutionCredits(database);
+  assert.throws(()=>ledger.reserve(tenant,()=>assert.fail('unprotected allocation'),credit,Date.now()),/requires a transaction/);
+  assert.equal(resources.executionCreditUsage(tenant).held,0);
+ }finally{database.close();}
+ assert.throws(()=>resources.bindExecution({...options,createJobId:()=>null}),/Invalid execution job identity/);
+ assert.equal(resources.executionCreditUsage(tenant).held,0);
+ const jobId=randomUUID();
+ assert.equal(resources.bindExecution({...options,jobId}),jobId);
+ const createJobId=()=>assert.fail('idempotency check must precede allocation');
+ assert.equal(resources.bindExecution({...options,createJobId}),jobId);
+ assert.throws(()=>resources.bindExecution({...options,createJobId,credit:{...credit,revision:'d'.repeat(64)}}),/EXECUTION_REQUEST_CONFLICT/);
+ assert.equal(resources.executionCreditUsage(tenant).held,maximumGuestMilliseconds);
+ assert.equal(resources.pendingExecutions().length,1);
+});
