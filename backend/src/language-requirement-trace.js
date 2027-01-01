@@ -194,6 +194,11 @@ traceShared(['python'], 'python-static-test-declarations', 'backend/src/python-t
     'backend/test/isolated-sample-assurance.test.js'], {
     'LANG-12': 'Syntactic pytest function and unittest TestCase method candidates from bounded CPython AST evidence. Imports, runtime collection and coverage remain unverified.',
   });
+traceShared(['go'], 'go-reviewed-semantic-index', 'backend/src/go-semantic-evidence.js',
+  ['backend/test/go-parser-imports-e2e.mjs'], {
+    'LANG-21': 'One-file signed Go syntax replay and preserved physical ranges for named functions and methods. Grouped declarations retain ranges only. Imports remain unresolved.',
+  });
+
 traceShared(['go'], 'go-static-test-declarations', 'backend/tools/go-syntax/test_discovery.go',
   ['backend/tools/go-syntax/test_discovery_test.go', 'backend/tools/go-syntax/testdata/discovery/suite_test.go',
     'backend/test/go-parser-imports-e2e.mjs'], {

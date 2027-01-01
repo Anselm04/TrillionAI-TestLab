@@ -183,3 +183,16 @@ correctness, complete scope resolution and independently identified production
 reviewers. No other language inherits this disposition through generic
 range validation. This adds one partial cell for a total of 244 partial
 and 2,106 unassessed across 2,350 applicable cells. None are fully verified.
+
+### Reviewed Go semantic records
+
+The [Go signed sample](GO_SYNTAX_WORKER.md) supplies partial LANG-21
+evidence after replay against immutable source. It preserves declaration
+ranges and reports eligible function and method symbols. Grouped
+declarations retain only ranges. Import targets and call resolution
+remain unverified. The signed-sample test uses distinct keys in a single
+process. Separate production accounts require independent qualification.
+
+After the Python and Go projections the trace has **245 partial and
+2,105 unassessed** cells. All 2,350 remain applicable across 47 registered
+languages and LANG-01 through LANG-50. Zero cells are fully verified.
