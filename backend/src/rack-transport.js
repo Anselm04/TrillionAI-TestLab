@@ -40,7 +40,7 @@ export function createRackTransport({rack,hosts,jobs}={}){
    if(req.url==='/jobs/poll'){
     if(!jobs||![...entry.allowed.values()].includes(b.platform))throw Error('Unauthorized platform');
     const available=rack.inventory().some(d=>d.host===host&&d.platform===b.platform&&d.available&&entry.allowed.get(d.id)===d.platform);
-    return send(res,200,{job:available?jobs.claim({host,platform:b.platform}):null});
+    return send(res,200,{job:available?await jobs.poll({host,platform:b.platform}):null});
    }
    if(req.url==='/jobs/finish'){
     if(!jobs)throw Error('Jobs unavailable');

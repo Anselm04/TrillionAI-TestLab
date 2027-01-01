@@ -154,6 +154,7 @@ loopback workers and synthetic 64 KiB JavaScript comment files.
 
 ```sh
 node scripts/acceptance/hcie-progressive.mjs /absolute/new-output 64 512 4096
+nice -n 12 node scripts/acceptance/hcie-progressive.mjs /absolute/new-large-output 8192
 ```
 
 | Files | Source MiB | Trial times (ms) | Coordinator peaks (KiB) | Largest worker peaks (KiB) |
@@ -161,10 +162,14 @@ node scripts/acceptance/hcie-progressive.mjs /absolute/new-output 64 512 4096
 | 64 | 4 | 3,722 / 2,824 | 89,520 / 88,232 | 79,844 / 79,996 |
 | 512 | 32 | 19,986 / 20,131 | 117,592 / 117,496 | 87,036 / 86,320 |
 | 4,096 | 256 | 104,847 / 107,363 | 166,732 / 165,356 | 129,720 / 129,808 |
+| 8,192 | 512 | 307,019 / 268,965 | 170,728 / 171,200 | 131,296 / 128,424 |
 
 The 256 MiB pair covered 4,194,304 generated lines per run. The shared
 reduction root was
 `fdbc036800b9f67cc6581998ef18a691c9f99c0336bdd619dbde927d51c12711`.
+The 512 MiB pair covered 8,388,608 generated lines per trial. Both produced
+`fc3256a73f1049799250b0ae6bc6668982c0e5a187ee1f46c6f7286846493ce6`.
+These two trials ran at reduced CPU scheduling priority on a shared host.
 Each pair agreed on the inventory, expected tasks, reduction root and
 source replay outcome. Each trial reported zero incomplete observations
 and verified capacity pause and reopen. Per-process maxima do not give

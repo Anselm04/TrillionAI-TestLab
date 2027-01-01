@@ -118,9 +118,12 @@ runs the pinned image, persists the exact revision in the report and removes
 temporary input material. Request bodies cannot choose images, revisions,
 commands, paths or isolation overrides. Docker is still restricted to trusted
 code. Public hostile submissions remain unsupported; a VM boot fixture is not
-a qualified arbitrary-code execution service. Existing mobile/Testkube submit
-routes remain operator-only until their profile grants and tenant evidence
-ownership are integrated. Do not bypass these restrictions to launch.
+a qualified arbitrary-code execution service. The original mobile and Testkube submit
+routes remain operator-only. [Managed mobile](DEVICE_FARM_OPERATIONS.md)
+has a separate opt-in queue for registered builds with project grants,
+AAL2 and owner-scoped cancellation. It requires a persistent API index
+and revocable sessions. Local HTTPS and signed fixture checks leave
+physical-device, commercial and production-host acceptance open.
 
 ## Outstanding acceptance gates
 
