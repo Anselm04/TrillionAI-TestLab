@@ -58,6 +58,12 @@ sidecars and supervisor locks. Stop both listeners before copying state.
    `POST /managed-mobile-jobs/<id>/cancel`. A different subject cannot
    read or cancel that job even with access to the same project.
 
+The default limit is ten queued or running jobs per tenant across all
+subjects and profiles. `TESTLAB_MOBILE_TENANT_LIMIT` accepts an integer
+from 1 to 100. The global ceiling stays at 100. An exact retry remains
+available when full. HTTP 429 refuses new work without creating a job.
+Queue capacity does not authorize reuse of a quarantined device.
+
 Both queue ownership and the API index must be durable before dispatch.
 If admission loses its response, retry the same approval to recover its ID.
 The scheduler checks grant scope, original session expiry, local revocation

@@ -85,7 +85,7 @@ test('managed mobile HTTP enforces account and profile scope, cancellation and r
  const env={PORT:'0',TESTLAB_IDENTITY_ORIGIN:identity,TESTLAB_IDENTITY_PUBLISHABLE_KEY:'public-fixture-key',
   TESTLAB_AUTH_MODE:'identity',TESTLAB_ACCESS_GRANTS_FILE:path,TESTLAB_API_DB:join(root,'api.db'),
   TESTLAB_IDENTITY_SESSION_REVOCATION:'1',TESTLAB_REPORT_ROOT:join(root,'reports'),TESTLAB_WORKSPACE_ROOT:workspace,
-  TESTLAB_MANAGED_MOBILE_JOBS:'1',TESTLAB_MOBILE_JOB_DB:join(root,'jobs.db'),TESTLAB_RACK_DB:join(root,'rack.db'),
+  TESTLAB_MANAGED_MOBILE_JOBS:'1',TESTLAB_MOBILE_TENANT_LIMIT:'1',TESTLAB_MOBILE_JOB_DB:join(root,'jobs.db'),TESTLAB_RACK_DB:join(root,'rack.db'),
   TESTLAB_MOBILE_PROFILES:JSON.stringify(registered),TESTLAB_RACK_HOSTS:JSON.stringify([host]),
   TESTLAB_RACK_PORT:'0',TESTLAB_REVIEW_PORT:String(port),TESTLAB_SCHEDULER_TOKEN:schedulerToken,
   TESTLAB_WORKER_PUBLIC_KEY:await pin('worker.pub',workerPublicKey),
@@ -147,6 +147,9 @@ test('managed mobile HTTP enforces account and profile scope, cancellation and r
  };
  const first=await submit();
  assert.deepEqual(await submit(),first);
+ const excess=await call(base,colleague,{...approval,requestId:randomBytes(16).toString('hex')});
+ assert.equal(excess.status,429);
+ assert.equal((await excess.json()).error,'MOBILE_TENANT_LIMIT');
  const lookup=base+'/'+first.jobId;
  for(const user of [outsider,colleague]){
   assert.equal((await call(lookup,user)).status,404);

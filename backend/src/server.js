@@ -51,6 +51,9 @@ if(grantPath && (authMode!=='identity'||process.env.TESTLAB_ACCESS_GRANTS!==unde
  throw Error('Managed grants require Identity mode and one grant source');
 }
 const managedMobile=process.env.TESTLAB_MANAGED_MOBILE_JOBS==='1';
+const mobileLimit=process.env.TESTLAB_MOBILE_TENANT_LIMIT;
+if(mobileLimit!==undefined&&(!managedMobile||!/^([1-9][0-9]?|100)$/.test(mobileLimit)))
+ throw Error('Invalid managed mobile tenant limit');
 if(process.env.TESTLAB_MANAGED_MOBILE_JOBS!==undefined&&(!managedMobile||
    authMode!=='identity'||!grantPath||!sessionRevocation||!database||!process.env.TESTLAB_MOBILE_JOB_DB||
    !process.env.TESTLAB_RACK_DB||!process.env.TESTLAB_RACK_HOSTS)){
@@ -149,7 +152,7 @@ async function currentMobilePrincipal(principal){
 const rack=process.env.TESTLAB_RACK_DB?new RackCoordinator(resolve(process.env.TESTLAB_RACK_DB)):null;
 const jobs=process.env.TESTLAB_MOBILE_JOB_DB?new MobileJobs(resolve(process.env.TESTLAB_MOBILE_JOB_DB),{
  profiles:JSON.parse(process.env.TESTLAB_MOBILE_PROFILES||'[]'),
- ...(managedMobile?{managed:{async mayDispatch(authority,project){
+ ...(managedMobile?{managed:{tenantLimit:mobileLimit===undefined?undefined:Number(mobileLimit),async mayDispatch(authority,project){
    if(!authority||!Number.isSafeInteger(authority.expiresAt))return false;
    const current=await currentMobilePrincipal(authority);
    return current.projects.includes(project)&&resources.owns('mobile',authority.jobId,current.tenantId);

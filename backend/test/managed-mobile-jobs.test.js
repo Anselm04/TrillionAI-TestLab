@@ -23,7 +23,7 @@ function edit(path,sql,...values){
  const db=new DatabaseSync(path);
  try{return db.prepare(sql).all(...values);}finally{db.close();}
 }
-async function setup(t,{platform='android',authorize=async()=>true,challenge}={}){
+async function setup(t,{platform='android',authorize=async()=>true,tenantLimit,challenge}={}){
  const root=await mkdtemp(join(tmpdir(),'managed-mobile-'));
  const fixture=mobileFixture(t,root,'smoke',platform);
  const profile={...fixture.options.profiles[0],tenantId,project};
@@ -35,7 +35,7 @@ async function setup(t,{platform='android',authorize=async()=>true,challenge}={}
  const calls=[];
  const options={...fixture.options,profiles,clock,
   issueChallenge:challenge?context=>challenge(context,fixture.options.issueChallenge):fixture.options.issueChallenge,
-  managed:{mayDispatch:async(authority,project)=>{
+  managed:{tenantLimit,mayDispatch:async(authority,project)=>{
    calls.push({authority,project});
    return authorize(authority,project,calls.length);
   }}};
@@ -99,7 +99,7 @@ test('managed profiles require the original tenant, project grant and explicit a
 });
 
 test('owner and retry key commit atomically, remain isolated and survive capacity and restart',async t=>{
- const f=await setup(t);
+ const f=await setup(t,{tenantLimit:100});
  const {jobs,path}=f;
  edit(path,"CREATE TRIGGER fail_binding BEFORE INSERT ON mobile_managed_jobs BEGIN SELECT RAISE(ABORT,'Fixture fault'); END");
  assert.throws(()=>f.submit(),/Fixture fault/);
@@ -369,4 +369,29 @@ test('a stale allocation cannot be claimed by rolling the queue state back to qu
  assert.equal(f.jobs.release(first,lease,f.rack),false);
  assert.equal(f.rack.inventory()[0].state,'QUARANTINED');
  assert.equal(f.jobs.finish({...first,result:reviewed}),false);
+});
+
+test('active mobile quota is tenant-wide, durable and independent of other tenants',async t=>{
+ const f=await setup(t);
+ for(const tenantLimit of [-1,0,0.5,null,'2',101]){
+  const managed={...f.options.managed,tenantLimit};
+  assert.throws(()=>new MobileJobs(f.path,{...f.options,managed}),/Invalid managed mobile tenant limit/);
+ }
+ const first=f.submit();
+ for(let i=2;i<=10;i++)f.submit(i);
+ f.restart();
+ assert.deepEqual(f.submit(),first);
+ const job=await f.jobs.poll(f.worker);
+ assert.ok(job);
+ const approveOther=()=>f.jobs.submitManaged(other,f.approval(11,other,'second'));
+ assert.throws(approveOther,rejectsWith(429,'MOBILE_TENANT_LIMIT'));
+ assert.equal(f.jobs.submitManaged(foreign,f.approval(11,foreign,'isolated')).state,'QUEUED');
+ const queued=edit(f.path,"SELECT id FROM mobile_jobs WHERE state='QUEUED' AND profile='smoke' LIMIT 1")[0];
+ assert.equal(f.jobs.cancelManaged(owner,queued.id).state,'CANCELLED');
+ assert.equal(approveOther().state,'QUEUED');
+ assert.throws(()=>f.submit(12),rejectsWith(429,'MOBILE_TENANT_LIMIT'));
+ f.advance(60000);
+ const refreshed={...owner,expiresAt:120000,sessionSha256:'7'.repeat(64)};
+ assert.equal(f.jobs.submitManaged(refreshed,f.approval(12,refreshed)).state,'QUEUED');
+ assert.equal(f.state(job),'BLOCKED');
 });

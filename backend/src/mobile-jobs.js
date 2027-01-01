@@ -35,10 +35,13 @@ export class MobileAdmissionError extends Error {
 // Only operator-configured profiles are executable. One coordinator owns the
 // queue. Neither restarts nor a missing worker authorize execution replay.
 export class MobileJobs{
- #db;#profiles;#clock;#issueChallenge;#release;#mayDispatch;#closed=false;
+ #db;#profiles;#clock;#issueChallenge;#release;#mayDispatch;#tenantLimit;#closed=false;
  constructor(path,{profiles,clock=Date.now,workerPublicKey,reviewerPublicKey,issueChallenge,managed}={}){
   if(managed!==undefined){
    if(typeof managed?.mayDispatch!=='function')throw Error('Managed mobile authorization required');
+   this.#tenantLimit=managed.tenantLimit===undefined?10:managed.tenantLimit;
+   if(!Number.isSafeInteger(this.#tenantLimit)||this.#tenantLimit<1||this.#tenantLimit>100)
+    throw Error('Invalid managed mobile tenant limit');
    this.#mayDispatch=managed.mayDispatch;
   }
   if(![workerPublicKey,reviewerPublicKey].every(key=>key?.type==='public'&&key.asymmetricKeyType==='ed25519')||
@@ -227,6 +230,12 @@ export class MobileJobs{
    this.#expire();
    if(this.#db.prepare("SELECT COUNT(*) AS n FROM mobile_jobs WHERE state IN ('QUEUED','RUNNING')").get().n>=100)
     throw new MobileAdmissionError(429,'MOBILE_QUEUE_FULL');
+   // A new request from another subject or project consumes the same
+   // tenant allowance. Exact retries above never reserve a second slot.
+   if(principal&&this.#db.prepare(`SELECT COUNT(*) AS n FROM mobile_jobs j
+     JOIN mobile_managed_jobs m ON m.job=j.id
+     WHERE j.state IN ('QUEUED','RUNNING') AND m.tenant=?`).get(principal.tenantId).n>=this.#tenantLimit)
+    throw new MobileAdmissionError(429,'MOBILE_TENANT_LIMIT');
    const created=this.#clock();
    this.#db.prepare("INSERT INTO mobile_jobs(id,profile,platform,state,created) VALUES (?,?,?,'QUEUED',?)").run(jobId,profileId,platform,created);
    this.#db.prepare('INSERT INTO mobile_dispatch(job,definition) VALUES (?,?)').run(jobId,definition);
