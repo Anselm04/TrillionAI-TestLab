@@ -4,6 +4,7 @@
 
 The clean code revision `516a794e5e1f3e26af52764821e5205c5b4db3c2`
 implements the repeated-alias and changed-provider case described below.
+Commit `c02d688` also indexes aliases within the same statement.
 Use the [completion register](ENGINEERING_COMPLETION_REGISTER.md) and
 [adapter contract](PYTHON_AST_ADAPTER.md) for the evidence and limits.
 Reproduce the scoped tests from the root using Node 22 and CPython 3.12.8.

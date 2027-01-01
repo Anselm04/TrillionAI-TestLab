@@ -10,7 +10,7 @@ merged as `5b571bc` after [18 checks](https://github.com/Anselm04/TrillionAI-Tes
 [volume](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53125314330)
 passed all 20 jobs on the merge. The tested source was unchanged from #405.
 
-The following [Python review changes](https://github.com/Anselm04/TrillionAI-TestLab/pulls?q=head%3Aengineering%2Fpython-import-review)
+The following [Python review changes in #407](https://github.com/Anselm04/TrillionAI-TestLab/pull/407)
 extend the [pinned adapter](PYTHON_AST_ADAPTER.md). Implementation
 `15ab0d0`, controlled CPython fixture `3afa9a4`, guest fixture `fbc1d42`,
 negative checks `330b650` and evidence integration `516a794` cover
@@ -22,8 +22,15 @@ all older references. Every previously recorded classification is unchanged.
   `516a794`. The fixture rejected an old client report after renaming only
   the provider function. Fresh observations reported both aliases without
   direct declarations. The ordering checks also cover changed replay IDs.
+- Review found that two aliases within a single import have a shared
+  dependency ID. The controlled CPython case failed on the missing
+  position. The correction in `c02d688` passed all 51 scoped tests plus the
+  host fixtures, including grouped alias order and rejection of swapped
+  evidence. The [first core run](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53125884131)
+  predates the grouping correction and cannot qualify the new head.
 - The development regression run passed 1,145 of 1,191 with zero failures,
-  zero cancellations and 46 configuration skips. Its final trace and
+  zero cancellations and 46 configuration skips. The expanded local run
+  on this development branch passed 1,171 with 20 skipped. Its trace and
   ordering changes were retested in the targeted run. Check the integrated
   revision and VM workflow separately before accepting the branch.
 - [Language evidence](LANGUAGE_EVIDENCE_CHECKPOINT.md) still has 245
