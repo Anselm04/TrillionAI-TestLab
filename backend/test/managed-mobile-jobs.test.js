@@ -7,6 +7,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {MobileJobs,MobileAdmissionError,runMobileJob} from '../src/mobile-jobs.js';
 import {AccessError} from '../src/api-access.js';
 import {RackCoordinator} from '../src/rack-coordinator.js';
+import {createRackTransport,createRackClient} from '../src/rack-transport.js';
 import {mobileFixture} from './fixtures/mobile-queue.mjs';
 
 const tenantId='internal-tenant',project='internal-project';
@@ -394,4 +395,108 @@ test('active mobile quota is tenant-wide, durable and independent of other tenan
  const refreshed={...owner,expiresAt:120000,sessionSha256:'7'.repeat(64)};
  assert.equal(f.jobs.submitManaged(refreshed,f.approval(12,refreshed)).state,'QUEUED');
  assert.equal(f.state(job),'BLOCKED');
+});
+
+async function connectRack(t,f){
+ let accepting=true;
+ const worker={host,token:'4'.repeat(64),devices:[{id:'device',platform:f.platform}]};
+ const service=createRackTransport({rack:f.rack,hosts:[worker],jobs:f.jobs,accepting:()=>accepting});
+ const {port}=await service.listen();
+ t.after(()=>new Promise(resolve=>service.server.close(resolve)));
+ const client=createRackClient({port,...worker});
+ return {client,stopAdmission(){accepting=false;},
+  devices:[{...worker.devices[0],ready:true}],
+  claim:job=>client.claim({platform:f.platform,jobId:job.jobId,jobToken:job.token})};
+}
+
+for(const event of ['withdrawal','heartbeat expiry','shutdown'])test(
+ 'rack '+event+' during grant lookup leaves the managed job queued',{timeout:15000},async t=>{
+  const entered=Promise.withResolvers(),permission=Promise.withResolvers();
+  const f=await setup(t,{authorize:async(a,p,n)=>{
+   if(n>1)return true;
+   entered.resolve();
+   return permission.promise;
+  }});
+  const link=await connectRack(t,f);
+  const queued=f.submit();
+  const pending=link.client.poll(f.platform);
+  await entered.promise;
+  if(event==='withdrawal')await link.client.heartbeat([]);
+  if(event==='heartbeat expiry')f.advance(30000);
+  if(event==='shutdown'){
+   link.stopAdmission();
+   permission.reject(Error('API_STOPPING'));
+  }else permission.resolve(true);
+  assert.equal((await pending).job,null);
+  assert.equal(f.state(queued),'QUEUED');
+  assert.equal(f.calls.length,1);
+  if(event==='shutdown'){
+   await assert.rejects(link.client.poll(f.platform),/Rack request rejected/);
+   f.restart();
+   assert.equal(f.state(queued),'QUEUED');
+  }else{
+   assert.equal((await link.client.poll(f.platform)).job,null);
+   assert.equal(f.calls.length,1);
+   await link.client.heartbeat(link.devices);
+   assert.equal((await link.client.poll(f.platform)).job.jobId,queued.jobId);
+  }
+ });
+
+test('a claim obtained before shutdown cannot start a new lease while draining',async t=>{
+ const f=await setup(t);
+ const link=await connectRack(t,f);
+ const queued=f.submit();
+ const {job}=await link.client.poll(f.platform);
+ link.stopAdmission();
+ await assert.rejects(link.claim(job),/Rack request rejected/);
+ assert.equal(f.calls.length,1);
+ assert.equal(f.rack.inventory()[0].state,'IDLE');
+ assert.equal((await link.client.complete({...job,result:{status:'BLOCKED'}})).accepted,true);
+ assert.equal(f.state(queued),'BLOCKED');
+});
+
+for(const stage of ['challenge','final grant'])test(
+ 'rack shutdown while waiting for the '+stage+' withholds the reserved lease',{timeout:15000},async t=>{
+  const entered=Promise.withResolvers(),resume=Promise.withResolvers();
+  const wait=async()=>{entered.resolve();await resume.promise;};
+  const f=await setup(t,{
+   challenge:async(input,issue)=>{
+    const answer=issue(input);
+    if(stage==='challenge')await wait();
+    return answer;
+   },
+   authorize:async(a,p,n)=>{
+    if(stage==='final grant'&&n===2)await wait();
+    return true;
+   },
+  });
+  const link=await connectRack(t,f);
+  const queued=f.submit();
+  const {job}=await link.client.poll(f.platform);
+  const pending=link.claim(job);
+  await entered.promise;
+  assert.equal(f.rack.inventory()[0].state,'LEASED');
+  link.stopAdmission();
+  resume.resolve();
+  assert.equal((await pending).lease,null);
+  assert.equal(f.rack.inventory()[0].state,'QUARANTINED');
+  assert.equal(f.calls.length,stage==='challenge'?1:2);
+  assert.equal(f.state(queued),'BLOCKED');
+  assert.equal((await link.client.complete({...job,result:reviewed})).accepted,false);
+ });
+
+test('a running worker can finish independently reviewed cleanup while rack admission drains',async t=>{
+ const f=await setup(t);
+ const link=await connectRack(t,f);
+ const queued=f.submit();
+ const {job}=await link.client.poll(f.platform);
+ const result=await runMobileJob({job,rackClient:link.client,execute:async context=>{
+  link.stopAdmission();
+  assert.equal((await link.client.heartbeat(link.devices,job)).accepted,true);
+  return f.execute(context);
+ }});
+ assert.equal(result.status,'EVIDENCE_REVIEWED');
+ assert.equal((await link.client.complete({...job,result})).accepted,true);
+ assert.equal(f.state(queued),'REVIEWED');
+ assert.equal(f.rack.inventory()[0].state,'IDLE');
 });
