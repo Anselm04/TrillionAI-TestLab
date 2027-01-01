@@ -63,3 +63,43 @@ test('discovery truncation has an exact boundary and cannot turn unresolved impo
  assert.equal(report.typeCheck.typeStatus,'FAILED');
  assert.equal(report.executed,false);
 });
+
+test('quoted star names do not create namespaces and duplicate imports have no authoritative binding',()=>{
+ const quoted=scan('import {"*" as m} from "vitest"; m.test("no");');
+ assert.deepEqual(quoted.files[0].calls,[]);
+ for (const prefix of [
+   'import {test} from "vitest"; import {it as test} from "mocha";',
+   'import test from "node:test"; import {test} from "other";',
+   'import * as test from "vitest"; import * as test from "vitest";',
+   'import {test} from "vitest"; import test = require("other");',
+ ]) {
+   const result=scan(prefix+' test("no"); test.it("no");');
+   assert.equal(result.status,'INCOMPLETE');
+   assert.deepEqual(result.files,[{path:'spec.ts',status:'UNASSESSED',calls:[]}]);
+ }
+});
+
+test('unassessed dialects and binary text cannot contribute discovered tests',()=>{
+ for (const [path,body] of [
+   ['spec.ts','/* \0 */ test("no")'],
+   ['spec.js','const el=<p>{test("no")}</p>'],
+   ['spec.js','test("no"); const el=<Box/>'],
+   ['spec.mjs','test("no"); const el=<>text</>'],
+ ]) {
+   const result=scan('import {test} from "vitest"; '+body,path);
+   assert.equal(result.status,'INCOMPLETE');
+   assert.deepEqual(result.files,[{path,status:'UNASSESSED',calls:[]}]);
+ }
+});
+
+test('an unassessed file keeps the mixed-program verdict open even without unresolved dependencies',()=>{
+ for (const [path,source] of [
+   ['types.d.ts','export declare const a: number;'],
+   ['spec.ts','export const a=1; //\0'],
+   ['spec.js','export const a="\ud800"'],
+ ]) {
+   const report=summarizeSubmittedJavaScriptAndTypeScriptProgram([{path,source}]);
+   assert.equal(report.symbols.testDiscovery.status,'INCOMPLETE');
+   assert.equal(report.status,'UNRESOLVED_REMAINS');
+ }
+});

@@ -76,11 +76,12 @@ function result(path, source, parseStatus, diagnostics, nodes = [], symbols = []
   };
 }
 
-export function hasTypeScriptSyntax(sourceFile) {
+export function hasTypeScriptSyntax(sourceFile, {rejectJsx=false}={}) {
   let found = false;
   function visit(node) {
     if (found) return;
-    if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isEnumDeclaration(node) ||
+    if ((rejectJsx && (ts.isJsxElement(node) || ts.isJsxFragment(node) || ts.isJsxSelfClosingElement(node))) ||
+        ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isEnumDeclaration(node) ||
         ts.isModuleDeclaration(node) || ts.isTypeParameterDeclaration(node) || ts.isAsExpression(node) ||
         ts.isTypeAssertionExpression(node) || ts.isSatisfiesExpression(node) || ts.isImportTypeNode(node) ||
         (ts.isHeritageClause(node) && node.token === ts.SyntaxKind.ImplementsKeyword) ||

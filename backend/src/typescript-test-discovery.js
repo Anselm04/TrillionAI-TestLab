@@ -21,9 +21,30 @@ function registration(expression, checker, imports) {
   const symbol = checker.getSymbolAtLocation(target);
   const binding = imports.get(symbol);
   if (!binding || symbol.declarations?.length !== 1 || symbol.declarations[0] !== binding.declaration) return null;
-  if (member !== (binding.name === '*')) return null;
+  if (member !== ts.isNamespaceImport(binding.declaration)) return null;
   const api = member ? expression.name.text : binding.name;
   return types.get(binding.module).has(api) ? {module:binding.module, api} : null;
+}
+
+// On a duplicate import TypeScript may resolve uses to just the first
+// declaration, even when the second names an entirely different package.
+function ambiguousImports(file) {
+  const locals=new Set();
+  const duplicate=local=>{
+    if (locals.has(local.text)) return true;
+    locals.add(local.text);
+    return false;
+  };
+  for (const statement of file.statements) {
+    if (ts.isImportEqualsDeclaration(statement) && duplicate(statement.name)) return true;
+    if (!ts.isImportDeclaration(statement)) continue;
+    const clause=statement.importClause;
+    if (clause?.name && duplicate(clause.name)) return true;
+    const named=clause?.namedBindings;
+    if (!named) continue;
+    if (ts.isNamespaceImport(named) ? duplicate(named.name) : named.elements.some(e=>duplicate(e.name))) return true;
+  }
+  return false;
 }
 
 // Convert selected TS offsets in a single forward pass per file. No repeated
@@ -47,7 +68,8 @@ export function discoverSubmittedTests(program, bindings, paths) {
   for (const path of paths) {
     const file=program?.getSourceFile(path);
     if (!file || file.fileName!==path || file.isDeclarationFile || !file.text.isWellFormed() ||
-        program.getSyntacticDiagnostics(file).length || (/\.[cm]?js$/.test(path) && hasTypeScriptSyntax(file))) {
+        file.text.includes('\0') || program.getSyntacticDiagnostics(file).length || ambiguousImports(file) ||
+        (/\.[cm]?js$/.test(path) && hasTypeScriptSyntax(file,{rejectJsx:true}))) {
       files.push({path,status:'UNASSESSED',calls:[]});
       continue;
     }

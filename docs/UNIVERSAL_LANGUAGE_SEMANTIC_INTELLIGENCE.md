@@ -149,7 +149,9 @@ No tests run during this analysis.
 
 A caller-supplied module substitution, type-only import, shadowed binding,
 dynamic loader, chained modifier or optional call is outside this profile.
-Unsupported files and syntax errors remain unassessed. More than 256 matching
+Unsupported files, duplicate import locals, JSX, binary text, invalid Unicode
+and syntax errors remain unassessed. Incomplete or truncated discovery keeps
+the mixed-program verdict unresolved. More than 256 matching
 calls returns TRUNCATED with no partial list. This adds partial LANG-12
 evidence for JavaScript and TypeScript only. After these additions there are
 241 partial and 2,109 unassessed cells across 47 languages and 50 requirements.
