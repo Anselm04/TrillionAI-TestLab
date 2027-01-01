@@ -14,6 +14,7 @@ import { assemblyLanguageCatalogProfiles } from './assembly-bounded-syntax.js';
 import { kotlinLanguageCatalogProfiles } from './kotlin-bounded-syntax.js';
 import { csharpLanguageCatalogProfiles } from './csharp-bounded-syntax.js';
 import { grammarSyntaxCatalogProfiles } from './grammar-syntax.js';
+import { grammarBoundedFlowProfiles, grammarBoundedLanguageIds, grammarBoundedSyntaxProfile } from './grammar-bounded-subset.js';
 import { scalaFlowCatalogProfiles, scalaLanguageCatalogProfile, scalaSubmittedCatalogProfile } from './scala-bounded-syntax.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
@@ -1257,6 +1258,13 @@ controlFlowProfiles.set('scala', scalaFlow.controlFlow);
 dataFlowProfiles.set('scala', scalaFlow.dataFlow);
 dependencyProfiles.set('scala', scalaFlow.dependencies);
 for (const [language, profile] of Object.entries(grammarSyntaxCatalogProfiles())) parsingProfiles.set(language, profile);
+for (const language of grammarBoundedLanguageIds) {
+  parsingProfiles.get(language).profiles.push(grammarBoundedSyntaxProfile(language));
+  const bounded = grammarBoundedFlowProfiles(language);
+  if (!controlFlowProfiles.has(language)) controlFlowProfiles.set(language, bounded.controlFlow);
+  if (!dataFlowProfiles.has(language)) dataFlowProfiles.set(language, bounded.dataFlow);
+  if (!dependencyProfiles.has(language)) dependencyProfiles.set(language, bounded.dependencies);
+}
 const vyperLimits = [
   'Requires a verified Vyper AST bundle for a function-only module',
   'Statement successors for assignments, pass, if, return and raise only',

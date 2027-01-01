@@ -129,7 +129,9 @@ test('reviewed Vyper successors contribute only partial structural evidence', ()
   const [language] = languageRequirementTrace({languageId: 'vyper'}).languages;
   const flow = language.requirements.find(row => row.id === 'LANG-07');
   assert.equal(flow.status, 'PARTIALLY_IMPLEMENTED');
-  assert.deepEqual(flow.evidence.map(item => item.profileId), ['vyper-reviewed-statement-flow']);
+  assert.deepEqual(flow.evidence.map(item => item.profileId), [
+    'vyper-reviewed-statement-flow', 'vyper-bounded-subset-syntactic-data-flow',
+  ]);
   assert.equal(flow.evidence[0].evidence.independentQualification, 'NOT_QUALIFIED');
 });
 
@@ -231,7 +233,9 @@ test('shared parser and execution evidence resolve to the implementing component
   assert.deepEqual(implementations('python', 'LANG-08'),
     ['backend/src/python-submitted-imports.js', 'backend/src/python-import-review.js']);
   assert.deepEqual(implementations('python', 'LANG-39'), ['backend/src/vm-python-ast-runner.js']);
-  assert.deepEqual(implementations('vyper', 'LANG-07'), ['backend/src/reviewed-native-grammar-evidence.js']);
+  assert.deepEqual(implementations('vyper', 'LANG-07'), [
+    'backend/src/reviewed-native-grammar-evidence.js', 'backend/src/grammar-bounded-subset.js',
+  ]);
   assert.deepEqual(implementations('sql', 'LANG-05'), ['backend/src/query-schema-validation.js']);
   assert.deepEqual(implementations('graphql', 'LANG-05'), ['backend/src/query-schema-validation.js']);
 });

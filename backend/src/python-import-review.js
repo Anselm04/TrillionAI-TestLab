@@ -124,3 +124,136 @@ export async function reviewPythonImports({
     return incomplete;
   }
 }
+
+const moduleScope = {scopeName: '<module>', scopeLine: 1};
+const digestText = /^[a-f0-9]{64}$/;
+
+function occurrenceRange(row, named = true) {
+  if (!row || !Number.isSafeInteger(row.startByte) || !Number.isSafeInteger(row.endByte) ||
+      row.startByte < 0 || row.endByte <= row.startByte || row.endByte > 8 * 1024 * 1024) return false;
+  if (!named) return true;
+  return typeof row.name === 'string' && row.name.length > 0 && row.name.length <= 256 &&
+    typeof row.scopeName === 'string' && row.scopeName.length > 0 && row.scopeName.length <= 256 &&
+    Number.isSafeInteger(row.scopeLine) && row.scopeLine >= 1 && row.scopeLine <= 1000000;
+}
+
+function encloses(outer, inner) {
+  return inner.startByte >= outer.startByte && inner.endByte <= outer.endByte;
+}
+
+// Caller-supplied lexical rows are joined to an already reviewed import
+// candidate only for one module-scope occurrence that has no earlier
+// assignment of that name in the same scope. A later read, a nested
+// shadow, a conditional import and an ambiguous declaration stay unresolved.
+// Nothing here executes the submitted program or authorizes cache reuse.
+export function joinPythonImportOccurrences({review, lexical} = {}) {
+  const incomplete = {
+    status: 'INCOMPLETE', reads: [], executed: false, runtimeResolution: 'NOT_EVALUATED',
+    cacheReuseAuthorized: false, productionReady: false, deploymentAuthorized: false,
+  };
+  try {
+    if (!review || review.schemaVersion !== 1 || review.status !== 'DECLARATION_CANDIDATES_REVIEWED' ||
+        review.executed !== false || review.runtimeResolution !== 'NOT_EVALUATED' ||
+        review.scope !== 'SUBMITTED_IMPORT_DECLARATION_CANDIDATES' ||
+        typeof review.revisionSha256 !== 'string' || !digestText.test(review.revisionSha256) ||
+        typeof review.candidateSha256 !== 'string' || !digestText.test(review.candidateSha256) ||
+        !Array.isArray(review.members) || review.members.length > 4096 ||
+        !Array.isArray(lexical) || lexical.length < 1 || lexical.length > maxFiles) fail();
+    const files = new Map();
+    for (const file of lexical) {
+      if (!file || files.has(file.path) || typeof file.path !== 'string' || file.path.length > 4096 ||
+          file.revisionSha256 !== review.revisionSha256 || !Array.isArray(file.loads) ||
+          !Array.isArray(file.assignments) || !Array.isArray(file.conditionalImportRanges) ||
+          file.loads.length + file.assignments.length + file.conditionalImportRanges.length > 4096) fail();
+      const seen = new Set();
+      const loads = file.loads.map(row => {
+        if (!occurrenceRange(row)) fail();
+        const key = row.name + ':' + row.startByte + ':' + row.endByte;
+        if (seen.has(key)) fail();
+        seen.add(key);
+        return row;
+      });
+      const assignments = file.assignments.map(row => {
+        if (!occurrenceRange(row)) fail();
+        return row;
+      });
+      const conditionalImportRanges = file.conditionalImportRanges.map(row => {
+        if (!occurrenceRange(row, false)) fail();
+        return row;
+      });
+      files.set(file.path, {loads, assignments, conditionalImportRanges});
+    }
+    const reads = [];
+    for (const file of [...files.keys()].sort()) {
+      const evidence = files.get(file);
+      const ordered = [...evidence.loads].sort((a, b) => a.startByte - b.startByte || a.endByte - b.endByte);
+      for (const load of ordered) {
+        const priorAssignment = evidence.assignments.some(assignment =>
+          assignment.name === load.name && assignment.scopeName === load.scopeName &&
+          assignment.scopeLine === load.scopeLine && assignment.endByte <= load.startByte);
+        const sameScope = load.scopeName === moduleScope.scopeName && load.scopeLine === moduleScope.scopeLine;
+        const related = review.members.filter(member => member.fromPath === file && member.localName === load.name);
+        for (const member of related) {
+          if (evidence.conditionalImportRanges.length && !member.range) fail();
+        }
+        const conditional = member => evidence.conditionalImportRanges.some(range => member.range && encloses(range, member.range));
+        const matches = related.filter(member =>
+          member.status === 'DECLARATION_CANDIDATE' && typeof member.symbolId === 'string' && !conditional(member));
+        let status = 'NO_IMPORT_CANDIDATE';
+        let symbolId = null, dependencyId = null, memberIndex = null;
+        if (!sameScope) status = 'DIFFERENT_SCOPE_UNRESOLVED';
+        else if (priorAssignment) status = 'OCCURRENCE_AFTER_ASSIGNMENT_UNRESOLVED';
+        else if (matches.length > 1 || related.some(member => member.status === 'AMBIGUOUS_DECLARATION')) {
+          status = 'AMBIGUOUS_BINDING_UNRESOLVED';
+        } else if (matches.length === 1) {
+          status = 'SAME_SCOPE_OCCURRENCE_CANDIDATE';
+          ({symbolId, dependencyId, memberIndex} = matches[0]);
+        } else if (related.some(member => member.status !== 'DECLARATION_CANDIDATE' || conditional(member))) {
+          status = 'CONDITIONAL_OR_NESTED_IMPORT_UNRESOLVED';
+        }
+        reads.push({
+          path: file, name: load.name, startByte: load.startByte, endByte: load.endByte,
+          scopeName: load.scopeName, scopeLine: load.scopeLine, status, symbolId, dependencyId, memberIndex,
+        });
+      }
+    }
+    return {
+      schemaVersion: 1, scope: 'SAME_SCOPE_IMPORT_OCCURRENCES', status: 'OCCURRENCES_CLASSIFIED',
+      executed: false, runtimeResolution: 'NOT_EVALUATED', cacheReuseAuthorized: false,
+      productionReady: false, deploymentAuthorized: false, revisionSha256: review.revisionSha256,
+      candidateSha256: review.candidateSha256, reads, occurrenceSha256: hash([review.candidateSha256, reads]),
+    };
+  } catch {
+    return incomplete;
+  }
+}
+
+// A changed provider must invalidate the previous client observation.
+// Declared dependency impact never becomes permission to reuse a result.
+export function assessPythonReviewFreshness({review, impact} = {}) {
+  const incomplete = {
+    status: 'INCOMPLETE', stale: [], executed: false, runtimeResolution: 'NOT_EVALUATED',
+    cacheReuseAuthorized: false, productionReady: false, deploymentAuthorized: false,
+  };
+  try {
+    if (!review || review.status !== 'DECLARATION_CANDIDATES_REVIEWED' || !Array.isArray(review.members) ||
+        !impact || impact.cacheReuseAuthorized !== false || impact.productionReady !== false ||
+        impact.deploymentAuthorized !== false || !Array.isArray(impact.changed) || !Array.isArray(impact.recheck) ||
+        !Array.isArray(impact.removed) || !Array.isArray(impact.unresolved)) fail();
+    const touched = new Set([...impact.changed, ...impact.recheck, ...impact.removed, ...impact.unresolved]);
+    const paths = new Set();
+    for (const member of review.members) {
+      if (typeof member.fromPath === 'string') paths.add(member.fromPath);
+      if (typeof member.toPath === 'string') paths.add(member.toPath);
+    }
+    const stale = [...paths].filter(path => touched.has(path)).sort();
+    return {
+      schemaVersion: 1, status: stale.length ? 'PROVIDER_OBSERVATION_STALE' : 'NO_DECLARED_DEPENDENCY_IMPACT',
+      stale, executed: false, runtimeResolution: 'NOT_EVALUATED', cacheReuseAuthorized: false,
+      productionReady: false, deploymentAuthorized: false,
+    };
+  } catch {
+    return incomplete;
+  }
+}
+

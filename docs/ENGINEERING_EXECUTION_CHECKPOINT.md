@@ -1,6 +1,42 @@
 # Engineering execution checkpoint
 
+## Bounded components for every grammar-only language
+
+The 20 languages that previously had only a native grammar registration now
+also have a local bounded component in `backend/src/grammar-bounded-subset.js`.
+Each one parses one explicit subset, records declaration ranges, and, where
+the subset has a branch, records syntactic then/else successors. Imports are
+rejected and not followed. Source is not executed. `semanticAnalysis` stays
+`NOT_IMPLEMENTED`. The native `grammar-syntax` profile remains the first
+parser registration. Vyper keeps `vyper-reviewed-statement-flow` and adds
+syntactic data-flow from this subset. Reproduce with:
+
+```sh
+node --test backend/test/grammar-bounded-subset.test.js backend/test/language-capabilities.test.js backend/test/language-requirement-trace.test.js
+```
+
+These checks passed locally on Node 22. They are not Tree-sitter qualification,
+not a compiler run, and not a release.
+
+## Same-scope Python import occurrences
+
+`joinPythonImportOccurrences` attaches a reviewed top-level import candidate
+only to a module-scope read that has no earlier assignment of that name in
+the same scope. A later read, a function-local shadow, a conditional import
+and an ambiguous declaration stay unresolved. `assessPythonReviewFreshness`
+marks the previous client observation stale when the declared dependency
+graph says the provider changed. Cache reuse stays unauthorized. Runtime
+resolution stays `NOT_EVALUATED`. Reproduce with:
+
+```sh
+node --test backend/test/python-import-occurrences.test.js backend/test/python-import-review.test.js
+```
+
+The pinned CPython 3.12.8 worker was not re-executed for this join. This host
+has CPython 3.10.22. Do not describe the join as name resolution.
+
 ## Cross-file Python review on the tree after PR #406
+
 
 The clean code revision `516a794e5e1f3e26af52764821e5205c5b4db3c2`
 implements the repeated-alias and changed-provider case described below.

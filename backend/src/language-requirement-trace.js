@@ -132,6 +132,10 @@ function profileImplementation(language, profile) {
     if (['c', 'cpp', 'rust', 'java', 'shell'].includes(language)) return 'backend/src/systems-language-frontends.js';
     if (['php', 'ruby', 'lua'].includes(language)) return 'backend/src/scripting-language-frontends.js';
     if (['graphql', 'sql'].includes(language)) return 'backend/src/query-language-frontends.js';
+    if (['julia', 'r', 'matlab', 'powershell', 'swift', 'objective-c', 'haskell', 'elixir', 'erlang', 'ocaml',
+      'fsharp', 'clojure', 'terraform', 'solidity', 'vyper', 'fortran', 'cobol', 'verilog', 'vhdl', 'systemverilog'].includes(language)) {
+      return 'backend/src/grammar-bounded-subset.js';
+    }
   }
   throw Error('Missing implementation for language profile ' + profile);
 }
