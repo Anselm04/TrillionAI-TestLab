@@ -56,7 +56,7 @@ function candidates(files, revisionSha256, sourceRoot) {
       .map(node => node.startByte + ':' + node.endByte));
     for (const edge of file.dependencies) {
       if (locations.has(edge.dependencyId)) fail();
-      locations.set(edge.dependencyId, {edge, direct: direct.has(edge.startByte + ':' + edge.endByte)});
+      locations.set(edge.dependencyId, {edge, nextMember: 0, direct: direct.has(edge.startByte + ':' + edge.endByte)});
     }
   }
   // Preserve the original arrays for exact replay comparison. Output order
@@ -67,11 +67,15 @@ function candidates(files, revisionSha256, sourceRoot) {
   )}));
   const result = matchSubmittedPythonMemberDeclarations({files: sorted, revisionSha256, sourceRoot});
   return result.members.map(member => {
-    const {edge, direct} = locations.get(member.dependencyId);
+    // A parenthesized from-import has one statement range and one ID.
+    // Preserve the CPython member position even for identical spellings.
+    const location = locations.get(member.dependencyId);
+    const {edge, direct} = location;
+    const memberIndex = location.nextMember++;
     const {startByte, endByte, startLine, endLine} = edge;
     const range = {startByte, endByte, startLine, endLine};
-    return direct ? {...member, range} :
-      {...member, range, symbolId: null, status: 'NON_TOP_LEVEL_IMPORT_UNRESOLVED'};
+    return direct ? {...member, memberIndex, range} :
+      {...member, memberIndex, range, symbolId: null, status: 'NON_TOP_LEVEL_IMPORT_UNRESOLVED'};
   });
 }
 

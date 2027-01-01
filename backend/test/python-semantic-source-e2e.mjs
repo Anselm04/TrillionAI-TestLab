@@ -171,4 +171,24 @@ try{
  assert.deepEqual(after.replayed,[]);
  await checkMembers(after,'NO_DIRECT_DECLARATION',null);
  console.log('Reviewed two aliased imports and rejected stale client evidence after a provider rename');
+
+ const grouped=await fixture('host-grouped',{
+  'client.py':'from provider import (\n    choose as first,\n    choose as second,\n)\n',
+  'provider.py':'def choose(x):\n    return x\n'
+ });
+ const combined=await reviewPythonImports(grouped.config);
+ assert.equal(combined.status,'DECLARATION_CANDIDATES_REVIEWED');
+ assert.equal(combined.sourceReview.verifiedPythonImports,1);
+ assert.deepEqual(combined.members.map(row=>[row.memberIndex,row.localName,row.status]),[
+  [0,'first','DECLARATION_CANDIDATE'],[1,'second','DECLARATION_CANDIDATE']
+ ]);
+ assert.equal(combined.members[0].dependencyId,combined.members[1].dependencyId);
+ assert.deepEqual(combined.members[0].range,combined.members[1].range);
+ assert.equal(combined.members[0].range.endLine,4);
+ const swapped=structuredClone(grouped.config.observations);
+ swapped[0].dependencies[0].importedMembers.reverse();
+ const changed=await reviewPythonImports({...grouped.config,observations:swapped});
+ assert.equal(changed.status,'INCOMPLETE');
+ assert.deepEqual(changed.members,[]);
+ console.log('Reviewed grouped import positions and rejected reordered aliases');
 }finally{await rm(root,{recursive:true,force:true});}

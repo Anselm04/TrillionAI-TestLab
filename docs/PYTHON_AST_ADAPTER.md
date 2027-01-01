@@ -113,8 +113,10 @@ changed file, repeated report ID, stale revision, abort or capacity denial
 returns INCOMPLETE with no members. A changed provider invalidates the
 previous client observation even when the client bytes are identical.
 
-For a successful review, inspect each member status separately. Repeated
-aliases have distinct statement ranges and dependency IDs. The output
+For a successful review, inspect each member status separately. Imports
+in separate statements have distinct ranges and dependency IDs. Aliases
+in one grouped import share a range and ID. The zero-based memberIndex
+records each position within the statement. The output
 digest binds the canonical bundle, reviewer definition, selected root and
 ordered results. Different replay IDs are kept separately for audit.
 Only explicit top-level from-imports can identify a direct top-level
