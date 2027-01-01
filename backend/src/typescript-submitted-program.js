@@ -80,6 +80,7 @@ export function summarizeSubmittedJavaScriptAndTypeScriptProgram(files, bindings
     };
   });
   const bounded = dependencies.status === 'RESOLVED' && symbols.status === 'RECORDED' &&
+    symbols.testDiscovery.status === 'SCANNED' &&
     flow.every(observation => observation.status === 'STRUCTURED');
   return {
     schemaVersion: 1,

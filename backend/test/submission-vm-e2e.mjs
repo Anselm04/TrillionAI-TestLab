@@ -89,6 +89,11 @@ try{
    await api.pump();
    const completed=await api.get(principal,job.runId);
    assert.equal(completed.state,'VERIFIED');
+   assert.deepEqual(completed.report.languageInventory,completed.independent.languageInventory);
+   assert.equal(completed.report.languageInventory.revisionSha256,row.revisionSha256);
+   assert.deepEqual(completed.report.languageInventory.languages,mixed
+     ? [{id:'javascript',files:2},{id:'typescript',files:1}]
+     : [{id:'javascript',files:1}]);
    assert.equal(resources.executionJob(job.runId).state,'COMPLETE');
    observed=completed.result.observation;
    assert.equal(observed.status,expected);

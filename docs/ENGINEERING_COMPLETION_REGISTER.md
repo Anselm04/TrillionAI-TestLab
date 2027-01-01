@@ -2,6 +2,43 @@
 
 Track engineering completion, local and simulated qualification, and live production acceptance independently. Store the tested revision, fixture or run, and any gaps with each decision. Reopen completed engineering for demonstrated defects or regressions. Production acceptance occurs through the final ecosystem qualification.
 
+## Reviewed language inventory and metered admission
+
+[Branch and pull request](https://github.com/Anselm04/TrillionAI-TestLab/pulls?q=head%3Aengineering%2Freviewed-language-inventory)
+based on merged main `065a5f787893f3dfe8d4526451ef8296d4334862`.
+The tree on main matched reviewed head `5a77967` from [PR #400](https://github.com/Anselm04/TrillionAI-TestLab/pull/400).
+All 26 premerge jobs passed in [CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53114614060),
+[HCIE](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53114614079),
+[platform builds](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53114614096)
+and [VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53114614075).
+The Node 22 run through `d0ccd49` with Z3 enabled passed 971 with
+zero failures and 36 configuration skips. Main passed a separate replay
+of 13 queue and incremental tests and pairs of 8, 32 and 64 files.
+An asynchronous capacity change during review still needs a commit-time
+check, including local map and reuse paths.
+
+| Scope | Changes and tests | Evidence boundary |
+| --- | --- | --- |
+| Identification | `8e589be` backend/src/language-intelligence.js and backend/test/language-intelligence.test.js. Whole-input text validation and registration-specific signals across all 47 languages. | File-level identification with explicit conflicts, dialect and version limits. |
+| Reviewed VM evidence | `94aff08` backend/src/snapshot-language-inventory.js, vm-node-runner.js and node-execution-review.js. Per-file digest and revision replay with cancellation and negative tests. `56cff29` frontend/lib/reviewed_evidence.dart and frontend/test/reviewed_inventory_test.dart. | Only aggregate counts leave the inventory. Exclusions, unknowns and disagreements stay visible. Semantic analysis is outside this profile. Older receipts can lack the inventory. |
+| Framework calls | `140f750`, `3fe7651` backend/src/typescript-test-discovery.js and typescript-submitted-program.js. 15 focused checks passed. Separate checks matched 576 byte spans and exercised the combined 255, 256 and 257 call boundaries. | Static ESM references only. Duplicate imports, malformed text, JSX and declaration-only files cannot yield a bounded verdict. No installed package, execution or coverage claim. |
+| Credits | `d213dcf` backend/src/api-resources.js, execution-api.js, execution-credits.js. 51 checks and three formal checks, including 48 modeled transitions. | Admission policy denials no longer grow the journal. Concurrent retries receive one ID. A crash between the journal and API commits can still leave an unowned row. Dispatch requires committed ownership. |
+
+At `3fe7651`, `node scripts/testlab-language-trace.mjs` returned 47 × 50
+= 2,350 applicable cells, **241 partial, 2,109 unassessed, zero verified,
+zero excluded**. The two new partial observations cover LANG-12.
+A clean install and integrated backend run before the final mixed-program
+check passed 1,027 with 45 configuration skips and zero failures. The 35
+Flutter tests passed. The repository analyzer gate passed with 18 Material
+import deprecation notices. Strict analysis still exits nonzero.
+
+Continue with fault injection at the admission and journal commit boundary
+and a capacity transition during asynchronous HCIE review. Run
+`cd backend && npm ci && npm test` and recheck both independent VM jobs
+before integrating. Device, provider, private host, production custody and
+release gates in the [acceptance register](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md)
+remain open.
+
 ## [PR #400](https://github.com/Anselm04/TrillionAI-TestLab/pull/400) — reviewed execution and recovery
 
 Baseline main `512a29c5309ee79cb91446a684f5d7d744f2b079` after PR #399.

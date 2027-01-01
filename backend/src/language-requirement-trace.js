@@ -179,6 +179,10 @@ traceShared(['javascript', 'typescript'], 'submitted-mixed-program', 'backend/sr
     'LANG-09': 'Static cross-module JavaScript and TypeScript argument bindings and call checks. Runtime dispatch is undecided.',
     'LANG-21': 'Structured dependency, identifier, call and flow records for the submitted mixed-script profile.',
   });
+traceShared(['javascript','typescript'], 'submitted-imported-test-calls', 'backend/src/typescript-test-discovery.js',
+  ['backend/test/typescript-test-discovery.test.js'], {
+    'LANG-12': 'Direct bound ESM test and suite references for five recognized module names. Package identity, execution and coverage are unverified.',
+  });
 traceShared(['go'], 'go-syntactic-flow', 'backend/tools/go-syntax/control_flow.go',
   ['backend/tools/go-syntax/control_flow_test.go'], {
     'LANG-07': 'Bounded syntactic Go successors in the optional flow mode. Runtime reachability stays open.',

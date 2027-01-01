@@ -126,34 +126,37 @@ export class ApiResources {
   return this.#db.prepare('SELECT tenant FROM api_ownership WHERE kind=? AND id=?').get(kind,resourceId)?.tenant===tenant;
  }
  bindExecution({jobId,reservationId,tenant,expiresAt,authority,credit,createJobId}){
-  const now=Date.now();
   const deferred=createJobId!==undefined;
   const validJob=deferred
-   ? !this.#creditMode&&typeof createJobId==='function'&&jobId===undefined&&reservationId===undefined
+   ? typeof createJobId==='function'&&jobId===undefined&&reservationId===undefined
    : typeof jobId==='string'&&id.test(jobId);
   const validReservation=this.#creditMode
    ? reservationId===undefined&&credit&&authority
    : credit===undefined&&(deferred||typeof reservationId==='string'&&id.test(reservationId));
   if(typeof tenant!=='string'||!id.test(tenant)||!Number.isSafeInteger(expiresAt)||
-     expiresAt<=now||expiresAt>now+300000||!validJob||!validReservation)throw Error('Invalid execution admission');
+     !validJob||!validReservation)throw Error('Invalid execution admission');
   if (authority !== undefined && (authority?.tenantId!==tenant || typeof authority.userId!=='string' || !id.test(authority.userId) ||
       typeof authority.aal2!=='boolean' ||
       (authority.sessionSha256!==undefined&&(typeof authority.sessionSha256!=='string'||!sha.test(authority.sessionSha256))))) throw Error('Invalid execution authorization');
   return this.#transaction(()=>{
-   if(credit) {
-    const prior=this.#credits.reserve(tenant,jobId,credit,now);
+   // Check time after acquiring the SQLite writer lock. The journal has a
+   // separate database, so perform all policy checks before creating its row.
+   const now=Date.now();
+   if(expiresAt<=now||expiresAt>now+300000)throw Error('Invalid execution admission');
+   const allocate=()=>{
+    if(this.#db.prepare("SELECT COUNT(*) AS n FROM api_execution_jobs WHERE state='PENDING'").get().n>=100)throw new AccessError(429,'QUEUE_BUDGET');
+    if(credit||deferred)reservationId=this.#reserveRun(tenant,{now});
+    if(this.#db.prepare("SELECT tenant FROM api_run_reservations WHERE id=? AND state='RESERVED'").get(reservationId)?.tenant!==tenant)throw Error('Execution reservation unavailable');
+    if(deferred){
+     jobId=createJobId();
+     if(typeof jobId!=='string'||!id.test(jobId))throw Error('Invalid execution job identity');
+    }
+    return jobId;
+   };
+   if(credit){
+    const prior=this.#credits.reserve(tenant,allocate,credit,now);
     if(prior)return prior;
-    reservationId=this.#reserveRun(tenant,{now});
-   }
-   if(this.#db.prepare("SELECT COUNT(*) AS n FROM api_execution_jobs WHERE state='PENDING'").get().n>=100)throw new AccessError(429,'QUEUE_BUDGET');
-   if(deferred){
-    // Reserve before writing the separate journal, but publish the reservation
-    // only with ownership. An unowned journal row cannot dispatch.
-    reservationId=this.#reserveRun(tenant,{now});
-    jobId=createJobId();
-    if(typeof jobId!=='string'||!id.test(jobId))throw Error('Invalid execution job identity');
-   }
-   if(this.#db.prepare("SELECT tenant FROM api_run_reservations WHERE id=? AND state='RESERVED'").get(reservationId)?.tenant!==tenant)throw Error('Execution reservation unavailable');
+   }else allocate();
    this.bind('execution',jobId,tenant);
    this.#db.prepare('INSERT INTO api_execution_jobs(job_id,reservation_id,expires,created) VALUES (?,?,?,?)').run(jobId,reservationId,expiresAt,Date.now());
    if (authority) this.#db.prepare('INSERT INTO api_execution_authority VALUES(?,?,?)')

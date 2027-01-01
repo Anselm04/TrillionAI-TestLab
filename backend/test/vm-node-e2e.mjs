@@ -17,6 +17,9 @@ async function run(project,source,extra={}){
  const revisionSha256=sourceManifestDigest([{path:'fixture.test.js',sha256:createHash('sha256').update(source).digest('hex'),bytes:Buffer.byteLength(source)}]);
  const result=await executeVmNodeRun({workspaceRoot,snapshotRoot,reportRoot,project,revisionSha256,kernel,initrd,kernelSha256,initrdSha256,...extra});
  assert.equal(result.execution.cleanupVerified,true,JSON.stringify(result));assert.equal(result.snapshotCleanupVerified,true);
+ assert.deepEqual(result.languageInventory.languages,[{id:'javascript',files:1}]);
+ assert.equal(result.languageInventory.revisionSha256,revisionSha256);
+ assert.equal(result.languageInventory.semanticAnalysis,'NOT_PERFORMED');
  assert.equal(result.sourceRevision.sha,revisionSha256);assert.deepEqual(await readdir(snapshotRoot),[]);
  assert.equal(JSON.parse(await readFile(join(reportRoot,result.id+'.json'),'utf8')).integrity.digest,result.integrity.digest);
  results.push({project,status:result.status,exitCode:result.observations[0].exitCode,error:result.evidence.error});return result;

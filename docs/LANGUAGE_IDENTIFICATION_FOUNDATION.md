@@ -1,28 +1,42 @@
 # Language identification foundation
 
-This module is the first executable increment for LANG-01. It provides deterministic
-file-extension, special-filename, shebang and WebAssembly magic identification across
-the initial language inventory. Ambiguous suffixes such as C/C++ headers and
-Objective-C/MATLAB `.m` files remain explicitly unresolved. SQL dialect and
-assembly architecture are not inferred without build or project context.
-Shebang detection examines the interpreter token and leaves multi-language
-Deno and Bun invocations unresolved by interpreter alone. Extension and shebang
-signals are based on a bounded UTF-8 prefix rather than parsing the full file.
+The LANG-01 detector in `backend/src/language-intelligence.js` combines registered
+suffixes, special filenames, optional declared language, selected shebangs and
+WebAssembly magic. A contradiction returns `CONFLICT` with no chosen language.
+C/C++ headers and Objective-C/MATLAB `.m` files remain ambiguous even with a
+matching declaration. The extensionless fixtures for MATLAB and Objective-C rely
+on declared metadata. SQL dialect and assembly architecture still need context.
 
-It deliberately does **not** claim grammar parsing, language-version detection,
-framework detection, symbol resolution or semantic understanding. Those remain
-separate LANG requirements and must be backed by pinned toolchains, parser/compiler
-adapters and independently replayed fixtures.
+The input limit is 64 MiB. The detector hashes the complete byte sequence. For
+non-WebAssembly input it checks every byte for invalid UTF-8 and NULs, including
+tails beyond the first 8 KiB. Either condition yields `UNIDENTIFIED` and
+`NON_TEXT`, even with a declared language. Ill-formed JavaScript strings are
+rejected before conversion can replace unpaired surrogates. Only two complete
+initial lines of at most 514 bytes each are inspected for directives.
 
-Run:
+## Scope of evidence
 
-```bash
-cd backend
-node --test test/language-intelligence.test.js
-```
+- An interpreter basename or a simple `env` or `env -S` command identifies a
+  script family. Deno, Bun, env assignments and unrecognized launchers supply no
+  interpreter evidence. Numeric Python, Ruby, Lua and PHP executable suffixes
+  record a requested interpreter version. The installed runtime remains unknown.
+- Explicit bash, dash and zsh shebangs record a shell dialect. Generic sh leaves
+  the dialect open. A complete initial Protocol Buffers syntax declaration
+  records proto2 or proto3 for an already identified schema. Parser coverage
+  remains separately scoped.
+- A leading YAML 1.1 or 1.2 directive followed immediately by a document start
+  marker records the first document's declared version. Later documents and
+  grammar conformance remain unassessed.
+- A complete WebAssembly core v1 header records the binary format version.
+  Structural module validation and execution remain separate.
 
-The catalog is an identification vocabulary, not a statement that every listed
-language has a qualified parser, compiler, test runner or semantic analyzer.
+Run `node --test backend/test/language-intelligence.test.js` from the repository
+root. The 66 local Node 22.24.0 checks include a positive sample, conflicting
+evidence and a NUL control for each of the 47 registrations. A separate boundary
+check used a 64 MiB TypeScript input and changed its last byte from a space to
+0xff and then NUL. Only the space-ending sample was identified. These checks
+leave framework identification, broader dialect and version coverage, semantic
+analysis and independent product qualification open.
 
 Authenticated `GET /languages` also exposes a versioned `coverage` object for
 each recognized language. Coverage schema version 2 separates execution
@@ -39,7 +53,8 @@ Python has fixture-qualified CPython 3.12.8 syntactic parsing, including the
 recorded QEMU guest, and no execution profile. That parsing is not semantic
 analysis: bindings are not resolved and customer source is not executed.
 Fixture qualification applies only to the recorded CI revision, workflow and
-fixtures. Every other language, and any unlisted language, is `UNSUPPORTED`.
+fixtures. Consult the executable language catalog for other scoped parser profiles.
+An unlisted language stays `UNSUPPORTED`.
 Every entry starts `NOT_EXECUTED` for a customer run, regardless of fixture
 qualification. The endpoint does not initialize or test the local toolchains.
 
