@@ -46,23 +46,53 @@ the optional precondition retain their earlier submission contract.
 
 ## Admission order and recovery boundary
 
-Metered API submissions defer journal allocation until the API state
-database holds its SQLite writer lock. The transaction rechecks the request
-ID, validates entitlement and reserves provisional credits. It then checks
-the coordinator queue, tenant storage and UTC attempt budgets before calling
-the synchronous journal allocator. Concurrent retries return the previously
-bound job without creating another journal entry. A policy refusal writes
-no journal entry. If the journal write fails, the API transaction releases
-its provisional hold and rolls back the attempt and storage reservation.
+The protected API and execution journal are separate SQLite databases.
+Metered submissions use a durable outbox to recover interrupted admission
+under the existing exclusive coordinator lock.
 
-The journal and admission database remain separate. If a crash occurs after
-the journal insert and before the API commit, an unowned journal row may
-remain. Dispatch still requires committed ownership and a matching pending
-admission. Preserve both stores during recovery. Existing internal callers
-with an already assigned job ID can still bind it directly.
+1. The journal validates the registered profile and prepares a random job
+   UUID in memory. Under the API writer lock, admission rechecks the
+   request ID, entitlement, spending, concurrency, queue, storage and UTC
+   attempt limits. A refusal creates no journal row. Concurrent retries
+   return the original job ID.
+2. The same API transaction commits ownership, authority, reservation,
+   credit hold and a `PREPARED` job with an `api_execution_outbox` entry.
+   A prepared job counts against all limits. It cannot dispatch or settle.
+   The entry binds the exact profile and definition to the original
+   revision, expiry, job, tenant, user, session and reservation details.
+   The checksum detects inconsistent records. It relies on protected
+   stores and does not authenticate an operator.
+3. A second API writer transaction checks those bindings and creates the
+   journal row under the reserved UUID, or reuses the same intact queued
+   row. It removes the outbox entry and changes the admission to
+   `PENDING` together. Dispatch separately checks the deadline, capacity,
+   account and current Identity grants. Expiry or an authorized cancellation
+   during preparation blocks the job and releases the unused hold. A
+   journaled cancellation before execution survives a crash during that step.
 
-The admission regression tests exercise duplicate submissions, missing
-entitlement, insufficient balance, spending and concurrency caps, a full
-queue, storage and daily limits, and failed journal allocation. The finite
-credit model checks each of its 48 transitions against both allocation paths
-after reopening the database. This verifies the stated projection only.
+Startup, the queue pump and a retry with the original request ID resume
+prepared admissions. An interrupted journal insert can leave either zero
+or one matching journal row. A synchronous first-insert failure with
+confirmed absence allows reversal of the new hold, attempt and storage
+reservation. Uncertain outcomes retain the committed intent. Changed
+bindings, running or verified records and uncertain execution results
+prevent prepared publication. Stop the coordinator and inspect the
+protected stores if recovery reports a mismatch. Preserve both stores
+together. Restart recovery assumes neither database has been independently
+rolled back or replaced.
+
+Legacy unowned journal rows remain undispatched. A missing journal row
+for an existing pending job still requires reconciliation. Existing
+internal callers may continue to bind an assigned job ID or allocate
+one through the synchronous callback. Those paths and unmetered submissions
+do not use the metered outbox. Offline counter reconciliation reports
+`preparedHolds` separately from unresolved execution holds and validates
+the outbox bindings when present.
+
+The admission regression tests exercise policy refusals, retries, process
+exit on both sides of the journal insert and after publication, changed
+bindings, cancellation and expired approvals. The finite credit model
+compares each of its 48 transitions across direct, deferred and prepared
+allocation after database reopen. It models reservation through publication
+as one transition. The separate process-exit tests cover interruptions
+within that transition.
