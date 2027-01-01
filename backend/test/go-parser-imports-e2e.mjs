@@ -105,3 +105,54 @@ const wrong = discover(goSyntaxRequest({...sample, source: Buffer.from(suite.toS
 assert.equal(wrong.testDiscovery.status, 'INCOMPLETE');
 assert.deepEqual(wrong.testDiscovery.candidates, []);
 console.log('Pinned Go discovery separated candidates, harness, invalid signatures and ordinary syntax reports');
+
+// Execute only this repository fixture. Neither the path nor the command
+// comes from the submitted syntax request. Disable Go test result caching.
+function go(args) {
+  const output = spawnSync(process.argv[3] ?? 'go', args, {
+    cwd: new URL('../tools/go-syntax/', import.meta.url),
+    env: {...process.env, GO111MODULE: 'off', GOENV: 'off', GOTOOLCHAIN: 'local', GOFLAGS: ''},
+    encoding: 'utf8', timeout: 90000, maxBuffer: 512 * 1024
+  });
+  assert.ifError(output.error);
+  assert.equal(output.status, 0, output.stderr || output.stdout);
+  return output.stdout.trim();
+}
+
+assert.equal(go(['env', 'GOVERSION']), first.toolchain);
+const events = go(['test', '-json', '-count=1', '-cpu=1', '-bench=.', '-benchtime=1x', './testdata/discovery'])
+  .split(/\r?\n/).map(line => JSON.parse(line));
+
+function compareFixture(discovery, source, events) {
+  assert.equal(discovery.status, 'SCANNED');
+  const names = discovery.candidates.map(({startByte, endByte}) => {
+    const declaration = source.toString('utf8', startByte, endByte);
+    return /^func (\S+?)\(/u.exec(declaration)[1];
+  });
+  const pkg = events[0].Package;
+  assert.match(pkg, /\/testdata\/discovery$/);
+  assert.ok(events.every(event => event.Package === pkg && !['skip', 'fail'].includes(event.Action)));
+  const outcomes = action => events.filter(event => event.Action === action && event.Test)
+    .map(event => event.Test).sort();
+  // The seed is a nested runtime case. The parser only records FuzzLength.
+  const runs = [...names, 'FuzzLength/seed#0'].sort();
+  assert.deepEqual(outcomes('run'), runs, 'Go fixture candidate drift');
+  assert.deepEqual(outcomes('pass'), runs.filter(name => name !== 'BenchmarkLength'));
+  // Go 1.27.5 emits a result line instead of a pass event for the benchmark.
+  // It omits ns/op if the elapsed time rounds to zero. Require one iteration.
+  const measurements = events.filter(event => event.Action === 'output' && event.Test === 'BenchmarkLength' &&
+    /^BenchmarkLength\s+1(?:\s+\d+(?:\.\d+)? ns\/op)?\s*$/.test(event.Output));
+  assert.equal(measurements.length, 1, 'Missing or duplicate one-iteration benchmark result');
+  assert.equal(events[0].Action, 'start');
+  assert.equal(events.at(-1).Action, 'pass');
+  assert.equal(events.at(-1).Test, undefined);
+}
+
+compareFixture(first.testDiscovery, suite, events);
+const renamed = Buffer.from(suite.toString().replace('TestΔ', 'TestChanged'));
+const changed = discover(goSyntaxRequest({...sample, source: renamed}));
+assert.throws(() => compareFixture(changed.testDiscovery, renamed, events), /Go fixture candidate drift/);
+const incomplete = events.filter(event => !(event.Test === 'BenchmarkLength' && event.Action === 'output'));
+assert.throws(() => compareFixture(first.testDiscovery, suite, incomplete), /one-iteration benchmark result/);
+assert.throws(() => compareFixture(first.testDiscovery, suite, events.slice(0, -1)), assert.AssertionError);
+console.log('Native Go fixture matched all candidates, ran the fuzz seed and measured one benchmark iteration');
