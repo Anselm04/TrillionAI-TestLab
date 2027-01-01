@@ -145,3 +145,29 @@ orphaned storage rows and inconsistent counters block admission. Restore the
 protected ledger from a reconciled backup when these checks fail. They detect
 inconsistencies within an existing database. They cannot reconstruct the
 fleet ledger following complete loss of its protected storage.
+
+## Capacity replay with admission and queue checks
+
+At `0200cbb05dd47510d1d80681ed0fd7f1b9d49077`, Node 22.24.0 on the
+same four-CPU-quota Linux host ran the following command using eight
+loopback workers and synthetic 64 KiB JavaScript comment files.
+
+```sh
+node scripts/acceptance/hcie-progressive.mjs /absolute/new-output 64 512 4096
+```
+
+| Files | Source MiB | Trial times (ms) | Coordinator peaks (KiB) | Largest worker peaks (KiB) |
+| --- | --- | --- | --- | --- |
+| 64 | 4 | 3,722 / 2,824 | 89,520 / 88,232 | 79,844 / 79,996 |
+| 512 | 32 | 19,986 / 20,131 | 117,592 / 117,496 | 87,036 / 86,320 |
+| 4,096 | 256 | 104,847 / 107,363 | 166,732 / 165,356 | 129,720 / 129,808 |
+
+The 256 MiB pair covered 4,194,304 generated lines per run. The shared
+reduction root was
+`fdbc036800b9f67cc6581998ef18a691c9f99c0336bdd619dbde927d51c12711`.
+Each pair agreed on the inventory, expected tasks, reduction root and
+source replay outcome. Each trial reported zero incomplete observations
+and verified capacity pause and reopen. Per-process maxima do not give
+total concurrent memory usage or establish a fixed bound at larger sizes.
+The source generator emits repetitive comments, so these timings do not
+characterize semantic workloads, multiple tenants or private-network hosts.
