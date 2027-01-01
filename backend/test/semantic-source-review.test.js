@@ -308,4 +308,137 @@ test('stored Python discovery fixtures reproduce declaration scopes and source i
   assert.equal(result.verifiedReferences, 4);
   assert.equal(result.coverage.unresolvedReferences, 4);
   assert.equal(result.semanticCompletenessVerified, false);
+  assert.equal(Object.hasOwn(result, 'verifiedPythonImports'), false);
+  const v3 = await reviewSemanticSources(request({...input, schemaVersion: 3}));
+  assert.equal(v3.status, 'SOURCE_RANGES_VERIFIED');
+  assert.equal(v3.verifiedPythonImports, 11);
+  assert.equal(v3.coverage.unresolvedDependencies, 11);
+});
+
+function importId({fromPath, kind, requested, startByte, endByte}) {
+  return hash(JSON.stringify([fromPath, kind, requested, startByte, endByte]));
+}
+
+async function pythonImports(t) {
+  const first = 'import helpers as default_helpers, sys.path';
+  const second = 'from helpers import choose as hint';
+  const third = 'from helpers import (\r\n  café as c, # keep order\r\n  π,\n)';
+  const fourth = 'from .. import *';
+  const text = first + '; ' + second + '\r' + third + '\n' + fourth + '\n';
+  const {input, span, request} = await fixture(t, [text]);
+  input.schemaVersion = 3;
+  input.completedCapabilities = ['AST', 'IMPORTS'];
+  const file = input.sourceFiles[0];
+  file.language = 'python';
+  file.languageVersion = '3.12.8';
+  file.toolchain.analyzerId = 'testlab-python-ast';
+  const add = (statement, requested, startLine, endLine, importedMembers) => {
+    const {path, startByte, endByte} = span(0, statement, startLine, endLine);
+    const edge = {fromPath: path, toPath: null, kind: 'PYTHON_IMPORT', status: 'UNRESOLVED',
+      requested, unresolvedReason: 'PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED',
+      startByte, endByte, startLine, endLine, ...(importedMembers ? {importedMembers} : {})};
+    input.dependencies.push({...edge, dependencyId: importId(edge)});
+  };
+  add(first, 'helpers', 1, 1);
+  add(first, 'sys.path', 1, 1);
+  add(second, 'helpers', 1, 1, [{name: 'choose', alias: 'hint'}]);
+  add(third, 'helpers', 2, 5, [{name: 'café', alias: 'c'}, {name: 'π', alias: null}]);
+  add(fourth, '..', 6, 6, [{name: '*', alias: null}]);
+  return {input, request};
+}
+
+test('schema 3 preserves distinct declarations, alias order and physical occurrences of a requested module', async t => {
+  const {input, request} = await pythonImports(t);
+  const {bundle} = request();
+  const edges = bundle.dependencies;
+  assert.equal(edges.filter(edge => edge.requested === 'helpers').length, 3);
+  assert.equal(bundle.coverage.unresolvedDependencies, 5);
+  for (const row of input.dependencies) {
+    const sealed = edges.find(edge => edge.dependencyId === row.dependencyId);
+    assert.deepEqual(sealed, {...row, sourceSha256: input.sourceFiles[0].sourceSha256, externalRef: null});
+    if (row.importedMembers) assert.ok(Object.isFrozen(sealed.importedMembers[0]));
+  }
+  assert.equal(request({...input, dependencies: [...input.dependencies].reverse()}).bundle.bundleSha256, bundle.bundleSha256);
+  assert.ok(verifySemanticEvidenceBundle(JSON.parse(JSON.stringify(bundle))));
+  const review = await reviewSemanticSources(request());
+  assert.equal(review.verifiedPythonImports, 5);
+  assert.equal(review.resolutionVerified, false);
+  assert.equal(review.status, 'SOURCE_RANGES_VERIFIED');
+  const corrupted = structuredClone(bundle);
+  corrupted.dependencies.find(edge => edge.importedMembers).importedMembers[0].name = 'changed';
+  assert.equal(verifySemanticEvidenceBundle(corrupted), false);
+  const prior = {...input, schemaVersion: 2, dependencies: [input.dependencies[2]]};
+  const legacy = await reviewSemanticSources(request(prior));
+  assert.equal(Object.hasOwn(legacy, 'verifiedPythonImports'), false);
+  assert.equal(Object.hasOwn(request(prior).bundle.dependencies[0], 'dependencyId'), false);
+  assert.throws(() => request({...input, schemaVersion: 2}), /Duplicate/);
+  for (const mutate of [
+    edge => { edge.importedMembers[0].name = 'another'; },
+    edge => { edge.importedMembers[0].alias = 'replacement'; },
+    edge => { edge.importedMembers.reverse(); },
+    edge => { edge.importedMembers.pop(); },
+    edge => { delete edge.importedMembers; },
+    edge => { edge.requested = 'elsewhere'; },
+  ]) {
+    const changed = structuredClone(input);
+    const edge = changed.dependencies[3];
+    mutate(edge);
+    edge.dependencyId = importId(edge);
+    const options = request(changed);
+    assert.notEqual(options.bundle.bundleSha256, bundle.bundleSha256);
+    await assert.rejects(reviewSemanticSources(options), /PYTHON_IMPORT_MISMATCH/);
+  }
+});
+
+test('schema 3 rejects malformed, contradictory and unbound Python import records', async t => {
+  const {input, request} = await pythonImports(t);
+  for (const mutate of [
+    row => { row.dependencyId = hash('other'); },
+    row => { row.sourceSha256 = hash('changed'); },
+    row => { delete row.startLine; },
+    row => { row.endByte = Number.MAX_SAFE_INTEGER; },
+    row => { row.requested = 'other'; },
+    row => { row.requested = 'bad.module..name'; row.dependencyId = importId(row); },
+    row => { row.kind = 'GENERIC_IMPORT'; },
+    row => { row.status = 'RESOLVED_EXTERNAL'; row.externalRef = 'helpers'; delete row.requested; delete row.unresolvedReason; },
+    row => { row.importedMembers = []; },
+    row => { row.importedMembers = new Array(4097).fill({name: 'x', alias: null}); },
+    row => { row.importedMembers = new Array(2); },
+    row => { row.importedMembers[0].alias = 'a.b'; },
+    row => { row.importedMembers[0].name = '*'; },
+    row => { delete row.importedMembers[0].alias; },
+    row => { row.importedMembers[0].unexpected = true; },
+    row => { row.importedMembers[0].name = 'a-b'; },
+    row => { row.importedMembers[0].alias = 'alias\u0000'; },
+  ]) {
+    const changed = structuredClone(input);
+    mutate(changed.dependencies[2]);
+    assert.throws(() => request(changed), TypeError);
+  }
+  const duplicate = structuredClone(input.dependencies[2]);
+  duplicate.importedMembers[0].alias = 'conflicting';
+  assert.throws(() => request({...input, dependencies: [...input.dependencies, duplicate]}), /Duplicate/);
+  input.sourceFiles[0].language = 'javascript';
+  assert.throws(() => request(), /Python import/);
+});
+
+test('schema 3 verifies exact byte boundaries, physical lines and per-statement module sets after resealing', async t => {
+  const {input, request} = await pythonImports(t);
+  for (const [index, mutate, expected] of [
+    [2, row => { row.startByte++; }, /PYTHON_IMPORT_MISMATCH/],
+    [2, row => { row.endByte--; }, /PYTHON_IMPORT_MISMATCH/],
+    [2, row => { row.endByte++; }, /PYTHON_IMPORT_MISMATCH/],
+    [3, row => { row.endLine--; }, /PHYSICAL_LINE_MISMATCH/],
+    [3, row => { row.endByte = row.startByte + Buffer.byteLength('from helpers import (\r\n  café') - 1; }, /RANGE_BOUNDARY/],
+    [1, row => { row.requested = 'sys'; }, /PYTHON_IMPORT_MISMATCH/],
+    [1, row => { row.endByte--; }, /PYTHON_IMPORT_MISMATCH/],
+  ]) {
+    const changed = structuredClone(input);
+    const edge = changed.dependencies[index];
+    mutate(edge);
+    edge.dependencyId = importId(edge);
+    await assert.rejects(reviewSemanticSources(request(changed)), expected);
+  }
+  input.dependencies.shift();
+  await assert.rejects(reviewSemanticSources(request()), /PYTHON_IMPORT_MISMATCH/);
 });

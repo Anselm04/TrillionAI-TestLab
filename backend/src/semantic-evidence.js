@@ -60,6 +60,44 @@ function canonicalCapabilities(input){
  return values.sort();
 }
 
+const pythonName=value=>text(value,1024)&&/^[_\p{XID_Start}][_\p{XID_Continue}]*$/u.test(value)&&
+ value===value.normalize('NFKC');
+const importFields=new Set(['dependencyId','fromPath','sourceSha256','toPath','kind','status','requested',
+ 'unresolvedReason','externalRef','startByte','endByte','startLine','endLine','importedMembers']);
+
+// CPython supplies the statement span for each module in a plain import,
+// and one ordered list of members per from-import. Its ID does not include
+// aliases. Keep those names in the canonical bundle as separate evidence.
+function pythonImport(edge,source){
+ const {dependencyId,requested,startByte,endByte,startLine,endLine}=edge;
+ if(source.language!=='python'||source.toolchain.analyzerId!=='testlab-python-ast'||
+    edge.kind!=='PYTHON_IMPORT'||edge.status!=='UNRESOLVED'||Object.keys(edge).some(key=>!importFields.has(key))||
+    (Object.hasOwn(edge,'sourceSha256')&&edge.sourceSha256!==source.sourceSha256)){
+  fail('Invalid Python import source or producer');
+ }
+ validateRange(edge,source,'Python import');
+ if(dependencyId!==hash(JSON.stringify([source.path,edge.kind,requested,startByte,endByte]))){
+  fail('Invalid Python import identifier');
+ }
+ const hasMembers=Object.hasOwn(edge,'importedMembers');
+ const module=requested.replace(/^\.+/,'');
+ if((!hasMembers&&requested!==module)||(module&&!module.split('.').every(pythonName))){
+  fail('Invalid Python import module');
+ }
+ const location={dependencyId,sourceSha256:source.sourceSha256,startByte,endByte,startLine,endLine};
+ if(!hasMembers)return location;
+ const members=edge.importedMembers;
+ if(!Array.isArray(members)||!integer(members.length,1,4096))fail('Invalid Python import member count');
+ const importedMembers=Array.from(members,member=>{
+  if(!member||typeof member!=='object'||Object.keys(member).length!==2||
+     !Object.hasOwn(member,'name')||!Object.hasOwn(member,'alias')||
+     (member.name==='*'?members.length!==1||member.alias!==null:!pythonName(member.name))||
+     (member.alias!==null&&!pythonName(member.alias)))fail('Invalid Python import member');
+  return {name:member.name,alias:member.alias};
+ });
+ return {...location,importedMembers};
+}
+
 /**
  * Validates and canonically binds parser-produced semantic index records to
  * immutable source and toolchain identities. It does not parse code, prove
@@ -82,8 +120,8 @@ export function createSemanticEvidenceBundle({
  const hasRuntimeBoundFields=sourceFiles.some(file=>file?.toolchain?.runtimeSha256!==undefined)||
   symbols.some(symbol=>symbol?.visibilityBasis!=null)||dependencies.some(edge=>edge?.requested!=null);
  const version=schemaVersion??(hasRuntimeBoundFields?2:1);
- if((version!==1&&version!==2)||(version===1&&hasRuntimeBoundFields))fail('Invalid semantic evidence schema version');
- const runtimeBound=version===2;
+ if(![1,2,3].includes(version)||(version===1&&hasRuntimeBoundFields))fail('Invalid semantic evidence schema version');
+ const runtimeBound=version>=2;
  const canonicalInventoryEntries=inventoryEntries.map(entry=>{
   const unavailable=['UNREADABLE','EXCLUDED','UNSUPPORTED'].includes(entry?.status);
   if(!pathOK(entry?.path)||!inventoryStates.has(entry.status)||
@@ -187,7 +225,10 @@ export function createSemanticEvidenceBundle({
    ...(runtimeBound?{requested:edge.status==='UNRESOLVED'?edge.requested:null}:{}),
    unresolvedReason:edge.status==='UNRESOLVED'?edge.unresolvedReason:null
   };
-  const key=canonical(normalized);
+  if(version===3&&(edge.kind==='PYTHON_IMPORT'||source.toolchain.analyzerId==='testlab-python-ast')){
+   Object.assign(normalized,pythonImport(edge,source));
+  }
+  const key=normalized.dependencyId??canonical(normalized);
   if(dependencyKeys.has(key))fail('Duplicate semantic dependency edge');
   dependencyKeys.add(key);
   return normalized;
@@ -226,7 +267,7 @@ export function createSemanticEvidenceBundle({
 }
 
 export function verifySemanticEvidenceBundle(bundle){
- if(!bundle||typeof bundle!=='object'||(bundle.schemaVersion!==1&&bundle.schemaVersion!==2)||
+ if(!bundle||typeof bundle!=='object'||![1,2,3].includes(bundle.schemaVersion)||
     bundle.evidenceType!=='TESTLAB_SOURCE_SEMANTIC_INDEX')return false;
  const {bundleSha256,...body}=bundle;
  if(!digest(bundleSha256))return false;

@@ -64,7 +64,7 @@ function checkedBundle(bundle, expected, maxFiles, maxRecords) {
 }
 
 function groupRecords(bundle) {
-  const files = new Map(bundle.sourceFiles.map(file => [file.path, {file, rows: [], occurrences: new Set()}]));
+  const files = new Map(bundle.sourceFiles.map(file => [file.path, {file, rows: [], imports: [], occurrences: new Set()}]));
   const symbols = new Map(bundle.symbols.map(row => [row.symbolId, row]));
   // Walk each scope link once without recursing through worker-provided depth.
   const checked = new Set();
@@ -100,6 +100,9 @@ function groupRecords(bundle) {
     group.rows.push(row);
   }
   for (const edge of bundle.dependencies) {
+    if (bundle.schemaVersion === 3 && edge.kind === 'PYTHON_IMPORT') {
+      files.get(edge.fromPath).imports.push(edge);
+    }
     if (edge.status !== 'UNRESOLVED' && (files.get(edge.fromPath).file.parseStatus !== 'PARSED' ||
         (edge.toPath && files.get(edge.toPath).file.parseStatus !== 'PARSED'))) {
       throw Error('UNSUPPORTED_SEMANTIC_FINDING');
@@ -156,13 +159,111 @@ function checkName(source, row, file) {
   } else if (!sample.includes(name)) throw Error('SEMANTIC_NAME_MISMATCH');
 }
 
-function checkRanges(source, {file, rows}) {
+function importMismatch() { throw Error('SEMANTIC_PYTHON_IMPORT_MISMATCH'); }
+
+// Check the reported statement only. No module search, imports or execution.
+// A plain import containing several modules has one physical span. Tokenize
+// each distinct span once, including continuations and multiline member lists.
+function checkImportStatement(source, edges) {
+  const [first] = edges;
+  const {startByte, endByte} = first;
+  const text = source.toString('utf8', startByte, endByte);
+  let before = startByte - 1, after = endByte;
+  while (before >= 0 && [9, 12, 32].includes(source[before])) before--;
+  while (after < source.length && [9, 12, 32].includes(source[after])) after++;
+  if ((before >= 0 && ![10, 13, 58, 59].includes(source[before])) ||
+      (after < source.length && ![10, 13, 35, 59].includes(source[after])) ||
+      !/^(?:from|import)/.test(text) || /[ \t\f\r\n]$/.test(text)) importMismatch();
+
+  const scanner = /[ \t\f]+|\\(?:\r\n?|\n)|#[^\r\n]*|[\r\n]|[.,()*]|[_\p{XID_Start}][_\p{XID_Continue}]*/uy;
+  let position = 0, grouped = false;
+  function next() {
+    while (position < text.length) {
+      scanner.lastIndex = position;
+      const token = scanner.exec(text)?.[0];
+      if (!token) importMismatch();
+      position = scanner.lastIndex;
+      if (/^[ \t\f\\]/.test(token)) continue;
+      if (/^[#\r\n]/.test(token)) {
+        if (!grouped) importMismatch();
+        continue;
+      }
+      if (token.length > 8192) importMismatch();
+      return token.normalize('NFKC');
+    }
+    return null;
+  }
+  let current = next();
+  function take(expected) {
+    if (current !== expected) importMismatch();
+    current = next();
+  }
+  if (first.importedMembers) {
+    if (edges.length !== 1) importMismatch();
+    take('from');
+    for (const part of first.requested.split(/(\.)/).filter(Boolean)) take(part);
+    take('import');
+    if (current === '(') {
+      grouped = true;
+      take('(');
+    }
+    for (const [i, {name, alias}] of first.importedMembers.entries()) {
+      if (i) take(',');
+      take(name);
+      if (alias !== null) { take('as'); take(alias); }
+    }
+    if (grouped) {
+      if (current === ',') take(',');
+      grouped = false;
+      take(')');
+    }
+  } else {
+    if (edges.some(edge => edge.importedMembers)) importMismatch();
+    const requested = new Set(edges.map(edge => edge.requested));
+    take('import');
+    const name = () => {
+      if (!current || !/^[_\p{XID_Start}]/u.test(current)) importMismatch();
+      const value = current;
+      current = next();
+      return value;
+    };
+    while (requested.size) {
+      let module = name();
+      while (current === '.') {
+        take('.');
+        module += '.' + name();
+        if (module.length > 1024) importMismatch();
+      }
+      if (!requested.delete(module)) importMismatch();
+      // The worker does not emit aliases for plain imports.
+      if (current === 'as') { take('as'); name(); }
+      if (requested.size) take(',');
+    }
+  }
+  if (current !== null) importMismatch();
+}
+
+function checkPythonImports(source, imports) {
+  imports.sort((a, b) => a.startByte - b.startByte);
+  for (let i = 0; i < imports.length;) {
+    const {startByte, endByte} = imports[i];
+    let j = i + 1;
+    while (j < imports.length && imports[j].startByte < endByte) {
+      if (imports[j].startByte !== startByte || imports[j].endByte !== endByte) importMismatch();
+      j++;
+    }
+    checkImportStatement(source, imports.slice(i, j));
+    i = j;
+  }
+}
+
+function checkRanges(source, {file, rows, imports}) {
   // Byte offsets are half-open. Both line numbers are inclusive. Index only
   // requested endpoints so a file full of newlines needs no per-line table.
   if (!['PARSED', 'PARTIAL'].includes(file.parseStatus)) return;
   if (!isUtf8(source)) throw Error('SEMANTIC_SOURCE_NOT_UTF8');
   const endpoints = [];
-  for (const row of rows) {
+  for (const row of [...rows, ...imports]) {
     const {startByte, endByte, startLine, endLine} = row;
     for (const byte of [startByte, endByte]) {
       if ((source[byte] & 192) === 128 || (source[byte - 1] === 13 && source[byte] === 10)) {
@@ -181,6 +282,7 @@ function checkRanges(source, {file, rows}) {
     if (line !== expectedLine) throw Error('SEMANTIC_PHYSICAL_LINE_MISMATCH');
   }
   for (const row of rows) checkName(source, row, file);
+  checkPythonImports(source, imports);
 }
 
 async function readObject(root, group, guard, seen) {
@@ -268,6 +370,7 @@ export async function reviewSemanticSources({bundle, store, expected, signal, ch
     ...Object.fromEntries(scopeFields.map(key => [key, copy[key]])),
     verifiedFiles: groups.size, verifiedBytes: bytes, verifiedSymbols: copy.symbols.length,
     verifiedReferences: copy.references.length, coverage: Object.freeze(coverage),
+    ...(copy.schemaVersion === 3 ? {verifiedPythonImports: copy.dependencies.filter(edge => edge.kind === 'PYTHON_IMPORT').length} : {}),
     parsingVerified: false, resolutionVerified: false, semanticCompletenessVerified: false,
     productionReady: false, deploymentAuthorized: false,
   });
