@@ -57,3 +57,48 @@ The fixture lists `TestΔ`, `BenchmarkLength` and `FuzzLength`. Only the
 controlled fixture is run by these commands. The existing Node integration
 suite in `backend/test/go-parser-imports-e2e.mjs` checks the worker output,
 tampered input, deterministic replay and signature mismatch handling.
+
+## Reviewed Go declaration evidence (partial LANG-21)
+
+`backend/src/go-semantic-evidence.js` exports `reviewGoSemanticEvidence` for a
+single approved `go-1.27.5-syntax-sample`. The coordinator supplies the
+original durable observation and signed review bundle, distinct enrolled
+public keys, an approved replay callback and toolchain digests. It must also
+supply the original run, profile, definition, tenant, policy, revision and
+sealed inventory digest independently of the report. Supply the retained
+`expected.bundleSha256` on subsequent reviews to detect a changed projection.
+The original Go signatures cover the sample and version. The tenant, policy
+and binary identities rely on the coordinator's separate enrollment.
+
+A successful projection requires one indexed immutable HCIE object, a
+passed observation, an accepted independently reproduced parse, matching
+worker, parser and runtime digests and a fresh untruncated matching replay.
+Physical lines start at one. Byte offsets are zero-based, half-open UTF-8
+ranges over the original LF or CRLF bytes, unaffected by Go line directives.
+The one MiB sample limit and ASCII identifier constraints of the signed
+profile still apply. The source reviewer checks immutable object identity
+and the symbol ranges against those bytes.
+
+The v2 bundle contains whole-declaration ranges for named functions and
+methods. Export visibility reflects identifier spelling only. Package
+initializers, blank identifiers and import, type, constant and variable
+groups retain their signed ranges in the separate declarations list.
+Imports remain unresolved. The scope excludes reference binding, type
+resolution, build selection, execution and any claim of complete semantic
+coverage. The wrapper reports the signed decision and report digests
+alongside the bundle for retention with the original receipt.
+
+Run the controlled integration fixture from the repository root using
+Node 22 and Go 1.27.5. The fixture measures the worker and the local
+`go/parser` and `runtime` archives. It registers a durable sample, verifies
+the stored decision, replays the parse against HCIE and rejects altered
+receipts, sources, toolchain pins, scope, ranges, imports and truncation.
+The keys and review callback run in the test process. Production isolation
+of the reviewer remains unqualified by this fixture.
+
+```sh
+export GO111MODULE=off GOENV=off GOTOOLCHAIN=local
+worker_dir="$(mktemp -d)"
+(cd backend/tools/go-syntax && go build -o "$worker_dir/go-syntax" .)
+node backend/test/go-parser-imports-e2e.mjs "$worker_dir/go-syntax" "$(command -v go)"
+```
