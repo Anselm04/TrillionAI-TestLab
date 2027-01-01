@@ -50,6 +50,7 @@ export class MobileJobs{
   if(typeof path!=='string'||!path||path===':memory:'||!Array.isArray(profiles)||!profiles.length)throw Error('Persistent jobs and trusted profiles required');
   this.#clock=clock;
   this.#profiles=new Map();
+  const counts=new Map();
   for(const p of profiles){
    if(!valid(p?.id)||!['android','ios'].includes(p.platform)||this.#profiles.has(p.id))throw Error('Invalid profile');
    const {id,platform,buildSha256,flowSha256}=p;
@@ -62,6 +63,9 @@ export class MobileJobs{
     scope.project=p.project;
     approved.push('managed-v1',scope.tenantId,scope.project);
    }
+   const count=(counts.get(scope.tenantId)??0)+1;
+   if(count>500)throw Error('Mobile profile catalog limit exceeded');
+   counts.set(scope.tenantId,count);
    const definition=digest(JSON.stringify(approved));
    this.#profiles.set(id,{...scope,platform,definition,buildSha256,flowSha256,workerPublicKey,reviewerPublicKey,workerKeyId:fingerprint(workerPublicKey)});
   }

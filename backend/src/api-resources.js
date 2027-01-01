@@ -34,6 +34,17 @@ export function readPreparedExecution(db,jobId){
   return scope;
 }
 
+// A single durable tenant counter enforces the original 60/minute ceiling.
+// On managed racks, ordinary polling must leave room for cancellation and
+// local session revocation. No client input can increase the total budget.
+export function managedRackRequestLimit(method,path){
+ if(method==='POST'){
+  if(path==='/identity/session/revoke')return 60;
+  if(/^\/(managed-mobile-jobs|execution-jobs|account\/deletion-request)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/cancel$/.test(path))return 58;
+ }
+ return 48;
+}
+
 // One API coordinator owns durable admission, ownership and usage accounting.
 export class ApiResources {
  #db; #credits; #creditMode=false;
