@@ -3,7 +3,7 @@
 The protected operator CLI inventories retained TestLab data before a deletion decision. It operates on an inactive restoration, uses the registered tenant and Identity subject, and leaves the copies read-only. Shared tenant assets, held executions and prepaid records are identified for continued custody. Product data from other tenants, raw customer payloads, secrets and Identity provider credentials are excluded.
 
 1. Restore the exact independently retained manifest into an inactive directory using [protected recovery](PROTECTED_BACKUPS.md).
-2. Create a private operator configuration with `tenantId`, `subjectId`, `workspaceRoot` and `stores`. Use absolute paths to the restored API, submission and HCIE databases. The API database is required. Use `api`, `submissions` and `hcie` in the stores object. The CLI marks omitted stores explicitly.
+2. Create a private operator configuration with `tenantId`, `subjectId`, `workspaceRoot` and `stores`. Use absolute paths to the restored API, submission and HCIE databases. The API database is required. Use `api`, `submissions` and `hcie` in the stores object. The CLI marks omitted submission and HCIE stores explicitly. Include `mobile` whenever the API database has mobile ownership records.
 3. Run `node scripts/testlab-retention.mjs /absolute/private/retention.json`. Retain the inventory and backup manifest receipt in the approved recovery location.
 
 The result reports execution counts linked to the named subject, shared tenant report and execution counts, credit event totals, submission state and accounted HCIE storage. It binds each query to the SHA-256 digest of the input database. The CLI refuses live SQLite sidecars, unsafe data paths and incomplete database reads.
@@ -45,3 +45,36 @@ The additional custody fields change the inventory digest. Preserve earlier
 receipts as historical evidence. Collector and reviewer must inspect the
 same restoration with the same inventory version. An existing request
 bound to a different digest cannot be overwritten or silently upgraded.
+
+## Managed mobile custody
+
+Quiesce API admissions and mobile work before collecting the two databases.
+Use the same protected restoration point for both files. Set `stores.mobile`
+to the absolute private path of the restored managed queue. Supply the same
+stores to the collector, reviewer and pending-request binding commands.
+Keep the coordinator and its supervisor lock outside the restoration.
+Never remove live SQLite sidecars or locks to make a collection pass.
+
+The inventory compares every mobile job ID and tenant between the API and
+queue, checks the recorded admission binding and requires one matching
+dispatch record per job. An omitted queue with mobile ownership anywhere in
+the API, operator mode, missing or conflicting records, unknown states,
+inconsistent dispatch fields and expired active admissions or heartbeats
+stop collection. Reconcile stale work in the protected operating environment
+before taking another quiesced restoration. A queue with no API ownership
+must also be empty. The earlier inventory format remains unchanged when
+there are no mobile links and the queue is omitted.
+
+Mobile inventories and their signer receipts identify the tenant and subject
+together through `scope.subjectScopeSha256`. They omit raw account, job,
+device, session and project identifiers. Each receipt covers the inventory
+digest, including both database digests. Treat it as protected evidence.
+
+`stores.mobile.subjectJobs` counts the subject's stored states.
+`subjectCustodyHolds` counts every job except a cancellation recorded before
+dispatch. Blocked, cancellation-requested and reviewed work stays on hold.
+These counts concern retention only. They do not change credit reservations
+or rack leases. A stored `REVIEWED` state has no independent receipt
+verification in this inventory. Verify device cleanup, signatures and
+artifact custody separately. The binding summary preserves the counts,
+tenant custody and verification limit. Deletion and erasure remain disabled.

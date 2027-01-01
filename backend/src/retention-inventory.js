@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {lstat} from 'node:fs/promises';
 import {reconcileInactiveExecutionCredits} from './execution-credit-reconciliation.js';
 import {readInactiveDatabase} from './interrupted-recovery.js';
 import {requireProtectedDatabase} from './protected-config.js';
@@ -46,6 +48,125 @@ function apiInventory(database, tenantId, subjectId) {
     sharedAssetsDisposition: 'RETAIN_TENANT_CUSTODY', financialDisposition: 'RETAIN_FINANCIAL_RECORDS'};
 }
 
+const mobileUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const sha256 = /^[0-9a-f]{64}$/;
+const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const matches = (pattern, value) => typeof value === 'string' && pattern.test(value);
+const mobileStates = ['QUEUED', 'RUNNING', 'CANCEL_REQUESTED', 'BLOCKED', 'CANCELLED', 'REVIEWED'];
+function requireMobile(condition) {
+  if (!condition) throw Error('Evidence for managed mobile custody is incomplete or inconsistent');
+}
+
+// Compare every job and tenant in both restorations in binary job order.
+// No per-job or foreign tenant identifier enters the published inventory.
+function ownershipDigest(rows, inspect) {
+  const index = createHash('sha256');
+  let previous = '', count = 0;
+  for (const row of rows) {
+    requireMobile(matches(mobileUuid, row.jobId) && row.jobId > previous && matches(tenantPattern, row.tenantId));
+    index.update(JSON.stringify([row.jobId, row.tenantId]) + '\n');
+    previous = row.jobId;
+    count++;
+    inspect?.(row);
+  }
+  return {count, digest: index.digest('hex')};
+}
+
+// Reproduce the v1 immutable admission binding written by MobileJobs without
+// opening a coordinator, which would mutate in-flight work during recovery.
+function checkMobileJob(row) {
+  const {jobId, tenantId, userId, project, aal2, session, expires, requestId,
+    profile, platform, definition, created, binding, state, host, token,
+    device, fence, deadline, result, hasReceipt, linkedReceipt} = row;
+  requireMobile(matches(subjectPattern, userId) && matches(tenantPattern, project) &&
+    matches(tenantPattern, profile) && ['android', 'ios'].includes(platform) &&
+    aal2 === 1 && matches(sha256, session) && matches(sha256, definition) &&
+    matches(/^[a-f0-9]{32}$/, requestId) && Number.isSafeInteger(created) && created >= 0 &&
+    created <= Date.now() && Number.isSafeInteger(expires) && expires > created &&
+    binding === digest(['testlab-managed-mobile-v1', jobId, tenantId, userId, project, aal2, session,
+      expires, requestId, profile, platform, definition, created]) && mobileStates.includes(state));
+
+  const dispatched = host !== null;
+  if (dispatched) {
+    requireMobile(matches(tenantPattern, host) && Number.isSafeInteger(deadline) && deadline > created &&
+      !['QUEUED', 'CANCELLED'].includes(state));
+  } else {
+    requireMobile(['QUEUED', 'CANCELLED', 'BLOCKED'].includes(state) && deadline === null && device === null);
+  }
+  requireMobile(device === null ? fence === null && !hasReceipt :
+    matches(tenantPattern, device) && Number.isSafeInteger(fence) && fence > 0);
+  requireMobile(!hasReceipt || linkedReceipt === 1);
+  requireMobile(state === 'RUNNING' ? matches(mobileUuid, token) : token === null);
+  if (state === 'QUEUED' || state === 'RUNNING') {
+    requireMobile(result === null);
+    return Math.min(expires, deadline ?? expires);
+  }
+  requireMobile(typeof result === 'string' && result.length <= 1024);
+  const summary = JSON.parse(result);
+  requireMobile(summary?.status === state && summary.productionReady === false &&
+    summary.deploymentAuthorized === false && Object.keys(summary).length === 4);
+  if (state === 'REVIEWED') requireMobile(hasReceipt && summary.reason === null);
+  else if (state === 'CANCELLED') requireMobile(summary.reason === 'Cancelled before dispatch');
+  else requireMobile(typeof summary.reason === 'string' && summary.reason.length > 0);
+  return Infinity;
+}
+
+function mobileInventory(db, ownership, tenantId, subjectId) {
+  for (const table of ['mobile_jobs', 'mobile_dispatch', 'mobile_managed_jobs', 'mobile_queue_mode', 'mobile_requests']) {
+    requireMobile(hasTable(db, table));
+  }
+  const modes = db.prepare('SELECT id, mode FROM mobile_queue_mode LIMIT 2').all();
+  requireMobile(modes.length === 1 && modes[0].id === 1 && modes[0].mode === 'MANAGED' &&
+    !db.prepare('SELECT 1 FROM mobile_requests LIMIT 1').get());
+  for (const table of ['mobile_jobs', 'mobile_dispatch', 'mobile_managed_jobs']) {
+    requireMobile(db.prepare('SELECT COUNT(*) AS n FROM ' + table).get().n === ownership.count);
+  }
+  requireMobile(!db.prepare(`SELECT 1 FROM mobile_managed_jobs
+    GROUP BY tenant,user_id,request_id HAVING COUNT(*) > 1 LIMIT 1`).get());
+  const rows = db.prepare(`SELECT j.id AS jobId, j.profile, j.platform, j.created, j.state, j.host, j.token,
+    substr(j.result,1,1025) AS result, d.definition, d.deadline, d.device, d.fence,
+    d.receipt IS NOT NULL AS hasReceipt,
+    json_extract(d.receipt,'$.manifest.reviewChallengeId') = j.id AND
+    json_extract(d.receipt,'$.manifest.deviceId') = CASE j.platform WHEN 'ios' THEN 'ios:'||d.device ELSE d.device END AND
+    json_extract(d.receipt,'$.manifest.runId') = json_extract(d.receipt,'$.attestation.body.runId') AND
+    json_extract(d.receipt,'$.review.body.decision') = 'EVIDENCE_ACCEPTED' AS linkedReceipt,
+    m.tenant AS tenantId, m.user_id AS userId, m.project, m.aal2, m.session, m.expires,
+    m.request_id AS requestId, m.binding
+    FROM mobile_jobs j JOIN mobile_dispatch d ON d.job=j.id JOIN mobile_managed_jobs m ON m.job=j.id
+    ORDER BY j.id COLLATE BINARY`).iterate();
+  const totals = new Map();
+  let validUntil = Infinity, subjectCustodyHolds = 0;
+  const observed = ownershipDigest(rows, row => {
+    validUntil = Math.min(validUntil, checkMobileJob(row));
+    if (row.tenantId === tenantId && row.userId === subjectId) {
+      totals.set(row.state, (totals.get(row.state) ?? 0) + 1);
+      // An offline queue row cannot prove rack cleanup or signed review.
+      if (row.state !== 'CANCELLED') subjectCustodyHolds++;
+    }
+  });
+  requireMobile(observed.count === ownership.count && observed.digest === ownership.digest);
+  const subjectJobs = mobileStates.filter(state => totals.has(state)).map(state => ({state, count: totals.get(state)}));
+  return {validUntil, summary: {mode: 'MANAGED', subjectJobs, subjectCustodyHolds,
+    receiptVerification: 'NOT_PERFORMED', disposition: 'RETAIN_TENANT_CUSTODY'}};
+}
+
+// The API and queue are separate databases. Check both across the whole
+// collection window as well as the per-store checks in readInactiveDatabase.
+async function pairIdentity({api, mobile}) {
+  return Promise.all([api, mobile].map(async path => {
+    for (const suffix of ['-wal', '-shm', '-journal', '.supervisor-lock']) {
+      try {
+        await lstat(path + suffix);
+        throw Error('Use an inactive restored SQLite copy for mobile retention');
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+    const s = await lstat(path, {bigint: true});
+    return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':');
+  }));
+}
+
 function submissionInventory(database, tenantId) {
   const states = database.prepare(`
     SELECT CASE WHEN state IN ('RESERVED','STAGED','UNCERTAIN') THEN state ELSE 'UNKNOWN' END AS state,
@@ -70,12 +191,27 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId) ||
       typeof subjectId !== 'string' || !subjectPattern.test(subjectId) ||
       !stores || typeof stores !== 'object' || Array.isArray(stores) ||
-      Object.keys(stores).some(name => !storeNames.includes(name)) || typeof stores.api !== 'string') {
+      Object.keys(stores).some(name => !storeNames.includes(name) && name !== 'mobile') || typeof stores.api !== 'string') {
     throw Error('Authorized subject and restored API state are required');
   }
   const sources = {...stores};
+  let ownership, before, validUntil;
+  const mobile = Object.hasOwn(sources, 'mobile');
+  if (mobile) {
+    requireMobile(typeof sources.mobile === 'string' &&
+      !storeNames.some(name => sources.mobile === sources[name]));
+    await requireProtectedDatabase(sources.api, workspaceRoot);
+    await requireProtectedDatabase(sources.mobile, workspaceRoot);
+    before = await pairIdentity(sources);
+  }
   const queries = {
-    api: database => apiInventory(database, tenantId, subjectId),
+    api: database => {
+      ownership = ownershipDigest(database.prepare(
+        "SELECT id AS jobId, tenant AS tenantId FROM api_ownership WHERE kind='mobile' ORDER BY id COLLATE BINARY"
+      ).iterate());
+      if (ownership.count && !mobile) throw Error('Evidence requires the restored managed mobile queue');
+      return apiInventory(database, tenantId, subjectId);
+    },
     submissions: database => submissionInventory(database, tenantId),
     hcie: database => hcieInventory(database, tenantId)
   };
@@ -83,6 +219,13 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
   for (const name of storeNames) {
     results[name] = sources[name] === undefined ? {status: 'NOT_INCLUDED'} :
       await readStore(sources[name], workspaceRoot, queries[name]);
+  }
+  if (mobile) {
+    results.mobile = await readStore(sources.mobile, workspaceRoot, database => {
+      const observed = mobileInventory(database, ownership, tenantId, subjectId);
+      validUntil = observed.validUntil;
+      return observed.summary;
+    });
   }
   const api = results.api;
   if (api.creditLedgerAvailable) {
@@ -97,8 +240,16 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
   } else {
     api.creditReconciliation = {status: 'NOT_AVAILABLE', heldMilliseconds: null, unresolvedHolds: null, issues: []};
   }
+  if (mobile) {
+    const after = await pairIdentity(sources);
+    requireMobile(after.every((identity, i) => identity === before[i]));
+    if (Date.now() >= validUntil) throw Error('Managed mobile retention snapshot has stale active jobs');
+  }
+  // Preserve legacy inventory digests when no managed queue is involved.
+  const scope = mobile ? {subjectScopeSha256: digest(['testlab-retention-scope-v1', tenantId, subjectId])}
+    : {tenantId, subjectId};
   return {
-    schemaVersion: 1, scope: {tenantId, subjectId}, mode: 'INACTIVE_RETENTION_INVENTORY', stores: results,
+    schemaVersion: 1, scope, mode: 'INACTIVE_RETENTION_INVENTORY', stores: results,
     disposition: 'OPERATOR_REVIEW_REQUIRED', deletionAuthorized: false
   };
 }
