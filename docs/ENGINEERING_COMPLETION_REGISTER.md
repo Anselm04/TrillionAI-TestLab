@@ -2,9 +2,40 @@
 
 Track engineering completion, local and simulated qualification, and live production acceptance independently. Store the tested revision, fixture or run, and any gaps with each decision. Reopen completed engineering for demonstrated defects or regressions. Production acceptance occurs through the final ecosystem qualification.
 
+## Paired restore, boot evidence and operator mobile execution
+
+[Branch and pull request](https://github.com/Anselm04/TrillionAI-TestLab/pulls?q=head%3Aengineering%2Fpaired-recovery)
+based on merged main `4be56708981ec05c485b4316099ccb666ab9b755`.
+The main tree matched [PR #402](https://github.com/Anselm04/TrillionAI-TestLab/pull/402)
+at `0200cbb`. All 26 jobs succeeded in [core CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53117107601),
+[VM qualification](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53117107491),
+[platform builds](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53117107560)
+and [HCIE volume](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53117107561).
+A clean local backend install passed 1,057 with 45 configuration skips and
+zero failures at the PR #402 code revision. Main after #401 also passed
+all four workflows.
+
+| Area | Engineering and verification | Pending acceptance |
+| --- | --- | --- |
+| VM | `909f631`, `88505f7`, `a0f4f0a` in backend/src/node-report-context.js, vm-node-runner.js, node-profile-runtime.js and node-execution-review.js. Match challenge to admission, reject disagreement with failure diagnostics, contradictory metadata and boot replay. 49 focused checks passed. | Live services require bound pairs. Preserve historical unbound receipts for separate inspection. Upgrade the controller, worker and reviewer together. Check [VM qualification](DURABLE_VM_JOBS.md) with both guest outcomes. |
+| Mobile | `399f8d8`, `1f1299f` in backend/src/mobile-jobs.js, server.js, frontend/lib/mobile_queue.dart, main.dart and reviewed_evidence.dart. 65 controlled backend checks passed. [Operator profiles](DEVICE_FARM_OPERATIONS.md) pin the registered build, flow and signing identities. | Operator-only. Identity mobile grants, physical devices, native callbacks, crash capture and cleanup on real hosts remain open. |
+| Inactive recovery | `8e5aeb4` backend/src/prepared-restore.js, scripts/testlab-prepared-restore.mjs, backend/test/prepared-restore.test.js. Ten encrypted paired-store checks in a 69-test run. [Procedure](PROTECTED_BACKUPS.md). | Quiesce writers. Capture and separately retain both source and backup receipts. A matching copy grants no settlement, dispatch, deletion or operational authority. Physical custody remains unverified. |
+| Go LANG-12 | `6f466a5` backend/tools/go-syntax/test_discovery.go and test_discovery_test.go. Go 1.27.5 passed 24 parser tests, vet and the controlled suite. Node 22 passed 21 checks and native integration. | Candidate declarations under explicit selection only. No runtime collection, package identity or coverage claim. |
+| Capacity | `0e2484c` records the [paired replay](HCIE_DISTRIBUTED_RUN.md) on `0200cbb`, including 4,096 files, 256 MiB, 4,194,304 synthetic lines and a maximum coordinator RSS of 166,732 KiB. | Measured local scope only. Separate hosts and representative production loads remain unqualified. |
+
+Code through `1f1299f` passed a fresh Node 22 install and 1,072 backend tests
+with zero failures and the same 45 configuration skips. Flutter passed 51
+tests. An initial Dart callback promotion error was corrected before commit.
+The configured analyzer succeeded. Strict analysis still returns nonzero
+for 19 Material imports. The register remains at **47 × 50, 2,350 applicable,
+243 partial, 2,107 unassessed, zero verified and zero excluded**. Regenerate
+with `node scripts/testlab-language-trace.mjs`. Check the latest VM jobs
+before merge. Include independent restoration and custody checks in the
+[remaining acceptance gates](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md).
+
 ## Durable admission, reviewed history and capacity recovery
 
-[Engineering branch and review](https://github.com/Anselm04/TrillionAI-TestLab/pulls?q=head%3Aengineering%2Fadmission-recovery)
+[PR #402](https://github.com/Anselm04/TrillionAI-TestLab/pull/402)
 based on main `f5b42d88c2ab9e8f01ff05843249709d984dca95`.
 The main tree matched [PR #401](https://github.com/Anselm04/TrillionAI-TestLab/pull/401)
 at `24717e5`. All 24 jobs succeeded in [core CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53115846073),
