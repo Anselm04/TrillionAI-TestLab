@@ -44,7 +44,8 @@ sidecars and supervisor locks. Stop both listeners before copying state.
    `TESTLAB_API_DB`, `TESTLAB_ACCESS_GRANTS_FILE`,
    `TESTLAB_IDENTITY_SESSION_REVOCATION=1` and `TESTLAB_MANAGED_MOBILE_JOBS=1`.
 2. Add `tenantId` and `project` to each registered mobile profile. Use a
-   unique profile ID. The definition digest binds these fields, the build,
+   unique profile ID. Register at most 500 profiles per tenant or 500 total
+   in operator mode. The definition digest binds these fields, the build,
    flow, platform and signing authorities. Never accept a path or bearer
    supplied by a build as configuration.
 3. Give the approved subject both `mobile:read` and `mobile:submit` in a
@@ -72,6 +73,11 @@ subjects and profiles. `TESTLAB_MOBILE_TENANT_LIMIT` accepts an integer
 from 1 to 100. The global ceiling stays at 100. An exact retry remains
 available when full. HTTP 429 refuses new work without creating a job.
 Queue capacity does not authorize reuse of a quarantined device.
+
+The single durable limit of 60 requests per minute per tenant still
+applies. Managed mode stops ordinary requests at 48 to reserve capacity
+for cancellations until 58 and session revocation until 60. Respect
+`Retry-After` on rate-limited requests.
 
 Both queue ownership and the API index must be durable before dispatch.
 If admission loses its response, retry the same approval to recover its ID.

@@ -20,6 +20,32 @@ const _states = {
       'No reviewed outcome. Check the worker, evidence and device cleanup.',
 };
 
+// Only the managed HTTP adapter constructs these from known API errors.
+// Unexpected responses cannot establish whether an approval was accepted.
+class MobileQueueLimit implements Exception {
+  const MobileQueueLimit.tenant()
+    : message =
+          'Your organization has reached its active mobile job limit. Wait for an earlier job to finish or cancel it.',
+      retryAfter = null;
+  const MobileQueueLimit.full()
+    : message = 'The mobile queue is full. Try again when a slot is available.',
+      retryAfter = null;
+  MobileQueueLimit.requests(String? seconds)
+    : message = 'Mobile request limit reached.',
+      retryAfter = Duration(seconds: _delay(seconds));
+
+  static int _delay(String? value) {
+    final seconds = int.tryParse(value ?? '', radix: 10);
+    return seconds != null && seconds > 0 && seconds <= 86400 ? seconds : 60;
+  }
+
+  final String message;
+  final Duration? retryAfter;
+  String get guidance => retryAfter == null
+      ? message
+      : '$message Try again in ${retryAfter!.inSeconds} seconds.';
+}
+
 class _Profile {
   const _Profile(
     this.id,
@@ -101,9 +127,11 @@ class _MobileQueueState extends State<MobileQueue>
   String get _path => widget.managed ? '/managed-mobile-jobs' : '/mobile-jobs';
   final _pending = <String, String>{};
   final _history = <String, ({String definition, String state})>{};
+  final _recent = <String, String>{};
   final _id = TextEditingController();
   Timer? _timer;
   bool _busy = false;
+  bool _pollDelayed = false;
   String _message =
       'Only registered mobile builds and test flows can be queued.';
   String? _state;
@@ -118,6 +146,7 @@ class _MobileQueueState extends State<MobileQueue>
     setState(() {
       _busy = true;
       _profiles = [];
+      _recent.clear();
       _selected = null;
       _id.clear();
       _state = null;
@@ -135,6 +164,8 @@ class _MobileQueueState extends State<MobileQueue>
             ? 'No mobile profiles configured.'
             : 'Choose a profile and verify its build and flow digests.';
       });
+    } on MobileQueueLimit catch (limit) {
+      if (mounted) setState(() => _message = limit.guidance);
     } catch (_) {
       if (mounted)
         setState(
@@ -147,10 +178,136 @@ class _MobileQueueState extends State<MobileQueue>
     }
   }
 
+  // Use the same bindings and transition rules for both summaries and
+  // details. Only a detail request can display a reviewed receipt.
+  (String, String) _checkedJob(
+    Object? data,
+    _Profile profile, {
+    String? expected,
+    bool cancel = false,
+  }) {
+    if (data is! Map ||
+        data['jobId'] is! String ||
+        !_job.hasMatch(data['jobId']) ||
+        (expected != null && data['jobId'] != expected) ||
+        data['profileId'] != profile.id ||
+        data['platform'] != profile.platform ||
+        data['definitionSha256'] != profile.definition ||
+        !_states.containsKey(data['state']) ||
+        !data.containsKey('result') ||
+        data.keys.any(
+          (key) => !const {
+            'jobId',
+            'profileId',
+            'platform',
+            'definitionSha256',
+            'state',
+            'result',
+          }.contains(key),
+        )) {
+      throw const FormatException('Job context mismatch');
+    }
+    final checkedId = data['jobId'] as String;
+    final state = data['state'] as String;
+    final result = data['result'];
+    final pending = state == 'RUNNING' || state == 'QUEUED';
+    final previous = _history[checkedId];
+    if ((cancel && (pending || state == 'REVIEWED')) ||
+        (previous != null &&
+            (previous.definition != profile.definition ||
+                !_validTransition(previous.state, state))) ||
+        (pending
+            ? result != null
+            : result is! Map ||
+                  result.length != 4 ||
+                  !result.containsKey('reason') ||
+                  result['status'] != state ||
+                  result['productionReady'] != false ||
+                  result['deploymentAuthorized'] != false ||
+                  (result['reason'] != null &&
+                      (state == 'REVIEWED' || result['reason'] is! String)))) {
+      throw const FormatException('Invalid mobile outcome');
+    }
+    return (checkedId, state);
+  }
+
+  Future<void> _loadRecent() async {
+    final profile = _selected;
+    if (!widget.managed || profile == null || _busy || _active || _uncertain)
+      return;
+    setState(() {
+      _recent.clear();
+      _state = null;
+      _id.clear();
+      _busy = true;
+      _message = 'Loading recent mobile jobs...';
+    });
+    try {
+      final data = await widget.request(
+        '$_path/recent/${profile.definition}',
+        expectedStatus: 200,
+      );
+      if (!mounted) return;
+      if (data is! Map ||
+          data.length != 7 ||
+          data['schemaVersion'] is! int ||
+          data['schemaVersion'] != 1 ||
+          data['scope'] != 'MANAGED_MOBILE_RECENT' ||
+          data['productionReady'] != false ||
+          data['deploymentAuthorized'] != false ||
+          data['profileId'] != profile.id ||
+          data['definitionSha256'] != profile.definition ||
+          data['jobs'] is! List ||
+          (data['jobs'] as List).length > 10) {
+        throw const FormatException('Invalid mobile history');
+      }
+      // Validate the entire page before changing the known job states.
+      final jobs = <String, String>{};
+      for (final row in data['jobs'] as List) {
+        final (id, state) = _checkedJob(row, profile);
+        if (jobs.containsKey(id))
+          throw const FormatException('Duplicate mobile job');
+        jobs[id] = state;
+      }
+      setState(() {
+        _recent.addAll(jobs);
+        for (final entry in jobs.entries) {
+          _history[entry.key] = (
+            definition: profile.definition,
+            state: entry.value,
+          );
+        }
+        _message = jobs.isEmpty
+            ? 'No recent jobs for this mobile profile.'
+            : 'Newest jobs first. Open a job to check its current state.';
+      });
+    } on MobileQueueLimit catch (limit) {
+      if (mounted) setState(() => _message = limit.guidance);
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => _message = 'Recent mobile jobs unavailable or inconsistent.',
+        );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openRecent(String id) async {
+    final state = _recent[id];
+    if (!widget.managed || state == null || _busy || _active || _uncertain)
+      return;
+    _id.text = id;
+    // Preserve the dispatch lock if a poll of a live job is interrupted.
+    if (state == 'QUEUED' || state == 'RUNNING') _state = 'UNCONFIRMED';
+    await _request();
+  }
+
   Future<void> _request({bool submit = false, bool cancel = false}) async {
     final profile = _selected;
     if (_busy ||
         profile == null ||
+        (!cancel && _pollDelayed) ||
         (submit && (_active || _uncertain)) ||
         (cancel && !_active))
       return;
@@ -162,6 +319,8 @@ class _MobileQueueState extends State<MobileQueue>
     _timer?.cancel();
     setState(() {
       _busy = true;
+      _pollDelayed = false;
+      _recent.clear();
       if (submit) _id.clear();
       _message = submit
           ? 'Submitting the approved profile...'
@@ -196,49 +355,12 @@ class _MobileQueueState extends State<MobileQueue>
         );
       }
       if (!mounted) return;
-      if (data is! Map ||
-          data['jobId'] is! String ||
-          !_job.hasMatch(data['jobId']) ||
-          (expected != null && data['jobId'] != expected) ||
-          data['profileId'] != profile.id ||
-          data['platform'] != profile.platform ||
-          data['definitionSha256'] != profile.definition ||
-          !_states.containsKey(data['state']) ||
-          !data.containsKey('result') ||
-          data.keys.any(
-            (key) => !const {
-              'jobId',
-              'profileId',
-              'platform',
-              'definitionSha256',
-              'state',
-              'result',
-            }.contains(key),
-          )) {
-        throw const FormatException('Job context mismatch');
-      }
-      final checkedId = data['jobId'] as String;
-      final state = data['state'] as String;
-      final result = data['result'];
-      final pending = state == 'RUNNING' || state == 'QUEUED';
-      final previous = _history[checkedId];
-      if ((cancel && (pending || state == 'REVIEWED')) ||
-          (previous != null &&
-              (previous.definition != profile.definition ||
-                  !_validTransition(previous.state, state))) ||
-          (pending
-              ? result != null
-              : result is! Map ||
-                    result.length != 4 ||
-                    !result.containsKey('reason') ||
-                    result['status'] != state ||
-                    result['productionReady'] != false ||
-                    result['deploymentAuthorized'] != false ||
-                    (result['reason'] != null &&
-                        (state == 'REVIEWED' ||
-                            result['reason'] is! String)))) {
-        throw const FormatException('Invalid mobile outcome');
-      }
+      final (checkedId, state) = _checkedJob(
+        data,
+        profile,
+        expected: expected,
+        cancel: cancel,
+      );
       setState(() {
         _history[checkedId] = (definition: profile.definition, state: state);
         if (submit) _pending.remove(profile.definition);
@@ -247,6 +369,27 @@ class _MobileQueueState extends State<MobileQueue>
         _message = _states[state]!;
       });
       if (_active) _timer = Timer(const Duration(seconds: 5), () => _request());
+    } on MobileQueueLimit catch (limit) {
+      if (!mounted) return;
+      final delay = limit.retryAfter;
+      setState(() {
+        // Only a status GET can be retried automatically. A throttled POST
+        // keeps its original approval key, or leaves cancellation available.
+        if (submit) _state = null;
+        if (!submit && !cancel && delay != null && (_active || _uncertain)) {
+          _pollDelayed = true;
+          _message =
+              '${limit.message} Checking again in ${delay.inSeconds} seconds.';
+          _timer = Timer(delay, () {
+            _pollDelayed = false;
+            _request();
+          });
+        } else {
+          _message = cancel
+              ? 'Cancellation unconfirmed. ${limit.guidance}'
+              : limit.guidance;
+        }
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -324,6 +467,7 @@ class _MobileQueueState extends State<MobileQueue>
                 ? null
                 : (value) => setState(() {
                     _selected = value;
+                    _recent.clear();
                     _state = null;
                     _id.clear();
                     _message =
@@ -344,6 +488,7 @@ class _MobileQueueState extends State<MobileQueue>
             readOnly: locked,
             decoration: const InputDecoration(labelText: 'Mobile job ID'),
             onChanged: (_) => setState(() {
+              _recent.clear();
               _state = null;
               _message = 'Refresh to inspect this mobile job.';
             }),
@@ -352,8 +497,13 @@ class _MobileQueueState extends State<MobileQueue>
             spacing: 12,
             runSpacing: 8,
             children: [
+              if (widget.managed)
+                OutlinedButton(
+                  onPressed: locked ? null : _loadRecent,
+                  child: const Text('Recent jobs'),
+                ),
               OutlinedButton(
-                onPressed: _busy ? null : () => _request(),
+                onPressed: _busy || _pollDelayed ? null : () => _request(),
                 child: const Text('Refresh mobile job'),
               ),
               OutlinedButton(
@@ -367,6 +517,14 @@ class _MobileQueueState extends State<MobileQueue>
         ],
         if (_busy) const LinearProgressIndicator(),
         Semantics(liveRegion: true, child: Text(_message)),
+        for (final entry in _recent.entries)
+          OutlinedButton(
+            onPressed: locked ? null : () => _openRecent(entry.key),
+            child: Text(
+              'Open ${entry.key}\n${entry.value}',
+              textAlign: TextAlign.center,
+            ),
+          ),
       ],
     );
   }

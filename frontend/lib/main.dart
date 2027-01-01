@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -287,6 +288,7 @@ class _TestLabHomeState extends State<TestLabHome> {
   String? sessionRevocationStatus;
   int localScope = 0;
   _MobileAccess? _mobileAccess;
+  Completer<void>? _checkingMobile;
 
   bool _sameAccess(_MobileAccess access) =>
       mounted && identical(access, _mobileAccess) &&
@@ -342,6 +344,12 @@ class _TestLabHomeState extends State<TestLabHome> {
     final access = _mobileAccess;
     final managed = path == '/managed-mobile-jobs' || path.startsWith('/managed-mobile-jobs/');
     final operator = path == '/mobile-jobs' || path.startsWith('/mobile-jobs/');
+    if (mobile != null && _sameAccess(mobile) && capabilities == null) {
+      // A poll may come due while access is being revalidated. Never send
+      // it with stale authority or destroy an unconfirmed submission.
+      await _checkingMobile?.future;
+      if (capabilities == null) throw StateError('Awaiting mobile access');
+    }
     if ((operator && widget.accessToken != null) || managed != (mobile != null) ||
         (mobile != null && (!_sameAccess(mobile) || capabilities?.supportsManagedMobileJobs != true))) {
       _forgetMobile(mobile);
@@ -362,9 +370,22 @@ class _TestLabHomeState extends State<TestLabHome> {
       if (mobile != null && !_sameAccess(mobile)) _forgetMobile(mobile);
     }
     if ((mobile != null && !_sameAccess(mobile)) || response.statusCode == 401 ||
+        (path == '/capabilities' && const {403, 404}.contains(response.statusCode)) ||
         (mobile != null && const {403, 404, 409}.contains(response.statusCode))) {
       _forgetMobile(access, denied: mobile != null);
       throw StateError('Access unavailable');
+    }
+    if (managed && response.statusCode == 429) {
+      final result = jsonDecode(response.body);
+      if (result is Map && result.length == 1) {
+        if (result['error'] == 'REQUEST_LIMIT') {
+          throw MobileQueueLimit.requests(response.headers['retry-after']);
+        }
+        if (path == '/managed-mobile-jobs' && body != null) {
+          if (result['error'] == 'MOBILE_TENANT_LIMIT') throw const MobileQueueLimit.tenant();
+          if (result['error'] == 'MOBILE_QUEUE_FULL') throw const MobileQueueLimit.full();
+        }
+      }
     }
     if (response.statusCode != expectedStatus) {
       throw StateError('API request rejected');
@@ -439,7 +460,9 @@ class _TestLabHomeState extends State<TestLabHome> {
     if (running) return;
     final bearer = widget.accessToken?.call();
     final origin = widget.apiOrigin;
-    final access = origin != null && bearer != null && bearer.trim().isNotEmpty &&
+    final previous = _mobileAccess;
+    final access = previous != null && _sameAccess(previous) ? previous :
+        origin != null && bearer != null && bearer.trim().isNotEmpty &&
             Uri.tryParse(origin)?.scheme == 'https'
         ? _MobileAccess(origin, bearer) : null;
     setState(() {
@@ -447,6 +470,7 @@ class _TestLabHomeState extends State<TestLabHome> {
       capabilities = null;
       capabilityError = null;
       _mobileAccess = access;
+      _checkingMobile = Completer<void>();
     });
     try {
       final snapshot = CapabilitySnapshot.parse(await request('/capabilities'));
@@ -456,12 +480,18 @@ class _TestLabHomeState extends State<TestLabHome> {
           if (!snapshot.supportsManagedMobileJobs) _mobileAccess = null;
         });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) setState(() {
-        _mobileAccess = null;
+        // Transport failures hide the queue but leave same-session retry IDs
+        // available for the next successful capability check.
+        if (error is FormatException || access == null || !_sameAccess(access)) {
+          _mobileAccess = null;
+        }
         capabilityError = 'Capability catalog unavailable.';
       });
     } finally {
+      _checkingMobile?.complete();
+      _checkingMobile = null;
       if (mounted) setState(() => running = false);
     }
   }
@@ -569,14 +599,16 @@ class _TestLabHomeState extends State<TestLabHome> {
           for (final domain in capabilities!.domains)
             ListTile(title: Text(domain['label'] as String), subtitle: Text('${domain['implementationStatus']} · NOT_EXECUTED')),
         ],
-        if (mobile != null && _sameAccess(mobile) && capabilities?.supportsManagedMobileJobs == true) ...[
-          const Divider(height: 32),
-          MobileQueue.managed(
+        if (mobile != null && _sameAccess(mobile))
+          Visibility(
             key: ObjectKey(mobile),
-            request: (path, {body, expectedStatus = 200}) =>
-                request(path, body: body, expectedStatus: expectedStatus, mobile: mobile),
+            visible: capabilities?.supportsManagedMobileJobs == true,
+            maintainState: true,
+            child: MobileQueue.managed(
+              request: (path, {body, expectedStatus = 200}) =>
+                  request(path, body: body, expectedStatus: expectedStatus, mobile: mobile),
+            ),
           ),
-        ],
         if (widget.onSignOut != null && capabilities?.supportsSessionRevocation == true)
           OutlinedButton(onPressed: running ? null : revokeSession, child: const Text('Revoke this TestLab session')),
         if (sessionRevocationStatus != null) Text(sessionRevocationStatus!),

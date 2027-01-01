@@ -522,3 +522,17 @@ test('a running worker can finish independently reviewed cleanup while rack admi
  assert.equal(f.state(queued),'REVIEWED');
  assert.equal(f.rack.inventory()[0].state,'IDLE');
 });
+
+test('every visible profile fits the dashboard catalog limit without silently truncating',async t=>{
+ const {options,root,profile}=await setup(t);
+ const profiles=Array.from({length:500},(_,n)=>({...profile,id:'fixture-'+n}));
+ const file=join(root,'many.db');
+ const queue=new MobileJobs(file,{...options,profiles:[...profiles,{...profile,tenantId:foreign.tenantId}]});
+ try{
+  assert.equal(queue.managedCatalog(owner).profiles.length,500);
+  assert.equal(queue.managedCatalog(foreign).profiles.length,1);
+ }finally{queue.close();}
+ for(const managed of [options.managed,undefined]){
+  assert.throws(()=>new MobileJobs(file,{...options,managed,profiles:[...profiles,profile]}),/catalog limit/);
+ }
+});

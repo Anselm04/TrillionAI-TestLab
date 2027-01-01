@@ -14,7 +14,7 @@ import { createRackTransport } from './rack-transport.js';
 import { RackCoordinator } from './rack-coordinator.js';
 import { inspectDeviceFarm } from './device-farm-status.js';
 import {createApiAccess,requirePermission,AccessError} from './api-access.js';
-import {ApiResources} from './api-resources.js';
+import {ApiResources,managedRackRequestLimit} from './api-resources.js';
 import {readJsonBody} from './http-boundary.js';
 import {executeImmutableNodeRun} from './immutable-node-runner.js';
 import {executeBudgetedRun} from './budgeted-run.js';
@@ -215,7 +215,7 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
  try{
   if (req.url === '/health' && req.method === 'GET') return send(res, 200, { ok: true, service: 'TrillionAI-TestLab', version: '0.1.0' });
   const principal=await access.authenticate(req.headers.authorization);
-  resources?.admit(principal.tenantId);
+  resources?.admit(principal.tenantId,managedMobile?{limit:managedRackRequestLimit(req.method,req.url)}:undefined);
   if(req.url==='/identity/session/revoke'&&req.method==='POST'){
    if(!sessionRevocation)return send(res,503,{error:'TESTLAB_SESSION_REVOCATION_NOT_CONFIGURED'});
    const body=await readJsonBody(req);

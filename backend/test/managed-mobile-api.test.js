@@ -9,6 +9,7 @@ import {link,mkdir,mkdtemp,readFile,rename,rm,symlink,writeFile} from 'node:fs/p
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
+import {ApiResources,managedRackRequestLimit} from '../src/api-resources.js';
 import {createRackClient} from '../src/rack-transport.js';
 import {createReviewerService,createReviewerClient} from '../src/reviewer-service.js';
 import {runMobileWorkerOnce} from '../src/mobile-worker-loop.js';
@@ -222,4 +223,30 @@ test('managed mobile HTTP enforces account and profile scope, cancellation and r
  assert.deepEqual(await stopped,[0,null]);
  await assert.rejects(()=>client.heartbeat([device]));
  await assert.rejects(()=>call('/health'));
+});
+
+test('polling reserves cancellation and revocation slots within the hard tenant ceiling across restart',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'managed-mobile-budget-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const file=join(root,'admission.db');
+ let resources=new ApiResources(file);
+ const admit=(method,path,tenant='tenant-one',now=1000)=>
+  resources.admit(tenant,{now,limit:managedRackRequestLimit(method,path)});
+ const cancel='/managed-mobile-jobs/'+randomUUID()+'/cancel',revoke='/identity/session/revoke';
+ const blocked=e=>e.status===429&&e.code==='REQUEST_LIMIT';
+ try{
+  for(let i=0;i<48;i++)admit('GET','/managed-mobile-jobs/profiles');
+  for(const [method,path] of [['GET',cancel],['POST',cancel+'?query'],['POST','/managed-mobile-jobs'],['GET',revoke]]){
+   assert.throws(()=>admit(method,path),blocked);
+  }
+  resources.close();
+  resources=new ApiResources(file);
+  for(let i=0;i<10;i++)admit('POST',cancel);
+  assert.throws(()=>admit('POST',cancel),blocked);
+  admit('POST',revoke);
+  admit('POST',revoke);
+  assert.throws(()=>admit('POST',revoke),blocked);
+  admit('GET','/capabilities','tenant-two');
+  admit('GET','/capabilities','tenant-one',60000);
+ }finally{resources.close();}
 });
