@@ -103,7 +103,7 @@ test('missing registered parser and unreconciled evidence remain distinct', () =
     assert.equal(language.requirements[1].status, 'PARTIALLY_IMPLEMENTED');
     assert.equal(language.requirements[1].evidence[0].profileId, 'grammar-syntax:' + languageId);
     assert.equal(language.requirements[2].status, 'PARTIALLY_IMPLEMENTED');
-    assert.equal(language.requirements.find(row => row.id === 'LANG-05').status, 'NOT_IMPLEMENTED');
+    assert.equal(language.requirements.find(row => row.id === 'LANG-05').status, languageId==='swift'?'PARTIALLY_IMPLEMENTED':'NOT_IMPLEMENTED');
   }
   assert.throws(() => languageRequirementTrace({languageId: 'unknown'}), /Unregistered language/);
   dart.requirements[1].scope = 'modified';

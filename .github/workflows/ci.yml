@@ -114,6 +114,82 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SCRIPT_INTERPRETERS=1
           node --test backend/test/scripting-language-frontends.test.js backend/test/script-native-runtime.test.js
+  specialized-zig-kotlin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install digest-pinned official Zig and Kotlin distributions
+        run: |
+          mkdir -p "$RUNNER_TEMP/testlab-specialized"
+          cd "$RUNNER_TEMP/testlab-specialized"
+          # Official checksum: https://ziglang.org/download/index.json
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 180 -o zig.tar.xz https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz
+          printf '%s  %s\n' '02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239' zig.tar.xz | sha256sum -c -
+          tar -xJf zig.tar.xz
+          # Official asset: https://github.com/JetBrains/kotlin/releases/expanded_assets/v2.2.21
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 180 -o kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.2.21/kotlin-compiler-2.2.21.zip
+          printf '%s  %s\n' 'a623871f1cd9c938946948b70ef9170879f0758043885bbd30c32f024e511714' kotlin.zip | sha256sum -c -
+          unzip -q kotlin.zip
+      - name: Actual Zig and Kotlin compiler/runtime qualification
+        run: |
+          npm ci --ignore-scripts --prefix backend
+          export TESTLAB_ZIG_BIN="$RUNNER_TEMP/testlab-specialized/zig-x86_64-linux-0.15.2/zig"
+          export TESTLAB_KOTLIN_BIN="$RUNNER_TEMP/testlab-specialized/kotlinc/bin/kotlinc"
+          export TESTLAB_KOTLIN_JAVA="$(realpath "$(command -v java)")"
+          TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/registered-specialized-runtime.test.js
+  specialized-julia:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.11.7'
+      - name: Actual local Julia scalar fixture without external packages
+        run: |
+          npm ci --ignore-scripts --prefix backend
+          export TESTLAB_JULIA_BIN="$(realpath "$(command -v julia)")"
+          TESTLAB_SPECIALIZED_LANGUAGES=julia node --test backend/test/registered-specialized-runtime.test.js
+  specialized-native-apple-languages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Qualify installed Swift compiler and GNU Objective-C runtime
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends clang libobjc-13-dev
+          npm ci --ignore-scripts --prefix backend
+          export TESTLAB_SWIFT_BIN="$(command -v swiftc)"
+          TESTLAB_SPECIALIZED_LANGUAGES=swift,objective-c node --test backend/test/registered-specialized-runtime.test.js
+  specialized-octave:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: GNU Octave MATLAB-compatible fixture (not proprietary MATLAB)
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends octave
+          npm ci --ignore-scripts --prefix backend
+          TESTLAB_SPECIALIZED_LANGUAGES=matlab node --test backend/test/registered-specialized-runtime.test.js
   managed-dart-runtime:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
