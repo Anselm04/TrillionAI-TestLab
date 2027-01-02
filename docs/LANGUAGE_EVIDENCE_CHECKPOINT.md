@@ -1,5 +1,20 @@
 # Language evidence at the integrated source revision
 
+## Language intelligence focus (candidate)
+
+[JavaScript/TypeScript asynchronous observations](TYPESCRIPT_ASYNC_SEMANTICS.md)
+use the actual pinned compiler and library to attribute direct promise
+calls and their consumption, including floating calls and bounded aggregate
+joining. Exact source spans, negative type controls, conditional-consumption
+refusal and the revision-bound registered independent sample adapter are
+covered. Separate-account hosted review remains pending. LANG-11 scope is
+partial for JavaScript and TypeScript; no runtime scheduling or race proof.
+
+Candidate 818 partial, 117 missing, 1,415 unassessed, 935 assessed of 2,350;
+zero fully verified language-wide cells. Integrated local actual SDK and
+solver regression: 1,345 passed, 80 environment-gated skips, zero failures
+(1,425 tests). Six focused asynchronous tests passed.
+
 ## Fifth integrated four-track follow-on (candidate)
 
 Actual C and Rust compiler-generated aggregate layout evidence checks native

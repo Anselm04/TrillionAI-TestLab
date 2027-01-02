@@ -44,21 +44,27 @@ percentage, as engineering truth. The historical
 ## In qualification when this candidate was prepared
 
 [#442](https://github.com/Anselm04/TrillionAI-TestLab/pull/442) corrected
-exact head `d25e6b9f8d6903d5ab8715f82fb3ad748cbac566`, tree
-`0087a63b01a36ebd287affd70f809d8b412e4bce`; actual Rust ownership
-compiler checks, advisory strategy API, signed cancellation/late receipt
-proof and final formal evidence custody revalidation, mobile cancellation
-status. Original local actual 1,328 passes, 79 gated. Fixed Docker API
-startup by on-demand strategy import and pinned dependency installation;
-real loopback tests and no-dependency startup reproduction. Host VM,
-Docker and Flutter requalification are separate pending gates.
+head `5fbcea94ed48153cb32755e55b47556c24fac219`, tree
+`b000ba4a6fa91da405013ecabeb393b1a2bc9718`. Actual Rust ownership,
+advisory strategy, signed cancellation and final formal custody, mobile
+cancellation. Earlier 30 core checks passed; actual Python VM project
+qualification exposed absent TypeScript package before the previous late
+dependency install. The pinned backend install now precedes all Python VM
+project checks. Exact corrected core/VM/platform qualification pending.
 
-This candidate adds actual C/Rust aggregate ABI controls, signed adapter
-governance across all registered languages, bounded proof composition,
-scoped reverse-dependency whole-system rechecking and reviewed authenticated
-backup/retention binding. Check exact immutable tree and all applicable
-hosted qualification. No individual fixture, proof result or PR completes
-TestLab.
+[#443](https://github.com/Anselm04/TrillionAI-TestLab/pull/443) corrected
+head `d23f61bb286fcf1d97629017f67e0f1cb5e2559d`, tree
+`359471d9d9c3a2a0ea8e030b0df95a4595de2cfd`. Actual C/Rust aggregate
+ABI, signed adapter governance, bounded proof composition, scoped
+whole-system rechecking, authenticated retention binding. Same early
+dependency-install correction integrated; exact hosted checks pending.
+
+This language-focused candidate adds actual pinned compiler asynchronous
+promise attribution for JS/TS and a registered independently reviewed
+sample adapter. Real local integrated tests: 1,345 passed, 80 gated,
+zero failures. Strict trace: 818 partial, 117 missing, 1,415 unassessed,
+935 assessed, zero fully verified. Scope is static, not runtime or
+language-wide proof; no individual fixture or PR completes TestLab.
 
 ## Outstanding engineering workstreams
 
