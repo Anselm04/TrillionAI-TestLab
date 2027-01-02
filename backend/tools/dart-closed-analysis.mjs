@@ -4,14 +4,16 @@ import {readFile,realpath} from 'node:fs/promises';
 import {resolve,join,relative} from 'node:path';
 import {createInterface} from 'node:readline';
 import assert from 'node:assert/strict';
-const [runner,snapshot,sdk,workspace,requestPath,home]=process.argv.slice(2);
+const [runner,snapshot,sdk,workspace,requestPath,home,mode]=process.argv.slice(2);
 const files=JSON.parse(await readFile(requestPath,'utf8'));
 const byPath=new Map(files.map(f=>[join(workspace,f.path),f]));
 const byRelative=new Map(files.map(f=>[f.path,f]));
 const supported=new Set(['FUNCTION','PARAMETER','LOCAL_VARIABLE']);
+const asyncProfile=mode==='--future';
+const future=s=>typeof s==='string'&&/^Future<(?:int|double|num|bool|String|void)>$/.test(s);
 const primitives=new Set(['int','double','num','bool','String','void','var']);
 const operators=new Set(['+','-','*','/','~/','%','==','!=','<','<=','>','>=','&&','||','!']);
-const scalar=s=>typeof s==='string'&&primitives.has(s)&&s!=='var'&&s!=='void';
+const scalar=s=>typeof s==='string'&&(primitives.has(s)&&s!=='var'&&s!=='void'||asyncProfile&&future(s));
 const child=spawn(runner,[snapshot,'--protocol=analyzer','--dart-sdk='+sdk,'--cache='+join(home,'cache'),'--packages='+join(workspace,'.dart_tool','package_config.json')],
  {cwd:workspace,env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',HOME:home,DART_SUPPRESS_ANALYTICS:'1',PUB_CACHE:join(home,'pub')},stdio:['pipe','pipe','pipe']});
 let failure=null,bytes=0,stderrBytes=0,seq=0,closed=false;
@@ -48,7 +50,7 @@ const sort=(a,b)=>a.range.path<b.range.path?-1:a.range.path>b.range.path?1:a.ran
 const ensure=(condition)=>{if(!condition)throw Error('Unconfirmed analyzer output');};
 const outside=()=>{const e=Error('Unsupported source');e.unsupported=true;throw e;};
 function signature(description,name){
- const match=/^(int|double|num|bool|String|void) ([A-Za-z_][A-Za-z0-9_]*)\(([^()]*)\)$/.exec(description??'');
+ const match=(asyncProfile?/^(int|double|num|bool|String|void|Future<(?:int|double|num|bool|String|void)>) ([A-Za-z_][A-Za-z0-9_]*)\(([^()]*)\)$/:/^(int|double|num|bool|String|void) ([A-Za-z_][A-Za-z0-9_]*)\(([^()]*)\)$/).exec(description??'');
  if(!match||match[2]!==name)outside();
  const parameters=match[3]===''?[]:match[3].split(', ').map(s=>{
   const p=/^(int|double|num|bool|String) [A-Za-z_][A-Za-z0-9_]*$/.exec(s);if(!p)outside();return p[1];
@@ -65,10 +67,14 @@ async function hover(range){
 }
 async function observe(){
  await request('analysis.setAnalysisRoots',{included:[workspace],excluded:[]});
- const diagnostics=[];
+ const diagnostics=[],findings=[];
  for(const file of files){
   const r=await request('analysis.getErrors',{file:join(workspace,file.path)});
   ensure(Array.isArray(r?.errors)&&r.errors.length<=64);
+  if(asyncProfile)for(const e of r.errors.filter(e=>['UNAWAITED_FUTURES','DISCARDED_FUTURES'].includes(e.code.toUpperCase()))){
+   ensure(e.location?.file===join(workspace,file.path));
+   findings.push({code:e.code.toUpperCase(),range:span(file.path,e.location.offset,e.location.length)});
+  }
   for(const e of r.errors.filter(e=>e.severity==='ERROR')){
    ensure(e.location?.file===join(workspace,file.path)&&/^[A-Z_][A-Z0-9_]*$/.test(e.code.toUpperCase()));
    diagnostics.push({code:e.code.toUpperCase(),range:span(file.path,e.location.offset,e.location.length,true)});
@@ -88,7 +94,7 @@ async function observe(){
    if(!byPath.has(path)){
     // Implicit dart:core primitive type references and arithmetic operators
     // are supported; external SDK members and all other outside targets aren't.
-    if(!path.startsWith(join(sdk,'lib')+'/')||!(primitives.has(name)&&target.kind==='CLASS'||operators.has(name)&&target.kind==='METHOD'))outside();
+    if(!path.startsWith(join(sdk,'lib')+'/')||!(primitives.has(name)&&target.kind==='CLASS'||operators.has(name)&&target.kind==='METHOD'||asyncProfile&&name==='Future'&&target.kind==='CLASS'&&path===join(sdk,'lib','async','future.dart')))outside();
     continue;
    }
    const targetPath=byPath.get(path).path;
@@ -134,6 +140,18 @@ async function observe(){
   references.push({declarationId:targetId,kind,staticType:h.staticType,range});
  }
  ensure(declarations.size>0&&files.every(file=>file.imports.every(i=>edges.has(file.path+'\0'+i.path+'\0IMPORT'))));
+ if(asyncProfile){
+  const futureCalls=[];
+  for(const ref of references){
+   const d=declarations.get(ref.declarationId);
+   if(ref.kind!=='DIRECT_CALL'||!future(d.type))continue;
+   const lint=findings.find(f=>id(f.range)===id(ref.range));
+   futureCalls.push({range:ref.range,targetRange:d.range,staticType:ref.staticType,disposition:lint?.code??'NO_LINT_REPORTED'});
+  }
+  ensure(futureCalls.length<=256&&findings.length<=128);
+  const matched=findings.every(f=>futureCalls.some(c=>id(c.range)===id(f.range)&&c.disposition===f.code));
+  return {status:futureCalls.length&&matched?'FUTURES_OBSERVED':'FUTURES_PARTIAL',futureCalls:futureCalls.sort((a,b)=>sort({range:a.range},{range:b.range})),findings:findings.sort(sort)};
+ }
  return {status:'SEMANTICS_OBSERVED',declarations:[...declarations.values()].sort(sort),references:references.sort(sort),dependencies:[...edges.values()].sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))};
 }
 try{

@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Dart Future intelligence (candidate)
+
+[Actual native Dart Future lint observations](DART_FUTURE_INTELLIGENCE.md)
+use the pinned analyzer and SDK asynchronous library inventory, verified
+direct call and declaration ranges, and native unawaited/discarded Future
+diagnostics. No lint absence is treated as proof. Actual negative type
+and unsupported external/suppression controls passed; existing scalar
+analysis also passed. 33 focused Dart and trace tests passed. Local actual
+Go/SDK/solver integration: 1,356 passed, 78 gated, zero failed (1,434).
+Candidate
+822 partial, 117 missing, 1,411 unassessed, 939 assessed of 2,350; zero
+fully verified. Exact hosted qualification pending.
+
 ## C# Task intelligence (candidate)
 
 [Actual pinned Roslyn Task observations](CSHARP_ASYNC_INTELLIGENCE.md)

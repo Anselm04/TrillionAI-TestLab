@@ -527,6 +527,11 @@ function withRustCAbiEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-rust-c-aggregate-abi',implementation:'backend/src/rust-c-abi-layout.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/rust-c-abi-layout.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withDartFutureEvidence(language,row){
+  if(language.id!=='dart'||row.id!=='LANG-11')return row;
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:'Actual Dart analyzer Future<T> direct call type/navigation attribution, exact source and target ranges, native unawaited_futures and discarded_futures findings with fixed lint configuration and pinned SDK async library. No-lint observations are not safety proofs; suppression/external calls refused.',evidence:[...row.evidence,{profileId:'submitted-dart-future-lints',implementation:'backend/tools/dart-closed-analysis.mjs',qualification:'PARTIAL',evidence:{fixtures:['backend/test/dart-future-intelligence.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 function withCSharpAsyncEvidence(language,row){
   if(language.id!=='csharp'||row.id!=='LANG-11')return row;
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:'Actual pinned Roslyn Task and Task<T> type binding for closed static direct calls, exact source and declaration ranges, awaited/forwarded/floating/straight-line local consumption; compiler diagnostics and unresolved/external consumer boundaries. No runtime schedule, race or general task proof.',evidence:[...row.evidence,{profileId:'submitted-csharp-roslyn-task-semantics',implementation:'backend/tools/CSharpClosedSemantics.cs',qualification:'PARTIAL',evidence:{fixtures:['backend/test/csharp-async-intelligence.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
@@ -616,7 +621,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withCSharpAsyncEvidence(language,withGoConcurrencyEvidence(language,withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))))))))))))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withDartFutureEvidence(language,withCSharpAsyncEvidence(language,withGoConcurrencyEvidence(language,withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))))))))))))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',
