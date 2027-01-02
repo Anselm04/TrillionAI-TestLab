@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Closed HTML/CSS typed semantic and selector bindings (candidate)
+
+[Actual parse5 and css-tree semantic binding](WEB_CLOSED_SEMANTIC_BINDINGS.md)
+adds exact DOM/attribute domain and IDRef edges, positive property grammar
+traces and source-bound compound/child/descendant selector-to-DOM matches.
+The existing static syntax and dependency work is reused, not rebuilt.
+Invalid attribute domains/IDRefs, CSS grammar and unmatched selectors
+reported; external resources/scripts fail closed. 40 focused and 1,434
+integrated real-toolchain local tests passed, 78 gated, zero failed
+(1,512). HTML and CSS LANG-05/06 advance to scoped partial. Candidate
+860 partial, 86 missing, 1,404 unassessed, 946 assessed, zero fully
+verified; static evidence only, no browser computed style claim.
+
 ## Native Julia syntax and typed IR intelligence (candidate)
 
 [Actual pinned JuliaSyntax and unoptimized typed IR](JULIA_CLOSED_IR.md)
