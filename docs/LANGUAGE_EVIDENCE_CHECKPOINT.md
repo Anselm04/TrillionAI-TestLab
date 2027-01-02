@@ -1,5 +1,20 @@
 # Language evidence at the integrated source revision
 
+## Kotlin compiler IR intelligence (candidate)
+
+[Native Kotlin closed pre-lowering IR](KOTLIN_CLOSED_IR.md) uses the
+actual official checksum-verified Kotlin 2.2.21 compiler and enrolled
+JDK for submitted multi-file scalar overload targets, nullable types,
+inferred locals, actual variable references and cross-file call edges.
+Actual nullability and missing provider errors are retained with native
+source diagnostic coordinates; IR source spans are not synthesized.
+Thirty native/trace focused tests passed. Integrated actual Kotlin, Java,
+Go, SDK and solver regression: 1,362 passed, 78 gated, zero failed
+(1,440 tests). Kotlin LANG-06 advances from
+missing to scoped partial; existing type/dependency/reporting rows are
+broadened. Candidate 823 partial, 116 missing, 1,411 unassessed,
+939 assessed of 2,350, zero fully verified.
+
 ## Broader Java submitted multi-file semantics (candidate)
 
 [Native javac closed semantics](JAVA_CLOSED_SEMANTICS.md) supersede the

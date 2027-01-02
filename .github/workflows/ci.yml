@@ -185,7 +185,7 @@ jobs:
           export TESTLAB_ZIG_BIN="$RUNNER_TEMP/testlab-specialized/zig-x86_64-linux-0.15.2/zig"
           export TESTLAB_KOTLIN_BIN="$RUNNER_TEMP/testlab-specialized/kotlinc/bin/kotlinc"
           export TESTLAB_KOTLIN_JAVA="$(realpath "$(command -v java)")"
-          TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/registered-specialized-runtime.test.js
+          TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/registered-specialized-runtime.test.js backend/test/kotlin-closed-ir.test.js
   specialized-julia:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

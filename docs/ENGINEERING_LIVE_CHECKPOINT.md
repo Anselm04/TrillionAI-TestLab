@@ -70,13 +70,17 @@ trace: 819 partial, 117 missing, 1,414 unassessed, zero fully verified.
   to JS/TS and Python. Strict trace 821 partial, 117 missing, 1,412
   unassessed, zero fully verified.
 
-[#448](https://github.com/Anselm04/TrillionAI-TestLab/pull/448) actual Dart
-Future lint and binding observations retargeted main, core checks passed,
-VM qualification pending. Current Java candidate broadens actual native
-javac from fixed registered examples to closed submitted multi-file
-overloads, types, references, argument widening and cross-file call edges.
-Candidate 822 partial, 117 missing, 1,411 unassessed, 939 assessed, zero
-fully verified. See language evidence checkpoint for actual qualification.
+[#448](https://github.com/Anselm04/TrillionAI-TestLab/pull/448) merged
+`c6d30a0dab7d0b651324c57243cb0215641338dd`, exact tree
+`4f4fb4b852c37789419385f1e0916941c706199d`; all 33 hosted checks.
+Main now includes actual Dart Future lint and binding observations.
+Strict trace: 822 partial, 117 missing, 1,411 unassessed, zero fully
+verified. [#449](https://github.com/Anselm04/TrillionAI-TestLab/pull/449)
+actual native javac multi-file analysis retargeted main, core checks
+passed, VM qualification pending. Current Kotlin candidate adds actual
+compiler IR typed overload and reference evidence, moving formerly
+missing Kotlin LANG-06 to scoped partial. Candidate 823 partial, 116
+missing, 1,411 unassessed, 939 assessed, zero fully verified.
 
 ## Outstanding engineering workstreams
 
