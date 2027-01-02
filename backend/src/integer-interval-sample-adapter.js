@@ -1,3 +1,7 @@
+import {analyzeDartIntegerIntervals} from './dart-interval-analysis.js';
+import {analyzeCSharpIntegerIntervals} from './csharp-interval-analysis.js';
+import {analyzeJavaIntegerIntervals} from './java-interval-analysis.js';
+import {analyzeNativeCIntegerIntervals} from './native-c-interval-analysis.js';
 import {createHash} from 'node:crypto';
 import {isAbsolute} from 'node:path';
 import {analyzeClosedIntegerIntervals} from './closed-interval-analysis.js';
@@ -6,7 +10,7 @@ import {registerPythonIntervalToolchain,analyzePythonIntegerIntervals} from './p
 import {PINNED_TYPESCRIPT_VERSION,PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256} from './typescript-syntax.js';
 const sha=/^[a-f0-9]{64}$/,hash=x=>createHash('sha256').update(x).digest('hex'),digest=x=>hash(JSON.stringify(x));
 const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===k;
-const pathExt={javascript:'js',typescript:'ts',python:'py',go:'go'};
+const pathExt={javascript:'js',typescript:'ts',python:'py',go:'go',c:'c',cpp:'cpp',java:'java',csharp:'cs',dart:'dart'};
 const name=/^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const reasons=/^[A-Z][A-Z0-9_]{0,79}$/;
 const interval=v=>exact(v,'max,min')&&Number.isSafeInteger(v.min)&&Number.isSafeInteger(v.max)&&v.min<=v.max;
@@ -22,14 +26,15 @@ function normalizedInputs(raw){
 // supplied by the analyzed source. Domain + tool identities form a part
 // of the signed sample definition rather than just the output receipt.
 export function createIntegerIntervalSampleAdapter(language,options={}){
- if(!Object.hasOwn(pathExt,language)||!options||Object.keys(options).some(k=>!['inputs','expectedToolchainSha256','binary','expectedInterval'].includes(k)))throw Error('Unsupported interval sample profile');
+ if(!Object.hasOwn(pathExt,language)||!options||Object.keys(options).some(k=>!['inputs','expectedToolchainSha256','binary','expectedInterval','library'].includes(k)))throw Error('Unsupported interval sample profile');
  const inputs=normalizedInputs(options.inputs),inputsSha256=digest(inputs);
  if(options.expectedInterval!==undefined&&!interval(options.expectedInterval))throw Error('Invalid approved return interval');
  const expectedInterval=options.expectedInterval===undefined?null:{min:options.expectedInterval.min,max:options.expectedInterval.max};
  const within=v=>expectedInterval!==null&&v.min>=expectedInterval.min&&v.max<=expectedInterval.max;
  const expected=options.expectedToolchainSha256;
  if(typeof expected!=='string'||!sha.test(expected))throw Error('Pinned interval toolchain required');
- const native=['go','python'].includes(language),binary=options.binary;
+ const clang=['c','cpp'].includes(language),native=clang||['go','python','java','csharp','dart'].includes(language),binary=options.binary,library=options.library;
+ if(library!==undefined&&(!clang||typeof library!=='string'||!isAbsolute(library)||library.includes('\0')||library.split('/').includes('..')))throw Error('Invalid native interval library');
  if(native?(typeof binary!=='string'||!isAbsolute(binary)||binary.includes('\0')||binary.split('/').includes('..')):binary!==undefined||expected!==scriptPin)throw Error('Invalid interval toolchain registration');
  const configurationSha256=digest({language,inputs,expectedInterval,expectedToolchainSha256:expected}),toolchain='interval:'+configurationSha256;
  const pathPattern=new RegExp('^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.'+pathExt[language]+'$');
@@ -70,6 +75,10 @@ export function createIntegerIntervalSampleAdapter(language,options={}){
    let result;
    if(language==='go')result=await analyzeGoIntegerIntervals({...input,expectedToolchainSha256:expected},{workerPath:binary});
    else if(language==='python')result=await analyzePythonIntegerIntervals({...input,expectedToolchainSha256:expected},{pythonPath:binary});
+   else if(language==='dart')result=await analyzeDartIntegerIntervals({...input,expectedToolchainSha256:expected},{dartPath:binary});
+   else if(language==='csharp')result=await analyzeCSharpIntegerIntervals({...input,expectedToolchainSha256:expected},{dotnetPath:binary});
+   else if(language==='java')result=await analyzeJavaIntegerIntervals({...input,expectedToolchainSha256:expected},{javaPath:binary});
+   else if(clang)result=await analyzeNativeCIntegerIntervals({...input,language,expectedToolchainSha256:expected},{compilerPath:binary,libraryPath:library});
    else result=analyzeClosedIntegerIntervals(input);
    if(!['INTERVALS_OBSERVED','BLOCKED','INCONCLUSIVE'].includes(result.status)||result.executedCustomerSource!==false||result.terminationProved!==false||result.productionReady!==false||result.deploymentAuthorized!==false)throw Error('Unbound interval observation');
    if(result.status!=='INTERVALS_OBSERVED')return evidence(bound,result.status,null,reasons.test(result.reason??'')?result.reason:'INTERVAL_OBSERVATION_UNCONFIRMED');

@@ -37,6 +37,60 @@ function limits(raw) {
  return selected;
 }
 
+// Shared pure read-only accounting integrity check for live admission and
+// protected inactive retention inventory. No opening of a writer or policy
+// creation is permitted on the offline path.
+function rowsMatchAccounting(database, storageRequired) {
+  const invalid = database.prepare(`
+   SELECT 1 FROM hcie_runs AS r LEFT JOIN hcie_run_storage AS s ON s.run_id=r.run_id
+   WHERE NOT json_valid(r.binding)
+      OR json_extract(r.binding,'$.tenantId') IS NOT r.tenant
+      OR json_extract(r.binding,'$.coordinatorPath') IS NOT r.coordinator_path
+      OR json_extract(r.binding,'$.requested.runs') IS NOT 1
+      OR json_extract(r.binding,'$.requested.sourceBytes') IS NOT r.source_bytes
+      OR json_extract(r.binding,'$.requested.tasks') IS NOT r.tasks
+      OR json_extract(r.binding,'$.requested.workers') IS NOT r.workers
+      OR json_extract(r.binding,'$.requested.storageBytes') IS NOT s.bytes
+      OR (s.bytes IS NOT NULL) != ?
+      OR typeof(r.source_bytes)!='integer' OR typeof(r.tasks)!='integer' OR typeof(r.workers)!='integer'
+      OR (s.bytes IS NOT NULL AND typeof(s.bytes)!='integer')
+      OR r.source_bytes<1 OR r.tasks<1 OR r.workers<1 OR s.bytes<1
+   LIMIT 1
+  `).get(Number(storageRequired));
+  const orphan = database.prepare(`
+   SELECT 1 FROM hcie_run_storage AS s LEFT JOIN hcie_runs AS r ON r.run_id=s.run_id
+   WHERE r.run_id IS NULL LIMIT 1
+  `).get();
+  return !invalid && !orphan;
+}
+export function inspectHcieReservationAccounting(database) {
+ const exists=name=>Boolean(database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
+ const base={authorization:false,scope:'RETAINED_RESERVATION_ACCOUNTING'};
+ if(!exists('hcie_run_budget')&&!exists('hcie_run_storage'))return {...base,status:'NOT_AVAILABLE',storageRequired:null,issues:['LEGACY_ACCOUNTING_NOT_AVAILABLE']};
+ try{
+  if(!['hcie_run_budget','hcie_runs','hcie_run_storage'].every(exists))throw Error('Incomplete schema');
+  const rows=database.prepare('SELECT id,policy FROM hcie_run_budget LIMIT 2').all();
+  if(rows.length!==1||rows[0].id!==1||typeof rows[0].policy!=='string'||rows[0].policy.length>262144)throw Error('Missing policy');
+  const saved=JSON.parse(rows[0].policy),tenant=limits(saved.tenant),global=limits(saved.global);
+  validateTenantBudget(tenant,global);
+  const overrides=normalizeOverrides(saved.tenantOverrides??{},global);
+  const policy=JSON.stringify({tenant,global,...(overrides.size?{tenantOverrides:Object.fromEntries(overrides)}:{})});
+  if(policy!==rows[0].policy)throw Error('Noncanonical policy');
+  const storageRequired=global.storageBytes!==undefined;
+  const issues=[];
+  if(!rowsMatchAccounting(database,storageRequired))issues.push('RESERVATION_BINDING_MISMATCH');
+  const totals=database.prepare('SELECT r.tenant,'+runTotals+(storageRequired?',COALESCE(SUM(s.bytes),0) AS storageBytes':'')+' FROM hcie_runs r'+(storageRequired?' LEFT JOIN hcie_run_storage s ON s.run_id=r.run_id':'')+' GROUP BY r.tenant').all();
+  const used=Object.fromEntries(Object.keys(global).map(k=>[k,0]));
+  for(const row of totals){
+   const cap=overrides.get(row.tenant)??tenant;
+   if(!id.test(row.tenant)||Object.keys(cap).some(k=>!Number.isSafeInteger(row[k])||row[k]<0||row[k]>cap[k])){if(!issues.includes('TENANT_RESERVATION_BUDGET_MISMATCH'))issues.push('TENANT_RESERVATION_BUDGET_MISMATCH');}
+   for(const k of Object.keys(global))used[k]+=row[k];
+  }
+  if(Object.keys(global).some(k=>!Number.isSafeInteger(used[k])||used[k]<0||used[k]>global[k]))issues.push('GLOBAL_RESERVATION_BUDGET_MISMATCH');
+  return {...base,status:issues.length?'MISMATCH':'MATCHED',storageRequired,issues};
+ }catch{return {...base,status:'MISMATCH',storageRequired:null,issues:['RESERVATION_SCHEMA_OR_POLICY_INVALID']};}
+}
+
 // Place this ledger on protected coordinator storage. Reservations account
 // for retained runs, including interrupted runs, until operator reconciliation.
 export class HcieRunAdmission {
@@ -44,6 +98,7 @@ export class HcieRunAdmission {
  #tenant;
  #global;
  #overrides;
+ #policy;
 
  constructor(path, {tenant, global, tenantOverrides = {}} = {}) {
   if (typeof path !== 'string' || resolve(path) !== path) throw Error('Persistent run admission required');
@@ -69,6 +124,7 @@ export class HcieRunAdmission {
     tenant: this.#tenant, global: this.#global,
     ...(this.#overrides.size ? {tenantOverrides: Object.fromEntries(this.#overrides)} : {}),
    });
+   this.#policy=policy;
    this.#db.prepare('INSERT OR IGNORE INTO hcie_run_budget VALUES(1,?)').run(policy);
    if (this.#db.prepare('SELECT policy FROM hcie_run_budget WHERE id=1').get().policy !== policy) {
     throw Error('Distributed run budget policy mismatch');
@@ -86,25 +142,8 @@ export class HcieRunAdmission {
  // Verify denormalized counters and physical reservations in the same snapshot
  // as admission. A lost storage row must never become newly available capacity.
  #assertAccounting() {
-  const invalid = this.#db.prepare(`
-   SELECT 1 FROM hcie_runs AS r LEFT JOIN hcie_run_storage AS s ON s.run_id=r.run_id
-   WHERE NOT json_valid(r.binding)
-      OR json_extract(r.binding,'$.tenantId') IS NOT r.tenant
-      OR json_extract(r.binding,'$.coordinatorPath') IS NOT r.coordinator_path
-      OR json_extract(r.binding,'$.requested.runs') IS NOT 1
-      OR json_extract(r.binding,'$.requested.sourceBytes') IS NOT r.source_bytes
-      OR json_extract(r.binding,'$.requested.tasks') IS NOT r.tasks
-      OR json_extract(r.binding,'$.requested.workers') IS NOT r.workers
-      OR json_extract(r.binding,'$.requested.storageBytes') IS NOT s.bytes
-      OR (s.bytes IS NOT NULL) != ?
-      OR r.source_bytes<1 OR r.tasks<1 OR r.workers<1 OR s.bytes<1
-   LIMIT 1
-  `).get(Number(this.#global.storageBytes !== undefined));
-  const orphan = this.#db.prepare(`
-   SELECT 1 FROM hcie_run_storage AS s LEFT JOIN hcie_runs AS r ON r.run_id=s.run_id
-   WHERE r.run_id IS NULL LIMIT 1
-  `).get();
-  if (invalid || orphan) throw Error('HCIE reservation accounting mismatch');
+  const current=this.#db.prepare('SELECT policy FROM hcie_run_budget WHERE id=1').get();
+  if(current?.policy!==this.#policy||inspectHcieReservationAccounting(this.#db).status!=='MATCHED')throw Error('HCIE reservation accounting mismatch');
  }
 
  #usage(tenantId) {

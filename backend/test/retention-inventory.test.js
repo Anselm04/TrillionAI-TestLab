@@ -204,3 +204,33 @@ test('prepared admission remains in subject custody before any dispatch or finan
   assert.equal(torn.stores.api.creditReconciliation.status, 'MISMATCH');
   assert.equal(torn.deletionAuthorized, false);
 });
+
+test('inactive HCIE custody reports hidden reservation drift and global or tenant quota mismatch without opening a writer', async t => {
+ const f=await layout(t),api=new ApiResources(f.stores.api);api.close();
+ const cap={runs:4,sourceBytes:400,tasks:4,workers:4,storageBytes:1000},policy={tenant:{...cap,storageBytes:600},global:cap};
+ const hcie=new HcieRunAdmission(f.stores.hcie,policy);
+ for(const tenantId of ['tenant-a','tenant-b'])hcie.reserve({runId:tenantId+'-analysis',tenantId,coordinatorPath:join(f.root,tenantId),revisionSha256:sha,policySha256:sha,maxSourceBytes:20,maxTasks:1,maxActive:1,maxStorageBytes:400});
+ hcie.close();await Promise.all([f.stores.hcie,f.stores.api].map(path=>chmod(path,0o600)));
+ const scoped={...f,stores:{api:f.stores.api,hcie:f.stores.hcie}};
+ const healthy=await inventoryAccountRetention(scoped);
+ assert.deepEqual(healthy.stores.hcie.reservationReconciliation,{authorization:false,scope:'RETAINED_RESERVATION_ACCOUNTING',status:'MATCHED',storageRequired:true,issues:[]});
+ assert.equal(healthy.stores.hcie.accountedStorageBytes,400);
+ const db=new DatabaseSync(f.stores.hcie);
+ db.exec("UPDATE hcie_run_storage SET bytes=399 WHERE run_id='tenant-b-analysis'");db.close();
+ const changed=await inventoryAccountRetention(scoped);
+ assert.equal(changed.stores.hcie.accountedStorageBytes,400);
+ assert.equal(changed.stores.hcie.reservationReconciliation.status,'MISMATCH');
+ assert.deepEqual(changed.stores.hcie.reservationReconciliation.issues,['RESERVATION_BINDING_MISMATCH']);
+ assert.doesNotMatch(JSON.stringify(changed),/tenant-b-analysis|tenant-b/);
+ const altered=new DatabaseSync(f.stores.hcie);
+ altered.exec("UPDATE hcie_run_storage SET bytes=700 WHERE run_id='tenant-b-analysis'; UPDATE hcie_runs SET binding=json_set(binding,'$.requested.storageBytes',700) WHERE tenant='tenant-b'");altered.close();
+ const over=await inventoryAccountRetention(scoped);assert.deepEqual(over.stores.hcie.reservationReconciliation.issues,['TENANT_RESERVATION_BUDGET_MISMATCH','GLOBAL_RESERVATION_BUDGET_MISMATCH']);
+ assert.equal(over.deletionAuthorized,false);
+ const damaged=new DatabaseSync(f.stores.hcie);damaged.exec('DROP TABLE hcie_run_budget');damaged.close();
+ const missing=await inventoryAccountRetention(scoped);assert.deepEqual(missing.stores.hcie.reservationReconciliation.issues,['RESERVATION_SCHEMA_OR_POLICY_INVALID']);assert.equal(missing.deletionAuthorized,false);
+});
+test('one multi-schema SQLite file cannot represent separate protected retention stores', async t=>{
+ const f=await layout(t),api=new ApiResources(f.stores.api);api.close();
+ const sub=new SubmissionAdmission(f.stores.api);sub.close();await chmod(f.stores.api,0o600);
+ await assert.rejects(inventoryAccountRetention({...f,stores:{api:f.stores.api,submissions:f.stores.api}}),/Distinct private retention database files/);
+});

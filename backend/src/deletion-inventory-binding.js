@@ -87,6 +87,7 @@ function bindingSummary(inventory) {
     }} : {}),
     ...(inventory.backup ? {backup: inventory.backup} : {}),
     unaccountedHcieRuns: inventory.stores.hcie.unaccountedRuns ?? null,
+    ...(inventory.stores.hcie.reservationReconciliation?{hcieReservationReconciliation:inventory.stores.hcie.reservationReconciliation}:{}),
     financialRecords: 'RETAIN',
     evidenceRecords: 'RETAIN',
     sharedAssets: 'RETAIN_TENANT_CUSTODY',

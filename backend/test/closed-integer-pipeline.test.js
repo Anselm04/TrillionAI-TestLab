@@ -56,3 +56,51 @@ test('actual staged multi-language pipeline requires operator-selected paths, ex
  const bad=structuredClone(files);bad[2].source[0]^=1;assert.throws(()=>prepareSubmittedIntegerPipelineCheck({...input,files:bad}),/integrity mismatch/);
  assert.throws(()=>prepareSubmittedIntegerPipelineCheck({...input,tenantId:'foreign'}),/staged submission/i);
 });
+
+test('actual six-language composition joins Clang C/C++ signed integer AST models to JS/TS/Python/Go',{skip:!solver.library||!go||!python||!process.env.TESTLAB_OBJC_CLANG_BIN,timeout:120000},async()=>{
+ const {registerNativeCIntervalToolchain}=await import('../src/native-c-interval-analysis.js'),g=await registerGoIntervalToolchain({workerPath:go}),p=await registerPythonIntervalToolchain({pythonPath:python}),c=await registerNativeCIntervalToolchain({language:'c'}),cpp=await registerNativeCIntervalToolchain({language:'cpp'});
+ const py=component('offset','python','offset.py','def offset(x: int) -> int:\n    return x-3\n',{x:{min:4,max:10}},{component:'scale',parameter:'x'}),
+ golang=component('finish','go','finish.go','package probe\nfunc finish(x int64) int64 { return x*3 }',{x:{min:1,max:7}},{component:'offset',parameter:'x'}),
+ cstage=component('nativeC','c','native.c','long long nativeC(long long x){return x+1LL;}',{x:{min:3,max:21}},{component:'finish',parameter:'x'}),
+ cppstage=component('nativeCpp','cpp','native.cpp','long long nativeCpp(long long x){return x*2LL;}',{x:{min:4,max:22}},{component:'nativeC',parameter:'x'});
+ const nativePin=t=>({binary:t.native.compiler.path,toolchainSha256:t.toolchainSha256,...(t.native.library?{library:t.native.library}:{})});
+ const toolchains={go:{binary:go,toolchainSha256:g.toolchainSha256},python:{binary:python,toolchainSha256:p.toolchainSha256},c:nativePin(c),cpp:nativePin(cpp)};
+ const r=await verifyClosedIntegerPipeline({revisionSha256,components:[root,ts,py,golang,cstage,cppstage]},{solver,toolchains});
+ assert.equal(r.status,'CLOSED_INTEGER_PIPELINE_MODELS_COMPOSED',JSON.stringify(r));assert.deepEqual(r.returnInterval,{min:8,max:44});assert.equal(r.interfaces.length,5);assert.equal(r.sourceProved,false);assert.equal(r.interfaceRuntimeQualified,false);
+});
+
+test('actual javac signed long model joins the other six language components in a seven-stage declared integer composition',{skip:!solver.library||!go||!python||!process.env.TESTLAB_OBJC_CLANG_BIN||!process.env.TESTLAB_JAVA_BIN,timeout:120000},async()=>{
+ const {registerNativeCIntervalToolchain}=await import('../src/native-c-interval-analysis.js'),{registerJavaIntervalToolchain}=await import('../src/java-interval-analysis.js');
+ const g=await registerGoIntervalToolchain({workerPath:go}),p=await registerPythonIntervalToolchain({pythonPath:python}),c=await registerNativeCIntervalToolchain({language:'c'}),cpp=await registerNativeCIntervalToolchain({language:'cpp'}),java=await registerJavaIntervalToolchain();
+ const py=component('offset','python','offset.py','def offset(x: int) -> int:\n    return x-3\n',{x:{min:4,max:10}},{component:'scale',parameter:'x'}),
+ golang=component('finish','go','finish.go','package probe\nfunc finish(x int64) int64 { return x*3 }',{x:{min:1,max:7}},{component:'offset',parameter:'x'}),
+ cstage=component('nativeC','c','native.c','long long nativeC(long long x){return x+1LL;}',{x:{min:3,max:21}},{component:'finish',parameter:'x'}),
+ cppstage=component('nativeCpp','cpp','native.cpp','long long nativeCpp(long long x){return x*2LL;}',{x:{min:4,max:22}},{component:'nativeC',parameter:'x'}),
+ last=component('javaStage','java','Fixture.java','class Fixture {static long f(long x){return x-5L;}}',{x:{min:8,max:44}},{component:'nativeCpp',parameter:'x'});
+ const nativePin=t=>({binary:t.native.compiler.path,toolchainSha256:t.toolchainSha256,...(t.native.library?{library:t.native.library}:{})});
+ const toolchains={go:{binary:go,toolchainSha256:g.toolchainSha256},python:{binary:python,toolchainSha256:p.toolchainSha256},c:nativePin(c),cpp:nativePin(cpp),java:{binary:java.native.components.launcher.path,toolchainSha256:java.toolchainSha256}};
+ const r=await verifyClosedIntegerPipeline({revisionSha256,components:[root,ts,py,golang,cstage,cppstage,last]},{solver,toolchains});
+ assert.equal(r.status,'CLOSED_INTEGER_PIPELINE_MODELS_COMPOSED',JSON.stringify(r));assert.deepEqual(r.returnInterval,{min:3,max:39});assert.equal(r.interfaces.length,6);assert.equal(r.sourceProved,false);assert.equal(r.interfaceRuntimeQualified,false);
+});
+
+test('actual Roslyn signed long model completes an eight-language declared closed integer pipeline',{skip:!solver.library||!go||!python||!process.env.TESTLAB_OBJC_CLANG_BIN||!process.env.TESTLAB_JAVA_BIN||!process.env.TESTLAB_DOTNET_BIN,timeout:180000},async()=>{
+ const {registerNativeCIntervalToolchain}=await import('../src/native-c-interval-analysis.js'),{registerJavaIntervalToolchain}=await import('../src/java-interval-analysis.js'),{registerCSharpIntervalToolchain}=await import('../src/csharp-interval-analysis.js');
+ const g=await registerGoIntervalToolchain({workerPath:go}),p=await registerPythonIntervalToolchain({pythonPath:python}),c=await registerNativeCIntervalToolchain({language:'c'}),cpp=await registerNativeCIntervalToolchain({language:'cpp'}),java=await registerJavaIntervalToolchain(),cs=await registerCSharpIntervalToolchain();
+ const py=component('offset','python','offset.py','def offset(x: int) -> int:\n    return x-3\n',{x:{min:4,max:10}},{component:'scale',parameter:'x'}),
+ golang=component('finish','go','finish.go','package probe\nfunc finish(x int64) int64 { return x*3 }',{x:{min:1,max:7}},{component:'offset',parameter:'x'}),
+ cstage=component('nativeC','c','native.c','long long nativeC(long long x){return x+1LL;}',{x:{min:3,max:21}},{component:'finish',parameter:'x'}),
+ cppstage=component('nativeCpp','cpp','native.cpp','long long nativeCpp(long long x){return x*2LL;}',{x:{min:4,max:22}},{component:'nativeC',parameter:'x'}),
+ jstage=component('javaStage','java','Fixture.java','class Fixture {static long f(long x){return x-5L;}}',{x:{min:8,max:44}},{component:'nativeCpp',parameter:'x'}),
+ last=component('csharpStage','csharp','Fixture.cs','static class Fixture {static long F(long x){return x+4L;}}',{x:{min:3,max:39}},{component:'javaStage',parameter:'x'});
+ const nativePin=t=>({binary:t.native.compiler.path,toolchainSha256:t.toolchainSha256,...(t.native.library?{library:t.native.library}:{})});
+ const toolchains={go:{binary:go,toolchainSha256:g.toolchainSha256},python:{binary:python,toolchainSha256:p.toolchainSha256},c:nativePin(c),cpp:nativePin(cpp),java:{binary:java.native.components.launcher.path,toolchainSha256:java.toolchainSha256},csharp:{binary:cs.native.binary.path,toolchainSha256:cs.toolchainSha256}};
+ const r=await verifyClosedIntegerPipeline({revisionSha256,components:[root,ts,py,golang,cstage,cppstage,jstage,last]},{solver,toolchains});
+ assert.equal(r.status,'CLOSED_INTEGER_PIPELINE_MODELS_COMPOSED',JSON.stringify(r));assert.deepEqual(r.returnInterval,{min:7,max:43});assert.equal(r.interfaces.length,7);assert.equal(r.sourceProved,false);
+ if(process.env.TESTLAB_DART_BIN){
+  const {registerDartIntervalToolchain}=await import('../src/dart-interval-analysis.js'),dart=await registerDartIntervalToolchain();
+  const end=component('dartStage','dart','fixture.dart','int f(int x){return x*2;}',{x:{min:7,max:43}},{component:'csharpStage',parameter:'x'});
+  const nine=await verifyClosedIntegerPipeline({revisionSha256,components:[root,ts,py,golang,cstage,cppstage,jstage,last,end]},{solver,toolchains:{...toolchains,dart:{binary:dart.native.components.binary.path,toolchainSha256:dart.toolchainSha256}}});
+  assert.equal(nine.status,'CLOSED_INTEGER_PIPELINE_MODELS_COMPOSED',JSON.stringify(nine));assert.deepEqual(nine.returnInterval,{min:14,max:86});assert.equal(nine.interfaces.length,8);assert.equal(nine.interfaceRuntimeQualified,false);
+ }
+
+});

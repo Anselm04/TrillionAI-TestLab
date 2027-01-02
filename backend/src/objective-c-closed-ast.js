@@ -18,9 +18,9 @@ async function pin(path){
  return {path:resolved,sha256:h.digest('hex')};
 }
 const run=(binary,library,args,cwd,signal,outputLimit=262144)=>runBoundedProcess({binary:'/usr/bin/env',args:[...(library?['LD_LIBRARY_PATH='+library]:[]),binary,...args],cwd,signal,timeoutMs:20000,outputLimit});
-export async function registerObjectiveCClosedToolchain({signal}={}){
+export async function registerObjectiveCClosedToolchain({signal,compilerPath=process.env.TESTLAB_OBJC_CLANG_BIN??'/usr/bin/clang',libraryPath=process.env.TESTLAB_OBJC_CLANG_LIBRARY}={}){
  if(process.platform!=='linux'||signal?.aborted)throw Error('Native tool unavailable');
- const compiler=await pin(process.env.TESTLAB_OBJC_CLANG_BIN??'/usr/bin/clang'),library=process.env.TESTLAB_OBJC_CLANG_LIBRARY?await realpath(process.env.TESTLAB_OBJC_CLANG_LIBRARY):null;
+ const compiler=await pin(compilerPath),library=libraryPath?await realpath(libraryPath):null;
  const query=await run(compiler.path,library,['--version'],undefined,signal,8192);
  if(!good(query)||!/clang version (?:14|15|16|17|18|19|20)\.\d+\.\d+/.test(query.output))throw Error('Native version mismatch');
  const linked=await run('/usr/bin/ldd',library,[compiler.path],undefined,signal,16384);

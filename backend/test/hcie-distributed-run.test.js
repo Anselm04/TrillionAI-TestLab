@@ -998,3 +998,20 @@ test('actual signed independent HCIE map coverage remains scoped in whole-system
   const raw=new DatabaseSync(a.queuePath);try{const row=raw.prepare('SELECT result FROM map_tasks WHERE seq=1').get();const changed=JSON.parse(row.result);changed.reviewEvidence.signedReview.signature=Buffer.alloc(64).toString('base64');raw.prepare('UPDATE map_tasks SET result=? WHERE seq=1').run(JSON.stringify(changed));assert.equal((await run()).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');}finally{raw.close();}
  }finally{journal.close();}
 });
+
+test('live HCIE capacity refuses coherent over-budget reservation and changed enrolled policy without releasing custody',async t=>{
+ const {mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os');
+ const dir=await mkdtemp(join(tmpdir(),'testlab-hcie-coherent-drift-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const path=join(dir,'admission.sqlite'),budget={runs:4,workers:4,tasks:4,sourceBytes:40,storageBytes:10},policy={tenant:budget,global:budget},run={runId:'one',tenantId:'tenant',coordinatorPath:join(dir,'coordinator'),revisionSha256,policySha256,maxActive:1,maxTasks:1,maxSourceBytes:5,maxStorageBytes:6};
+ const ledger=new HcieRunAdmission(path,policy);t.after(()=>ledger.close());ledger.reserve(run);
+ const db=new DatabaseSync(path);t.after(()=>db.close());
+ db.exec("UPDATE hcie_run_storage SET bytes=11; UPDATE hcie_runs SET binding=json_set(binding,'$.requested.storageBytes',11)");
+ assert.throws(()=>ledger.inspectCapacity('tenant'),/accounting mismatch/);
+ assert.throws(()=>ledger.reserve({...run,runId:'two',coordinatorPath:join(dir,'two')}),/accounting mismatch/);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM hcie_runs').get().n,1);
+ db.exec("UPDATE hcie_run_storage SET bytes=6; UPDATE hcie_runs SET binding=json_set(binding,'$.requested.storageBytes',6)");
+ assert.equal(ledger.inspectCapacity('tenant').available.storageBytes,4);
+ db.exec("UPDATE hcie_run_budget SET policy=json_set(policy,'$.global.storageBytes',20)");
+ assert.throws(()=>ledger.inspectCapacity('tenant'),/accounting mismatch/);
+ assert.equal(db.prepare('SELECT bytes FROM hcie_run_storage').get().bytes,6);
+});

@@ -1,5 +1,34 @@
 # TestLab engineering completion register
 
+## 2027-01-03 NZDT integrated qualification checkpoint
+
+Verified main [after #504](https://github.com/Anselm04/TrillionAI-TestLab/commit/a98eedc59384894d4eadad3dfe9762b05e329579)
+(tree `eedc164453c0e622d89ba50d91ae5518539aec6e`) passed
+1,737 local native tests, 78 gated, zero failures and all
+[30 hosted core](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53314879698)
+and [three isolated VM](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53314879642)
+jobs. The exact hosted separate OS-account sample-review checks passed.
+
+| Merged | Local passing / hosted passing | Scope |
+| --- | --- | --- |
+| [#501](https://github.com/Anselm04/TrillionAI-TestLab/pull/501) | 1,697 / 33 | Actual C/C++ Windows COFF and Apple Mach-O objects and Go executables on x64/ARM64; independently reproduced bytes, no target execution. |
+| [#502](https://github.com/Anselm04/TrillionAI-TestLab/pull/502) | 1,707 / 33 | Actual native coverage-guided synthetic mutations in JS, Python, C and C++, independent replay. |
+| [#503](https://github.com/Anselm04/TrillionAI-TestLab/pull/503) | 1,725 / 33 | Reviewed finite specification/Z3, actual SQLite submission limits, typed Go abstract integers, signed sandbox integrity and rollback checkpoints. |
+| [#504](https://github.com/Anselm04/TrillionAI-TestLab/pull/504) | 1,737 / 33 | Protected staged submitted interval and approved bound review, independent model composition and actual fixed native four-language transport. |
+
+The exact #504 language trace contains 1,175 partial and 1,175
+unassessed of 2,350 applicable cells, zero fully verified. This is
+not a product-completion percentage. Later candidate work expands
+[monotone ranking and native language model composition](CLOSED_INTEGER_PIPELINE_COMPOSITION.md),
+[coverage-guided mutation](FIXED_NATIVE_COVERAGE_FUZZ.md) and
+[HCIE separate signed map evidence custody](HCIE_DISTRIBUTED_RUN.md).
+Qualify each exact integrated tree before treating these as merged.
+No external deployment or payment activation is authorized or
+claimed; physical device, host, live provider and custody acceptance
+remain separate. Broader parser, runtime, mathematical and commercial
+coverage remains an open engineering checklist.
+
+
 ## 2027-01-03 NZDT verified continuation checkpoint
 
 The latest independently qualified merged tree when this candidate was

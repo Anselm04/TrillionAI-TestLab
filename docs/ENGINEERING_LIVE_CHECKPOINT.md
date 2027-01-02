@@ -464,3 +464,31 @@ irreversible credit enforcement marker is rejected and covered by
 dialect checkpoints detect older authentic database restoration.
 Exact full local native regression: 1,670 passed, 78 gated,
 zero failures; no customer execution or production acceptance.
+
+### Native signed-integer model expansion (candidate)
+
+Verified reference main #504 a98eedc59384894d4eadad3dfe9762b05e329579,
+tree eedc164453c0e622d89ba50d91ae5518539aec6e, all 33 hosted checks.
+The subsequent integrated candidates add independent HCIE signed map
+custody, Go coverage-guided native fuzz and scoped monotone loop ranking,
+then actual Clang, javac, Roslyn and Dart analyzer-bound submitted
+integer normalization and model composition. The nine-stage declared
+linear interface is locally exercised with actual native frontends
+and pinned Z3; it does not qualify real cross-language transport.
+Dart tests independently replay signed bound evidence, staged intake
+and scoped trace controls. Exact focused run: 46 passed, zero failed.
+Candidate matrix: 1,197 partial, 1,153 unassessed, zero fully verified.
+Integrated full native and hosted qualification remain pending.
+
+### HCIE reservation and cross-store account custody (candidate)
+
+The preceding integrated loop/custody/coverage source passed 1,750
+actual native regression tests, 78 explicitly gated, zero failures.
+The new candidate additionally detects hidden reservation drift across
+tenants, coherent quota overruns, changed enrolled budget policy and
+aliased multi-schema retention stores. Both independent signers bind
+offline mismatch evidence to a pending request without erasure authority.
+Actual focused regression: 53 passed, zero failed. The cross-store
+collection checks all included private file identities through backup
+verification; this does not establish independently current topology or
+release actual retained custody. Full and hosted qualification pending.
