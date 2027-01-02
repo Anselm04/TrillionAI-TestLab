@@ -87,7 +87,7 @@ test('missing registered parser and unreconciled evidence remain distinct', () =
   assert.equal(scala.requirements[1].evidence[0].profileId, 'scala-bounded-subset-syntax');
   assert.equal(scala.requirements[2].status, 'PARTIALLY_IMPLEMENTED');
   assert.deepEqual(scala.requirements.find(row => row.id === 'LANG-05').evidence.map(item => item.profileId), [
-    'scala-bounded-submitted-types',
+    'scala-bounded-submitted-types', 'registered-managed-runtime',
   ]);
   assert.deepEqual(scala.requirements.find(row => row.id === 'LANG-06').evidence.map(item => item.profileId), [
     'scala-bounded-submitted-bindings', 'scala-bounded-submitted-calls',

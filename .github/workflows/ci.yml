@@ -84,6 +84,7 @@ jobs:
           export TESTLAB_SCALA_JAVA="$(realpath "$(command -v java)")"
           export TESTLAB_SCALA_DISTRIBUTION="$RUNNER_TEMP/testlab-scala/scala3-3.3.8"
           node backend/test/scala-compiler-qualification.mjs
+          TESTLAB_MANAGED_NATIVE_LANGUAGES=scala node --test backend/test/registered-managed-runtime.test.js
       - name: Verify byte ranges and recovery for the native grammar catalogue
         run: |
           toolchain="$RUNNER_TEMP/testlab-native-grammars"
@@ -113,6 +114,55 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SCRIPT_INTERPRETERS=1
           node --test backend/test/scripting-language-frontends.test.js backend/test/script-native-runtime.test.js
+  managed-dart-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: false
+      - name: Run fixed trusted Dart runtime and type controls
+        run: |
+          npm ci --ignore-scripts --prefix backend
+          export TESTLAB_DART_BIN="$(dirname "$(realpath "$(command -v flutter)")")/cache/dart-sdk/bin/dart"
+          TESTLAB_MANAGED_NATIVE_LANGUAGES=dart node --test backend/test/registered-managed-runtime.test.js
+  managed-dotnet-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.408'
+      - name: Run offline fixed C# and F# runtime and type controls
+        run: |
+          npm ci --ignore-scripts --prefix backend
+          export TESTLAB_DOTNET_BIN="$(realpath "$(command -v dotnet)")"
+          TESTLAB_MANAGED_NATIVE_LANGUAGES=csharp,fsharp node --test backend/test/registered-managed-runtime.test.js
+  managed-script-runtimes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install fixed Clojure package and qualify installed PowerShell
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends clojure
+          npm ci --ignore-scripts --prefix backend
+          export TESTLAB_PWSH_BIN="$(realpath "$(command -v pwsh)")"
+          TESTLAB_MANAGED_NATIVE_LANGUAGES=powershell,clojure node --test backend/test/registered-managed-runtime.test.js
   additional-language-runtimes:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

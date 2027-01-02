@@ -1,5 +1,30 @@
 # Language evidence at the integrated source revision
 
+## Managed SDK and runtime coverage (candidate)
+
+Register Scala using the existing digest-verified Scala 3.3.8 distribution,
+Dart from the existing pinned Flutter SDK, C# and F# using the fixed free
+.NET 8.0.408 SDK with a closed local-only restore, and fixed PowerShell and
+Clojure runtime fixtures. The source, observed tool binaries and version,
+compiler/runtime artifacts, alternate result and independently incorrect
+oracle are bound. Actual static type rejections are tested where applicable.
+No customer source, remote dependency restoration, paid resources or deployment.
+The public standard runner must execute all new fixtures; local tool absence
+is not qualification.
+
+The previous native eleven-language matrix has actual successful compiled,
+functional and hardware job evidence, and prior #428–#430 scoped native
+runtime and data schema jobs are now explicitly linked in the trace.
+Candidate accounting is **670 partial, 155 missing, 1,525 unassessed**, all
+2,350 applicable, zero fully verified. LANG-04/16 scoped partial evidence:
+36/47 IDs, including not-yet-qualified candidate runtimes. LANG-05: 19;
+LANG-06: 18. Deeper types, bindings, independent execution and remaining
+toolchain gaps are open. Remaining LANG-16 gaps include Zig, Kotlin, Julia,
+MATLAB-compatible numerical behavior, Swift, Objective-C, Terraform, YAML,
+Dockerfile, Solidity and Vyper. Data/configuration and hardware languages
+require meaningful semantic and applicable execution evidence, not a fake
+general executable claim.
+
 ## Additional native toolchains and HDL simulation (candidate)
 
 The next source batch registers eleven individual language execution profiles:

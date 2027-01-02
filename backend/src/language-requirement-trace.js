@@ -1,3 +1,4 @@
+import {managedRuntimeLanguages,managedRuntimeTypeLanguages} from './registered-managed-runtime.js';
 import {additionalNativeLanguages,additionalNativeTypeLanguages} from './registered-additional-runtime.js';
 import {catalogLanguageCapabilities} from './language-capabilities.js';
 import {dispositionForUnassessed} from './language-closure.js';
@@ -353,6 +354,12 @@ const pythonReviewScope = new Map([
 ]);
 
 function withReviewEvidence(language, row) {
+  if(managedRuntimeLanguages.includes(language.id)&&(['LANG-04','LANG-16','LANG-47'].includes(row.id)||row.id==='LANG-05'&&managedRuntimeTypeLanguages.includes(language.id))){
+    const scope='Fixed trusted SDK/managed runtime scalar fixture checks actual compiler/interpreter results, alternate and incorrect oracle, malformed source and selected static type-error controls on registered tools. No arbitrary source, customer execution or independent production host qualification.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
+      evidence:[...row.evidence,{profileId:'registered-managed-runtime',implementation:'backend/src/registered-managed-runtime.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/registered-managed-runtime.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+
   if(additionalNativeLanguages.includes(language.id)&&(['LANG-04','LANG-16','LANG-47'].includes(row.id)||row.id==='LANG-05'&&additionalNativeTypeLanguages.includes(language.id))){
     const scope='Fixed trusted scalar fixture uses registered native system compiler/interpreter or HDL simulator, alternate result, independent incorrect oracle, malformed source and selected static type-error controls. No arbitrary source, customer execution, hardware synthesis or independent production host qualification.';
     return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
@@ -444,14 +451,24 @@ function withReviewEvidence(language, row) {
 // These are exact successful fixture jobs, not independent production or
 // language-wide qualification. Retain the original evidence and row status.
 const hostedFixtureRuns = new Map([
+  ['registered-script-native-runtime',{revision:'7bbc710dd4597c9a36f18290e329cb29ef69e3fb',runId:'53258013775',job:'scripting-language-frontends',jobId:'164930277574'}],
+  ['registered-compiled-runtime',{revision:'924ab287f0ee38ce7a4437fa4dc258dc18037a2d',runId:'53259020491',job:'systems-language-frontends',jobId:'164933511428'}],
+  ['registered-engine-runtime',{revision:'924ab287f0ee38ce7a4437fa4dc258dc18037a2d',runId:'53259020491',job:'backend-tests',jobId:'164933511694'}],
+  ...['yaml-declared-schema','dockerfile-declared-context','protobuf-wire-fixture'].map(id=>[id,{revision:'17db6a818c7091395ec5759a0e6b04cf1229dea7',runId:'53259642436',job:'backend-tests',jobId:'164935466377'}]),
+
   ['registered-native-compiler-bindings', {revision:'991e1fdb29789aadf85875bb7d2f50b562c55d16',runId:'53254594621',job:'systems-language-frontends',jobId:'164919439592'}],
   ['sql-declared-joined-select', {revision:'782bebb72cedcb047feddd9ae0b2dc27777020f0',runId:'53255176700',job:'backend-tests',jobId:'164921284200'}],
   ['graphql-declared-read-only-document', {revision:'0e0e3555bf7ec6b3035eda4338a40a763b10dbd1',runId:'53255967704',job:'backend-tests',jobId:'164923804331'}],
   ['registered-java-compiler-bindings', {revision:'3d8f53b9bdbf579fb62c98507a7e59087b610ce7',runId:'53256429410',job:'systems-language-frontends',jobId:'164925276058'}],
 ]);
-function withHostedFixtureEvidence(row) {
+function withHostedFixtureEvidence(row,languageId) {
+  const group=['fortran','ada','cobol'].includes(languageId)?['compiled','164937353406']:
+    ['haskell','ocaml','r','elixir','erlang'].includes(languageId)?['functional','164937353358']:
+    ['verilog','systemverilog','vhdl'].includes(languageId)?['hardware','164937353451']:null;
   return {...row, evidence:row.evidence.map(profile=>{
-    const run=hostedFixtureRuns.get(profile.profileId);
+    const run=profile.profileId==='registered-additional-runtime'&&group?
+      {revision:'1184c680797678fcc1ff0e6be8441f7cdbbf73a5',runId:'53260229739',job:'additional-language-runtimes ('+group[0]+')',jobId:group[1]}:
+      hostedFixtureRuns.get(profile.profileId);
     return run ? {...profile,qualification:'FIXTURE_QUALIFIED',evidence:{...profile.evidence,workflow:'.github/workflows/ci.yml',...run}} : profile;
   })};
 }
@@ -484,7 +501,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withReviewEvidence(language, requirementRow(language, id)))),
+    requirements: ids.map(id => withHostedFixtureEvidence(withReviewEvidence(language, requirementRow(language, id)),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

@@ -39,7 +39,7 @@ test('new language runtime and typed fixture evidence does not upgrade full requ
   for(const id of ['LANG-04','LANG-16','LANG-47',...(additionalNativeTypeLanguages.includes(language)?['LANG-05']:[])]){
    const row=lang.requirements.find(r=>r.id===id);
    assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
-   assert.ok(row.evidence.some(e=>e.profileId==='registered-additional-runtime'&&e.qualification==='PARTIAL'));
+   assert.ok(row.evidence.some(e=>e.profileId==='registered-additional-runtime'&&e.qualification==='FIXTURE_QUALIFIED'));
   }
   assert.equal(lang.customerRunStatus,'NOT_EXECUTED');
  }

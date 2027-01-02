@@ -33,7 +33,7 @@ test('engine evidence is bounded to fixture execution and records no customer ex
   for(const id of ['LANG-04','LANG-16','LANG-47']){
    const row=languages[0].requirements.find(r=>r.id===id);
    assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
-   assert.ok(row.evidence.some(e=>e.profileId==='registered-engine-runtime'&&e.qualification==='PARTIAL'));
+   assert.ok(row.evidence.some(e=>e.profileId==='registered-engine-runtime'&&e.qualification==='FIXTURE_QUALIFIED'));
   }
   assert.equal(languages[0].customerRunStatus,'NOT_EXECUTED');
  }
