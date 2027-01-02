@@ -125,12 +125,15 @@ provider-free Terraform graph and plan merged at
 `5d9c8de3f7de2456b44d8daebbc9d2b5daa54f6b`, exact qualified tree
 `a6083a6e55aaa7f38e4dadf3c7ba325173c54ed6`; all 33 hosted checks.
 Main strict trace 842 partial, 104 missing, 1,404 unassessed, 946
-assessed, zero fully verified. [#462](https://github.com/Anselm04/TrillionAI-TestLab/pull/462) native OCaml typedtree candidate
-advances LANG-06; 39 focused, 1,403 integrated pass, 78 gated, zero
-failed; actual hosted native compiler functional controls passed,
-remaining qualification pending. Current native Haskell GHC renamed AST
-and signatures candidate advances LANG-06; 39 focused, 1,406 integrated
-pass, 78 gated, zero failed. Candidate 844 partial, 102 missing,
+assessed, zero fully verified. [#462](https://github.com/Anselm04/TrillionAI-TestLab/pull/462) native OCaml
+typedtree merged at `82c68f5cdfc1931a56738d5034a38a51a7a4d734`, exact
+qualified tree `813f5bd8c69be3c39c369aa2df23b87676ca8564`, all 33 hosted
+checks. [#463](https://github.com/Anselm04/TrillionAI-TestLab/pull/463)
+native GHC renamer/typechecker advanced LANG-06; 39 focused, 1,406
+integrated passed, 78 gated, zero failed; all 30 core hosted checks
+passed, remaining VM qualification pending. Current Objective-C
+semantic AST candidate advances LANG-06; 39 focused, 1,409 integrated
+passed, 78 gated, zero failed. Candidate 845 partial, 101 missing,
 1,404 unassessed, 946 assessed, zero fully verified.
 
 ## Outstanding engineering workstreams
