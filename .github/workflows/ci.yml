@@ -563,7 +563,12 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts --prefix backend
       - name: Independently review the pinned CPython semantic corpus
-        run: TESTLAB_PYTHON_SCALAR_BIN="$(realpath "$(command -v python)")" node --test --test-name-pattern="governed native fixed python fixture" backend/test/governed-semantic-fixture-profile.test.js
+        run: |
+          export TESTLAB_PYTHON_SCALAR_BIN="$(realpath "$(command -v python)")"
+          node --test --test-name-pattern="governed native fixed python fixture" backend/test/governed-semantic-fixture-profile.test.js
+          python -B backend/test/python_information_flow_test.py
+          node --test backend/test/fixed-cross-language-information-flow.test.js
+          node --test --test-name-pattern="actual trusted JS/CPython sensitive packet flow" backend/test/governed-native-runtime-fixture.test.js
       - run: python backend/test/python_same_scope_loads_test.py
       - run: python backend/test/python_straight_line_definitions_test.py
       - run: python backend/test/python_structured_definitions_test.py
@@ -639,6 +644,7 @@ jobs:
           export TESTLAB_GO_DEPENDENCY_BIN="$(realpath "$(command -v go)")"
           node --test --test-name-pattern="actual trusted go local dependency faults" backend/test/governed-native-runtime-fixture.test.js
           node --test --test-name-pattern="actual go local dependency response policy" backend/test/formal-fixed-dependency-simulation.test.js
+          node --test --test-name-pattern="actual trusted go numeric oracle" backend/test/governed-native-runtime-fixture.test.js
       - name: Isolate sample worker and reviewer on distinct accounts
         run: |
           if ! command -v gcc || ! command -v g++; then

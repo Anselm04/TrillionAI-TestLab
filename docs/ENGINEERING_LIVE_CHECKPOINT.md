@@ -363,3 +363,16 @@ continues without requiring those external steps immediately.
   and actual implementation-linked finite response policy verification.
   Full local regression on the admitted toolchains: 1,574 passed,
   78 gated, zero failures. Hosted qualification pending.
+
+### Typed information flow and numerical contracts candidate
+
+Actual TypeScript compiler and CPython AST/symbol-table evidence traces
+closed sensitive parameters through bindings and direct calls to declared
+sinks; fixed native JavaScript to CPython packets bind the source,
+wire digest and receiver classifications to a separate signed replay.
+Node, CPython, Java and Go execute eleven numerical controls using an
+independent exact rational binary64 oracle, with signed independent
+reproduction of the native observations. Full actual local regression:
+1,589 passed, 78 gated, zero failures. Hosted qualification pending.
+No universal data-flow proof, general numerical correctness or customer
+execution is asserted.
