@@ -1,5 +1,19 @@
 # Language evidence at the integrated source revision
 
+## Scoped native build replay follow-on
+
+11 existing unassessed rows now have partial evidence: C/C++ LANG-26, 27, 28
+and 38 use the new fixed-object compile and signed replay profile; Go LANG-27,
+28 and 38 use the existing actual Go build and signed receipt fixture. The
+local GNU C/C++ tests compare `readelf`, reproduce object bytes twice, reject
+wrong pins, invalid fixtures, cancellation, substitution and changed input
+scope. This is only a fixture-scoped observation, not arbitrary compilation,
+full semantic correspondence, independent host qualification or release.
+
+The candidate executable trace counts **552 partial, 233 missing registered
+capabilities, 1,565 unassessed; all 2,350 applicable, zero fully verified**.
+All earlier scoped rows and the separate acceptance gates remain.
+
 ## Reconciled candidate accounting — PR #408
 
 The bounded parser additions and structured syntactic evidence are retained.

@@ -180,3 +180,5 @@ export async function observeNativeSyntax(language, source, path, options = {}) 
     await rm(directory, {recursive: true, force: true});
   }
 }
+
+export {registerNativeObjectToolchain, observeRegisteredNativeBuild} from './native-object-replay.js';

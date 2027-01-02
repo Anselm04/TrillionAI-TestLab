@@ -252,3 +252,25 @@ test('shared parser and execution evidence resolve to the implementing component
   assert.deepEqual(implementations('sql', 'LANG-05'), ['backend/src/query-schema-validation.js']);
   assert.deepEqual(implementations('graphql', 'LANG-05'), ['backend/src/query-schema-validation.js']);
 });
+
+test('native object and Go build receipts remain scoped to exercised languages and partial evidence', () => {
+  const matrix = languageRequirementTrace();
+  const row = (language, id) => matrix.languages.find(item => item.id === language)
+    .requirements.find(item => item.id === id);
+  for (const language of ['c', 'cpp']) for (const id of ['LANG-26', 'LANG-27', 'LANG-28', 'LANG-38']) {
+    const recorded = row(language, id);
+    assert.equal(recorded.status, 'PARTIALLY_IMPLEMENTED');
+    assert.equal(recorded.evidence[0].implementation, 'backend/src/native-object-replay.js');
+    assert.equal(recorded.evidence[0].evidence.independentQualification, 'NOT_QUALIFIED');
+  }
+  for (const id of ['LANG-27', 'LANG-28', 'LANG-38']) {
+    assert.equal(row('go', id).status, 'PARTIALLY_IMPLEMENTED');
+    assert.equal(row('go', id).evidence[0].implementation, 'backend/src/reproducible-build-evidence.js');
+  }
+  for (const id of ['LANG-26', 'LANG-27', 'LANG-28', 'LANG-38']) {
+    assert.equal(row('rust', id).status, 'UNASSESSED');
+    assert.equal(row('typescript', id).status, 'UNASSESSED');
+  }
+  assert.equal(matrix.summary.verified.numerator, 0);
+  assert.equal(matrix.productionReady, false);
+});

@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
 import {createHash, generateKeyPairSync} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {test} from 'node:test';
 import {attestSample, reviewSample, verifySampleDecision} from '../src/isolated-sample-assurance.js';
 import {sampleAssuranceAdapter} from '../src/sample-assurance-adapters.js';
 import {catalogLanguageCapabilities} from '../src/language-capabilities.js';
 import {observeNativeSyntax} from '../src/systems-language-compiler.js';
+import * as nativeCompiler from '../src/systems-language-compiler.js';
+import {signBuildObservation, verifyReproducibleBuild} from '../src/reproducible-build-evidence.js';
 import {analyzeSystemsSource, executeRegisteredModel, systemsSampleObservation} from '../src/systems-language-frontends.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -236,3 +242,82 @@ test('cancelled native command cannot become a source defect', {
   assert.equal(report.reason, 'COMPILER_OBSERVATION_UNCONFIRMED');
   assert.deepEqual(report.nativeDiagnostics, []);
 });
+
+
+test('native object build accepts only enrolled fixture IDs and pinned toolchains, never submitted source', async () => {
+  assert.equal(typeof nativeCompiler.observeRegisteredNativeBuild, 'function');
+  for (const input of [
+    {language: 'rust', fixtureId: 'increment'},
+    {language: 'c', fixtureId: 'unregistered'},
+    {language: 'c', fixtureId: 'increment', source: 'int main(void) { return 0; }'},
+    {language: 'c', fixtureId: 'increment', binary: '/tmp/untrusted'},
+  ]) {
+    const result = await nativeCompiler.observeRegisteredNativeBuild({
+      ...input, revisionSha256: digest('revision'), expectedToolchainSha256: digest('wrong'),
+    });
+    assert.equal(result.status, 'BLOCKED');
+    assert.equal(result.compilerInvoked, false);
+    assert.equal(result.executed, false);
+    assert.equal(result.artifact, undefined);
+  }
+});
+
+for (const language of ['c', 'cpp']) {
+  const enabled = process.env.TESTLAB_SYSTEMS_COMPILERS === '1' ||
+    process.env.TESTLAB_NATIVE_REPRO === '1';
+  test(`native object replay for ${language} binds exact compiler, source, object and signed reproduction`, {skip: !enabled}, async () => {
+    assert.equal(typeof nativeCompiler.registerNativeObjectToolchain, 'function');
+    const enrollment = await nativeCompiler.registerNativeObjectToolchain(language);
+    assert.match(enrollment.toolchainSha256, /^[a-f0-9]{64}$/);
+    assert.equal(enrollment.components.length, 3);
+    const base = {language, fixtureId: 'increment', revisionSha256: digest('revision'),
+      expectedToolchainSha256: enrollment.toolchainSha256};
+    const wrong = await nativeCompiler.observeRegisteredNativeBuild({...base, expectedToolchainSha256: digest('wrong')});
+    assert.equal(wrong.status, 'BLOCKED');
+    assert.equal(wrong.reason, 'TOOLCHAIN_MISMATCH');
+    assert.equal(wrong.compilerInvoked, false);
+    const cancelled = await nativeCompiler.observeRegisteredNativeBuild({...base, signal: AbortSignal.abort()});
+    assert.equal(cancelled.status, 'BLOCKED');
+    assert.equal(cancelled.compilerInvoked, false);
+    const one = await nativeCompiler.observeRegisteredNativeBuild(base);
+    const two = await nativeCompiler.observeRegisteredNativeBuild(base);
+    assert.equal(one.status, 'OBJECT_OBSERVED', JSON.stringify({...one, artifact: undefined}));
+    assert.equal(two.status, 'OBJECT_OBSERVED');
+    assert.equal(one.executed, false);
+    assert.equal(one.productionReady, false);
+    assert.equal(one.elf.fileType, 1);
+    assert.equal(one.elf.executed, false);
+    assert.equal(one.elf.artifactSha256, digest(one.artifact));
+    const inspectionRoot = await mkdtemp(join(tmpdir(), 'testlab-object-inspection-'));
+    try {
+      const object = join(inspectionRoot, 'observed.o');
+      await writeFile(object, one.artifact, {mode: 0o600, flag: 'wx'});
+      const header = execFileSync('/usr/bin/readelf', ['--file-header', '--wide', object], {
+        encoding: 'utf8', env: {PATH: '/usr/bin:/bin', LC_ALL: 'C'}, timeout: 5000, maxBuffer: 16000,
+      });
+      assert.match(header, /Type:\s+REL/);
+      assert.equal(one.elf.bits, Number(header.match(/Class:\s+ELF(32|64)/)[1]));
+      assert.equal(one.elf.sectionHeaderCount, Number(header.match(/Number of section headers:\s+(\d+)/)[1]));
+    } finally { await rm(inspectionRoot, {recursive: true, force: true}); }
+    assert.deepEqual(one.scope, two.scope);
+    assert.notEqual(one.observationId, two.observationId);
+    assert.deepEqual(one.artifact, two.artifact);
+    const primary = generateKeyPairSync('ed25519');
+    const reviewer = generateKeyPairSync('ed25519');
+    const primaryOb = signBuildObservation({scope: one.scope, artifactSha256: digest(one.artifact), builderId: 'primary', privateKey: primary.privateKey});
+    const independentOb = signBuildObservation({scope: two.scope, artifactSha256: digest(two.artifact), builderId: 'reviewer', privateKey: reviewer.privateKey});
+    const signed = {scope: one.scope, artifact: one.artifact, primary: primaryOb, independent: independentOb,
+      primaryTrust: {builderId: 'primary', publicKey: primary.publicKey}, independentTrust: {builderId: 'reviewer', publicKey: reviewer.publicKey}};
+    assert.equal(verifyReproducibleBuild(signed).status, 'REPRODUCIBLE_BYTES_OBSERVED');
+    const drift = await nativeCompiler.observeRegisteredNativeBuild({...base, fixtureId: 'increment-drift'});
+    assert.equal(drift.status, 'OBJECT_OBSERVED');
+    assert.notEqual(drift.scope.inputsSha256, one.scope.inputsSha256);
+    assert.notEqual(digest(drift.artifact), digest(one.artifact));
+    assert.equal(verifyReproducibleBuild({...signed, artifact: drift.artifact}).status, 'PRIMARY_ARTIFACT_SUBSTITUTED');
+    assert.equal(verifyReproducibleBuild({...signed, scope: drift.scope}).status, 'INCOMPLETE_SIGNED_EVIDENCE');
+    const invalid = await nativeCompiler.observeRegisteredNativeBuild({...base, fixtureId: 'invalid-syntax'});
+    assert.equal(invalid.status, 'BLOCKED');
+    assert.equal(invalid.reason, 'COMPILER_REJECTED_OR_UNCONFIRMED');
+    assert.equal(invalid.artifact, undefined);
+  });
+}
