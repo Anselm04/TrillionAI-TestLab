@@ -16,6 +16,17 @@ const scope={tenantId:'qualification',projectId:'fixed-semantic-fixtures'};
 const worker=fileURLToPath(new URL('../tools/review-fixed-semantic-fixture.mjs',import.meta.url));
 const env=process.env;
 const enabled={
+ ada:env.TESTLAB_ADA_FRONTEND||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('ada'),
+ fortran:env.TESTLAB_FORTRAN_BIN||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('fortran'),
+ cobol:env.TESTLAB_COBOL_BIN||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('cobol'),
+ vhdl:env.TESTLAB_GHDL_BIN||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('vhdl'),
+ verilog:env.TESTLAB_IVERILOG_BIN||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('verilog'),
+ systemverilog:env.TESTLAB_IVERILOG_BIN||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('systemverilog'),
+ terraform:env.TESTLAB_TERRAFORM_BIN&&env.TESTLAB_TERRAFORM_BINARY_SHA256,
+ zig:env.TESTLAB_ZIG_BIN,
+ rust:env.TESTLAB_RUSTC||env.TESTLAB_SYSTEMS_COMPILERS==='1',
+ csharp:env.TESTLAB_DOTNET_BIN, dart:env.TESTLAB_DART_BIN, java:env.TESTLAB_JAVA_BIN,
+ kotlin:env.TESTLAB_KOTLIN_BIN&&env.TESTLAB_KOTLIN_JAVA, fsharp:env.TESTLAB_DOTNET_BIN,
  assembly:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_ASSEMBLY_NATIVE==='1',
  clojure:env.TESTLAB_CLOJURE_ANALYZER_JARS||env.TESTLAB_MANAGED_NATIVE_LANGUAGES?.split(',').includes('clojure'),
  elixir:env.TESTLAB_ELIXIR_BIN||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('elixir'),
@@ -49,7 +60,7 @@ async function setup(t,languageId){
  return {governance,enrollment,profile,review,config,journalPath:join(root,'runs.sqlite'),options};
 }
 test('fixed registry covers the exact traced native profiles and cannot accept arbitrary source',()=>{
- assert.equal(fixedSemanticFixtureIds.length,14);
+ assert.equal(fixedSemanticFixtureIds.length,28);
  for(const languageId of fixedSemanticFixtureIds){
   const f=fixedSemanticFixture(languageId);
   assert.ok(languageRequirementTrace({languageId}).languages[0].requirements.some(row=>row.evidence.some(e=>e.profileId===f.adapterId)));

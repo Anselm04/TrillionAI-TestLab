@@ -134,6 +134,7 @@ jobs:
           export TESTLAB_TERRAFORM_BINARY_SHA256="$(sha256sum "$TESTLAB_TERRAFORM_BIN" | cut -d ' ' -f1)"
           npm ci --prefix backend --ignore-scripts
           TESTLAB_CONFIG_LANGUAGES=terraform node --test backend/test/registered-config-runtime.test.js backend/test/terraform-closed-dependencies.test.js
+          TESTLAB_CONFIG_LANGUAGES=terraform node --test backend/test/governed-semantic-fixture-profile.test.js
   config-in-memory-evm:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -188,6 +189,7 @@ jobs:
           export TESTLAB_KOTLIN_BIN="$RUNNER_TEMP/testlab-specialized/kotlinc/bin/kotlinc"
           export TESTLAB_KOTLIN_JAVA="$(realpath "$(command -v java)")"
           TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/registered-specialized-runtime.test.js backend/test/kotlin-closed-ir.test.js backend/test/zig-closed-ir.test.js
+          TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/governed-semantic-fixture-profile.test.js
   specialized-julia:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -254,6 +256,7 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_DART_BIN="$(dirname "$(realpath "$(command -v flutter)")")/cache/dart-sdk/bin/dart"
           TESTLAB_MANAGED_NATIVE_LANGUAGES=dart node --test backend/test/registered-managed-runtime.test.js backend/test/dart-closed-semantics.test.js backend/test/dart-future-intelligence.test.js
+          TESTLAB_MANAGED_NATIVE_LANGUAGES=dart node --test backend/test/governed-semantic-fixture-profile.test.js
   managed-dotnet-runtime:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -270,6 +273,7 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_DOTNET_BIN="$(realpath "$(command -v dotnet)")"
           TESTLAB_MANAGED_NATIVE_LANGUAGES=csharp,fsharp node --test backend/test/registered-managed-runtime.test.js backend/test/csharp-closed-semantics.test.js backend/test/csharp-async-intelligence.test.js backend/test/fsharp-closed-semantics.test.js
+          TESTLAB_MANAGED_NATIVE_LANGUAGES=csharp,fsharp node --test backend/test/governed-semantic-fixture-profile.test.js
   managed-script-runtimes:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -317,8 +321,7 @@ jobs:
         env:
           TESTLAB_ADDITIONAL_NATIVE_LANGUAGES: ${{ matrix.languages }}
         run: node --test backend/test/registered-additional-runtime.test.js backend/test/fortran-closed-symbols.test.js backend/test/ada-closed-xref.test.js backend/test/cobol-native-symbols.test.js backend/test/vhdl-closed-semantics.test.js backend/test/hdl-closed-netlist.test.js backend/test/ocaml-closed-typedtree.test.js backend/test/haskell-closed-renamer.test.js backend/test/erlang-closed-compiler.test.js backend/test/elixir-closed-compiler.test.js backend/test/r-closed-bytecode.test.js
-      - name: Independently review the fixed functional semantic profiles
-        if: matrix.family == 'functional'
+      - name: Independently review fixed native semantic profiles
         env:
           TESTLAB_ADDITIONAL_NATIVE_LANGUAGES: ${{ matrix.languages }}
         run: node --test backend/test/governed-semantic-fixture-profile.test.js

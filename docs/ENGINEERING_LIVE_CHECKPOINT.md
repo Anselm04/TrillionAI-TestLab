@@ -194,6 +194,14 @@ adds signed paired renewal transaction identity, actual local ledger rollback,
 concurrent duplicate delivery protection and exact inactive snapshot pairing.
 17 focused and 1,472 integrated passed, 78 gated, zero failed. No live provider
 or payment connection; ordinary databases remain unchanged.
+[#477](https://github.com/Anselm04/TrillionAI-TestLab/pull/477) merged at
+`688eda933dfc41b4544de8d2ae7dc0ee51b94411`, exact qualified tree
+`7240da61d837daef9e2c6c171ee4c7daafd8e675`; 33 checks. Formal #476 merged
+at `7136982cae8ef364fbb686673648c4cf8fa40638`, exact tree
+`26055cb8eda3e89beeb3e5246d5edc3d3b817b17`; 33 checks. #478 qualifying.
+Governed native fixture expansion covers 28 registered scopes, with actual
+ordered multi-file evidence, scoped HDL and reproducible Rust metadata.
+1,486 integrated passed, 78 gated, zero failed; no trace promotion.
 
 ## Outstanding engineering workstreams
 

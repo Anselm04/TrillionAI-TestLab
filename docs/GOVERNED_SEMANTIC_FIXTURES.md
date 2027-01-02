@@ -51,3 +51,24 @@ revocation while reviewing, injected source and wrong reviewer key.
 These are separate-process, same-host tests with disposable keys only.
 Independent production OS/host custody and the intended live topology
 remain unqualified. No readiness classification is promoted by this batch.
+
+## Expanded native fixture registry
+
+The same governed review path now supports 28 fixed profiles. Added actual
+Ada, Fortran, COBOL, VHDL, Verilog, SystemVerilog, provider-free Terraform,
+Zig, Rust ownership, C#, Dart, Java, Kotlin and F# adapters. Single-file and
+ordered/multi-file native manifests bind every exact path, source digest and
+byte count; F# preserves the real compiler file order. HDL language mode is
+explicit and Terraform apply/provision remains prohibited.
+
+Native Rust metadata initially differed between private scratch directories.
+The actual compiler is now given a canonical source-path remap; local
+configuration records the remap policy rather than the temporary directory.
+Raw metadata hashes now reproduce without suppressing or replacing native
+evidence. Existing ownership rejection tests and separate-process independent
+review both passed.
+
+All 28 scopes were exercised locally. The 31-case suite had 30 passes and
+one Rust gate initially; actual Rust and ownership focused tests then passed
+2/2. Final integrated qualification included all 28, 1,486 passes, 78 gated,
+zero failed (1,564), without upgrading the language matrix to full support.

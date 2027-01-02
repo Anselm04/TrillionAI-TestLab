@@ -42,18 +42,27 @@ function nativeInput(entry,manifest,signal){
  const base={revisionSha256:manifest.revisionSha256,expectedToolchainSha256:manifest.toolchainSha256};
  if(!['web-closed-semantic-bindings','wasm-closed-control-flow'].includes(entry.module))base.signal=signal;
  const f=entry.fixture;
+ if(f.files!==undefined)return {...base,files:structuredClone(f.files)};
+ if(entry.nativeLanguage)return {...base,language:entry.nativeLanguage,path:f.path,source:f.source,sourceSha256:hash(f.source)};
  if(f.path!==undefined)return {...base,path:f.path,source:f.source,sourceSha256:hash(f.source)};
+ if(f.source!==undefined)return {...base,source:f.source};
  return {...base,html:f.html,css:f.css,htmlSha256:hash(f.html),cssSha256:hash(f.css)};
 }
 function validateNative(report,entry,manifest){
  const s=report?.scope,f=entry.fixture;
- if(!report||![entry.expectedStatus,entry.rejection].includes(report.status)||report.executedCustomerSource!==false||
+ if(!report||![entry.expectedStatus,...[entry.rejection].flat()].includes(report.status)||report.executedCustomerSource!==false||
  report.productionReady!==false||report.deploymentAuthorized!==false||report.executed===true||report.invokedCustomerFunctions===true||
- report.instantiated===true||s?.revisionSha256!==manifest.revisionSha256||s.toolchainSha256!==manifest.toolchainSha256||
+ report.instantiated===true||report.applied===true||report.provisioned===true||s?.revisionSha256!==manifest.revisionSha256||s.toolchainSha256!==manifest.toolchainSha256||
  !validSha(s.configurationSha256))throw Error('Unconfirmed native evidence');
- if(f.path!==undefined?(s.path!==f.path||s.sourceSha256!==hash(f.source)):(s.htmlSha256!==hash(f.html)||s.cssSha256!==hash(f.css)))throw Error('Native source binding mismatch');
+ if(f.files!==undefined){
+  const expected=entry.module==='fsharp-closed-semantics'?f.files:[...f.files].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+  if(!Array.isArray(s.manifest)||s.manifest.length!==expected.length||s.manifestSha256!==digest(s.manifest)||
+     s.manifest.some((row,index)=>!exact(row,'bytes,path,sourceSha256')||row.path!==expected[index].path||row.bytes!==Buffer.byteLength(expected[index].source)||row.sourceSha256!==hash(expected[index].source)))throw Error('Native file manifest mismatch');
+ }else if(f.source!==undefined){
+  if(s.sourceSha256!==hash(f.source)||(f.path!==undefined&&s.path!==f.path)||(entry.nativeLanguage!==undefined&&s.language!==entry.nativeLanguage))throw Error('Native source binding mismatch');
+ }else if(s.htmlSha256!==hash(f.html)||s.cssSha256!==hash(f.css))throw Error('Native web source binding mismatch');
  if(report.status===entry.expectedStatus&&(!report.observation||!validSha(report.observationSha256)))throw Error('Missing native observation');
- if(report.status===entry.rejection&&(!Array.isArray(report.diagnostics)||!report.diagnostics.length))throw Error('Missing native diagnostics');
+ if(report.status!==entry.expectedStatus){const diagnostics=report.diagnostics??report.observation?.diagnostics;if(!Array.isArray(diagnostics)||!diagnostics.length)throw Error('Missing native diagnostics');}
  const encoded=JSON.stringify(report);
  if(Buffer.byteLength(encoded)>200000)throw Error('Native evidence budget');
  return JSON.parse(encoded);

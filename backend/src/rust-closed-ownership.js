@@ -12,7 +12,7 @@ const flags={executed:false,executedCustomerSource:false,productionReady:false,d
 const blocked=reason=>({status:'BLOCKED',reason,...flags});
 const good=r=>r.status==='COMMAND_SUCCEEDED'&&r.exitCode===0&&r.terminationConfirmed&&!r.outputTruncated;
 const prefix='#![no_std]\n';
-const config={profile:'closed-rust-ownership-metadata',edition:'2021',sourcePrefix:prefix,emit:'metadata',externalCrates:false,macros:false,runtimeExecution:false};
+const config={profile:'closed-rust-ownership-metadata',edition:'2021',sourcePrefix:prefix,emit:'metadata',remapPrivateSource:'/testlab/submitted',externalCrates:false,macros:false,runtimeExecution:false};
 const ownershipCodes=new Map(Object.entries({
  E0382:'USE_AFTER_MOVE',E0502:'CONFLICTING_BORROW',E0499:'MULTIPLE_MUTABLE_BORROWS',E0505:'MOVE_WHILE_BORROWED',
  E0506:'ASSIGN_WHILE_BORROWED',E0596:'IMMUTABLE_MUTABLE_BORROW',E0597:'BORROW_OUTLIVES_OWNER',E0515:'RETURN_LOCAL_REFERENCE',
@@ -107,8 +107,8 @@ export async function observeClosedRustOwnership(input={}){
  const cwd=await mkdtemp(join(tmpdir(),'testlab-rust-ownership-'));
  try{
   const staged=prefix+source,file=join(cwd,'fixture.rs'),artifact=join(cwd,'fixture.rmeta');
-  const args=['--crate-type','lib','--crate-name','testlab_ownership','--edition=2021','--target',tool.host,'--sysroot',tool.sysroot,'--emit=metadata','--error-format=json','-Awarnings','-o','fixture.rmeta','fixture.rs'];
-  const scope={revisionSha256,sourceSha256:hash(source),stagedSourceSha256:hash(staged),toolchainSha256:expectedToolchainSha256,configurationSha256:hash(JSON.stringify({config,args}))};
+  const args=['--crate-type','lib','--crate-name','testlab_ownership','--edition=2021','--target',tool.host,'--sysroot',tool.sysroot,'--emit=metadata','--error-format=json','-Awarnings','--remap-path-prefix='+cwd+'=/testlab/submitted','-o','fixture.rmeta','fixture.rs'];
+  const scope={revisionSha256,sourceSha256:hash(source),stagedSourceSha256:hash(staged),toolchainSha256:expectedToolchainSha256,configurationSha256:hash(JSON.stringify({config,args:args.map(arg=>arg.replaceAll(cwd,'<private-fixture-directory>'))}))};
   await writeFile(file,staged,{flag:'wx',mode:0o600});
   const r=await runBoundedProcess({binary:tool.components[0].path,args,cwd,signal,timeoutMs:30000,outputLimit:128000});
   if(signal?.aborted)return blocked('CANCELLED');
