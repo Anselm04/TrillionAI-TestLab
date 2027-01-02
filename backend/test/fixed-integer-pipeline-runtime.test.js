@@ -9,3 +9,11 @@ test('actual native four-language fixed pipeline confirms declared integer inter
  const wrong=structuredClone(r);wrong.records[0].cases[0].stages[1].input=99;assert.equal(validateFixedIntegerPipelineRuntimeReport(wrong,req.revisionSha256,req.expectedToolchainSha256),false);
  const repeated=await observeFixedIntegerPipelineRuntime(req);assert.deepEqual(r,repeated);
 });
+
+test('existing four-language runtime pipeline supplies scoped whole-system behaviour evidence',async()=>{
+ const {languageRequirementTrace}=await import('../src/language-requirement-trace.js');
+ for(const language of languageRequirementTrace().languages){
+  const row=language.requirements.find(r=>r.id==='LANG-25');
+  assert.equal(row.evidence.some(e=>e.profileId==='registered-fixed-integer-pipeline-runtime'),['javascript','typescript','python','go'].includes(language.id));
+ }
+});

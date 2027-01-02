@@ -7,6 +7,7 @@ import {createReadStream} from 'node:fs';
 import {lstat,mkdtemp,mkdir,realpath,rm,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,isAbsolute,join} from 'node:path';
+import {registerFixedNodeArtifact,emitFixedNodeArtifact} from './fixed-node-runtime-artifact.js';
 import {runBoundedProcess} from './bounded-process.js';
 const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
 const flags={executedCustomerSource:false,externalServiceCalled:false,productionReady:false,deploymentAuthorized:false,proof:'NOT_A_PROOF'};
@@ -33,6 +34,55 @@ try{
  }}
 }catch(e){result=['TimeoutError','AbortError'].includes(e.name)?'TIMEOUT':'TRANSPORT_ERROR';}
 console.log(result);
+`;
+const tsSource=`interface Number {}
+interface Object {}
+declare const Number: (value:string)=>number;
+declare const process: {argv:{[index:number]:string}};
+declare const console: {log(message:string):void};
+declare const JSON: {parse(value:string):unknown};
+declare const Object: {keys(value:object): {length:number;[index:number]:string}};
+declare const Array: {isArray(value:unknown):boolean};
+interface Array<T> {length:number;[index:number]:T}
+declare const Buffer: {concat(chunks:Chunk[]):Chunk};
+interface Chunk {length:number;toString(encoding:'utf8'):string}
+interface Response {
+ statusCode?:number;
+ on(event:'data',cb:(chunk:Chunk)=>void):void;
+ on(event:'end',cb:()=>void):void;
+ on(event:'error',cb:()=>void):void;
+ destroy():void;resume():void;
+}
+interface Request {setTimeout(ms:number,callback:()=>void):void; on(event:'error',cb:()=>void):void;destroy():void}
+declare const require: (module:'node:http')=>{get(options:{hostname:string;port:number;path:string;agent:false},cb:(response:Response)=>void):Request};
+const http=require('node:http'),port=Number(process.argv[2]);
+let complete=false;
+function finish(value:string):void {if(!complete){complete=true;console.log(value);}}
+const request=http.get({hostname:'127.0.0.1',port,path:'/fixture',agent:false},(response)=>{
+ const status=response.statusCode;
+ if(status===undefined){finish('TRANSPORT_ERROR');response.resume();return;}
+ if(status>=300&&status<400){finish('REDIRECT_REFUSED');response.resume();return;}
+ if(status!==200){finish('UPSTREAM_UNAVAILABLE');response.resume();return;}
+ let bytes=0;const chunks:Chunk[]=[];
+ response.on('data',chunk=>{
+  bytes+=chunk.length;
+  if(bytes>1024){finish('BODY_LIMIT');response.destroy();return;}
+  chunks[chunks.length]=chunk;
+ });
+ response.on('error',()=>finish('TRANSPORT_ERROR'));
+ response.on('end',()=>{
+  if(complete)return;
+  let data:unknown;
+  try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{finish('INVALID_JSON');return;}
+  if(data===null||typeof data!=='object'||Array.isArray(data)){finish('INVALID_SCHEMA');return;}
+  const value=data as {version?:unknown;value?:unknown},keys=Object.keys(data);
+  if(keys.length!==2||!((keys[0]==='version'&&keys[1]==='value')||(keys[0]==='value'&&keys[1]==='version'))||typeof value.version!=='string'||typeof value.value!=='number'||!isInteger(value.value)){finish('INVALID_SCHEMA');return;}
+  finish(value.version==='fixture-v1'?'ACCEPTED':'STALE_REVISION');
+ });
+});
+function isInteger(n:number):boolean{return n%1===0&&n<=9007199254740991&&n>=-9007199254740991;}
+request.setTimeout(1300,()=>{finish('TIMEOUT');request.destroy();});
+request.on('error',()=>finish('TRANSPORT_ERROR'));
 `;
 const pythonSource=`
 import http.client,json,socket,sys
@@ -218,7 +268,7 @@ int main(int argc,char **argv){
 }
 `;
 const goModule='module testlab.local/fixed-dependency-simulation\n\ngo 1.27.5\n';
-const sources={javascript:{name:'client.mjs',source:nodeSource},python:{name:'client.py',source:pythonSource},java:{name:'Fixture.java',source:javaSource},go:{name:'client.go',source:goSource},csharp:{name:'Fixture.cs',source:csharpSource},php:{name:'client.php',source:phpSource},c:{name:'client.c',source:nativeSocketSource},cpp:{name:'client.cpp',source:nativeSocketSource}};
+const sources={javascript:{name:'client.mjs',source:nodeSource},typescript:{name:'client.ts',source:tsSource},python:{name:'client.py',source:pythonSource},java:{name:'Fixture.java',source:javaSource},go:{name:'client.go',source:goSource},csharp:{name:'Fixture.cs',source:csharpSource},php:{name:'client.php',source:phpSource},c:{name:'client.c',source:nativeSocketSource},cpp:{name:'client.cpp',source:nativeSocketSource}};
 export const fixedDependencySimulationLanguages=Object.freeze(Object.keys(sources).sort());
 const okay=r=>r.status==='COMMAND_SUCCEEDED'&&r.exitCode===0&&r.terminationConfirmed&&!r.outputTruncated;
 async function pin(path,max=512*1024*1024){
@@ -231,6 +281,10 @@ export async function registerFixedDependencyToolchain({language,signal,binaryPa
  if(!Object.hasOwn(sources,language)||signal?.aborted)throw Error('Unregistered local dependency toolchain');
  if(['c','cpp'].includes(language)){
   const native=await registerNativeInterfaceToolchain({signal}),compiler=native.compilers.find(x=>x.language===language),body={language,binary:compiler.components[0],extra:[],native,sourceSha256:hash(nativeSocketSource),fixtureSha256:hash(JSON.stringify(fixtures)),configurationSha256:hash(JSON.stringify(['-std='+(language==='c'?'c11':'c++17'),'-O2','-g0','-Wall','-Wextra','-Werror','-fno-ident','-Wl,--build-id=none','FIXED_LOOPBACK_CONTENT_LENGTH']))};
+  return {...body,toolchainSha256:hash(JSON.stringify(body))};
+ }
+ if(language==='typescript'){
+  const nodeArtifact=await registerFixedNodeArtifact(language,signal),body={language,binary:nodeArtifact.node.binary,extra:[],version:nodeArtifact.node.version,nodeArtifact,sourceSha256:hash(tsSource),fixtureSha256:hash(JSON.stringify(fixtures)),emittedSha256:hash(emitFixedNodeArtifact(language,tsSource))};
   return {...body,toolchainSha256:hash(JSON.stringify(body))};
  }
  if(language==='php'){
@@ -278,7 +332,10 @@ export async function runFixedDependencySimulation(input={}){
  try{
   const file=join(cwd,source.name);await writeFile(file,source.source,{mode:0o600,flag:'wx'});
   let command=tool.binary.path,args=language==='python'?['-I','-B',file]:language==='php'?['-n',file]:[file],artifact=null;
-  if(['c','cpp'].includes(language)){
+  if(language==='typescript'){
+   const emitted=join(cwd,'client.cjs');await writeFile(emitted,emitFixedNodeArtifact(language,tsSource),{mode:0o400,flag:'wx'});artifact=await pin(emitted);
+   if(artifact.sha256!==tool.emittedSha256||!okay(await runBoundedProcess({binary:command,args:['--check',emitted],cwd,signal,timeoutMs:5000})))return block('FIXED_CLIENT_COMPILE_UNCONFIRMED');args=[emitted];
+  }else if(['c','cpp'].includes(language)){
    command=join(cwd,'client');args=[];
    const c=await runBoundedProcess({binary:tool.binary.path,args:['-std='+(language==='c'?'c11':'c++17'),'-O2','-g0','-Wall','-Wextra','-Werror','-fno-ident','-Wl,--build-id=none','-o',command,source.name],cwd,timeoutMs:30000,signal});
    if(!okay(c))return block('FIXED_CLIENT_COMPILE_UNCONFIRMED');artifact=await pin(command);
@@ -309,7 +366,7 @@ export function validateFixedDependencySimulationReport(report,language,revision
  if(!report||!Object.hasOwn(sources,language)||report.language!==language||report.revisionSha256!==revisionSha256||report.toolchainSha256!==toolchainSha256||
  report.fixtureSha256!==hash(JSON.stringify(fixtures))||report.simulationScope!=='DISPOSABLE_LOCAL_LOOPBACK_ONLY'||report.executedCustomerSource!==false||report.externalServiceCalled!==false||
  report.deploymentAuthorized!==false||report.productionReady!==false||report.scope?.sourceSha256!==hash(sources[language].source)||report.scope.configurationSha256!==report.fixtureSha256||
- (['java','go','csharp','c','cpp'].includes(language)?typeof report.artifactSha256!=='string'||!sha.test(report.artifactSha256):report.artifactSha256!==null)||!Array.isArray(report.reports)||report.reports.length!==Object.keys(fixtures).length)return false;
+ (language==='typescript'?report.artifactSha256!==hash(emitFixedNodeArtifact(language,tsSource)):['java','go','csharp','c','cpp'].includes(language)?typeof report.artifactSha256!=='string'||!sha.test(report.artifactSha256):report.artifactSha256!==null)||!Array.isArray(report.reports)||report.reports.length!==Object.keys(fixtures).length)return false;
  const expected=Object.entries(fixtures);
  for(const [i,row] of report.reports.entries()){
   const [fixtureId,fixture]=expected[i];if(!row||Object.keys(row).sort().join(',')!=='expectedStatus,fixtureId,matched,requests,status,unexpected'||row.fixtureId!==fixtureId||row.expectedStatus!==fixture.expected||

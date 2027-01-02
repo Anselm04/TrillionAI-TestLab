@@ -67,3 +67,11 @@ response policy also supplies the finite 40-transition Z3/TLC model
 and deliberate stale acceptance, retry, redirect and oversize
 counterexamples. No external provider, customer source or production
 network qualification is claimed.
+
+The ninth client is a closed TypeScript HTTP contract, compiled to
+CommonJS and syntax-checked before native Node execution. The fixed
+client uses only the disposable loopback endpoint, caps response bytes,
+refuses redirect following, and checks the timeout and all eight
+response scenarios with a single observed request each. Its emitted
+artifact digest is validated; independently signed review and finite
+Z3/TLC witnesses remain scoped to the same local scenarios.

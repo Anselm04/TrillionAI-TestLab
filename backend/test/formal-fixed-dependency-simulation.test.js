@@ -9,11 +9,12 @@ import {checkFormalTransitionWitnesses} from '../src/formal-transition-witnesses
 import {createRegisteredFormalVerifier} from '../src/registered-formal-verifier.js';
 import {TLC_SHA256} from '../src/tlc-formal-verification.js';
 const hash=x=>createHash('sha256').update(x).digest('hex'),revision=hash(JSON.stringify(['fixed-dependency-simulation.js','formal-fixed-dependency-simulation.js'].map(p=>[p,hash(readFileSync(new URL('../src/'+p,import.meta.url)))])));
-const enabled={javascript:true,python:true,java:process.env.TESTLAB_JAVA_BIN,go:process.env.TESTLAB_GO_DEPENDENCY_BIN,csharp:process.env.TESTLAB_DOTNET_BIN,php:process.env.TESTLAB_PHP_STATIC_BIN,c:process.env.TESTLAB_C_BINDINGS_NATIVE||process.env.TESTLAB_SYSTEMS_COMPILERS,cpp:process.env.TESTLAB_C_BINDINGS_NATIVE||process.env.TESTLAB_SYSTEMS_COMPILERS};
+const enabled={javascript:true,typescript:true,python:true,java:process.env.TESTLAB_JAVA_BIN,go:process.env.TESTLAB_GO_DEPENDENCY_BIN,csharp:process.env.TESTLAB_DOTNET_BIN,php:process.env.TESTLAB_PHP_STATIC_BIN,c:process.env.TESTLAB_C_BINDINGS_NATIVE||process.env.TESTLAB_SYSTEMS_COMPILERS,cpp:process.env.TESTLAB_C_BINDINGS_NATIVE||process.env.TESTLAB_SYSTEMS_COMPILERS};
 const empty=()=>({attempted:false,accepted:false,valid:false,current:false,bounded:false,oneRequest:false,followedRedirect:false});
 for(const language of Object.keys(enabled))test('actual '+language+' local dependency response policy matches finite implementation and solver witnesses',{skip:!enabled[language],timeout:180000},async()=>{
  const result=await runFixedDependencySimulation({language,revisionSha256:revision});assert.equal(result.status,'FIXED_DEPENDENCY_SIMULATION_MATCHED',JSON.stringify(result));
  assert.equal(validateFixedDependencySimulationReport(result,language,revision,result.toolchainSha256),true);
+ if(language==='typescript'){const artifact=structuredClone(result);artifact.artifactSha256='b'.repeat(64);assert.equal(validateFixedDependencySimulationReport(artifact,language,revision,result.toolchainSha256),false);}
  const changed=structuredClone(result);changed.reports[0].matched=false;assert.equal(validateFixedDependencySimulationReport(changed,language,revision,result.toolchainSha256),false);
  const rows=new Map(result.reports.map(r=>[r.fixtureId,r]));
  const state=action=>{if(action===null)return empty();const r=rows.get(action),expected=fixedDependencyCases[action];
