@@ -483,9 +483,22 @@ function withRustMirEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'rust-registered-mir-types',implementation:'backend/src/rust-mir-type-observation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/rust-mir-type-observation.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withSolidityAstEvidence(language,row){
+  if(language.id==='vyper'&&['LANG-05','LANG-06'].includes(row.id)){
+    const scope='Actual pinned Vyper compiler annotated AST binds scalar parameter/local/return declaration references and internal calls, types and exact source spans; incompatible bool argument rejected. No customer source or real chain.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-vyper-annotated-ast-types',implementation:'backend/src/vyper-ast-type-observation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/vyper-ast-type-observation.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+  if(language.id!=='solidity'||!['LANG-05','LANG-06'].includes(row.id))return row;
+  const scope='Pinned Solidity compiler AST attributes fixed scalar overload selection, declaration identifiers, parameter/local/return references, types and exact source spans; wrong-type compiler and altered AST controls. No submitted source or real chain.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-solidity-ast-types',implementation:'backend/src/solidity-ast-type-observation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/solidity-ast-type-observation.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 // These are exact successful fixture jobs, not independent production or
 // language-wide qualification. Retain the original evidence and row status.
 const hostedFixtureRuns = new Map([
+  ['wasm-numeric-function-signatures',{revision:'e95c4dd39529ab4c0fefeefc1c3ad2de20babb75',runId:'53262740336',job:'backend-tests',jobId:'164945234096'}],
+  ['python-closed-scalar-annotations',{revision:'3752d61f0fd281f9ff070791c5db509f5eb6a678',runId:'53263706413',job:'python-same-scope-loads',jobId:'164948242276'}],
+  ['rust-registered-mir-types',{revision:'729b1078e6b3583e2759dc674c41512570731b81',runId:'53263740286',job:'systems-language-frontends',jobId:'164948432796'}],
   ['registered-script-native-runtime',{revision:'7bbc710dd4597c9a36f18290e329cb29ef69e3fb',runId:'53258013775',job:'scripting-language-frontends',jobId:'164930277574'}],
   ['registered-compiled-runtime',{revision:'924ab287f0ee38ce7a4437fa4dc258dc18037a2d',runId:'53259020491',job:'systems-language-frontends',jobId:'164933511428'}],
   ['registered-engine-runtime',{revision:'924ab287f0ee38ce7a4437fa4dc258dc18037a2d',runId:'53259020491',job:'backend-tests',jobId:'164933511694'}],
@@ -545,7 +558,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

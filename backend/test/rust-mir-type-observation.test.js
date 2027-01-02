@@ -46,7 +46,7 @@ test('Rust type and call evidence is partial and does not claim customer executi
  const [l]=languageRequirementTrace({languageId:'rust'}).languages;
  for(const id of ['LANG-05','LANG-06']){
   const r=l.requirements.find(row=>row.id===id);assert.equal(r.status,'PARTIALLY_IMPLEMENTED');
-  assert.equal(r.evidence.find(e=>e.profileId==='rust-registered-mir-types').qualification,'PARTIAL');
+  assert.equal(r.evidence.find(e=>e.profileId==='rust-registered-mir-types').qualification,'FIXTURE_QUALIFIED');
  }
  assert.equal(l.customerRunStatus,'NOT_EXECUTED');
 });

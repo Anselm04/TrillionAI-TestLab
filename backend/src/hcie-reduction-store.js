@@ -5,10 +5,20 @@ const sha=/^[a-f0-9]{64}$/;
 const valid=v=>typeof v==='string'&&sha.test(v);
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const integer=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
+const reductionLevelSizes=(count,fanout)=>{
+ if(!integer(count,1,10000000)||!integer(fanout,2,128))throw Error('Invalid reduction node budget');
+ const levels=[count];
+ while(levels.at(-1)>1)levels.push(Math.ceil(levels.at(-1)/fanout));
+ return levels;
+};
+export function reductionNodeBudget(count,fanout){
+ return reductionLevelSizes(count,fanout).reduce((total,size)=>total+size,0);
+}
+const maximumReductionNodes=reductionNodeBudget(10000000,2);
 // Operator-protected local database. Expected count and ordered task digest
 // must come from an independently established, complete scheduling manifest.
 export class HcieReductionStore {
- #db;#revision;#policy;#fanout;#expectedCount;#expectedDigest;
+ #db;#revision;#policy;#fanout;#expectedCount;#expectedDigest;#verifying=false;
  constructor(path,{revisionSha256,policySha256,fanout=32,expectedCount,expectedTaskDigest}={}){
   if(typeof path!=='string'||!path||path===':memory:'||!valid(revisionSha256)||!valid(policySha256)||!valid(expectedTaskDigest)||!integer(expectedCount,1,10000000)||!integer(fanout,2,128))throw Error('Invalid reduction policy');
   this.#revision=revisionSha256;this.#policy=policySha256;this.#fanout=fanout;this.#expectedCount=expectedCount;this.#expectedDigest=expectedTaskDigest;
@@ -23,7 +33,7 @@ export class HcieReductionStore {
   }catch(e){this.#db.close();throw e;}
  }
  #meta(){return this.#db.prepare('SELECT * FROM reduce_meta WHERE id=1').get();}
- #tx(fn){this.#db.exec('BEGIN IMMEDIATE');try{const r=fn();this.#db.exec('COMMIT');return r;}catch(e){this.#db.exec('ROLLBACK');throw e;}}
+ #tx(fn){if(this.#verifying)throw Error('Coverage review busy');this.#db.exec('BEGIN IMMEDIATE');try{const r=fn();this.#db.exec('COMMIT');return r;}catch(e){this.#db.exec('ROLLBACK');throw e;}}
  #insert(level,position,node){const body=JSON.stringify(node),id=hash(body);this.#db.prepare('INSERT INTO reduce_nodes(level,position,id,body) VALUES(?,?,?,?)').run(level,position,id,body);return id;}
  #decode(r){if(!r||hash(r.body)!==r.id)throw Error('Reduction node integrity mismatch');return {id:r.id,...JSON.parse(r.body)};}
  ingest({queue,limit=128}={}){
@@ -89,33 +99,73 @@ export class HcieReductionStore {
  }
  getNode(id){if(!valid(id))throw Error('Invalid node identity');const r=this.#db.prepare('SELECT * FROM reduce_nodes WHERE id=?').get(id);return r?this.#decode(r):null;}
  async verifyCoverage(rootId,{checkCapacity,signal,maxNodes=2000,reviewLeaf}={}){
-  const meta=this.#meta();
-  if(!valid(rootId)||meta.root!==rootId||!meta.sealed||!integer(maxNodes,1,20000)||
+  if(this.#verifying)throw Error('Coverage review busy');
+  const sizes=reductionLevelSizes(this.#expectedCount,this.#fanout);
+  const total=sizes.reduce((sum,size)=>sum+size,0),rootLevel=sizes.length-1;
+  if(!valid(rootId)||!integer(maxNodes,1,maximumReductionNodes)||
      (reviewLeaf!==undefined&&typeof reviewLeaf!=='function')||
      typeof checkCapacity!=='function')throw Error('Sealed reduction root required');
-  const pending=[rootId],seen=new Set(),taskHash=createHash('sha256');
-  const outcomes=createHash('sha256');
-  let analyzed=0,incomplete=0;
-  while(pending.length){
-   if(signal?.aborted||seen.size>=maxNodes||await checkCapacity()!==true||signal?.aborted)throw Error('Coverage review paused');
-   const nodeId=pending.pop();
-   if(seen.has(nodeId))throw Error('Repeated reduction node');
-   seen.add(nodeId);
-   const node=this.getNode(nodeId);
-   if(node?.kind==='GROUP'&&Array.isArray(node.children)&&node.children.length>0&&node.children.length<=this.#fanout){
-    pending.push(...[...node.children].reverse());
-   }else if(node?.kind==='LEAF'&&valid(node.taskId)&&['ANALYZED','INCOMPLETE'].includes(node.status)){
-    if(reviewLeaf&&(await reviewLeaf(Object.freeze(node),signal)!==true||signal?.aborted))throw Error('Reduction leaf review refused');
-    taskHash.update(node.taskId+'\n');
-    outcomes.update(JSON.stringify([node.taskId,node.status,node.summary])+'\n');
-    if(node.status==='ANALYZED')analyzed++;else incomplete++;
-   }else throw Error('Invalid reduction node');
+  if(total>maxNodes)throw Error('Coverage review paused');
+  this.#verifying=true;
+  let inTransaction=false;
+  try{
+   // Use one SQLite read snapshot throughout asynchronous leaf review. A
+   // concurrent external write invalidates the finished verification.
+   const version=this.#db.prepare('PRAGMA data_version').get().data_version;
+   this.#db.exec('BEGIN');inTransaction=true;
+   const meta=this.#meta();
+   if(meta.root!==rootId||!meta.sealed||meta.level!==rootLevel||
+      meta.cursor!==this.#expectedCount||meta.position!==0)throw Error('Sealed reduction root required');
+   // Reject extra, missing or malformed coordinates even if a digest graph
+   // happens to lead to a valid subset of the stored tree.
+   const levels=this.#db.prepare('SELECT level, COUNT(*) AS count, MIN(position) AS first, MAX(position) AS last FROM reduce_nodes GROUP BY level ORDER BY level LIMIT ?').all(sizes.length+1);
+   if(levels.length!==sizes.length||levels.some((r,i)=>r.level!==i||r.count!==sizes[i]||r.first!==0||r.last!==sizes[i]-1))
+    throw Error('Reduction coordinate coverage mismatch');
+   const byPosition=this.#db.prepare('SELECT * FROM reduce_nodes WHERE level=? AND position=?');
+   const taskHash=createHash('sha256'),outcomes=createHash('sha256');
+   let visited=0;
+   const guard=async()=>{if(signal?.aborted||await checkCapacity()!==true||signal?.aborted)throw Error('Coverage review paused');};
+   // Exact level and position determine every child. No per-node Set or
+   // materialized leaf list is needed; memory is bounded by fanout * depth.
+   const walk=async(level,position,expectedId)=>{
+    await guard();
+    if(++visited>maxNodes)throw Error('Coverage review paused');
+    const row=byPosition.get(level,position),node=this.#decode(row);
+    if(!valid(expectedId)||row.id!==expectedId||node.id!==expectedId)throw Error('Reduction child coordinate mismatch');
+    if(level===0){
+     if(node.kind!=='LEAF'||!valid(node.taskId)||!['ANALYZED','INCOMPLETE'].includes(node.status)||
+        node.analyzed!==(node.status==='ANALYZED'?1:0)||node.incomplete!==1-node.analyzed||
+        (node.reuseEvidence!==undefined?node.reused!==1:node.reused!==undefined))
+      throw Error('Invalid reduction leaf counts');
+     if(reviewLeaf&&(await reviewLeaf(Object.freeze(node),signal)!==true||signal?.aborted))throw Error('Reduction leaf review refused');
+     taskHash.update(node.taskId+'\n');
+     outcomes.update(JSON.stringify([node.taskId,node.status,node.summary])+'\n');
+     return {analyzed:node.analyzed,incomplete:node.incomplete,reused:node.reused??0};
+    }
+    const first=position*this.#fanout,count=Math.min(this.#fanout,sizes[level-1]-first);
+    if(node.kind!=='GROUP'||!Array.isArray(node.children)||node.children.length!==count||count<1)throw Error('Invalid reduction group coordinates');
+    let analyzed=0,incomplete=0,reused=0;
+    for(let index=0;index<count;index++){
+     const result=await walk(level-1,first+index,node.children[index]);
+     analyzed+=result.analyzed;incomplete+=result.incomplete;reused+=result.reused;
+    }
+    if(node.analyzed!==analyzed||node.incomplete!==incomplete||node.status!==(incomplete?'INCOMPLETE':'ANALYZED')||
+       (reused?node.reused!==reused:node.reused!==undefined))throw Error('Reduction group count mismatch');
+    return {analyzed,incomplete,reused};
+   };
+   const {analyzed,incomplete}=await walk(rootLevel,0,rootId);
+   await guard();
+   if(visited!==total||analyzed+incomplete!==this.#expectedCount||taskHash.digest('hex')!==this.#expectedDigest)
+    throw Error('Reduction task coverage mismatch');
+   const outcomeSha256=outcomes.digest('hex');
+   this.#db.exec('COMMIT');inTransaction=false;
+   if(this.#db.prepare('PRAGMA data_version').get().data_version!==version)
+    throw Error('Reduction changed during coverage review');
+   return {analyzed,incomplete,outcomeSha256};
+  }finally{
+   if(inTransaction)this.#db.exec('ROLLBACK');
+   this.#verifying=false;
   }
-  if(reviewLeaf&&(signal?.aborted||await checkCapacity()!==true||signal?.aborted))throw Error('Coverage review paused');
-  const root=this.getNode(rootId);
-  if(!root||root.analyzed!==analyzed||root.incomplete!==incomplete||analyzed+incomplete!==this.#expectedCount||
-     taskHash.digest('hex')!==this.#expectedDigest)throw Error('Reduction task coverage mismatch');
-  return {analyzed,incomplete,outcomeSha256:outcomes.digest('hex')};
  }
- close(){this.#db.close();}
+ close(){if(this.#verifying)throw Error('Coverage review busy');this.#db.close();}
 }

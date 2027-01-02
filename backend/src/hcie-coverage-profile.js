@@ -3,7 +3,7 @@ import {stat} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {deriveSchedulingManifest} from './hcie-scheduling-manifest.js';
 import {createHcieDistributedRun} from './hcie-distributed-run.js';
-import {HcieReductionStore} from './hcie-reduction-store.js';
+import {HcieReductionStore,reductionNodeBudget} from './hcie-reduction-store.js';
 
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha = /^[a-f0-9]{64}$/;
@@ -54,8 +54,8 @@ export function createHcieCoverageProfile({
       collector.coordinatorPath === reviewer.coordinatorPath || scope.reductionPath === reviewer.options.reductionPath ||
       collector.runId === reviewer.runId || collector.queue === reviewer.queue || collector.chunks === reviewer.chunks ||
       typeof driveWorker !== 'function' || typeof checkCapacity !== 'function' ||
-      !Number.isSafeInteger(scope.maxTasks) || scope.maxTasks < 1 || scope.maxTasks > 1000 ||
-      !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 10000 ||
+      !Number.isSafeInteger(scope.maxTasks) || scope.maxTasks < 1 || scope.maxTasks > 100000 ||
+      !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 100000 ||
       !Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 120000) {
     throw Error('Separate bounded HCIE coverage registrations required');
   }
@@ -103,9 +103,16 @@ export function createHcieCoverageProfile({
     if (Object.keys(manifest).some(key => manifest[key] !== report[key])) {
       throw Error('HCIE coverage does not match retained scheduling evidence');
     }
-    let cursor = 0, reused = 0;
+    let cursor = 0, reused = 0, page = [], position = 0;
     function reviewLeaf(node) {
-      const task = queue.page({after: cursor, limit: 1}).entries[0];
+      if(position===page.length){
+        const batch=queue.page({after:cursor,limit:128});
+        if(!Array.isArray(batch.entries)||batch.entries.length>128||
+           batch.nextCursor!==(batch.entries.at(-1)?.cursor??cursor)||
+           typeof batch.hasMore!=='boolean'||(batch.hasMore&&batch.entries.length!==128))return false;
+        page=batch.entries;position=0;
+      }
+      const task=page[position++];
       if (!task || task.cursor !== ++cursor || task.state !== node.status ||
           ['taskId', 'chunkId', 'chunkSha256', 'manifestSha256', 'path', 'index'].some(key => task[key] !== node[key])) {
         return false;
@@ -125,9 +132,9 @@ export function createHcieCoverageProfile({
       ...report, fanout: policy.fanout,
     });
     try {
-      const counts = await reduction.verifyCoverage(report.rootId, {checkCapacity, signal, maxNodes: 4096, reviewLeaf});
+      const counts = await reduction.verifyCoverage(report.rootId, {checkCapacity, signal, maxNodes: reductionNodeBudget(report.expectedCount,policy.fanout??32), reviewLeaf});
       if (counts.analyzed !== report.analyzed || counts.incomplete !== report.incomplete ||
-          queue.page({after: cursor, limit: 1}).entries.length) {
+          (position!==page.length||queue.page({after: cursor, limit: 1}).entries.length)) {
         throw Error('HCIE coverage summary disagrees with reduction');
       }
       if (configuration.incremental && (typeof report.incrementalSha256 !== 'string' || !sha.test(report.incrementalSha256))) {

@@ -43,6 +43,7 @@ function inspect(database, tenantId, snapshotSha256) {
   const byJob = new Map(jobs.map(job => [job.id, job]));
   const refunds = new Map();
   const credits = new Map();
+  const entitlements = new Map();
   let entitlement;
   for (const {id, contents} of events) {
     let event;
@@ -59,6 +60,8 @@ function inspect(database, tenantId, snapshotSha256) {
                Number.isSafeInteger(event.expires) && event.expires >= 0 &&
                quantity(event.spendLimit) && quantity(event.simultaneous) && event.simultaneous <= 100) {
       entitlement = event;
+      entitlements.set(id, {generation: event.generation, expires: event.expires,
+        spendLimit: event.spendLimit, simultaneous: event.simultaneous});
     } else {
       issues.add('INVALID_LEDGER_EVENT');
     }
@@ -111,18 +114,18 @@ function inspect(database, tenantId, snapshotSha256) {
       Object.keys(expected).some(key => account[key] !== expected[key])) {
     issues.add('ACCOUNT_COUNTER_MISMATCH');
   }
-  return {...report, status: issues.size ? 'MISMATCH' : 'MATCHED', unresolvedHolds, preparedHolds, credits,
+  return {...report, status: issues.size ? 'MISMATCH' : 'MATCHED', unresolvedHolds, preparedHolds, credits, entitlements,
     expected: strings(expected), observed: strings({balance: account.balance, held: account.held, spent: account.spent}),
     issues: [...issues].sort()};
 }
 
 export async function reconcileInactiveExecutionCredits({database, workspaceRoot, tenantId, providerEvidence} = {}) {
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId)) throw Error('Valid tenant required');
-  const {credits, ...report} = await readInactiveDatabase(database, workspaceRoot,
+  const {credits, entitlements, ...report} = await readInactiveDatabase(database, workspaceRoot,
     (snapshot, sha256) => inspect(snapshot, tenantId, sha256), {temporarySnapshot: true});
   if (providerEvidence === undefined || !credits) return report;
   const provider = compareReviewedProviderCredits(providerEvidence, {
-    tenantId, snapshotSha256: report.snapshotSha256, credits
+    tenantId, snapshotSha256: report.snapshotSha256, credits, entitlements
   });
   if (provider.status !== 'MATCHED_REVIEWED_NORMALIZED_STATEMENT') {
     report.issues.push('PROVIDER_STATEMENT_MISMATCH');

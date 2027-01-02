@@ -24,15 +24,15 @@ const policySha256 = 'b'.repeat(64);
 const firstWorker = {workerId: 'worker-a', token: 'c'.repeat(64)};
 const nextWorker = {workerId: 'worker-b', token: 'd'.repeat(64)};
 
-async function fixture(t, {runId = 'run-one', tenantId = 'test-tenant', contents = 'one two thrd', ...overrides} = {}) {
+async function fixture(t, {runId = 'run-one', tenantId = 'test-tenant', contents = 'one two thrd', maxTasks = 3, maxSourceBytes = 12, ...overrides} = {}) {
  const root = await mkdtemp(join(tmpdir(), 'hcie-distributed-'));
  const store = new HcieSourceStore(join(root, 'objects'));
  const inventory = new HcieInventoryStore(join(root, 'inventory.sqlite'), {revisionSha256});
  const chunks = new HcieChunkStore(join(root, 'chunks.sqlite'), {revisionSha256});
  const queuePath = join(root, 'queue.sqlite');
- const queuePolicy = {tenantId, runId, revisionSha256, policySha256, maxTasks: 3, maxAttempts: 2};
+ const queuePolicy = {tenantId, runId, revisionSha256, policySha256, maxTasks, maxAttempts: 2};
  const queue = new HcieMapQueue(queuePath, queuePolicy);
- const budget = {runs: 1, sourceBytes: 12, tasks: 3, workers: 2};
+ const budget = {runs: 1, sourceBytes: maxSourceBytes, tasks: maxTasks, workers: 2};
  const runAdmission = new HcieRunAdmission(join(root, 'budgets.sqlite'), {tenant: budget, global: budget});
  t.after(async () => {
   runAdmission.close();
@@ -48,7 +48,7 @@ async function fixture(t, {runId = 'run-one', tenantId = 'test-tenant', contents
   .update(revisionSha256 + '\n' + JSON.stringify(inventory.page().entries[0]) + '\n').digest('hex');
  const options = {
   ...queuePolicy, reductionPath: join(root, 'reduction.sqlite'), expectedInventoryDigest,
-  expectedFileCount: 1, maxChunkBytes: 4, maxSourceBytes: 12, fanout: 2, ...overrides
+  expectedFileCount: 1, maxChunkBytes: 4, maxSourceBytes, fanout: 2, ...overrides
  };
  const reviewed = [];
  const config = {
@@ -848,4 +848,39 @@ test('capacity loss during remote review blocks completion and receipt until a f
   assert.deepEqual(reviewed,['one ','one ']);
   assert.equal(queue.page().entries[0].state,'ANALYZED');
  } finally { await server.close(); }
+});
+
+
+test('whole-system coverage independently replays over 1,000 distributed tasks using bounded queue pages',async t=>{
+ const count=1025,contents='abcd'.repeat(count);
+ const {config:collector}=await fixture(t,{runId:'large-collector',contents,maxTasks:count,maxSourceBytes:contents.length});
+ const {config:reviewer}=await fixture(t,{runId:'large-reviewer',contents,maxTasks:count,maxSourceBytes:contents.length});
+ collector.workers=[firstWorker];reviewer.workers=[nextWorker];
+ const analyzed={collector:0,reviewer:0},singlePages={collector:0,reviewer:0};
+ for(const [role,configuration] of [['collector',collector],['reviewer',reviewer]]){
+  const page=configuration.queue.page.bind(configuration.queue);
+  configuration.queue.page=options=>{
+   if(options?.limit===1)singlePages[role]++;
+   return page(options);
+  };
+ }
+ const profile=createHcieCoverageProfile({profileId:'repository-scale',environmentId:'hcie-loopback',
+  collector,reviewer,checkCapacity:()=>true,maxSteps:1500,timeoutMs:120000,
+  driveWorker:({origin,role})=>work(origin,role==='reviewer'?nextWorker:firstWorker,({bytes})=>{
+   analyzed[role]++;
+   return {status:'ANALYZED',summary:bytes.toString()};
+  }),
+ });
+ const context={runId:'large-coverage',profileId:profile.id,definitionSha256:profile.definitionSha256,revisionSha256};
+ const observed=await profile.execute(context);
+ assert.equal(observed.status,'PASSED');
+ assert.equal(observed.report.expectedCount,count);
+ assert.equal(observed.report.analyzed,count);
+ assert.equal(observed.report.testingComplete,false);
+ assert.equal(observed.report.productCertified,false);
+ assert.deepEqual(analyzed,{collector:count,reviewer:0});
+ assert.equal(await profile.verify(observed,context),true);
+ assert.deepEqual(analyzed,{collector:count,reviewer:count});
+ // The former per-leaf lookup used at least 1,025 one-row pages per role.
+ assert.ok(singlePages.collector<30&&singlePages.reviewer<30,JSON.stringify(singlePages));
 });

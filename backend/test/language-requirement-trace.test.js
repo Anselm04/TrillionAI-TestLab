@@ -369,7 +369,27 @@ test('Python scalar annotation evidence is bounded and does not mark a customer 
  const [language]=languageRequirementTrace({languageId:'python'}).languages;
  const cell=language.requirements.find(row=>row.id==='LANG-05');
  assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
- assert.equal(cell.evidence.find(e=>e.profileId==='python-closed-scalar-annotations').qualification,'PARTIAL');
+ assert.equal(cell.evidence.find(e=>e.profileId==='python-closed-scalar-annotations').qualification,'FIXTURE_QUALIFIED');
  assert.equal(language.customerRunStatus,'NOT_EXECUTED');
  assert.match(cell.scope,/No annotation evaluation/);
+});
+
+test('Solidity compiler AST attribution augments runtime evidence without claiming customer execution',()=>{
+ const [language]=languageRequirementTrace({languageId:'solidity'}).languages;
+ for(const id of ['LANG-05','LANG-06']){
+  const cell=language.requirements.find(row=>row.id===id);
+  assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
+  assert.equal(cell.evidence.find(e=>e.profileId==='registered-solidity-ast-types').qualification,'PARTIAL');
+ }
+ assert.equal(language.customerRunStatus,'NOT_EXECUTED');
+});
+
+test('Vyper annotated AST evidence augments runtime without claiming customer execution',()=>{
+ const [language]=languageRequirementTrace({languageId:'vyper'}).languages;
+ for(const id of ['LANG-05','LANG-06']){
+  const cell=language.requirements.find(row=>row.id===id);
+  assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
+  assert.equal(cell.evidence.find(e=>e.profileId==='registered-vyper-annotated-ast-types').qualification,'PARTIAL');
+ }
+ assert.equal(language.customerRunStatus,'NOT_EXECUTED');
 });
