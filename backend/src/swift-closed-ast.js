@@ -25,7 +25,7 @@ export async function registerSwiftClosedToolchain({signal}={}){
  const std=await pin(join(root,'lib/swift/linux/Swift.swiftmodule/x86_64-unknown-linux-gnu.swiftmodule'));
  const cwd=await mkdtemp(join(tmpdir(),'testlab-swift-enrol-'));
  try{
-  const q=await run(launcher,['--version'],cwd,signal,8192);if(!good(q)||!/^Swift version (?:5\.(?:9|10)|6\.[0-3])\.\d+/.test(q.output)||!q.output.includes('Target: x86_64-unknown-linux-gnu'))throw Error('Native Swift version');
+  const q=await run(launcher,['--version'],cwd,signal,8192);if(!good(q)||!/^Swift version (?:(?:5\.(?:9|10)|6\.[0-3])\.\d+|6\.4\.3)(?:\s|$)/.test(q.output)||!q.output.includes('Target: x86_64-unknown-linux-gnu'))throw Error('Native Swift version');
   const identity={schemaVersion:1,launcher,driver,frontend,std,version:q.output.split('\n')[0]};return {...identity,toolchainSha256:hash(JSON.stringify(identity))};
  }finally{await rm(cwd,{recursive:true,force:true});}
 }

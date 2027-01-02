@@ -13,8 +13,13 @@ source byte ranges are retained. Duplicate compiler AST representations are
 deduplicated. Actual compiler rejections are distinguished from unavailable
 or incomplete observations.
 
-Local qualification used Swift 6.2.3, including type and unresolved-name
+Local qualification used Swift 6.2.3 and official signed Swift 6.4.3, including type and unresolved-name
 rejections, admission controls and deterministic independent repeated
 observations. The integrated suite passed 1,440 tests, 78 gated, zero failed.
 This supports scoped partial LANG-05, LANG-06 and LANG-21 evidence only;
 not general Swift semantic completeness, execution or production acceptance.
+
+The hosted Ubuntu image 20261129.29 supplied Swift 6.4.3 outside the
+initial version admission. Its official signed release was independently
+verified and passed the same three actual AST and negative-control tests;
+only that exact additional release is admitted. CI prints the actual version.
