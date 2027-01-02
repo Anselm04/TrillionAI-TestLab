@@ -619,3 +619,7 @@ binding Python import aliases to the correct file and scope across files,
 then exercising incremental invalidation when the provider changes.
 Signed mobile hardware, service custody and external acceptance remain
 separate from these fixture checks.
+
+## Subscription lifecycle fixture extension
+
+The optional commercial sandbox journey v3 verifies full allowance exhaustion, denial of excess use, failed renewal without refill, successful renewal exactly once, duplicate settlement idempotency, and resumption of the same project and checkpoint. Both collector and independent reviewer run separate loopback fixtures; disagreement blocks qualification. Versions 1 and 2 remain supported. This is bounded synthetic evidence, not a live subscription integration or production acceptance. See `docs/COMMERCIAL_SANDBOX_JOURNEY.md`.

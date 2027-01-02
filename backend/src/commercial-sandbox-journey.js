@@ -18,7 +18,17 @@ const PREPAID_ORDER = Object.freeze([
   ...STEP_ORDER.slice(0, 7), 'balance', 'useCredits', 'signOut', 'signedOutBalance',
   'reauthenticate', 'revokedBalance', 'restoredBalance', ...STEP_ORDER.slice(7)
 ]);
+const RENEWAL_STEPS = Object.freeze([
+  'exhaustedUsage', 'failedRenewal', 'paidRenewal', 'duplicateRenewal', 'resumeProject', 'useRenewedCredits'
+]);
+const RENEWAL_ORDER = Object.freeze([...PREPAID_ORDER.slice(0, -2), ...RENEWAL_STEPS, ...PREPAID_ORDER.slice(-2)]);
 const EXPECTED = Object.freeze({
+  exhaustedUsage: {method: 'POST', status: 429, state: 'USAGE_PAUSED', order: 'continue', sameRoute: 'useCredits'},
+  failedRenewal: {method: 'POST', status: 402, state: 'RENEWAL_UNPAID', order: 'continue', paymentInstrument: 'SANDBOX', sameRoute: 'paidRenewal'},
+  paidRenewal: {method: 'POST', status: 200, state: 'RENEWAL_PAID', order: 'continue', amount: 'price', paymentInstrument: 'SANDBOX'},
+  duplicateRenewal: {method: 'POST', status: 200, state: 'RENEWAL_PAID', order: 'continue', amount: 'price', paymentInstrument: 'SANDBOX', sameRoute: 'paidRenewal'},
+  resumeProject: {method: 'POST', status: 200, state: 'PROJECT_RESUMED', order: 'continue'},
+  useRenewedCredits: {method: 'POST', status: 200, state: 'USAGE_SETTLED', order: 'continue', sameRoute: 'useCredits'},
   balance: {method: 'GET', status: 200, state: 'BALANCE_RECORDED', order: 'continue'},
   useCredits: {method: 'POST', status: 200, state: 'USAGE_SETTLED', order: 'continue'},
   signOut: {method: 'POST', status: 200, state: 'SIGNED_OUT'},
@@ -45,8 +55,8 @@ function localOrigin(value) {
   return url.origin;
 }
 
-function registerSteps(steps, prepaid) {
-  const order = prepaid ? PREPAID_ORDER : STEP_ORDER;
+function registerSteps(steps, prepaid, renewal) {
+  const order = renewal ? RENEWAL_ORDER : prepaid ? PREPAID_ORDER : STEP_ORDER;
   if (!Array.isArray(steps) || steps.length !== order.length) throw Error('Invalid commercial sandbox journey');
   return order.map((stepId, index) => {
     const step = steps[index];
@@ -167,7 +177,52 @@ function checkContinuity(finding, document, session, prepaid) {
   }
 }
 
-async function walk(origin, steps, token, priceMinor, refundMinor, signal, checkCapacity, agent, prepaid) {
+// Validate identifiers within one replay, then retain only matched booleans
+// and enrolled expected quantities. Never expose account, project, checkpoint
+// or invoice references, including in failed or disagreeing observations.
+function checkRenewalContinuity(finding, document, session, credits, renewal) {
+  const {id: step, issues} = finding;
+  if (step === 'deliver') {
+    if (document.accountRef !== session.account) issues.push({rule: 'ACCOUNT_NOT_CONTINUOUS'});
+    if (!valid(document.projectRef, id)) issues.push({rule: 'PROJECT_NOT_CONTINUOUS'});
+    else session.project = document.projectRef;
+    if (document.projectState !== 'RUNNING') issues.push({rule: 'PROJECT_STATE_MISMATCH'});
+    return;
+  }
+  if (!RENEWAL_STEPS.includes(step)) return;
+  if (document.accountRef !== session.account) issues.push({rule: 'ACCOUNT_NOT_CONTINUOUS'});
+  if (!valid(session.project, id) || document.projectRef !== session.project) issues.push({rule: 'PROJECT_NOT_CONTINUOUS'});
+  else finding.projectContinuity = 'MATCHED';
+  if (step === 'exhaustedUsage') {
+    if (!valid(document.checkpointRef, id)) issues.push({rule: 'CHECKPOINT_NOT_CONTINUOUS'});
+    else session.checkpoint = document.checkpointRef;
+  } else if (!valid(session.checkpoint, id) || document.checkpointRef !== session.checkpoint) {
+    issues.push({rule: 'CHECKPOINT_NOT_CONTINUOUS'});
+  } else finding.checkpointContinuity = 'MATCHED';
+  const unpaid = step === 'exhaustedUsage' || step === 'failedRenewal';
+  const afterResume = step === 'useRenewedCredits';
+  const balance = unpaid ? 0 : credits.grantedUnits - (afterResume ? renewal.resumeUsageUnits : 0);
+  const used = unpaid ? credits.grantedUnits : afterResume ? renewal.resumeUsageUnits : 0;
+  const state = unpaid ? 'PAUSED' : step === 'paidRenewal' || step === 'duplicateRenewal' ? 'RESUMABLE' : 'RUNNING';
+  if (document.balanceUnits !== balance) issues.push({rule: 'BALANCE_MISMATCH'});
+  if (document.usedUnits !== used) issues.push({rule: 'USAGE_MISMATCH'});
+  if (document.projectState !== state) issues.push({rule: 'PROJECT_STATE_MISMATCH'});
+  finding.balanceUnits = document.balanceUnits === balance ? balance : null;
+  finding.usedUnits = document.usedUnits === used ? used : null;
+  finding.projectState = document.projectState === state ? state : null;
+  if (step === 'paidRenewal') {
+    if (!valid(document.invoiceRef, id)) issues.push({rule: 'RENEWAL_NOT_CONTINUOUS'});
+    else session.renewalInvoice = document.invoiceRef;
+  }
+  if (step === 'duplicateRenewal') {
+    if (!valid(session.renewalInvoice, id) || document.invoiceRef !== session.renewalInvoice) {
+      issues.push({rule: 'RENEWAL_NOT_CONTINUOUS'});
+    }
+    finding.renewalIdempotent = issues.length === 0;
+  }
+}
+
+async function walk(origin, steps, token, priceMinor, refundMinor, signal, checkCapacity, agent, prepaid, renewal) {
   const session = {};
   const findings = [];
   let orderRef;
@@ -183,6 +238,12 @@ async function walk(origin, steps, token, priceMinor, refundMinor, signal, check
     const url = new URL(step.route, origin);
     const payload = {schemaVersion: 1, journeyToken: token, paymentInstrument: 'SANDBOX'};
     if (step.id === 'useCredits') payload.units = prepaid.usageUnits;
+    if (step.id === 'exhaustedUsage') payload.units = 1;
+    if (step.id === 'useRenewedCredits') payload.units = renewal.resumeUsageUnits;
+    if (['failedRenewal', 'paidRenewal', 'duplicateRenewal'].includes(step.id)) {
+      payload.cycleEvent = step.id === 'failedRenewal' ? 'FAILED' : 'PAID';
+      payload.renewalRequestRef = hash([token, 'sandbox-renewal', payload.cycleEvent]);
+    }
     const sessionRef = step.id === 'signedOutBalance' || step.id === 'revokedBalance'
       ? session.revoked : session.active;
     if (step.method === 'GET') url.searchParams.set('journeyToken', token);
@@ -210,6 +271,7 @@ async function walk(origin, steps, token, priceMinor, refundMinor, signal, check
     const body = await readJson(response);
     const result = stepFinding(step, status, body, priceMinor, refundMinor, orderRef);
     if (prepaid && body.document) checkContinuity(result.finding, body.document, session, prepaid);
+    if (renewal && body.document) checkRenewalContinuity(result.finding, body.document, session, prepaid, renewal);
     findings.push(result.finding);
     orderRef = result.orderRef;
     blocked = result.finding.issues.length > 0;
@@ -221,7 +283,7 @@ async function walk(origin, steps, token, priceMinor, refundMinor, signal, check
 // or customer product is contacted by this profile.
 export function createCommercialSandboxJourney({
   profileId, environmentId, revisionSha256, fixtureSha256, priceMinor, refundMinor, steps,
-  openFixture, openReviewer, checkCapacity, prepaid
+  openFixture, openReviewer, checkCapacity, prepaid, renewal
 } = {}) {
   if (![profileId, environmentId].every(value => valid(value, id)) ||
       ![revisionSha256, fixtureSha256].every(value => valid(value, sha)) ||
@@ -236,9 +298,17 @@ export function createCommercialSandboxJourney({
         usageUnits < 1 || usageUnits > grantedUnits) throw Error('Invalid commercial sandbox journey');
     credits = Object.freeze({grantedUnits, usageUnits});
   }
-  const config = registerSteps(steps, credits);
-  const definitionSha256 = hash({version: credits ? 2 : 1, profileId, environmentId, revisionSha256, fixtureSha256,
-    priceMinor, refundMinor, steps: config, ...(credits ? {prepaid: credits} : {})});
+  let cycle;
+  if (renewal !== undefined) {
+    const {resumeUsageUnits} = renewal ?? {};
+    if (!credits || credits.grantedUnits !== credits.usageUnits ||
+        !Number.isSafeInteger(resumeUsageUnits) || resumeUsageUnits < 1 || resumeUsageUnits > credits.grantedUnits ||
+        Object.keys(renewal ?? {}).some(key => key !== 'resumeUsageUnits')) throw Error('Invalid commercial sandbox journey');
+    cycle = Object.freeze({resumeUsageUnits});
+  }
+  const config = registerSteps(steps, credits, cycle);
+  const definitionSha256 = hash({version: cycle ? 3 : credits ? 2 : 1, profileId, environmentId, revisionSha256, fixtureSha256,
+    priceMinor, refundMinor, steps: config, ...(credits ? {prepaid: credits} : {}), ...(cycle ? {renewal: cycle} : {})});
   const bound = context => context?.profileId === profileId && valid(context.runId, id) &&
     context.revisionSha256 === revisionSha256 && context.definitionSha256 === definitionSha256;
 
@@ -258,13 +328,13 @@ export function createCommercialSandboxJourney({
           fixture.environmentId !== environmentId || typeof fixture.close !== 'function') {
         throw Error('Commercial sandbox fixture binding mismatch');
       }
-      const journeyToken = hash([credits ? 'commercial-sandbox-journey-v2' : 'commercial-sandbox-journey-v1',
+      const journeyToken = hash([cycle ? 'commercial-sandbox-journey-v3' : credits ? 'commercial-sandbox-journey-v2' : 'commercial-sandbox-journey-v1',
         definitionSha256, context.runId, role]);
       const steps = await walk(localOrigin(fixture.origin), config, journeyToken, priceMinor, refundMinor,
-        signal, checkCapacity, agent, credits);
+        signal, checkCapacity, agent, credits, cycle);
       signal.throwIfAborted();
       return {environmentId, fixtureSha256, paymentMode: 'SANDBOX_NOT_LIVE', priceMinor, refundMinor, steps,
-        ...(credits ? {prepaid: credits} : {})};
+        ...(credits ? {prepaid: credits} : {}), ...(cycle ? {renewal: cycle} : {})};
     } finally {
       agent.destroy();
       if (typeof fixture?.close === 'function') await fixture.close();
