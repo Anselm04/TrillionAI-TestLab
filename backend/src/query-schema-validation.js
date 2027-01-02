@@ -98,6 +98,65 @@ export function validateSqlQuery(parsed, input) {
   };
 }
 
+/** Bind a bounded joined SELECT against only caller-declared table metadata.
+ * Join predicates see preceding tables plus the newly introduced relation;
+ * projection and WHERE references see the complete validated relation scope.
+ */
+export function validateSqlJoinedQuery(parsed,input){
+  const {tables,digest:schemaSha256}=sqlSchema(input);
+  if(!parsed)return {schemaSha256,...result('QUERY_NOT_PARSED')};
+  const relations=new Map(),bindings=[],diagnostics=[],columns=[];
+  const report=(code,message,token)=>diagnostics.push(diagnostic(code,message,token));
+  const normalize=value=>value.toLowerCase();
+  const introduce=entry=>{
+    const table=tables.get(normalize(entry.name.value));
+    if(!table){report('UNKNOWN_TABLE','Table is absent from the declared schema',entry.name);return null;}
+    const name=entry.alias?.value??entry.name.value,key=normalize(name);
+    if(relations.has(key)){report('DUPLICATE_RELATION','Relation names must be distinct',entry.alias??entry.name);return null;}
+    const relation={name,key,table};
+    relations.set(key,relation);
+    bindings.push({kind:'TABLE',table:table.name,relation:name,...location(entry.name)});
+    if(entry.alias)bindings.push({kind:'RELATION_ALIAS',table:table.name,relation:name,...location(entry.alias)});
+    return relation;
+  };
+  const resolve=(ref,role)=>{
+    const {qualifier,column}=ref,key=normalize(column.value);
+    let candidates;
+    if(qualifier){
+      const relation=relations.get(normalize(qualifier.value));
+      if(!relation){report('UNKNOWN_RELATION','Qualifier is not visible in this relation scope',qualifier);return null;}
+      candidates=relation.table.members.has(key)?[relation]:[];
+    }else candidates=[...relations.values()].filter(relation=>relation.table.members.has(key));
+    if(candidates.length!==1){
+      report(candidates.length?'AMBIGUOUS_COLUMN':'UNKNOWN_COLUMN',candidates.length?'Column has multiple visible relation candidates':'Column is absent from the visible relations',column);return null;
+    }
+    const relation=candidates[0],sourceColumn=relation.table.members.get(key);
+    if(qualifier)bindings.push({kind:'RELATION_REFERENCE',role,relation:relation.name,table:relation.table.name,...location(qualifier)});
+    bindings.push({kind:'COLUMN',role,table:relation.table.name,relation:relation.name,column:sourceColumn,...location(column)});
+    return {relation,sourceColumn};
+  };
+  introduce(parsed.base);
+  for(const join of parsed.joins){
+    const next=introduce(join.table);
+    if(!next)continue;
+    const left=resolve(join.left,'JOIN'),right=resolve(join.right,'JOIN');
+    if(left&&right&&((left.relation===next)===(right.relation===next))){
+      report('JOIN_RELATION_SCOPE','Join equality must connect the new relation to a preceding relation',join.left.column);
+    }
+  }
+  for(const projection of parsed.projections){
+    const bound=resolve(projection.ref,'PROJECTION');
+    if(bound)columns.push({name:projection.alias?.value??bound.sourceColumn,sourceTable:bound.relation.table.name,sourceColumn:bound.sourceColumn,relation:bound.relation.name});
+  }
+  for(const predicate of parsed.predicates){
+    if(predicate.left.ref)resolve(predicate.left.ref,'PREDICATE');
+    if(predicate.right.ref)resolve(predicate.right.ref,'PREDICATE');
+  }
+  return {schemaSha256,...result(diagnostics.length?'INVALID_QUERY':'VALIDATED',diagnostics.slice(0,MAX_DIAGNOSTICS),bindings,diagnostics.length?[]:columns),
+    diagnosticsTruncated:diagnostics.length>MAX_DIAGNOSTICS,joinKinds:parsed.joins.map(j=>j.kind),
+    limitations:['Declared table and column names only','No runtime cardinality, nullability, query execution, planner or production database qualification']};
+}
+
 function sdlLimit(input, {Lexer, Source, TokenKind}) {
   const lexer = new Lexer(new Source(input));
   let depth = 0;

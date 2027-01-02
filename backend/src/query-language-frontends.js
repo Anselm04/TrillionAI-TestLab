@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {validateGraphqlQuery, validateSqlQuery} from './query-schema-validation.js';
+import {validateGraphqlQuery, validateSqlQuery, validateSqlJoinedQuery} from './query-schema-validation.js';
 
 const MAX_SOURCE = 64 * 1024;
 const INT_MIN = -2147483648;
@@ -91,7 +91,7 @@ const sqlRejected = new Set(['attach', 'detach', 'load', 'copy', 'pragma', 'vacu
 const sqlUnsupported = new Set(['join', 'union', 'intersect', 'except', 'group', 'order', 'limit', 'offset', 'having', 'window', 'with', 'values', 'case', 'when', 'then', 'else', 'end', 'cast', 'like', 'glob', 'between', 'in', 'is', 'null', 'true', 'false', 'exists', 'recursive', 'inner', 'left', 'right', 'full', 'cross', 'on', 'using']);
 const sqlKeywords = new Set(['select', 'from', 'where', 'and', 'or', 'not', 'as', ...sqlRejected, ...sqlUnsupported]);
 
-function lexSql(source) {
+function lexSql(source, {joined = false} = {}) {
   const tokens = [];
   let i = 0;
   const push = (kind, value, start, message) => tokens.push({kind, value, start, end: i, message});
@@ -129,6 +129,7 @@ function lexSql(source) {
       const raw = source.slice(start, i);
       const word = raw.toLowerCase();
       if (sqlRejected.has(word)) push('rejected', word, start, 'SQL dependency or write is not followed');
+      else if (joined && ['join','inner','left','on'].includes(word)) push('keyword', word, start);
       else if (sqlUnsupported.has(word)) push('unsupported', word, start, 'SQL construct is outside the bounded subset');
       else if (sqlKeywords.has(word)) push('keyword', word, start);
       else push('ident', raw, start);
@@ -146,6 +147,7 @@ function lexSql(source) {
     }
     const op = ['<>', '!=', '<=', '>=', '=', '<', '>', '*', ',', ';', '(', ')'].find(item => source.startsWith(item, i));
     if (op) { i += op.length; push(op === '*' ? 'star' : 'op', op, start); continue; }
+    if (joined && char === '.') { i += 1; push('op', '.', start); continue; }
     if (char === '.' || char === '"' || char === '`' || char === '@' || char === '\\') {
       i += 1;
       push('rejected', char, start, 'Qualified or quoted SQL name is not followed');
@@ -232,6 +234,62 @@ function parseSqlExpression(parser) {
     return left;
   }
   return or();
+}
+
+// Explicit opt-in: restricted, read-only joined SELECT declaration analysis.
+// No connection to a database and no execution of submitted queries.
+function parseJoinedSql(source) {
+  const lexed=lexSql(source,{joined:true});
+  if(lexed.error)return {status:'SYNTAX_ERROR',...lexed.error};
+  const stopped=preflight(lexed.tokens);if(stopped)return stopped;
+  const parser=new Parser(lexed.tokens);
+  const err=(message,at=parser.peek().start)=>{throw Object.assign(new Error(message),{at,unsupported:true});};
+  const word=()=>parser.eat('ident');
+  const ref=()=>{
+    const first=word();
+    if(!parser.at('op','.'))return {column:first,qualifier:null};
+    parser.eat('op','.');return {qualifier:first,column:word()};
+  };
+  const alias=()=>{if(!parser.at('keyword','as'))return null;parser.eat('keyword','as');return word();};
+  const table=()=>({name:word(),alias:alias()});
+  const operand=()=>{
+    if(parser.at('number')||parser.at('string'))return {literal:parser.eat(parser.peek().kind)};
+    return {ref:ref()};
+  };
+  const comparison=()=>{
+    const left=operand(),op=parser.eat('op');
+    if(!['=','<>','!=','<','>','<=','>='].includes(op.value))err('Unsupported predicate operator',op.start);
+    return {left,op,right:operand()};
+  };
+  try{
+    parser.eat('keyword','select');const projections=[];
+    while(true){
+      projections.push({ref:ref(),alias:alias()});
+      if(projections.length>128)err('Projection budget exceeded');
+      if(!parser.at('op',','))break;parser.eat('op',',');
+    }
+    parser.eat('keyword','from');const base=table(),joins=[];
+    while(parser.at('keyword','join')||parser.at('keyword','inner')||parser.at('keyword','left')){
+      const kind=parser.at('keyword','join')?'INNER':parser.eat('keyword').value.toUpperCase();
+      parser.eat('keyword','join');const next=table();parser.eat('keyword','on');
+      const left=ref();parser.eat('op','=');const right=ref();
+      joins.push({kind,table:next,left,right});
+      if(joins.length>7)err('Join budget exceeded');
+    }
+    if(!joins.length)err('Joined SELECT requires at least one join');
+    const predicates=[];
+    if(parser.at('keyword','where')){
+      parser.eat('keyword','where');
+      while(true){
+        predicates.push(comparison());
+        if(predicates.length>64)err('Predicate budget exceeded');
+        if(!parser.at('keyword','and'))break;parser.eat('keyword','and');
+      }
+    }
+    if(parser.at('op',';'))parser.eat('op',';');
+    parser.eat('eof');
+    return {status:'PARSED',base,joins,projections,predicates};
+  }catch(error){return {status:error.unsupported?'UNSUPPORTED':'SYNTAX_ERROR',message:error.message,at:error.at??0};}
 }
 
 function namesOf(expression, bucket) {
@@ -517,9 +575,18 @@ export function analyzeQuerySource(language, source, path) {
  * Statically validate one supported query against supplied schema data.
  * The schema digest identifies the declaration used for this observation.
  */
-export function analyzeQueryAgainstSchema({language, source, path, schema, revisionSha256} = {}) {
+export function analyzeQueryAgainstSchema({language, source, path, schema, revisionSha256, profile} = {}) {
   if (typeof revisionSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(revisionSha256)) {
     throw new TypeError('Query revision digest required');
+  }
+  if(profile!==undefined && profile!=='joined-select-v1')throw new TypeError('Unknown query schema profile');
+  if(profile==='joined-select-v1'){
+    if(language!=='sql'||!relativePath(path)||!extensions.sql.has(extensionOf(path)))throw new TypeError('Canonical SQL path required');
+    const text=sourceText(source),parsed=parseJoinedSql(text);
+    const validation=validateSqlJoinedQuery(parsed.status==='PARSED'?parsed:null,schema);
+    return honesty({status:parsed.status,language:'sql',dialect:'bounded-sql-joined-select-1',sourcePath:path,sourceSha256:hash(text),sourceBytes:Buffer.byteLength(text),revisionSha256,
+      diagnostics:parsed.status==='PARSED'?[]:[{severity:'error',message:parsed.message,startByte:parsed.at??0,endByte:parsed.at??0}],
+      semanticAnalysis:parsed.status==='PARSED'?'BOUNDED_DECLARED_RELATION_BINDING':'NOT_PERFORMED',schemaValidation:{scope:'DECLARED_JOIN_RELATION_BINDING',...validation}});
   }
   const report = analyzeQuerySource(language, source, path);
   const validation = language === 'sql'

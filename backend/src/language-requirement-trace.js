@@ -352,6 +352,12 @@ const pythonReviewScope = new Map([
 ]);
 
 function withReviewEvidence(language, row) {
+  if(language.id==='sql'&&['LANG-05','LANG-06'].includes(row.id)){
+    const scope='Opt-in bounded inner and left join declared relation and column binding, projection lineage, alias visibility and ambiguous/missing name rejection. No query execution, broader SQL type system, or production database qualification.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
+      evidence:[...row.evidence,{profileId:'sql-declared-joined-select',implementation:'backend/src/query-schema-validation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/query-joined-schema.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+
   if (['c','cpp'].includes(language.id) && row.id==='LANG-06') {
     if(row.status!=='PARTIALLY_IMPLEMENTED'||!row.evidence.length)throw Error('Missing existing C/C++ binding evidence');
     return {...row,scope:row.scope+' Compiler-resolved direct calls bind to source line and signature, including distinct C++ overloads; clean local replay is bounded to registered fixtures. General symbol resolution, indirect calls and independent host qualification remain open.',
