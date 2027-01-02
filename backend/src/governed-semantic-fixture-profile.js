@@ -2,13 +2,16 @@ import {createHash,createPublicKey,sign,verify} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {fixedSemanticFixture} from './fixed-semantic-fixtures.js';
+import {fixedSemanticFixture,fixedNegativeSemanticFixture} from './fixed-semantic-fixtures.js';
 import {adapterGovernancePayload} from './language-adapter-governance.js';
 import {normalizeProjectExecutionScope} from './project-execution-scope.js';
 
 const sha=/^[a-f0-9]{64}$/, sig=/^[A-Za-z0-9+/]{86}==$/;
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const digest=x=>hash(JSON.stringify(x));
+const isNegative=e=>e.manifest.profileId==='registered-native-negative-control';
+const fixtureFor=(languageId,suiteId)=>suiteId==='negative'?fixedNegativeSemanticFixture(languageId):fixedSemanticFixture(languageId);
+const enrolledFixture=e=>fixtureFor(e.manifest.languageId,isNegative(e)?'negative':undefined);
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===keys;
 const validSha=x=>typeof x==='string'&&sha.test(x);
 const keyDigest=key=>hash(key.export({type:'spki',format:'der'}));
@@ -50,7 +53,7 @@ function nativeInput(entry,manifest,signal){
 }
 function validateNative(report,entry,manifest){
  const s=report?.scope,f=entry.fixture;
- if(!report||![entry.expectedStatus,...[entry.rejection].flat()].includes(report.status)||report.executedCustomerSource!==false||
+ if(!report||typeof report.status!=='string'||![entry.expectedStatus,entry.positiveStatus,...[entry.rejection].flat()].includes(report.status)||report.executedCustomerSource!==false||
  report.productionReady!==false||report.deploymentAuthorized!==false||report.executed===true||report.invokedCustomerFunctions===true||
  report.instantiated===true||report.applied===true||report.provisioned===true||s?.revisionSha256!==manifest.revisionSha256||s.toolchainSha256!==manifest.toolchainSha256||
  !validSha(s.configurationSha256))throw Error('Unconfirmed native evidence');
@@ -61,8 +64,11 @@ function validateNative(report,entry,manifest){
  }else if(f.source!==undefined){
   if(s.sourceSha256!==hash(f.source)||(f.path!==undefined&&s.path!==f.path)||(entry.nativeLanguage!==undefined&&s.language!==entry.nativeLanguage))throw Error('Native source binding mismatch');
  }else if(s.htmlSha256!==hash(f.html)||s.cssSha256!==hash(f.css))throw Error('Native web source binding mismatch');
- if(report.status===entry.expectedStatus&&(!report.observation||!validSha(report.observationSha256)))throw Error('Missing native observation');
- if(report.status!==entry.expectedStatus){const diagnostics=report.diagnostics??report.observation?.diagnostics;if(!Array.isArray(diagnostics)||!diagnostics.length)throw Error('Missing native diagnostics');}
+ const positive=entry.negative?entry.positiveStatus:entry.expectedStatus;
+ if(report.status===positive&&(!report.observation||!validSha(report.observationSha256)))throw Error('Missing native observation');
+ if(report.status!==positive){const diagnostics=report.diagnostics??report.observation?.diagnostics;if(!Array.isArray(diagnostics)||!diagnostics.length)throw Error('Missing native diagnostics');
+  if(entry.negative&&report.status===entry.expectedStatus&&entry.diagnostic&&!diagnostics.some(d=>typeof d.code==='string'&&d.code.includes(entry.diagnostic)))throw Error('Expected native diagnostic not observed');
+ }
  const encoded=JSON.stringify(report);
  if(Buffer.byteLength(encoded)>200000)throw Error('Native evidence budget');
  return JSON.parse(encoded);
@@ -70,21 +76,22 @@ function validateNative(report,entry,manifest){
 
 // Operator enrollment has no customer source or executable command arguments.
 export async function prepareGovernedSemanticFixture(input={}){
- if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['languageId','revisionSha256','generation','scope','reviewerPublicKey','signal'].includes(k)))throw Error('Invalid fixed enrollment fields');
- const {languageId,revisionSha256,generation,scope,reviewerPublicKey,signal}=input;
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['languageId','revisionSha256','generation','scope','reviewerPublicKey','signal','suiteId'].includes(k)))throw Error('Invalid fixed enrollment fields');
+ const {languageId,revisionSha256,generation,scope,reviewerPublicKey,signal,suiteId}=input;
+ if(suiteId!==undefined&&suiteId!=='negative')throw Error('Unknown semantic fixture suite');
  assertLive(signal);
  if(!validSha(revisionSha256)||!Number.isSafeInteger(generation)||generation<1||
  reviewerPublicKey?.type!=='public'||reviewerPublicKey.asymmetricKeyType!=='ed25519')throw Error('Invalid semantic enrollment');
  const projectScope=normalizeProjectExecutionScope(scope);
  if(!projectScope)throw Error('Protected project scope required');
- const entry=fixedSemanticFixture(languageId);
+ const entry=fixtureFor(languageId,suiteId);
  const before=await nativeFixtureSourceClosure();
  const module=await import('./'+entry.module+'.js');
  const pin=await module[entry.register]({signal,...(entry.registerLanguage?{language:entry.nativeLanguage}:{})});
  if(!validSha(pin.toolchainSha256))throw Error('Native toolchain unconfirmed');
  const implementationSha256=hash(await readFile(join(root,'src',entry.module+'.js')));
  const fixtureSha256=digest(entry.fixture),reviewerKeySha256=keyDigest(reviewerPublicKey);
- const testId='native-semantic:'+languageId,environmentId='fixed-native-static:'+languageId;
+ const testId=(suiteId==='negative'?'native-semantic-negative:':'native-semantic:')+languageId,environmentId=(suiteId==='negative'?'fixed-native-negative:':'fixed-native-static:')+languageId;
  const configurationSha256=digest({languageId,projectScope,fixtureSha256,expectedStatus:entry.expectedStatus,reviewerKeySha256,testId,environmentId,evidenceKind});
  const dependencyManifest=[
   {name:'backend-source-worker-closure',sha256:before},
@@ -95,18 +102,18 @@ export async function prepareGovernedSemanticFixture(input={}){
  const manifestPayload=adapterGovernancePayload(manifest);
  if(before!==await nativeFixtureSourceClosure())throw Error('Backend source changed during enrollment');
  assertLive(signal);
- const id='semantic-fixture:'+languageId,definitionSha256=hash(manifestPayload);
+ const id=(suiteId==='negative'?'semantic-negative-fixture:':'semantic-fixture:')+languageId,definitionSha256=hash(manifestPayload);
  return {id,definitionSha256,manifest,scope:projectScope,fixtureSha256,reviewerKeySha256,testId,environmentId};
 }
 async function currentEnrollment(enrollment,key,signal){
  const e=await prepareGovernedSemanticFixture({languageId:enrollment.manifest.languageId,revisionSha256:enrollment.manifest.revisionSha256,
- generation:enrollment.manifest.generation,scope:enrollment.scope,reviewerPublicKey:key,signal});
+ generation:enrollment.manifest.generation,scope:enrollment.scope,reviewerPublicKey:key,signal,...(isNegative(enrollment)?{suiteId:'negative'}:{})});
  if(!same(e,enrollment))throw Error('Semantic enrollment changed');
  return e;
 }
 async function collect(enrollment,signal){
  assertLive(signal);
- const entry=fixedSemanticFixture(enrollment.manifest.languageId);
+ const entry=enrolledFixture(enrollment);
  const m=await import('./'+entry.module+'.js');
  const report=validateNative(await m[entry.observe](nativeInput(entry,enrollment.manifest,signal)),entry,enrollment.manifest);
  assertLive(signal);
@@ -136,7 +143,7 @@ export function createGovernedSemanticFixtureProfile({enrollment,governance,revi
  reviewerPublicKey?.type!=='public'||reviewerPublicKey.asymmetricKeyType!=='ed25519')throw Error('Governed semantic profile requires independent reviewer');
  const e=structuredClone(enrollment),scope=normalizeProjectExecutionScope(e.scope);
  if(!scope||keyDigest(reviewerPublicKey)!==e.reviewerKeySha256||governance.reviewerIdentity()!==e.reviewerKeySha256)throw Error('Reviewer identity mismatch');
- const entry=fixedSemanticFixture(e.manifest.languageId);
+ const entry=enrolledFixture(e);
  const active=()=>{
   const result=governance.assess(e.manifest);
   if(result.status!=='MATCHED_ACTIVE_MANIFEST'||result.manifestSha256!==enrolledManifestDigest(e.manifest)||result.generation!==e.manifest.generation||result.executionAuthorized!==false)throw Error('Semantic governance inactive');
