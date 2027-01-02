@@ -38,7 +38,7 @@ test('configuration interpretation does not qualify arbitrary customer execution
   for(const id of ['LANG-04','LANG-16','LANG-47',...(configTypeLanguages.includes(language)?['LANG-05']:[])]){
    const item=row.requirements.find(r=>r.id===id);
    assert.equal(item.status,'PARTIALLY_IMPLEMENTED');
-   assert.ok(item.evidence.some(e=>e.profileId==='registered-config-runtime'&&e.qualification==='PARTIAL'));
+   assert.ok(item.evidence.some(e=>e.profileId==='registered-config-runtime'&&e.qualification==='FIXTURE_QUALIFIED'&&e.evidence.runId==='53262293275'));
   }
   assert.equal(row.customerRunStatus,'NOT_EXECUTED');
  }

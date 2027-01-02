@@ -70,7 +70,7 @@ test('new data/configuration semantic profiles are scoped; no fake config execut
  for(const id of ['LANG-04','LANG-16','LANG-47'])assert.ok(get('protobuf',id).evidence.some(e=>e.profileId==='protobuf-wire-fixture'));
  for(const language of ['yaml','dockerfile']){
   const row=get(language,'LANG-16');assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
-  assert.ok(row.evidence.some(e=>e.profileId==='registered-config-runtime'&&e.qualification==='PARTIAL'));
+  assert.ok(row.evidence.some(e=>e.profileId==='registered-config-runtime'&&e.qualification==='FIXTURE_QUALIFIED'&&e.evidence.runId==='53262293275'));
   assert.match(row.scope,/No customer source/);
  }
 });

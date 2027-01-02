@@ -108,3 +108,50 @@ test('submitted wasm bytes record import and export section spans', async () => 
   assert.ok(exported.endByte <= binary.length);
   assert.equal((await wat('(module (func (export "answer") (result i32) i32.const 42))')).rangeBasis, 'ASSEMBLED_BINARY_NOT_SOURCE');
 });
+
+test('independent core function signatures include ordered parameters, multi-result and re-export indices', async()=>{
+ const {compareSubmittedWasmFunctionSignatures}=await import('../src/wasm-module-validation.js');
+ const consumer=moduleDefinition('consumer','(module (import "math" "add" (func $add (param i32 i64) (result i64 i32))) (export "alias" (func $add)))');
+ const provider=moduleDefinition('math','(module (func (export "add") (param i32 i64) (result i64 i32) local.get 1 local.get 0))');
+ const compare=modules=>compareSubmittedWasmFunctionSignatures({modules,revisionSha256:digest('revision')});
+ const result=await compare([consumer,provider]);
+ assert.equal(result.status,'DECLARED_FUNCTION_SIGNATURES_MATCH');
+ assert.equal(result.instantiated,false);assert.equal(result.executed,false);
+ assert.deepEqual(result.references[0].consumerSignature,{parameters:['i32','i64'],results:['i64','i32']});
+ assert.deepEqual(result.references[0].providerSignature,result.references[0].consumerSignature);
+ assert.deepEqual(result.modules[0].functionSignatures.exports[0].signature,result.references[0].consumerSignature);
+ const altered=moduleDefinition('math','(module (func (export "add") (param i64 i32) (result i64 i32) local.get 0 local.get 1))');
+ const mismatch=await compare([consumer,altered]);assert.equal(mismatch.status,'UNRESOLVED');
+ assert.equal(mismatch.references[0].status,'FUNCTION_SIGNATURE_MISMATCH');
+ // Only independently authored, trusted fixture modules may be instantiated
+ // here; the public comparison itself never instantiates any input.
+ const api=await wabt(),compile=text=>{const p=api.parseWat('fixed.wat',text);try{return new WebAssembly.Module(p.toBinary({canonicalize_lebs:true}).buffer);}finally{p.destroy();}};
+ const c=compile(consumer.source.toString()),a=new WebAssembly.Instance(compile(provider.source.toString()));
+ assert.deepEqual(new WebAssembly.Instance(c,{math:a.exports}).exports.alias(3,7n),[7n,3]);
+ const wrong=new WebAssembly.Instance(compile(altered.source.toString()));
+ assert.throws(()=>new WebAssembly.Instance(c,{math:wrong.exports}),WebAssembly.LinkError);
+});
+test('no signature claim for non-function imports, external providers or unsupported reference types',async()=>{
+ const {compareSubmittedWasmFunctionSignatures}=await import('../src/wasm-module-validation.js');
+ const compare=modules=>compareSubmittedWasmFunctionSignatures({modules,revisionSha256:digest('revision')});
+ const consumer=moduleDefinition('consumer','(module (import "math" "add" (func (param i32))))');
+ const nonFunction=moduleDefinition('consumer','(module (import "math" "mem" (memory 1)))');
+ const provider=moduleDefinition('math','(module (memory (export "mem") 1) (func (export "add") (param i32)))');
+ assert.equal((await compare([consumer])).references[0].status,'EXTERNAL_NOT_FOLLOWED');
+ assert.equal((await compare([nonFunction,provider])).status,'UNRESOLVED');
+ const ref=moduleDefinition('consumer','(module (import "math" "add" (func (param externref))))');
+ const refProvider=moduleDefinition('math','(module (func (export "add") (param externref)))');
+ const r=await compare([ref,refProvider]);assert.equal(r.status,'UNRESOLVED');assert.equal(r.references[0].status,'SIGNATURE_UNASSESSED');
+ await assert.rejects(compare([{...consumer,sourceSha256:digest('wrong')}]),/digest mismatch/);
+});
+
+test('trace records bounded Wasm type and binding semantics without general qualification',async()=>{
+ const {languageRequirementTrace}=await import('../src/language-requirement-trace.js');
+ const [row]=languageRequirementTrace({languageId:'webassembly'}).languages;
+ for(const id of ['LANG-05','LANG-06','LANG-20']){
+  const cell=row.requirements.find(r=>r.id===id);
+  assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
+  assert.equal(cell.evidence.find(e=>e.profileId==='wasm-numeric-function-signatures').qualification,'PARTIAL');
+ }
+ assert.equal(row.customerRunStatus,'NOT_EXECUTED');
+});
