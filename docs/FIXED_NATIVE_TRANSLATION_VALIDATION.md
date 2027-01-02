@@ -96,3 +96,11 @@ input. The pinned Z3 recurrence separately checks the bounded domain.
 The signed runtime review binds source, toolchain and observed outcomes.
 This does not establish arbitrary JavaScript correctness or permit
 customer code execution.
+
+The V8 native finite-domain values now use an exclusive, read-only,
+bounded trace file distinct from the process diagnostic streams. The
+independent reviewer observed sporadic malformed finite-domain rows
+when diagnostics and runtime values shared the process output collector.
+Separating them retains strict native optimizer diagnostics and exact
+ordered 256-row validation. Six successive independent signed replay
+checks and deliberate changed/truncated trace controls passed locally.

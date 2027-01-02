@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {mkdtemp,mkdir,rm,writeFile,readFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,rm,writeFile,readFile,lstat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {registerFixedDependencyToolchain} from './fixed-dependency-simulation.js';
@@ -21,22 +21,34 @@ function source(mutant){return `function transform(x,y){
 const warmup=`%PrepareFunctionForOptimization(transform);
 for(let round=0;round<2;round++)for(let x=0;x<16;x++)for(let y=0;y<16;y++)transform(x,y);
 %OptimizeFunctionOnNextCall(transform);transform(2,3);
-`,runner=`for(let x=0;x<16;x++)for(let y=0;y<16;y++)console.log('TRACE:'+x+','+y+','+transform(x,y));\n`;
-const script=id=>source(id==='mutant')+(id==='jitless'?'':warmup)+runner;
+`,runner=`const observed=[];for(let x=0;x<16;x++)for(let y=0;y<16;y++)observed.push('TRACE:'+x+','+y+','+transform(x,y));
+writeFileSync('trace.txt',observed.join('\\n')+'\\n',{flag:'wx',mode:0o400});\n`;
+// Native compiler diagnostics and runtime values must use distinct channels.
+// The process supervisor combines stdout/stderr chunks; neither scheduling
+// nor a VM warning may interrupt an individual finite-domain data row.
+const script=id=>"import {writeFileSync} from 'node:fs';\n"+source(id==='mutant')+(id==='jitless'?'':warmup)+runner;
 const args=id=>id==='jitless'?['--jitless','fixture.mjs']:['--allow-natives-syntax','--trace-opt','--trace-deopt','--no-concurrent-recompilation','fixture.mjs'];
 const domain=fixedNativeTranslationOracle(),oracleSha256=hash(JSON.stringify(domain)),sourceSha256=hash(JSON.stringify(variants.map(script))),configurationSha256=hash(JSON.stringify({oracleSha256,flags:variants.map(args),warmupSha256:hash(warmup)}));
 export async function registerV8JitTranslationToolchain({signal}={}){
  const native=await registerFixedDependencyToolchain({language:'javascript',signal}),body={native,sourceSha256,configurationSha256};
  return {...body,toolchainSha256:hash(JSON.stringify(body))};
 }
-function parse(output,id){
+async function readTrace(path){
+ const before=await lstat(path,{bigint:true});
+ if(!before.isFile()||before.nlink!==1n||before.size<1n||before.size>32768n||(before.mode&0o377n)!==0n)throw Error('Finite trace file budget');
+ const data=await readFile(path),after=await lstat(path,{bigint:true});
+ if(BigInt(data.length)!==before.size||['dev','ino','size','mtimeNs','ctimeNs'].some(k=>before[k]!==after[k]))throw Error('Finite trace file changed');
+ return data.toString('utf8');
+}
+export function parseFixedV8JitEvidence(output,id,trace){
+ if(!variants.includes(id)||typeof output!=='string'||typeof trace!=='string'||Buffer.byteLength(output)>131072||Buffer.byteLength(trace)>32768)throw Error('Finite trace input budget');
  const rows=[],complete=[];let deopt=false;
+ for(const line of trace.trim().split('\n')){
+  const m=/^TRACE:(\d{1,2}),(\d{1,2}),(\d{1,10})$/.exec(line),d=domain[rows.length];
+  if(!m||!d||Number(m[1])!==d.x||Number(m[2])!==d.y)throw Error('Finite domain mismatch');
+  rows.push({...d,actual:Number(m[3])});
+ }
  for(const line of output.trim().split('\n')){
-  if(line.startsWith('TRACE:')){
-   const m=/^TRACE:(\d{1,2}),(\d{1,2}),(\d{1,10})$/.exec(line),d=domain[rows.length];
-   if(!m||!d||Number(m[1])!==d.x||Number(m[2])!==d.y)throw Error('Finite domain mismatch');
-   rows.push({...d,actual:Number(m[3])});continue;
-  }
   if(/deoptimiz.*<JSFunction transform \(/i.test(line))deopt=true;
   if(/\[completed (?:compiling|optimizing).*<JSFunction transform \(.*\)>.*\(target TURBOFAN(?:_JS)?\)/.test(line))complete.push(line);
  }
@@ -60,7 +72,7 @@ export async function observeV8JitTranslation(input={}){
    const cwd=join(root,id),file=join(cwd,'fixture.mjs');await mkdir(cwd,{mode:0o700});await writeFile(file,script(id),{mode:0o600,flag:'wx'});
    const r=await runBoundedProcess({binary:tool.native.binary.path,args:args(id),cwd,signal,timeoutMs:15000,outputLimit:131072});
    if(!good(r)||hash(await readFile(file))!==hash(script(id)))return blocked('NATIVE_OPTIMIZER_UNCONFIRMED');
-   const parsed=parse(r.output,id);records.push(summary(id,parsed.rows));
+   const parsed=parseFixedV8JitEvidence(r.output,id,await readTrace(join(cwd,'trace.txt')));records.push(summary(id,parsed.rows));
   }
   if(records.some((r,i)=>r.observationsSha256!==hash(JSON.stringify(expect(variants[i]))))||(await registerV8JitTranslationToolchain({signal})).toolchainSha256!==expectedToolchainSha256||signal?.aborted)return blocked('JIT_CONTROLS_UNCONFIRMED');
   return {status:'FIXED_V8_JIT_MATCHED',language:'javascript',scope:{fixtureId:'fixed-v8-jit-translation',revisionSha256,toolchainSha256:expectedToolchainSha256,sourceSha256,configurationSha256},inputCount:256,oracleSha256,variants:records,...flags};
