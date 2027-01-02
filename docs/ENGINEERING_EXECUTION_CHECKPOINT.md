@@ -714,3 +714,102 @@ bounded local fixture replays; they do not enroll a public Python project
 runner, qualify separate production host/key custody, establish general
 semantics, or activate billing. Existing trace evidence remains intact and
 the new runtime review references stay partial pending hosted qualification.
+
+## Approved bounded multi-file CPython project test runner
+
+The existing isolated Python guest now has a separate fixed `runtime-project`
+mode. Enrollment binds the exact revision, sorted inventory of up to 32
+approved Python files (64 KiB per file, 512 KiB total), declared `test_*`
+unittest module and exact positive expected test count. Host staging builds a
+private read-only ISO; the guest supervisor independently validates manifest,
+file and directory inventory, exact byte digests and pinned toolchain before
+running the fixed unprivileged harness. The harness imports the selected module
+from the approved read-only project and runs standard-library unittest; it
+cannot request arbitrary commands, package installation or a network. Existing
+UID, VM, cleanup, resource and output limits are preserved.
+
+The host rejects unexpected test counts, skipped/expected-failure-only results,
+invalid output, inconsistent exit, cleanup, toolchain or inventory. Actual
+assertion failures remain failed test outcomes. The signed reviewed runtime
+profile now also verifies the project approval and canonical test summary,
+requires distinct role signatures and reports, and refuses disagreement or
+forged evidence. Actual positive/negative two-module project fixtures are
+scheduled in the existing hosted VM qualification job, with independent guest
+boots for each role; local tests also exercise the fixed unittest harness,
+source mutation, unlisted inputs and host staging with a simulated VM receipt.
+This is a bounded operator-approved standard-library project profile, not
+arbitrary customer uploads, dependency ecosystems, production host/key custody,
+semantic proof or live billing. Existing single-file fixture support remains.
+
+## Scoped Python project VM evidence and signed guest meter
+
+The approved Python project reviewed profile can now enroll a protected tenant
+and project scope. This binds the definition and both role receipts to the
+same scope and the existing guest millisecond budget, and allows the existing
+scoped registry and durable whole-system coordinator to select it without
+cross-project evidence reuse. Each role independently signs its measured guest
+milliseconds (which need not be equal). The journal exposes a signed worker
+and reviewer meter only after both signatures and exact test summaries agree;
+out-of-budget or altered meters cannot verify. The scope and accounting
+receipt are evidence only; no automatic customer charge or public execution
+endpoint is enabled. Earlier unscoped fixture definitions and receipts remain
+compatible. The hosted project VM fixture now goes through real scoped
+registry/coordinator authorization and persistent journal verification for
+both passing and failing suites.
+
+## Protected, durable Python runtime worker and reviewer roles
+
+The scoped approved Python project profile can now be executed through separate
+protected worker and reviewer role services. Each owner-only configuration
+loads immutable approved project request files, exact scope/inventory and a
+signed guest toolchain approval; no source, command, arbitrary paths or meter
+values arrive from the controller. Each role enforces a distinct non-root OS
+identity, private signing key, dedicated state roots, capacity gate and
+loopback-only authenticated credential. The existing bounded worker transport
+retains its original Node endpoint and also supports a dedicated Python role
+endpoint. The durable receipt journal returns a completed exact request
+without running a second guest, refuses replaced context and never reruns an
+interrupted/uncertain receipt. The controller still independently verifies
+both signed receipts and meters; no customer charging/public route is enabled.
+
+The hosted fixture provisions distinct worker, reviewer and controller UIDs,
+checks private-key access denial, runs the actual approved two-module project
+in two guest roles, verifies the scoped journal and signed meter, and reads
+and replays exact recorded receipts without another VM. Ordinary protected
+configuration retains the original 64 KiB limit; only the bounded, privately
+owned approved source request reader can opt into the 1 MiB maximum.
+
+The first hosted multi-file VM qualification blocked rather than returning a
+verified result. A red/green regression identified umask-dependent staging
+permissions: under the protected service's 077 umask, an intended 0444
+source file became 0400, so guest uid 1000 could not reliably import it on
+another service account. Project files and directories now have explicit
+0444/0755 modes beneath the existing private host directory and read-only ISO.
+The original fixture failure is not called qualified; the corrected hosted
+pipeline also emits bounded synthetic-fixture-only diagnostics for any
+supervisor refusal to identify any remaining issue. No customer bytes are
+logged by the runtime service.
+
+## Protected Python controller evidence recovery and exact output framing
+
+Hosted qualification of the preceding Python project candidate produced a
+specific `Python project test result inconsistency` diagnostic. A local
+red/green regression reproduced it by using the actual fixed Python harness
+output bytes: `print` emits a final LF. Both the host parser and signed project
+receipt now bind the canonical summary including that exact LF, rather than
+comparing to the no-newline synthetic test representation. Extra output and
+malformed framing are still refused. The regression checks the actual local
+Python harness bytes, and the corrected integrated VM candidate must qualify
+before any merge.
+
+The scoped controller runtime now persists verified signed Python project
+bundles privately and atomically, refuses conflicting replacement, and can
+recover the exact original result from both already-recorded role receipts
+without launching another guest. The existing interrupted journal recovery
+path verifies the recovered bundle before publishing the outcome. It extracts
+only the independently signed, bounded worker guest meter as settlement
+evidence; reviewer time remains separate and billing authorization is false.
+The actual separated-account VM qualification now also exercises controller
+bundle storage and recovery to a fresh empty bundle directory, without
+starting a second VM. This is protected operator-scoped evidence/recovery
+infrastructure, not an activated commercial API or production host release.

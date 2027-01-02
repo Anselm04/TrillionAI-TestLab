@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import resource
+import re
 import selectors
 import signal
 import stat
@@ -28,6 +29,7 @@ GRAMMAR_PATH = "/testlab/backend/grammars/python/3.12.8/python.gram"
 PROFILES = {
     "ast": (WORKER_PATH, None, "TESTLAB_PYTHON_AST_RESULT:"),
     "runtime-fixture": ("-", None, "TESTLAB_PYTHON_RUNTIME_RESULT:"),
+    "runtime-project": ("-", None, "TESTLAB_PYTHON_PROJECT_RESULT:"),
     "bounded-flow": (FLOW_PATH, "flowAnalyzerSha256", "TESTLAB_PYTHON_FLOW_RESULT:"),
     "exception-flow": (EXCEPTION_PATH, "exceptionAnalyzerSha256", "TESTLAB_PYTHON_EXCEPTION_RESULT:"),
     "same-scope": (SCOPE_PATH, "sameScopeAnalyzerSha256", "TESTLAB_PYTHON_SCOPE_RESULT:"),
@@ -140,6 +142,64 @@ def read_source(path, expected_bytes, expected_sha):
         return b"".join(chunks)
     finally:
         os.close(descriptor)
+
+
+PROJECT_PATH = re.compile(r"(?:[a-z_][a-z0-9_]*/){0,7}[a-z_][a-z0-9_]*\.py\Z")
+PROJECT_MODULE = re.compile(r"(?:[a-z_][a-z0-9_]*\.){0,7}test_[a-z0-9_]+\Z")
+
+
+def project_source_inventory(manifest, revision, root):
+    if (not isinstance(manifest, dict) or set(manifest) != {"version", "revisionSha256", "inventoryDigest", "testModule", "entries", "toolchain"} or
+            manifest.get("version") != 3 or manifest.get("revisionSha256") != revision or
+            not isinstance(manifest.get("testModule"), str) or len(manifest["testModule"]) > 120 or
+            not PROJECT_MODULE.fullmatch(manifest["testModule"]) or
+            not isinstance(manifest.get("entries"), list) or not 1 <= len(manifest["entries"]) <= 32):
+        raise ValueError("PROJECT_MANIFEST_SCOPE")
+    entries = []
+    total = 0
+    for entry in manifest["entries"]:
+        if (not isinstance(entry, dict) or set(entry) != {"path", "sha256", "bytes"} or
+                not isinstance(entry.get("path"), str) or len(entry["path"]) > 120 or not PROJECT_PATH.fullmatch(entry["path"]) or
+                type(entry.get("bytes")) is not int or not 0 <= entry["bytes"] <= 65536 or
+                not isinstance(entry.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])):
+            raise ValueError("PROJECT_MANIFEST_ENTRY")
+        total += entry["bytes"]
+        if total > 512 * 1024:
+            raise ValueError("PROJECT_SOURCE_BUDGET")
+        entries.append({"path": entry["path"], "sha256": entry["sha256"], "bytes": entry["bytes"]})
+    paths = [entry["path"] for entry in entries]
+    if paths != sorted(set(paths)) or manifest["testModule"].replace(".", "/") + ".py" not in paths or list_source_files(root) != paths:
+        raise ValueError("PROJECT_SOURCE_INVENTORY_MISMATCH")
+    expected_directories = {"/".join(path.split("/")[:depth]) for path in paths for depth in range(1, len(path.split("/")))}
+    observed_directories = {os.path.relpath(os.path.join(current, name), root).replace(os.sep, "/") for current, directories, _ in os.walk(root, topdown=True, followlinks=False) for name in directories}
+    if observed_directories != expected_directories:
+        raise ValueError("PROJECT_DIRECTORY_INVENTORY_MISMATCH")
+    identity = {"testModule": manifest["testModule"], "entries": entries}
+    inventory = digest(b"testlab-python-project-v1\n" + revision.encode("ascii") + b"\n" + json.dumps(identity, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n")
+    if manifest.get("inventoryDigest") != inventory:
+        raise ValueError("PROJECT_INVENTORY_DIGEST")
+    for entry in entries:
+        read_source(os.path.join(root, *entry["path"].split("/")), entry["bytes"], entry["sha256"])
+    return inventory
+
+
+def project_worker_source(test_module, source_root="/inputs/source"):
+    # A fixed supervisor-owned unittest harness, not a submitted command.
+    # The child imports only the operator-selected module from the read-only
+    # project. It cannot attest its own identity or cleanup.
+    if not isinstance(test_module, str) or len(test_module) > 120 or not PROJECT_MODULE.fullmatch(test_module):
+        raise ValueError("PROJECT_MODULE_INVALID")
+    return ("import importlib, io, json, os, sys, unittest\n"
+            "sys.path.insert(0, " + repr(source_root) + ")\n"
+            "module = " + repr(test_module) + "\n"
+            "selected = importlib.import_module(module)\n"
+            "expected_path = os.path.join(" + repr(source_root) + ", module.replace('.', '/') + '.py')\n"
+            "if os.path.realpath(getattr(selected, '__file__', '')) != os.path.realpath(expected_path): raise RuntimeError('selected test module is outside approved project')\n"
+            "suite = unittest.defaultTestLoader.loadTestsFromModule(selected)\n"
+            "result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)\n"
+            "summary = {'schemaVersion': 1, 'testModule': module, 'testsRun': result.testsRun, 'failures': len(result.failures), 'errors': len(result.errors), 'skipped': len(result.skipped), 'expectedFailures': len(result.expectedFailures), 'unexpectedSuccesses': len(result.unexpectedSuccesses)}\n"
+            "print(json.dumps(summary, separators=(',', ':')), flush=True)\n"
+            "raise SystemExit(0 if result.wasSuccessful() and result.testsRun else 1)\n").encode("utf-8")
 
 
 def apply_limits():
@@ -324,24 +384,30 @@ def main():
         raise ValueError("MANIFEST_METADATA")
     with open(manifest_path, "rb") as stream:
         manifest = json.loads(stream.read(MAX_MANIFEST_BYTES + 1).decode("utf-8"))
-    if (manifest.get("version") != 2 or manifest.get("revisionSha256") != revision or
-            not isinstance(manifest.get("entries"), list) or len(manifest["entries"]) != 1):
-        raise ValueError("MANIFEST_SCOPE")
-    worker_schema = manifest.get("workerSchemaVersion", 1)
-    if type(worker_schema) is not int or (worker_schema != 1 and (profile != "straight-line" or worker_schema != 2)):
-        raise ValueError("WORKER_SCHEMA_INVALID")
-    entry = manifest["entries"][0]
-    if (not path_ok(entry.get("path")) or not isinstance(entry.get("bytes"), int) or
-            entry["bytes"] < 0 or entry["bytes"] > MAX_SOURCE_BYTES or
-            not isinstance(entry.get("sha256"), str) or len(entry["sha256"]) != 64 or
-            any(c not in "0123456789abcdef" for c in entry["sha256"])):
-        raise ValueError("MANIFEST_ENTRY")
-    inventory_digest = source_inventory_digest(entry, revision)
-    if manifest.get("inventoryDigest") != inventory_digest:
-        raise ValueError("INVENTORY_DIGEST")
-    if list_source_files("/inputs/source") != ["payload.bin"]:
-        raise ValueError("SOURCE_INVENTORY_MISMATCH")
-    source = read_source("/inputs/source/payload.bin", entry["bytes"], entry["sha256"])
+    if profile == "runtime-project":
+        inventory_digest = project_source_inventory(manifest, revision, "/inputs/source")
+        entry = None
+        source = None
+        worker_schema = 1
+    else:
+        if (manifest.get("version") != 2 or manifest.get("revisionSha256") != revision or
+                not isinstance(manifest.get("entries"), list) or len(manifest["entries"]) != 1):
+            raise ValueError("MANIFEST_SCOPE")
+        worker_schema = manifest.get("workerSchemaVersion", 1)
+        if type(worker_schema) is not int or (worker_schema != 1 and (profile != "straight-line" or worker_schema != 2)):
+            raise ValueError("WORKER_SCHEMA_INVALID")
+        entry = manifest["entries"][0]
+        if (not path_ok(entry.get("path")) or not isinstance(entry.get("bytes"), int) or
+                entry["bytes"] < 0 or entry["bytes"] > MAX_SOURCE_BYTES or
+                not isinstance(entry.get("sha256"), str) or len(entry["sha256"]) != 64 or
+                any(c not in "0123456789abcdef" for c in entry["sha256"])):
+            raise ValueError("MANIFEST_ENTRY")
+        inventory_digest = source_inventory_digest(entry, revision)
+        if manifest.get("inventoryDigest") != inventory_digest:
+            raise ValueError("INVENTORY_DIGEST")
+        if list_source_files("/inputs/source") != ["payload.bin"]:
+            raise ValueError("SOURCE_INVENTORY_MISMATCH")
+        source = read_source("/inputs/source/payload.bin", entry["bytes"], entry["sha256"])
 
     expected = manifest.get("toolchain")
     if not isinstance(expected, dict):
@@ -356,16 +422,20 @@ def main():
             (extra_hash is not None and expected.get(extra_hash) != file_digest(worker_path))):
         raise ValueError("TOOLCHAIN_DIGEST_MISMATCH")
 
-    request = {
-        "schemaVersion": worker_schema, "path": entry["path"],
-        "revisionSha256": revision, "sourceSha256": entry["sha256"],
-        "sourceBase64": base64.b64encode(source).decode("ascii")
-    }
-    worker_input = source if profile == "runtime-fixture" else json.dumps(request, separators=(",", ":")).encode("utf-8")
+    if profile == "runtime-project":
+        worker_input = project_worker_source(manifest["testModule"])
+    else:
+        request = {
+            "schemaVersion": worker_schema, "path": entry["path"],
+            "revisionSha256": revision, "sourceSha256": entry["sha256"],
+            "sourceBase64": base64.b64encode(source).decode("ascii")
+        }
+        worker_input = source if profile == "runtime-fixture" else json.dumps(request, separators=(",", ":")).encode("utf-8")
     worker = worker_run(worker_input, worker_path)
     report = {
-        "schemaVersion": 2, "challenge": challenge, "revisionSha256": revision,
-        "inputVerified": True, "sourcePath": entry["path"], "sourceSha256": entry["sha256"],
+        "schemaVersion": 3 if profile == "runtime-project" else 2, "challenge": challenge, "revisionSha256": revision,
+        "inputVerified": True,
+        **({"testModule": manifest["testModule"]} if profile == "runtime-project" else {"sourcePath": entry["path"], "sourceSha256": entry["sha256"]}),
         "inventoryDigest": inventory_digest,
         "toolchainVerified": True, "runtimeSha256": runtime["runtimeSha256"],
         "workerExitCode": worker["exitCode"], "timedOut": worker["timedOut"],
@@ -383,10 +453,12 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as error:
+        project = argument("testlab_profile=") == "runtime-project"
+        reason = str(error) if project and re.fullmatch(r"[A-Z][A-Z0-9_]{0,95}", str(error)) else type(error).__name__
         failure = {
-            "schemaVersion": 2, "challenge": argument("testlab_challenge="),
+            "schemaVersion": 3 if project else 2, "challenge": argument("testlab_challenge="),
             "revisionSha256": argument("testlab_revision="),
-            "inputVerified": False, "error": type(error).__name__,
+            "inputVerified": False, "error": reason,
             "cleanupVerified": str(error) != "CLEANUP_UNVERIFIED", "timedOut": False, "truncated": False
         }
         encoded = base64.b64encode(json.dumps(failure, separators=(",", ":")).encode("utf-8")).decode("ascii")
