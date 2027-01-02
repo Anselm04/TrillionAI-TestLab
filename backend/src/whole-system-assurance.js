@@ -305,7 +305,7 @@ export async function runWholeSystemAssurance(input, {
         runId: observation.runId,
         evidenceId: observation.evidenceId,
         evidenceSha256: createHash('sha256').update(JSON.stringify(observation)).digest('hex'),
-        ...(['STATIC_NATIVE_SEMANTIC_FIXTURE','TRUSTED_NATIVE_ABI_RESOURCE_FIXTURE'].includes(observation.evidenceKind)&&observation.executedCustomerSource===false?{evidenceKind:observation.evidenceKind,executedCustomerSource:false,...(observation.evidenceKind==='TRUSTED_NATIVE_ABI_RESOURCE_FIXTURE'&&observation.executedTrustedFixture===true?{executedTrustedFixture:true}:{})}:{}),
+        ...(['STATIC_NATIVE_SEMANTIC_FIXTURE','TRUSTED_NATIVE_ABI_RESOURCE_FIXTURE','TRUSTED_NATIVE_WIRE_FIXTURE'].includes(observation.evidenceKind)&&observation.executedCustomerSource===false?{evidenceKind:observation.evidenceKind,executedCustomerSource:false,...(['TRUSTED_NATIVE_ABI_RESOURCE_FIXTURE','TRUSTED_NATIVE_WIRE_FIXTURE'].includes(observation.evidenceKind)&&observation.executedTrustedFixture===true?{executedTrustedFixture:true}:{})}:{}),
       });
       return true;
     },

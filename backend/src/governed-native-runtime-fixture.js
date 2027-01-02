@@ -5,24 +5,26 @@ import {adapterGovernancePayload} from './language-adapter-governance.js';
 import {normalizeProjectExecutionScope} from './project-execution-scope.js';
 import {registerNativeCrossRuntimeAbiToolchain,observeNativeCrossRuntimeAbi,observeNativeCrossRuntimeResources} from './native-cross-runtime-abi.js';
 import {registerNativeJniToolchain,observeNativeJniAbi,observeNativeJniResources} from './native-jni-abi.js';
+import {registerProtobufCrossRuntimeToolchain,observeProtobufCrossRuntime} from './protobuf-cross-runtime.js';
 const sha=/^[a-f0-9]{64}$/,sig=/^[A-Za-z0-9+/]{86}==$/,uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const hash=x=>createHash('sha256').update(x).digest('hex'),digest=x=>hash(JSON.stringify(x));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const validSha=x=>typeof x==='string'&&sha.test(x);
 const keyDigest=key=>hash(key.export({type:'spki',format:'der'}));
 const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===k;
-const flags={evidenceKind:'TRUSTED_NATIVE_ABI_RESOURCE_FIXTURE',executedTrustedFixture:true,executedCustomerSource:false,productionReady:false,deploymentAuthorized:false};
-const languages=new Set(['python','dart','csharp','java']);
+const flags=language=>({evidenceKind:language==='protobuf'?'TRUSTED_NATIVE_WIRE_FIXTURE':'TRUSTED_NATIVE_ABI_RESOURCE_FIXTURE',executedTrustedFixture:true,executedCustomerSource:false,productionReady:false,deploymentAuthorized:false});
+const languages=new Set(['python','dart','csharp','java','protobuf']);
 const ABI=[
  ['compatible','ABI_FIXTURE_MATCHED'],['field-order-drift','ABI_LAYOUT_MISMATCH'],['field-width-drift','ABI_LAYOUT_MISMATCH'],
  ['missing-export','ABI_MISSING_EXPORT'],['wrong-oracle','ABI_FIXTURE_MISMATCHED']];
 const JNI=[['compatible','JNI_FIXTURE_MATCHED'],['signature-drift','JNI_SIGNATURE_REJECTED'],['missing-export','JNI_MISSING_EXPORT'],['wrong-oracle','JNI_FIXTURE_MISMATCHED']];
 const RESOURCE=[['cleanup','RESOURCE_CLEANUP_MATCHED'],['exception-cleanup','RESOURCE_CLEANUP_MATCHED'],['leaked-handle','RESOURCE_LEAK_OBSERVED'],['stale-handle','RESOURCE_STALE_ACCESS_REJECTED'],['wrong-oracle','RESOURCE_FIXTURE_MISMATCHED']];
-const cases=language=>[...(language==='java'?JNI:ABI).map(([fixtureId,expectedStatus])=>({kind:'abi',fixtureId,expectedStatus})),...RESOURCE.map(([fixtureId,expectedStatus])=>({kind:'resources',fixtureId,expectedStatus}))];
+const WIRE=[['compatible','CROSS_RUNTIME_WIRE_MATCHED'],['alternate','CROSS_RUNTIME_WIRE_MATCHED'],['schema-drift','CROSS_RUNTIME_WIRE_MISMATCH'],['wrong-oracle','CROSS_RUNTIME_WIRE_MISMATCH'],['invalid-wire','MALFORMED_WIRE_REJECTED']];
+const cases=language=>language==='protobuf'?WIRE.map(([fixtureId,expectedStatus])=>({kind:'wire',fixtureId,expectedStatus})):[...(language==='java'?JNI:ABI).map(([fixtureId,expectedStatus])=>({kind:'abi',fixtureId,expectedStatus})),...RESOURCE.map(([fixtureId,expectedStatus])=>({kind:'resources',fixtureId,expectedStatus}))];
 const manifestDigest=body=>{const bytes=adapterGovernancePayload(body);return hash(bytes.subarray(bytes.indexOf(0)+1));};
 const assertLive=signal=>{if(signal?.aborted)throw Error('Native runtime fixture cancelled');};
 async function register(language,signal){
- return language==='java'?registerNativeJniToolchain({signal}):registerNativeCrossRuntimeAbiToolchain({language,signal});
+ return language==='protobuf'?registerProtobufCrossRuntimeToolchain({signal}):language==='java'?registerNativeJniToolchain({signal}):registerNativeCrossRuntimeAbiToolchain({language,signal});
 }
 export async function prepareGovernedNativeRuntimeFixture(input={}){
  if(!input||Object.keys(input).some(k=>!['languageId','revisionSha256','generation','scope','reviewerPublicKey','signal'].includes(k)))throw Error('Invalid runtime fixture enrollment fields');
@@ -32,12 +34,12 @@ export async function prepareGovernedNativeRuntimeFixture(input={}){
  reviewerPublicKey?.type!=='public'||reviewerPublicKey.asymmetricKeyType!=='ed25519')throw Error('Invalid native runtime enrollment');
  const projectScope=normalizeProjectExecutionScope(scope);if(!projectScope)throw Error('Protected project scope required');
  const before=await nativeFixtureSourceClosure(),pin=await register(languageId,signal);
- const implementation=languageId==='java'?'native-jni-abi.js':'native-cross-runtime-abi.js';
+ const implementation=languageId==='protobuf'?'protobuf-cross-runtime.js':languageId==='java'?'native-jni-abi.js':'native-cross-runtime-abi.js';
  const implementationSha256=hash(await readFile(new URL('./'+implementation,import.meta.url)));
  const fixtureSha256=digest(cases(languageId)),reviewerKeySha256=keyDigest(reviewerPublicKey);
- const testId='native-abi-resource:'+languageId,environmentId='fixed-native-runtime:'+languageId;
- const configurationSha256=digest({projectScope,fixtureSha256,reviewerKeySha256,testId,environmentId,evidenceKind:flags.evidenceKind});
- const manifest={schemaVersion:1,languageId,profileId:languageId==='java'?'registered-native-jni-abi':'registered-cross-runtime-c-aggregate-abi',
+ const testId=(languageId==='protobuf'?'native-wire:':'native-abi-resource:')+languageId,environmentId='fixed-native-runtime:'+languageId;
+ const configurationSha256=digest({projectScope,fixtureSha256,reviewerKeySha256,testId,environmentId,evidenceKind:flags(languageId).evidenceKind});
+ const manifest={schemaVersion:1,languageId,profileId:languageId==='protobuf'?'registered-protobuf-cross-runtime':languageId==='java'?'registered-native-jni-abi':'registered-cross-runtime-c-aggregate-abi',
   generation,state:'ACTIVE',revisionSha256,implementationSha256,configurationSha256,toolchainSha256:pin.toolchainSha256,
   dependencyManifest:[{name:'backend-source-worker-closure',sha256:before},{name:'backend-package-lock',sha256:hash(await readFile(new URL('../package-lock.json',import.meta.url)))},{name:'native-toolchain-identity',sha256:pin.toolchainSha256}],
   scope:'ISOLATED_TRUSTED_FIXTURE_ONLY'};
@@ -61,7 +63,8 @@ async function collect(e,signal){
   assertLive(signal);
   const input={fixtureId:fixture.fixtureId,revisionSha256:e.manifest.revisionSha256,expectedToolchainSha256:e.manifest.toolchainSha256,signal};
   let result;
-  if(language==='java')result=fixture.kind==='abi'?await observeNativeJniAbi(input):await observeNativeJniResources(input);
+  if(language==='protobuf')result=await observeProtobufCrossRuntime(input);
+  else if(language==='java')result=fixture.kind==='abi'?await observeNativeJniAbi(input):await observeNativeJniResources(input);
   else result=fixture.kind==='abi'?await observeNativeCrossRuntimeAbi({...input,language}):await observeNativeCrossRuntimeResources({...input,language});
   reports.push({...fixture,result});
  }
@@ -76,7 +79,7 @@ function validateReport(reports,e){
      result.executedCustomerSource!==false||result.productionReady!==false||result.deploymentAuthorized!==false||
      result.scope?.fixtureId!==fixtureId||result.scope?.revisionSha256!==e.manifest.revisionSha256||
      result.scope?.toolchainSha256!==e.manifest.toolchainSha256||!validSha(result.scope?.sourceSha256)||!validSha(result.scope?.configurationSha256))throw Error('Unconfirmed native control');
-  const permitted=kind==='abi'?['ABI_FIXTURE_MATCHED','ABI_FIXTURE_MISMATCHED','ABI_LAYOUT_MISMATCH','ABI_MISSING_EXPORT','JNI_FIXTURE_MATCHED','JNI_FIXTURE_MISMATCHED','JNI_SIGNATURE_REJECTED','JNI_MISSING_EXPORT']:
+  const permitted=kind==='wire'?['CROSS_RUNTIME_WIRE_MATCHED','CROSS_RUNTIME_WIRE_MISMATCH','MALFORMED_WIRE_REJECTED','MALFORMED_WIRE_ACCEPTED']:kind==='abi'?['ABI_FIXTURE_MATCHED','ABI_FIXTURE_MISMATCHED','ABI_LAYOUT_MISMATCH','ABI_MISSING_EXPORT','JNI_FIXTURE_MATCHED','JNI_FIXTURE_MISMATCHED','JNI_SIGNATURE_REJECTED','JNI_MISSING_EXPORT']:
    ['RESOURCE_CLEANUP_MATCHED','RESOURCE_LEAK_OBSERVED','RESOURCE_STALE_ACCESS_REJECTED','RESOURCE_FIXTURE_MISMATCHED'];
   if(!permitted.includes(result.status))throw Error('Unknown native control status');
  }
@@ -84,7 +87,7 @@ function validateReport(reports,e){
 }
 const payload=body=>Buffer.from('TestLab fixed trusted native runtime fixture review v1\0'+JSON.stringify(body));
 const receiptBody=(c,e,reports,activeManifestSha256)=>({schemaVersion:1,context:c,scope:e.scope,fixtureSha256:e.fixtureSha256,
- activeManifestSha256,reviewerKeySha256:e.reviewerKeySha256,reportSha256:digest(reports),testId:e.testId,environmentId:e.environmentId,...flags});
+ activeManifestSha256,reviewerKeySha256:e.reviewerKeySha256,reportSha256:digest(reports),testId:e.testId,environmentId:e.environmentId,...flags(e.manifest.languageId)});
 export async function signGovernedNativeRuntimeReplay({enrollment,context,activeManifestSha256,reviewerPrivateKey,signal}={}){
  if(reviewerPrivateKey?.type!=='private'||reviewerPrivateKey.asymmetricKeyType!=='ed25519'||!validSha(activeManifestSha256))throw Error('Independent native reviewer identity');
  const key=createPublicKey(reviewerPrivateKey),e=await current(enrollment,key,signal),c=contextFor(context,e);
@@ -108,8 +111,8 @@ export function createGovernedNativeRuntimeFixtureProfile({enrollment,governance
   typeof receipt.signature==='string'&&sig.test(receipt.signature)&&Buffer.from(receipt.signature,'base64').toString('base64')===receipt.signature&&
   verify(null,payload(receipt.body),reviewerPublicKey,Buffer.from(receipt.signature,'base64'));
  const observation=(c,reports,receipt)=>({...c,testId:e.testId,environmentId:e.environmentId,evidenceId:'native-runtime:'+c.runId,
-  status:reports.every(x=>x.result.status===x.expectedStatus)?'PASSED':'FAILED',reports,receipt,...flags});
- return Object.freeze({id:e.id,definitionSha256:e.definitionSha256,testId:e.testId,environmentId:e.environmentId,scope,evidenceKind:flags.evidenceKind,
+  status:reports.every(x=>x.result.status===x.expectedStatus)?'PASSED':'FAILED',reports,receipt,...flags(e.manifest.languageId)});
+ return Object.freeze({id:e.id,definitionSha256:e.definitionSha256,testId:e.testId,environmentId:e.environmentId,scope,evidenceKind:flags(e.manifest.languageId).evidenceKind,
  async execute(context,signal){
   const c=contextFor(context,e);await current(e,reviewerPublicKey,signal);
   const m=active(),reports=await collect(e,signal);

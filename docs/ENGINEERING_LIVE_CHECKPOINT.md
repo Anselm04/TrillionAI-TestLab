@@ -247,6 +247,13 @@ receipt and whole-system cycle controls. Actual integrated regression:
 1,520 passed, 78 gated, zero failed. Candidate 885 partial, 74 missing,
 1,391 unassessed; no fully verified requirement cells.
 
+[#484](https://github.com/Anselm04/TrillionAI-TestLab/pull/484) in hosted
+qualification. [Native protobuf cross-runtime wire contracts](PROTOBUF_CROSS_RUNTIME_WIRE.md)
+compare independently generated Python and Java with protobufjs exact wire
+and value oracles, signed replay, schema drift and malformed bytes.
+1,523 integrated tests passed, 78 gated, zero failed. Candidate
+887 partial, 74 missing, 1,389 unassessed, zero fully verified.
+
 ## Outstanding engineering workstreams
 
 1. **Universal language**: continue missing submitted type/binding,
