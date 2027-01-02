@@ -105,11 +105,17 @@ advance missing LANG-06 to scoped partial. #456 merged
 `a97c39f5390a523a4788625aefe5dbd5359b740f`; all 33 hosted checks.
 Actual native Fortran frontend namespace symbols now on main. Strict
 trace 833 partial, 113 missing, 1,404 unassessed, 946 assessed, zero fully
-verified. #457 native GNAT ALI source binding retargeted main, exact
-qualification pending. Current COBOL native compiler category/picture/
-read-write listing candidate advances missing LANG-05/06 to scoped
-partial. Candidate 836 partial, 110 missing, 1,404 unassessed, 946
-assessed, zero fully verified.
+verified. [#457](https://github.com/Anselm04/TrillionAI-TestLab/pull/457)
+native GNAT ALI source binding merged at
+`d650445ad911a8e0a750b3ee4ecf4bba12a53c5e`, exact qualified tree
+`1a803ffabc148d9190d438bf9f1545d5590cbec9`, all 33 hosted checks.
+[#458](https://github.com/Anselm04/TrillionAI-TestLab/pull/458) native
+COBOL compiler intelligence corrected actual Ubuntu GnuCOBOL 3.1
+listing behavior, both native 3.1 and 3.2 locally passed; new exact
+qualification pending. Current VHDL compiler semantic XML candidate
+advances LANG-06 to scoped partial, actual native 31 focused and
+1,393 integrated pass, 78 gated, zero failed. Candidate 837 partial,
+109 missing, 1,404 unassessed, 946 assessed, zero fully verified.
 
 ## Outstanding engineering workstreams
 
