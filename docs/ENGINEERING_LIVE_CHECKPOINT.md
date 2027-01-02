@@ -228,12 +228,24 @@ pass, 78 gated, zero failed; candidate 873 partial, 74 missing, 1,403
 unassessed, zero fully verified. All 47 scoped partial LANG-05; 34 signed
 review fixtures. Next expand actual cross-language interoperability and resource
 properties rather than reimplementing existing parser or type evidence.
-[#482](https://github.com/Anselm04/TrillionAI-TestLab/pull/482) qualifying.
+[#482](https://github.com/Anselm04/TrillionAI-TestLab/pull/482) merged
+`d5ba0199a27f5c09fff3b8c3e9ebb5906f9dab9c`, tree
+`4c243377d5e50e068f0c7b29395b784a575d9dd6`; all 33 checks passed.
 [Actual cross-runtime native ABI](NATIVE_CROSS_RUNTIME_ABI.md) verifies
 fixed C aggregate layout/readback/by-value calls with Python, Dart, C# and
 Java JNI generated header/descriptor and primitive call. Real native
 negative layout/signature, missing-export and wrong-oracle controls.
 1,510 integrated passed, 78 gated, zero failed. No universal ABI claim.
+[#483](https://github.com/Anselm04/TrillionAI-TestLab/pull/483) merged
+`fdb63a9a0a597162dcb34e144ab417e7ff687ef3`, tree
+`69b2514a9fc999e39b082cc8d73447bb46929c02`; all 33 checks passed.
+
+[Governed native resource lifecycles](GOVERNED_NATIVE_RESOURCE_LIFECYCLES.md)
+links real C handle cleanup, exceptions, leaks and stale handles to native
+Python, Dart, C# and Java JNI. Independent signed native replay, persisted
+receipt and whole-system cycle controls. Actual integrated regression:
+1,520 passed, 78 gated, zero failed. Candidate 885 partial, 74 missing,
+1,391 unassessed; no fully verified requirement cells.
 
 ## Outstanding engineering workstreams
 

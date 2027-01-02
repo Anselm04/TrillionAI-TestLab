@@ -1,0 +1,77 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {DurableExecution} from '../src/durable-execution.js';
+import {adapterGovernancePayload,openLanguageAdapterGovernance} from '../src/language-adapter-governance.js';
+import {prepareGovernedNativeRuntimeFixture,createGovernedNativeRuntimeFixtureProfile} from '../src/governed-native-runtime-fixture.js';
+import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
+import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
+import {languageRequirementTrace} from '../src/language-requirement-trace.js';
+const env=process.env,enabled={python:env.TESTLAB_PYTHON_FFI_BIN||env.TESTLAB_SYSTEMS_COMPILERS==='1',dart:env.TESTLAB_DART_BIN,csharp:env.TESTLAB_DOTNET_BIN,java:env.TESTLAB_JAVA_BIN||env.TESTLAB_SYSTEMS_COMPILERS==='1'};
+const operator=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519'),revisionSha256='a'.repeat(64),scope={tenantId:'native-review-tenant',projectId:'native-review-project'};
+const signed=body=>({body,operatorSignature:sign(null,adapterGovernancePayload(body),operator.privateKey).toString('base64'),reviewerSignature:sign(null,adapterGovernancePayload(body),reviewer.privateKey).toString('base64')});
+const worker=fileURLToPath(new URL('../tools/review-fixed-native-runtime.mjs',import.meta.url));
+function independent(config,request,signal){return new Promise((resolve,reject)=>{
+ const child=spawn(process.execPath,[worker,config],{stdio:['pipe','pipe','pipe'],signal,timeout:300000});let out='',err='';
+ child.stdout.on('data',x=>{out+=x;if(out.length>64000)child.kill();});child.stderr.on('data',x=>{err+=x;if(err.length>8192)child.kill();});
+ child.on('error',reject);child.stdin.on('error',reject);child.on('close',code=>{if(code!==0)reject(Error(err));else try{resolve(JSON.parse(out));}catch(e){reject(e);}});
+ child.stdin.end(JSON.stringify(request));
+});}
+async function setup(t,languageId){
+ const root=await mkdtemp(join(tmpdir(),'testlab-native-runtime-review-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const workspaceRoot=join(root,'submitted');await mkdir(workspaceRoot,{mode:0o700});
+ const governance=await openLanguageAdapterGovernance({path:join(root,'governance.sqlite'),workspaceRoot,operatorPublicKey:operator.publicKey,reviewerPublicKey:reviewer.publicKey});t.after(()=>governance.close());
+ const enrollment=await prepareGovernedNativeRuntimeFixture({languageId,revisionSha256,generation:1,scope,reviewerPublicKey:reviewer.publicKey});
+ const config=join(root,'reviewer.json');await writeFile(config,JSON.stringify({enrollment,privateKeyPem:reviewer.privateKey.export({type:'pkcs8',format:'pem'})}),{mode:0o600});
+ const review=({context,activeManifestSha256},signal)=>independent(config,{context,activeManifestSha256},signal);
+ const profile=overrides=>createGovernedNativeRuntimeFixtureProfile({enrollment,governance,reviewerPublicKey:reviewer.publicKey,review,...overrides});
+ return {governance,enrollment,profile,config,path:join(root,'journal.sqlite')};
+}
+for(const languageId of Object.keys(enabled))test('actual trusted '+languageId+' ABI and resource controls independently replay in separate signed reviewer and durable journal',{skip:!enabled[languageId],timeout:450000},async t=>{
+ const f=await setup(t,languageId),p=f.profile(),options={profiles:[p],scope};
+ let journal=new DurableExecution(f.path,options);
+ try{
+  // A current signed manifest is required even for repository-owned fixed controls.
+  const before=journal.submit({profileId:p.id,revisionSha256});
+  assert.equal((await journal.runNext({expectedRunId:before.runId,checkCapacity:()=>true})).state,'BLOCKED');
+  f.governance.apply(signed(f.enrollment.manifest));
+  const run=journal.submit({profileId:p.id,revisionSha256});
+  const result=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});
+  assert.equal(result.state,'VERIFIED',JSON.stringify(result));const o=result.result.observation;
+  assert.equal(o.status,'PASSED');assert.equal(o.reports.length,languageId==='java'?9:10);assert.equal(o.executedTrustedFixture,true);assert.equal(o.executedCustomerSource,false);
+  assert.ok(o.reports.every(x=>x.expectedStatus===x.result.status));
+  journal.close();journal=new DurableExecution(f.path,options);
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  const changed=structuredClone(o);changed.receipt.signature='A'.repeat(86)+'==';
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:changed}),false);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
+test('governed signed native runtime observations attach to exact project-scoped whole-system checks',{skip:!enabled.python,timeout:450000},async t=>{
+ const f=await setup(t,'python'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));
+ const requirementIds=['native-component-contract'],requirements=[{id:requirementIds[0],title:'Fixed native component contract'}],componentId='python-ffi';
+ const registry=createReviewedCapabilityRegistry({revisionSha256,scope,registrations:[{profile:p,testId:p.testId,environmentId:p.environmentId,componentId,domain:'testing-quality',requirementIds,revisionSha256,scope}]});
+ const journal=new DurableExecution(f.path,{profiles:registry.profiles,scope});
+ const input={catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[{id:componentId,revisionSha256,executed:false,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',runStatus:'NOT_EXECUTED'}],propertyManifest:{revisionSha256,properties:[{id:requirementIds[0],componentIds:[componentId],formalComponentIds:[],assumptions:['Fixed local synthetic C interface']}]}};
+ const principal={local:false,userId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',tenantId:scope.tenantId,projects:[scope.projectId],permissions:['runs:read','runs:submit']};
+ const run=()=>runWholeSystemAssurance(input,{registry,requirements,journal,principal,cycleId:'native-runtime-cycle',checkCapacity:()=>true});
+ try{
+  const actual=await run();const prop=actual.propertyTrace.properties[0];assert.equal(prop.evidenceStatus,'DECLARED_CHECKS_REVIEWED');assert.equal(actual.wholeSystem,'NOT_ASSURED');
+  const evidence=prop.reviewedRuntime.tests[0].evidence;assert.equal(evidence.evidenceKind,'TRUSTED_NATIVE_ABI_RESOURCE_FIXTURE');assert.equal(evidence.executedTrustedFixture,true);assert.equal(evidence.executedCustomerSource,false);
+  const again=await run();assert.equal(again.execution.attempts,0);assert.equal(journal.historyPage().entries.length,1);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));
+  const retired=await run();assert.equal(retired.propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');assert.equal(retired.execution.attempts,0);
+ }finally{journal.close();}
+});
+test('runtime resource evidence attaches only to exact scoped language criteria',()=>{
+ for(const l of languageRequirementTrace().languages)for(const row of l.requirements){
+  const e=row.evidence.find(p=>['registered-cross-runtime-native-resource','registered-native-jni-resource'].includes(p.profileId));
+  assert.equal(Boolean(e),['c','python','dart','csharp','java'].includes(l.id)&&['LANG-10','LANG-16','LANG-21'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
+ }
+});
