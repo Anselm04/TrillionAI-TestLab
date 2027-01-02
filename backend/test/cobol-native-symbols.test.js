@@ -29,6 +29,8 @@ test('actual native GnuCOBOL listing attributes field categories/storage/picture
  assert.equal(byName.get('input-value').category,'NUMERIC');assert.equal(byName.get('input-value').bytes,4);
  assert.equal(byName.get('total-value').picture,'9(6)');
  assert.equal(byName.get('flag-value').category,'ALPHANUMERIC');
+ const computed=r.observation.references.find(x=>x.name==='total-value'&&x.role==='WRITE');
+ assert.equal(computed.nativeRole,/ 3\.1\./.test(pin.version)?'UNSPECIFIED':'WRITE');
  assert.ok(byName.has('unused-value'));assert.ok(!r.observation.references.some(x=>x.name==='unused-value'));
  assert.ok(r.observation.references.some(x=>x.name==='input-value'&&x.role==='READ'&&x.range.line===source.split('\n').findIndex(l=>l.includes('compute total-value'))+1));
  assert.ok(r.observation.references.some(x=>x.name==='input-value'&&x.role==='WRITE'&&x.range.line===source.split('\n').findIndex(l=>l.includes('move 7 to input-value'))+1));

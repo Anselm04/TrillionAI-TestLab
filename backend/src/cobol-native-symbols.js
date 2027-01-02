@@ -25,7 +25,7 @@ function run(tool,args,cwd,signal,timeoutMs=15000){
 }
 export async function registerCobolClosedToolchain({signal}={}){
  if(process.platform!=='linux'||signal?.aborted)throw Error('Native unavailable');
- const driver=await pin(process.env.TESTLAB_COBOL_BIN??'/usr/bin/cobc'),libDir=await realpath(process.env.TESTLAB_COBOL_LIB_DIR??'/usr/lib/x86_64-linux-gnu'),configDir=await realpath(process.env.TESTLAB_COBOL_CONFIG_DIR??'/usr/share/gnucobol/config');
+ const driver=await pin(process.env.TESTLAB_COBOL_BIN??'/usr/bin/cobc'),libDir=await realpath(process.env.TESTLAB_COBOL_LIB_DIR??'/usr/lib/x86_64-linux-gnu'),configDir=await realpath(process.env.TESTLAB_COBOL_CONFIG_DIR??(await lstat('/usr/share/gnucobol/config').then(()=>'/usr/share/gnucobol/config',e=>{if(e.code!=='ENOENT')throw e;return '/etc/gnucobol';})));
  const library=await pin(join(libDir,'libcob.so.4'));
  const names=(await readdir(configDir)).sort(),configs=[];
  if(!names.length||names.length>128)throw Error('Config inventory budget');
@@ -56,7 +56,7 @@ function admit(source){
  const labelLine=i+2;
  const add=(m,group,role,line)=>{
   const name=m[group];if(!symbols.has(name))throw Error('Unknown data item');
-  const [a,b]=m.indices[group];expected.push({name,role,range:lineRange(line,a,b)});
+  const [a,b]=m.indices[group];expected.push({name,role,range:lineRange(line,a,b),computeTarget:role==='WRITE'&&rows[line].trimStart().startsWith('compute ')});
  };
  try{
   for(i+=2;i<rows.length-1;i++){
@@ -69,7 +69,7 @@ function admit(source){
  }catch{return null;}
  return {rows,symbols,expected,labelLine};
 }
-function parseListing(raw,admitted){
+function parseListing(raw,admitted,legacy){
  const lines=raw.split('\n'),seenSource=new Set(),xrefSeen=new Set(),symbols=[],references=[],labels=[];
  let section=null;
  for(const original of lines){
@@ -95,15 +95,16 @@ function parseListing(raw,admitted){
    const remaining=[...expected];
    for(const entry of x){
     const a=/^(\*?)(\d+)$/.exec(entry);if(!a)throw Error('Native xref token');
-    const role=a[1]?'WRITE':'READ',line=Number(a[2]),index=remaining.findIndex(e=>e.role===role&&e.range.line===line);
+    const role=a[1]?'WRITE':'READ',line=Number(a[2]),index=remaining.findIndex(e=>e.range.line===line&&(e.role===role||(legacy&&!a[1]&&e.computeTarget)));
     if(index<0)throw Error('Source/native xref mismatch');
-    references.push(remaining.splice(index,1)[0]);
+    const {computeTarget,...ref}=remaining.splice(index,1)[0];
+    references.push({...ref,nativeRole:legacy&&!a[1]&&computeTarget?'UNSPECIFIED':role});
    }
    continue;
   }
   if(section==='labels'){
    const m=/^([EP])\s+(fixture|main-section)\s+(\d+)(?:\s+not referenced)?$/.exec(line);
-   if(!m||Number(m[3])!==admitted.labelLine||labels.some(l=>l.name===m[2]))throw Error('Native label mismatch');
+   if(!m||Number(m[3])!==(legacy&&m[1]==='E'?admitted.labelLine-1:admitted.labelLine)||labels.some(l=>l.name===m[2]))throw Error('Native label mismatch');
    labels.push({kind:m[1]==='E'?'ENTRY':'PARAGRAPH',name:m[2],line:Number(m[3])});continue;
   }
   throw Error('Unsupported listing shape');
@@ -128,7 +129,8 @@ export async function observeClosedCobolSymbols(input={}){
  if(!admitted)return blocked('SOURCE_ADMISSION_REJECTED');
  let tool;try{tool=await registerCobolClosedToolchain({signal});}catch{return blocked(signal?.aborted?'CANCELLED':'TOOLCHAIN_UNAVAILABLE');}
  if(tool.toolchainSha256!==expectedToolchainSha256)return blocked('TOOLCHAIN_MISMATCH');
- const args=['-free','-fsyntax-only','-T','listing.txt','-X','-ftsymbols','-fno-ttimestamp',path];
+ const legacy=/^cobc \(GnuCOBOL\) 3\.1\./.test(tool.version);
+ const args=['-free','-fsyntax-only','-T','listing.txt','-X','-ftsymbols',...(!legacy?['-fno-ttimestamp']:[]),path];
  const scope={revisionSha256,path,sourceSha256,toolchainSha256:expectedToolchainSha256,configurationSha256:hash(JSON.stringify(args))};
  const cwd=await mkdtemp(join(tmpdir(),'testlab-cobol-native-'));
  try{
@@ -139,9 +141,11 @@ export async function observeClosedCobolSymbols(input={}){
   if(r.status==='COMMAND_FAILED'&&r.exitCode===1&&r.terminationConfirmed&&!r.outputTruncated)return {status:'COMPILER_REJECTED',scope,diagnostics:diagnostics(r.output,path,source),...flags};
   if(!good(r))return blocked('COMPILER_UNCONFIRMED');
   const artifact=join(cwd,'listing.txt'),stat=await lstat(artifact);if(!stat.isFile()||stat.size<1||stat.size>262144)return blocked('LISTING_BUDGET');
-  const raw=await readFile(artifact,'utf8'),observation=parseListing(raw,admitted);
-  return {status:'SYMBOLS_OBSERVED',scope,observation,observationSha256:hash(JSON.stringify(observation)),nativeListingSha256:hash(raw),...flags,
-   limitations:['Actual native compiler listing categories/picture/storage and read/write source-line cross references; lexical range matched to native role and line, not invented compiler columns','Syntax check only, no output program or customer execution, no broad COBOL semantics']};
+  const raw=await readFile(artifact,'utf8'),observation=parseListing(raw,admitted,legacy);
+  // GnuCOBOL 3.1 always emits volatile timestamps in page headers.
+  const stable=legacy?raw.split('\n').filter(line=>!line.trimStart().startsWith('GnuCOBOL ')).join('\n'):raw;
+  return {status:'SYMBOLS_OBSERVED',scope,observation,observationSha256:hash(JSON.stringify(observation)),nativeListingSha256:hash(stable),nativeListingDigestScope:legacy?'PAGE_HEADERS_EXCLUDED':'EXACT',...flags,
+   limitations:['Actual native compiler listing categories/picture/storage and read/write source-line cross references; lexical range matched to native role and line; GnuCOBOL 3.1 compute targets have unspecified native role and source-derived WRITE; not invented compiler columns','Syntax check only, no output program or customer execution, no broad COBOL semantics']};
  }catch{return blocked(signal?.aborted?'CANCELLED':'OBSERVATION_UNCONFIRMED');}
  finally{await rm(cwd,{recursive:true,force:true});}
 }

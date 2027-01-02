@@ -15,3 +15,11 @@ library and compiler configuration manifest are pinned. No object,
 program or submitted source is executed. No generalized COBOL type,
 dataflow, I/O or runtime proof. LANG-05 and LANG-06 move from missing to
 scoped partial for COBOL; structured reporting scope broadens.
+
+GnuCOBOL 3.1 (Ubuntu 24.04) uses /etc/gnucobol, always prints
+page timestamps, and does not mark COMPUTE destinations as modified.
+The version-specific reader excludes volatile page headers from the
+listing digest and explicitly reports native role UNSPECIFIED for those
+targets; the WRITE role is derived only from the admitted source syntax.
+The entry label points to PROCEDURE DIVISION on 3.1. These distinctions
+are tested against both actual 3.1.2 and 3.2.0 compiler artifacts.
