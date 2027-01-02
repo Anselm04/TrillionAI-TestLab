@@ -39,7 +39,7 @@ test('specialized fixture evidence labels compatibility and keeps all customer l
    const item=row.requirements.find(r=>r.id===id);
    assert.equal(item.status,'PARTIALLY_IMPLEMENTED');
    const evidence=item.evidence.find(e=>e.profileId==='registered-specialized-runtime');
-   assert.equal(evidence?.qualification,'PARTIAL');
+   assert.equal(evidence?.qualification,'FIXTURE_QUALIFIED');assert.equal(evidence.evidence.runId,'53261482194');
    if(language==='matlab')assert.match(item.scope,/Octave/);
   }
   assert.equal(row.customerRunStatus,'NOT_EXECUTED');

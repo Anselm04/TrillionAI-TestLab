@@ -79,7 +79,7 @@ test('missing enrolled engineering remains actionable, while unreconciled scope 
   const matrix = languageRequirementTrace();
   const row = (language, id) => matrix.languages.find(item => item.id === language)
     .requirements.find(item => item.id === id);
-  for (const [language, id] of [['terraform', 'LANG-05'], ['terraform', 'LANG-04'], ['python', 'LANG-20']]) {
+  for (const [language, id] of [['terraform', 'LANG-06'], ['systemverilog', 'LANG-05'], ['python', 'LANG-20']]) {
     assert.equal(row(language, id).status, 'NOT_IMPLEMENTED');
     assert.deepEqual(row(language, id).evidence, []);
   }

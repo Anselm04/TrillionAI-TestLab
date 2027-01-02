@@ -39,7 +39,7 @@ test('managed runtime evidence preserves existing scope without universal langua
   for(const id of ['LANG-04','LANG-16','LANG-47',...(managedRuntimeTypeLanguages.includes(language)?['LANG-05']:[])]){
    const row=lang.requirements.find(r=>r.id===id);
    assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
-   assert.ok(row.evidence.some(e=>e.profileId==='registered-managed-runtime'&&e.qualification==='PARTIAL'));
+   assert.ok(row.evidence.some(e=>e.profileId==='registered-managed-runtime'&&e.qualification==='FIXTURE_QUALIFIED'&&e.evidence.runId==='53261377930'));
   }
   assert.equal(lang.customerRunStatus,'NOT_EXECUTED');
  }
