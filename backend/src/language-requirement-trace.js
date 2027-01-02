@@ -539,7 +539,22 @@ function withRustCAbiEvidence(language,row){
 
 
 function withIndependentSemanticReviewCoverage(language,row){
- if(['c','cpp','java','rust'].includes(language.id)&&['LANG-16','LANG-34','LANG-49'].includes(row.id)){
+ if(language.id==='java'&&row.id==='LANG-13'){
+ const scope='Actual pinned JDK21 compiler resolves typed native security API references, exact source ranges and shadowing with no annotation processing, external classpath, user source emission or execution. Scoped dynamic process/shell, SQL and file-path review; weak/dynamic digest and cipher settings, deserialization and outbound connection review. No taint completeness or vulnerability-free claim.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-java-native-security-api-review',implementation:'backend/src/java-security-intelligence.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/java-security-intelligence.test.js','backend/tools/JavaSecurityProbe.java'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+
+ if(language.id==='go'&&row.id==='LANG-13'){
+ const scope='Actual Go parser and type checker resolve explicitly enrolled restricted standard API signature identities, import aliases and shadowing without host dependency loading. Scoped review findings for dynamic executable/shell arguments, SQL text, outbound URL, file path, weak digest API and unresolved indirect function references. Exact source byte ranges and signed replay, no executed source, taint completeness or vulnerability-free claim.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-go-native-security-api-review',implementation:'backend/src/go-security-intelligence.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/go-security-intelligence.test.js','backend/tools/go-syntax/security_test.go'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+
+ if(['javascript','typescript','python','go','c','cpp','java','csharp','dart','rust','swift'].includes(language.id)&&['LANG-29','LANG-30'].includes(row.id)){
+ const scope='Actual source-bound independently authorized finite return specifications, Z3 checks declared exhaustive coverage, contradictions, vacuity and every admitted singleton native integer model. Exact source revision, path, toolchain and signed requirement binding; every feasible assignment is compared against the independently approved expected integer. Scoped finite model evidence only, no general source or specification completeness claim.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-bound-finite-source-specification',implementation:'backend/src/finite-source-specification.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/finite-source-specification.test.js','backend/test/finite-specification-coverage.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+
+ if(['c','cpp','java','rust'].includes(language.id)&&['LANG-16','LANG-25','LANG-34','LANG-49'].includes(row.id)){
  const scope='Actual fixed GNU C/C++ executables, javac21 bytecode and rustc native executable transport exact canonical signed integers across four completed processes, with independent arithmetic oracle, scoped Z3 models and four actual final Rust-mutant mismatches. Independent signed exact artifact replay. No arbitrary runtime, customer execution or ABI qualification.';
  row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-systems-pipeline',implementation:'backend/src/fixed-native-systems-pipeline.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-systems-pipeline.test.js','backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
  }

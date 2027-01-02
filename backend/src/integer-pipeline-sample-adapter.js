@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {isAbsolute} from 'node:path';
-import {canonicalClosedIntegerPipeline,verifyClosedIntegerPipeline} from './closed-integer-pipeline.js';
+import {canonicalClosedIntegerPipeline,verifyClosedIntegerPipeline,closedScriptModelToolchainSha256,integerComponentProofIdentity,integerPipelineProofIdentity} from './closed-integer-pipeline.js';
 const sha=/^[a-f0-9]{64}$/,hash=x=>createHash('sha256').update(x).digest('hex'),digest=x=>hash(JSON.stringify(x));
 const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===k;
 const interval=x=>exact(x,'max,min')&&Number.isSafeInteger(x.min)&&Number.isSafeInteger(x.max)&&x.min<=x.max;
@@ -33,7 +33,10 @@ export function createIntegerPipelineSampleAdapter(options={}){
   for(let i=0;i<components.length;i++){
    const c=components[i],r=report.observations[i];
    if(!r||r.id!==c.id||r.language!==c.language||r.path!==c.path||r.sourceSha256!==c.sourceSha256||!same(r.inputs,c.inputs)||!interval(r.returnInterval)||!sha.test(r.querySha256??'')||r.solver?.name!=='Z3'||r.solver.version!==solver.version||r.solver.librarySha256!==solver.librarySha256||r.solver.status!=='unsat'||(['go','python','c','cpp','java','csharp','dart','rust','swift'].includes(c.language)?!sha.test(r.normalizationSha256??''):r.normalizationSha256!==undefined))return null;
-   checks.push({id:c.id,language:c.language,path:c.path,sourceSha256:c.sourceSha256,inputs:c.inputs,returnInterval:r.returnInterval,querySha256:r.querySha256,solver:{name:'Z3',version:solver.version,librarySha256:solver.librarySha256,status:'unsat'},...(['go','python','c','cpp','java','csharp','dart','rust','swift'].includes(c.language)?{normalizationSha256:r.normalizationSha256}:{})});
+   const toolchainSha256=['javascript','typescript'].includes(c.language)?closedScriptModelToolchainSha256:toolchains[c.language]?.toolchainSha256;
+   if(!toolchainSha256||r.toolchainSha256!==toolchainSha256)return null;
+   const check={id:c.id,language:c.language,path:c.path,sourceSha256:c.sourceSha256,inputs:c.inputs,returnInterval:r.returnInterval,querySha256:r.querySha256,solver:{name:'Z3',version:solver.version,librarySha256:solver.librarySha256,status:'unsat'},toolchainSha256,...(['go','python','c','cpp','java','csharp','dart','rust','swift'].includes(c.language)?{normalizationSha256:r.normalizationSha256}:{})};
+   check.proofIdentitySha256=integerComponentProofIdentity(model.revisionSha256,check);if(r.proofIdentitySha256!==check.proofIdentitySha256)return null;checks.push(check);
   }
   if(!same(report.returnInterval,checks.at(-1).returnInterval))return null;
   const interfaces=[];
@@ -43,7 +46,8 @@ export function createIntegerPipelineSampleAdapter(options={}){
    const edge={from:left.id,to:c.id,parameter:c.from.parameter,produced:left.returnInterval,admitted:right,status:'DECLARED_INTEGER_BOUND_CONTAINED'};
    if(!same(report.interfaces[i-1],edge))return null;interfaces.push(edge);
   }
-  return {modelSha256:report.modelSha256,observations:checks,interfaces,returnInterval:checks.at(-1).returnInterval};
+  const proofIdentitySha256=integerPipelineProofIdentity(report.modelSha256,checks,interfaces);if(report.proofIdentitySha256!==proofIdentitySha256)return null;
+  return {modelSha256:report.modelSha256,proofIdentitySha256,observations:checks,interfaces,returnInterval:checks.at(-1).returnInterval};
  }
  return {
   id:'isolated-closed-integer-pipeline-model',language:'closed-integer-pipeline',mode:'declared-integer-model-composition',toolchain:'pipeline:'+configurationSha256,passingStatuses:Object.freeze(['PIPELINE_MODELS_COMPOSED']),bind,

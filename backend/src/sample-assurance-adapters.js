@@ -1,3 +1,6 @@
+import {createJavaSecuritySampleAdapter} from './java-security-intelligence.js';
+import {createGoSecuritySampleAdapter} from './go-security-intelligence.js';
+import {createFiniteSourceSpecificationSampleAdapter} from './finite-source-specification-sample-adapter.js';
 import {createLoopProgressSampleAdapter} from './loop-progress-sample-adapter.js';
 import {createIntegerPipelineSampleAdapter} from './integer-pipeline-sample-adapter.js';
 import {createIntegerIntervalSampleAdapter} from './integer-interval-sample-adapter.js';
@@ -1544,6 +1547,9 @@ export function pythonStraightSampleAdapter(options = {}) {
 
 export function sampleAssuranceAdapter(id, options = {}) {
   if (['javascript','typescript','python','go','c','cpp','java','csharp','dart','rust'].some(language=>id===language+'-closed-loop-progress')) return createLoopProgressSampleAdapter(id.replace('-closed-loop-progress',''),options);
+  if(id==='java-native-security-api-review') return createJavaSecuritySampleAdapter(options);
+  if(id==='go-enrolled-security-api-review') return createGoSecuritySampleAdapter(options);
+  if(id==='closed-finite-source-specification') return createFiniteSourceSpecificationSampleAdapter(options);
   if(id==='closed-integer-pipeline') return createIntegerPipelineSampleAdapter(options);
   if (['javascript','typescript','python','go','c','cpp','java','csharp','dart','rust','swift'].some(language=>id===language+'-closed-integer-interval')) return createIntegerIntervalSampleAdapter(id.replace('-closed-integer-interval',''),options);
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);

@@ -111,7 +111,8 @@ test('actual trusted JS/CPython sensitive packet flow independently replays and 
  }finally{journal.close();}
 });
 
-for(const languageId of Object.keys(dependencyEnabled))test('actual trusted '+languageId+' numeric oracle independently replays and retains signed evidence',{skip:!dependencyEnabled[languageId],timeout:450000},async t=>{
+const numericalEnabled={...dependencyEnabled,c:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_OBJC_CLANG_BIN,cpp:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_OBJC_CLANG_BIN};
+for(const languageId of Object.keys(numericalEnabled))test('actual trusted '+languageId+' numeric oracle independently replays and retains signed evidence',{skip:!numericalEnabled[languageId],timeout:450000},async t=>{
  const f=await setup(t,languageId,'numerical-contract'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
   assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_NATIVE_NUMERICAL_FIXTURE');assert.equal(o.executedCustomerSource,false);assert.equal(o.reports[0].result.records.length,11);

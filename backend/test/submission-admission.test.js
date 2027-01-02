@@ -47,3 +47,36 @@ test('completion binds exact verified staging result to original tenant reservat
   assert.throws(()=>a.complete('a',reservation.id,result),/reservation mismatch/);
  }finally{a.close();}
 });
+
+test('torn or coherently overbudget submission reservation tuples cannot create capacity or stage unconfirmed work',async t=>{
+ const {DatabaseSync}=await import('node:sqlite'),{path,root}=await fixture(t);
+ const a=new SubmissionAdmission(path,policy);t.after(()=>a.close());
+ const first=a.reserve({tenantId:'a',entries}),foreign=a.reserve({tenantId:'b',entries}),db=new DatabaseSync(path);t.after(()=>db.close());
+ const result=await stageSubmission({root,tenantId:'a',entries,readChunks:async function*(){yield payload;}});
+ assert.throws(()=>a.complete('a',first.id,{...result,submissionKey:'f'.repeat(64)}),/reservation mismatch/);
+ db.prepare('UPDATE submissions SET bytes=0 WHERE id=?').run(foreign.id);
+ assert.throws(()=>a.reserve({tenantId:'c',entries}),/accounting mismatch/);
+ assert.throws(()=>a.get('a',first.id),/accounting mismatch/);
+ assert.throws(()=>a.complete('a',first.id,result),/accounting mismatch/);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM submissions').get().n,2);
+ db.prepare('UPDATE submissions SET bytes=3 WHERE id=?').run(foreign.id);
+ for(const table of ['submissions','submission_reservation_custody'])db.prepare('UPDATE '+table+' SET bytes=8 WHERE id=?').run(foreign.id);
+ assert.throws(()=>a.reserve({tenantId:'c',entries}),/accounting mismatch/);
+ for(const table of ['submissions','submission_reservation_custody'])db.prepare('UPDATE '+table+' SET bytes=3 WHERE id=?').run(foreign.id);
+ assert.equal(a.complete('a',first.id,result).state,'STAGED');
+ const state=db.prepare('SELECT state,staged_id FROM submission_reservation_custody WHERE id=?').get(first.id);
+ assert.equal(state.state,'STAGED');assert.equal(state.staged_id,result.id);
+ db.prepare('DELETE FROM submissions WHERE id=?').run(foreign.id);
+ assert.throws(()=>a.reserve({tenantId:'c',entries}),/accounting mismatch/);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM submission_reservation_custody').get().n,2);
+});
+test('legacy reservations without original custody remain held and missing policy is not silently recreated',async t=>{
+ const {DatabaseSync}=await import('node:sqlite'),{path}=await fixture(t);
+ let a=new SubmissionAdmission(path,policy);const one=a.reserve({tenantId:'a',entries});a.close();
+ const db=new DatabaseSync(path);db.exec('DROP TABLE submission_reservation_custody');db.close();
+ a=new SubmissionAdmission(path,policy);
+ try{assert.throws(()=>a.reserve({tenantId:'b',entries}),/accounting mismatch/);assert.throws(()=>a.get('a',one.id),/accounting mismatch/);}finally{a.close();}
+ const observed=new DatabaseSync(path);assert.equal(observed.prepare('SELECT bytes FROM submissions').get().bytes,3);assert.equal(observed.prepare('SELECT COUNT(*) AS n FROM submission_reservation_custody').get().n,0);
+ observed.exec('DELETE FROM submission_policy');observed.close();
+ assert.throws(()=>new SubmissionAdmission(path,policy),/policy mismatch/);
+});

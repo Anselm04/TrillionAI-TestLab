@@ -221,3 +221,55 @@ a general cross-language ABI or production runtime. The protected
 review journal carries scoped evidence and revocation invalidates
 prior accepted records. LANG-16/34/49 remain partial only for the
 four enrolled participating languages.
+
+## Source-bound finite specification completeness (LANG-29)
+
+An independently authorized finite specification can now bind the
+exact submitted revision, path, source digest, admitted native
+toolchain and reviewed integer return clauses. Two separate authority
+keys sign the finite clauses and their exact source binding. Pinned
+Z3 checks gaps, conflicting obligations, contradictory or vacuous
+assumptions and every clause witness against independent enumeration.
+The same native bounded model verifier used in declared pipelines then
+checks every feasible singleton assignment (at most sixteen) and
+compares the actual independently checked integer result against the
+approved expected result. The expected value is never reused to
+generate a source observation. Wrong source binding, unsupported
+source, unsupported loops, unsafe values, missing assignments or
+inconclusive solver outcomes never count as completeness.
+
+All eleven registered native language model frontends have actual
+two-state source controls: JS, TS, Python, Go, C, C++, Java, C#,
+Dart, Rust and Swift. A deliberate changed source is refused by
+the existing signature and yields a mismatch only when the changed
+source is independently approved for comparison. Gap, contradiction,
+and exact staged-source negative controls are also exercised.
+Protected intake selects an approved exact staged source but grants
+no execution authority; a separate independently replayable signed
+sample binds the observed source-model queries and expected clauses.
+Whole-system trace can retain successful finite checks or independently
+reviewed mismatches, not a general proof. The scoped LANG-29 cells
+advance to partial only. General specification completeness and
+arbitrary program evaluation remain unqualified.
+
+## Distinct proof identity and oracle lifecycle
+
+The declared input model digest remains stable for the same source
+and interface declaration. A separate proof identity binds each
+actual component's enrolled compiler/frontend pin, solver identity,
+normalization digest, query, input intervals and observed return
+interval, plus the exact composed interface evidence. Protected
+sample canonicalization and finite-source oracle review reject a
+substituted compiler pin or stale proof identity; independently
+signed native transport records preserve the proof identity as well
+as the input model digest. Equivalent source rewrites can yield the
+same numerical output but cannot reuse an earlier proof identity.
+This is scoped provenance/evidence lifecycle, not general compiler
+correctness.
+
+The approved finite source clauses also provide an independently
+declared expected-output oracle for the exact eleven-language
+bounded model scope (LANG-30 partial). The separate signed systems
+runtime fixture supplies scoped actual multi-language whole-system
+transport evidence (LANG-25 partial for its four participating
+languages). Neither marks an entire language or system qualified.

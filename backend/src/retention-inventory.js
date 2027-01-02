@@ -1,9 +1,11 @@
 import {createHash,createPublicKey} from 'node:crypto';
-import {lstat} from 'node:fs/promises';
 import {reconcileInactiveExecutionCredits} from './execution-credit-reconciliation.js';
 import {readInactiveDatabase} from './interrupted-recovery.js';
 import {verifyBackupStoreDigests} from './protected-backup.js';
+import {inspectSubmissionReservationAccounting} from './submission-admission.js';
 import {inspectHcieReservationAccounting} from './hcie-run-admission.js';
+import {observeProtectedRestorationSet} from './protected-restoration-set.js';
+import {reservationLogicalCheckpoint,verifyCurrentReservationAuthority} from './reservation-current-checkpoint.js';
 import {requireProtectedDatabase} from './protected-config.js';
 import {cancellationReviewed,readMobileCancellationReview} from './mobile-cancellation-review.js';
 
@@ -163,22 +165,6 @@ function mobileInventory(db, ownership, tenantId, subjectId) {
 
 // The API and queue are separate databases. Check both across the whole
 // collection window as well as the per-store checks in readInactiveDatabase.
-async function inventoryIdentity(sources,workspaceRoot) {
-  const entries=Object.entries(sources).filter(([,path])=>path!==undefined);
-  const files=new Set(), identities={};
-  for(const [name,path] of entries){
-    await requireProtectedDatabase(path,workspaceRoot);
-    for (const suffix of ['-wal', '-shm', '-journal', '.supervisor-lock']) {
-      try {await lstat(path + suffix);throw Error('Use an inactive restored SQLite copy for retention');}
-      catch (error) {if (error.code !== 'ENOENT') throw error;}
-    }
-    const s=await lstat(path,{bigint:true});
-    if(!s.isFile()||s.nlink!==1n||files.has(s.dev+':'+s.ino))throw Error('Distinct private retention database files required');
-    files.add(s.dev+':'+s.ino);
-    identities[name]=['dev','ino','size','mtimeNs','ctimeNs','mode','nlink','uid'].map(k=>s[k]).join(':');
-  }
-  return identities;
-}
 
 function submissionInventory(database, tenantId) {
   const states = database.prepare(`
@@ -186,7 +172,7 @@ function submissionInventory(database, tenantId) {
       COUNT(*) AS count, COALESCE(SUM(bytes),0) AS bytes
     FROM submissions WHERE tenant=? GROUP BY 1 ORDER BY 1
   `).all(tenantId).map(row => ({...row}));
-  return {states, disposition: 'RETAIN_TENANT_CUSTODY'};
+  return {states, reservationReconciliation:inspectSubmissionReservationAccounting(database), disposition: 'RETAIN_TENANT_CUSTODY'};
 }
 
 function hcieInventory(database, tenantId) {
@@ -200,7 +186,7 @@ function hcieInventory(database, tenantId) {
   return {...row, reservationReconciliation:inspectHcieReservationAccounting(database), disposition: 'RETAIN_TENANT_CUSTODY'};
 }
 
-export async function inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores, backupBinding} = {}) {
+export async function inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority} = {}) {
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId) ||
       typeof subjectId !== 'string' || !subjectPattern.test(subjectId) ||
       !stores || typeof stores !== 'object' || Array.isArray(stores) ||
@@ -215,7 +201,8 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
       !storeNames.some(name => sources.mobile === sources[name]));
 
   }
-  const before=await inventoryIdentity(sources,workspaceRoot);
+  const before=await observeProtectedRestorationSet(sources,workspaceRoot);
+  const logicalReservations={};
   const queries = {
     api: database => {
       ownership = ownershipDigest(database.prepare(
@@ -224,8 +211,8 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
       if (ownership.count && !mobile) throw Error('Evidence requires the restored managed mobile queue');
       return apiInventory(database, tenantId, subjectId);
     },
-    submissions: database => submissionInventory(database, tenantId),
-    hcie: database => hcieInventory(database, tenantId)
+    submissions: database => {if(reservationAuthority!==undefined)logicalReservations.submissions=reservationLogicalCheckpoint(database,'submissions');return submissionInventory(database, tenantId);},
+    hcie: database => {if(reservationAuthority!==undefined)logicalReservations.hcie=reservationLogicalCheckpoint(database,'hcie');return hcieInventory(database, tenantId);}
   };
   const results = {};
   for (const name of storeNames) {
@@ -270,7 +257,8 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
       encryptionKey:Buffer.from(encryptionKeyHex,'hex'),signerPublicKey:createPublicKey(signerPublicKeyPem),
       storeNames,storeDigests});
   }
-  const after=await inventoryIdentity(sources,workspaceRoot);
+  const reservationCheckpoint=reservationAuthority===undefined?undefined:verifyCurrentReservationAuthority(reservationAuthority,logicalReservations);
+  const after=await observeProtectedRestorationSet(sources,workspaceRoot);
   if(Object.keys(before).some(name=>after[name]!==before[name]))throw Error('Retention database set changed during collection');
   if(mobile&&Date.now()>=validUntil)throw Error('Managed mobile retention snapshot has stale active jobs');
   // Preserve legacy inventory digests when no managed queue is involved.
@@ -279,6 +267,7 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
   return {
     schemaVersion: 1, scope, mode: 'INACTIVE_RETENTION_INVENTORY', stores: results,
     ...(backup ? {backup} : {}),
+    ...(reservationCheckpoint?{reservationCheckpoint}:{}),
     disposition: 'OPERATOR_REVIEW_REQUIRED', deletionAuthorized: false
   };
 }

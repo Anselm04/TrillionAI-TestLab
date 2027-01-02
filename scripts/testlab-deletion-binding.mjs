@@ -8,13 +8,8 @@ try {
   const [configPath, expectedRequestId, ...extra] = process.argv.slice(2);
   if (!configPath || extra.length) throw Error('Usage: node scripts/testlab-deletion-binding.mjs CONFIG [REQUEST_ID]');
   const config = await readProtectedConfig(configPath);
-  const keys = Object.keys(config).sort().join(',');
-  if (!['requestDatabase,stores,subjectId,tenantId,workspaceRoot',
-    'requestDatabase,review,stores,subjectId,tenantId,workspaceRoot',
-    'backupBinding,requestDatabase,stores,subjectId,tenantId,workspaceRoot',
-    'backupBinding,requestDatabase,review,stores,subjectId,tenantId,workspaceRoot'].includes(keys)) {
-    throw Error('Deletion binding configuration required');
-  }
+  const required=['requestDatabase','stores','subjectId','tenantId','workspaceRoot'],optional=['backupBinding','review','reservationAuthority'];
+  if(required.some(k=>!Object.hasOwn(config,k))||Object.keys(config).some(k=>!required.includes(k)&&!optional.includes(k)))throw Error('Deletion binding configuration required');
   let review;
   if (config.review !== undefined) {
     const {collectorPublicKeyPem, reviewerPublicKeyPem, collector, reviewer} = config.review ?? {};
@@ -41,7 +36,7 @@ try {
       principal: {tenantId: config.tenantId, userId: config.subjectId, permissions: ['account:erasure'], aal2: true},
       workspaceRoot: config.workspaceRoot,
       stores: config.stores,
-      expectedRequestId, review, backupBinding: config.backupBinding
+      expectedRequestId, review, backupBinding: config.backupBinding, reservationAuthority:config.reservationAuthority
     });
     console.log(JSON.stringify(binding, null, 2));
   } finally {

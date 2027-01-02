@@ -217,6 +217,16 @@ func emit(result report) []byte {
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--security-file" {
+		file, err := os.Open(os.Args[2])
+		if err != nil {
+			os.Exit(2)
+		}
+		defer file.Close()
+		_ = json.NewEncoder(os.Stdout).Encode(runSecurity(file))
+		return
+	}
+
 	if len(os.Args) == 3 && os.Args[1] == "--integer-interval-file" {
 		file, err := os.Open(os.Args[2])
 		if err != nil {
