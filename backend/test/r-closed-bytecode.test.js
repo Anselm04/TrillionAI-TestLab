@@ -34,11 +34,18 @@ test('actual codetools identifies a lexical free variable; external calls, evalu
 });
 
 
-test('native R scope evidence advances only binding and reporting without inferred type claims',()=>{
+test('native R literal/scope evidence advances scoped types and binding without general inference',()=>{
  for(const l of languageRequirementTrace().languages)for(const row of l.requirements){
   const e=row.evidence.find(p=>p.profileId==='submitted-r-native-bytecode');
-  assert.equal(Boolean(e),l.id==='r'&&['LANG-06','LANG-21'].includes(row.id));
+  assert.equal(Boolean(e),l.id==='r'&&['LANG-05','LANG-06','LANG-21'].includes(row.id));
   if(e){assert.equal(row.status,'PARTIALLY_IMPLEMENTED');assert.equal(e.qualification,'PARTIAL');}
-  if(l.id==='r'&&row.id==='LANG-05')assert.equal(row.status,'NOT_IMPLEMENTED');
+  if(l.id==='r'&&row.id==='LANG-05')assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
  }
+});
+test('native R parser literal values and exact token ranges distinguish integer, double, logical and character without body invocation',{skip:!enabled},async()=>{
+ const pin=await registerRClosedToolchain(),s='integerprobe <- function(a) {\n  7L\n}\nrealprobe <- function(a) {\n  2.5\n}\nlogicalprobe <- function(a) {\n  TRUE\n}\ntextprobe <- function(a) {\n  "abc"\n}\n';
+ const r=await observeClosedRBytecode(req(s,pin));assert.equal(r.status,'BINDINGS_OBSERVED',JSON.stringify(r));assert.equal(r.invokedCustomerFunctions,false);
+ assert.deepEqual(r.observation.literalTypes.map(l=>l.nativeType),['integer','double','logical','character']);
+ for(const l of r.observation.literalTypes)assert.equal(s.slice(l.range.startByte,l.range.endByte),l.text);
+ assert.deepEqual(await observeClosedRBytecode(req(s,pin)),r);
 });

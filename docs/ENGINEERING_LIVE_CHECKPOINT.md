@@ -210,6 +210,15 @@ PHP OPcache compiled operand kinds, Ruby AST and Lua bytecode native scalar
 literal types and binding, GNU Octave native function arity. All 32 fixed
 review profiles, 1,495 integrated passed, 78 gated, zero failed. Candidate
 867 partial, 80 missing, 1,403 unassessed, zero fully verified.
+[#480](https://github.com/Anselm04/TrillionAI-TestLab/pull/480) qualifying.
+[#479](https://github.com/Anselm04/TrillionAI-TestLab/pull/479) merged
+at `82191003c7347895909933f1308db2e4cb181ad2`, exact qualified tree
+`df84e1cf34dce7f9a0b7fdbe372f6fc4a9e84fa7`; all 33 checks.
+[Native R/Elixir/Erlang scalar literals](NATIVE_DYNAMIC_LITERAL_TYPES.md)
+add actual native parser/backend types, scopes, declared specs and exact
+source spans, with independent reviewer fixture extensions. 1,498 integrated
+pass, 78 gated, zero failed; candidate 870 partial, 77 missing, 1,403
+unassessed, zero fully verified.
 
 ## Outstanding engineering workstreams
 

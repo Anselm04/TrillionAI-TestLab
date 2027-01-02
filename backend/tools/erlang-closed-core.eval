@@ -28,8 +28,12 @@ try
    {Line, Column} = erl_anno:location(A),
    io:format("~s\t~s\t~s\t~B\t~B\t~B~n",[Tag,atom_to_list(Owner),atom_to_list(Name),Arity,Line,Column])
  end,
+ Lit = fun(Tag, Owner, Type, V, A) ->
+   {L,C}=erl_anno:location(A),io:format("~s\t~s\t~s\t~p\t~B\t~B~n",[Tag,atom_to_list(Owner),atom_to_list(Type),V,L,C]) end,
  Ref = fun R({var,A,Name}, Owner) -> Emit("REF",Owner,Name,0,A);
-           R({integer,_,_}, _) -> ok;
+           R({integer,A,V}, Owner) -> Lit("LITERAL",Owner,integer,V,A);
+           R({float,A,V}, Owner) -> Lit("LITERAL",Owner,float,V,A);
+           R({atom,A,V}, Owner) when is_boolean(V) -> Lit("LITERAL",Owner,boolean,V,A);
            R({op,_,Op,X,Y}, Owner) when Op =:= '+'; Op =:= '-' -> R(X,Owner), R(Y,Owner);
            R({call,A,{atom,_,Name},Args}, Owner) ->
              Emit("CALL",Owner,Name,length(Args),A), lists:foreach(fun(X)->R(X,Owner) end,Args);
@@ -42,8 +46,9 @@ try
    ({attribute,_,export,_}) -> ok;
    ({attribute,A,spec,{{Name,N},[{type,_,'fun',[{type,_,product,ParamTypes},Ret]}]}}) ->
      true = length(ParamTypes) =:= N,
-     true = lists:all(fun({type,_,integer,[]}) -> true; (_) -> false end,ParamTypes),
-     {type,_,integer,[]} = Ret, Emit("SPEC",Name,Name,N,A);
+     Types=lists:map(fun({type,_,T,[]}) when T=:=integer;T=:=float;T=:=boolean -> atom_to_list(T) end,ParamTypes),
+     {type,_,Return,[]} = Ret, true=lists:member(Return,[integer,float,boolean]),
+     io:format("SPEC_TYPES\t~s\t~s\t~s~n",[atom_to_list(Name),string:join(Types,","),atom_to_list(Return)]),Emit("SPEC",Name,Name,N,A);
    ({function,A,Name,N,[{clause,_,Args,[],Body}]}) ->
      Emit("FUNCTION",Name,Name,N,A),
      lists:foreach(fun({var,P,V})->Emit("PARAM",Name,V,0,P) end,Args),
@@ -61,7 +66,9 @@ try
                 W({c_call,_,{c_literal,_,erlang},{c_literal,_,Op},Args}, Owner) when Op =:= '+'; Op =:= '-' ->
                    lists:foreach(fun(X)->W(X,Owner) end,Args);
                 W({c_var,_,_},_) -> ok;
-                W({c_literal,_,V},_) when is_integer(V) -> ok;
+                W({c_literal,_,V},Owner) when is_integer(V) -> io:format("CORE_LITERAL\t~s\tinteger\t~p~n",[atom_to_list(Owner),V]);
+                W({c_literal,_,V},Owner) when is_float(V) -> io:format("CORE_LITERAL\t~s\tfloat\t~p~n",[atom_to_list(Owner),V]);
+                W({c_literal,_,V},Owner) when is_boolean(V) -> io:format("CORE_LITERAL\t~s\tboolean\t~p~n",[atom_to_list(Owner),V]);
                 W(_,_) -> throw(outside_core)
             end,
  lists:foreach(fun({{c_var,_,{module_info,_}},_})->ok;

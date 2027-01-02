@@ -83,6 +83,7 @@ for(const languageId of fixedSemanticFixtureIds)test('governed native fixed '+la
   assert.equal(result.state,'VERIFIED',JSON.stringify(result));
   const o=result.result.observation;assert.equal(o.status,'PASSED');assert.equal(o.executedCustomerSource,false);
   assert.equal(o.receipt.body.nativeStatus,fixedSemanticFixture(languageId).expectedStatus);
+  if(['r','elixir','erlang'].includes(languageId)){const kinds=new Set(o.report.observation.literalTypes.map(x=>x.nativeType));for(const k of languageId==='r'?['integer','double','logical','character']:['integer','float','boolean'])assert.ok(kinds.has(k),k);}
   journal.close();journal=new DurableExecution(journalPath,options);
   assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
   const changed=structuredClone(o);changed.receipt.signature='A'.repeat(86)+'==';

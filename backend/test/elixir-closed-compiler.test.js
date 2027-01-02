@@ -35,11 +35,19 @@ test('actual Elixir compiler rejects undefined variable and refuses imports, mac
 });
 
 
-test('native Elixir backend scope evidence does not claim general inferred type checking',()=>{
+test('native Elixir literal/scope evidence advances scoped types without general inference',()=>{
  for(const l of languageRequirementTrace().languages)for(const row of l.requirements){
   const e=row.evidence.find(p=>p.profileId==='submitted-elixir-native-compiler');
-  assert.equal(Boolean(e),l.id==='elixir'&&['LANG-06','LANG-21'].includes(row.id));
+  assert.equal(Boolean(e),l.id==='elixir'&&['LANG-05','LANG-06','LANG-21'].includes(row.id));
   if(e){assert.equal(row.status,'PARTIALLY_IMPLEMENTED');assert.equal(e.qualification,'PARTIAL');}
-  if(l.id==='elixir'&&row.id==='LANG-05')assert.equal(row.status,'NOT_IMPLEMENTED');
+  if(l.id==='elixir'&&row.id==='LANG-05')assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
  }
+});
+test('native quoted and BEAM abstract code observe integer, float and boolean literals with native declared scalar specs',{skip:!enabled},async()=>{
+ const pin=await registerElixirClosedToolchain(),s='defmodule Fixture do\n  @spec integerprobe() :: integer()\n  def integerprobe(), do: 7\n  @spec floatprobe() :: float()\n  def floatprobe(), do: 2.5\n  @spec boolprobe() :: boolean()\n  def boolprobe(), do: true\nend\n';
+ const r=await observeClosedElixirCompiler(req(s,pin));assert.equal(r.status,'BINDINGS_OBSERVED',JSON.stringify(r));assert.equal(r.invokedCustomerFunctions,false);
+ assert.deepEqual(r.observation.literalTypes.map(x=>x.nativeType),['integer','float','boolean']);
+ assert.deepEqual(r.observation.declaredSpecs.map(x=>x.returnType),['integer','float','boolean']);
+ for(const l of r.observation.literalTypes)assert.equal(s.slice(l.range.startByte,l.range.endByte),l.text);
+ assert.deepEqual(await observeClosedElixirCompiler(req(s,pin)),r);
 });

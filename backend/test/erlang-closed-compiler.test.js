@@ -33,11 +33,19 @@ test('actual native Erlang lint reports unbound variable; external calls, transf
 });
 
 
-test('native Erlang scope evidence does not falsely claim inferred type checking',()=>{
+test('native Erlang literal/scope evidence advances scoped types without general inference',()=>{
  for(const l of languageRequirementTrace().languages)for(const row of l.requirements){
   const e=row.evidence.find(p=>p.profileId==='submitted-erlang-native-core');
-  assert.equal(Boolean(e),l.id==='erlang'&&['LANG-06','LANG-21'].includes(row.id));
+  assert.equal(Boolean(e),l.id==='erlang'&&['LANG-05','LANG-06','LANG-21'].includes(row.id));
   if(e){assert.equal(row.status,'PARTIALLY_IMPLEMENTED');assert.equal(e.qualification,'PARTIAL');}
-  if(l.id==='erlang'&&row.id==='LANG-05')assert.equal(row.status,'NOT_IMPLEMENTED');
+  if(l.id==='erlang'&&row.id==='LANG-05')assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
  }
+});
+test('native Erlang parser and Core literals establish integer float and boolean-atom kinds with native declared specs',{skip:!enabled},async()=>{
+ const pin=await registerErlangClosedToolchain(),s='-module(fixture).\n-export([integerprobe/0, floatprobe/0, boolprobe/0]).\n-spec integerprobe() -> integer().\nintegerprobe() -> 7.\n-spec floatprobe() -> float().\nfloatprobe() -> 2.5.\n-spec boolprobe() -> boolean().\nboolprobe() -> true.\n';
+ const r=await observeClosedErlangCompiler(req(s,pin));assert.equal(r.status,'BINDINGS_OBSERVED',JSON.stringify(r));assert.equal(r.executedCustomerSource,false);
+ assert.deepEqual(r.observation.literalTypes.map(x=>x.nativeType),['integer','float','boolean']);
+ assert.deepEqual(r.observation.declaredSpecs.map(x=>x.returnType),['integer','float','boolean']);
+ for(const l of r.observation.literalTypes)assert.equal(s.slice(l.range.startByte,l.range.endByte),l.text);
+ assert.deepEqual(await observeClosedErlangCompiler(req(s,pin)),r);
 });

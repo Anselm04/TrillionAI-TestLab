@@ -9,10 +9,13 @@ tryCatch({
     t <- sym[i,]
     cat("TOKEN",t$token,t$text,t$line1,t$col1,t$line2,t$col2,sep="\t");cat("\n")
   }
+  const <- tokens[tokens$token %in% c("NUM_CONST","STR_CONST"),]
+  const <- const[order(const$line1,const$col1),]
+  for(i in seq_len(nrow(const))) {t <- const[i,];cat("LITERAL_TOKEN",t$token,t$text,t$line1,t$col1,t$line2,t$col2,sep="\t");cat("\n")}
   e <- new.env(parent = baseenv())
   known <- list()
-  valid_expr <- function(x, locals, known) {
-    if(is.numeric(x) && length(x)==1L) return(invisible(NULL))
+  valid_expr <- function(x, locals, known, owner) {
+    if(is.atomic(x) && typeof(x) %in% c("integer","double","logical","character") && length(x)==1L) {cat("LITERAL_TYPE",owner,typeof(x),sep="\t");cat("\n");return(invisible(NULL))}
     if(is.symbol(x)) return(invisible(NULL))
     stopifnot(is.call(x))
     op <- as.character(x[[1L]])
@@ -21,7 +24,7 @@ tryCatch({
     } else {
       stopifnot(op %in% names(known), length(x)-1L==known[[op]])
     }
-    for(i in seq.int(2L,length(x))) valid_expr(x[[i]],locals,known)
+    for(i in seq.int(2L,length(x))) valid_expr(x[[i]],locals,known,owner)
   }
   extract <- function(dis, owner) {
     stopifnot(is.list(dis), length(dis)==3L, identical(dis[[1L]],as.name(".Code")))
@@ -52,12 +55,12 @@ tryCatch({
     if(length(body)==3L) {
       local <- body[[2L]]
       stopifnot(is.call(local),length(local)==3L,identical(local[[1L]],as.name("<-")),is.symbol(local[[2L]]))
-      valid_expr(local[[3L]],locals,known)
+      valid_expr(local[[3L]],locals,known,owner)
       localName <- as.character(local[[2L]])
       stopifnot(!localName %in% locals)
       locals <- c(locals,localName)
     }
-    valid_expr(body[[length(body)]],locals,known)
+    valid_expr(body[[length(body)]],locals,known,owner)
     f <- eval(fexpr,e) # admitted function expression creates closure; body is never invoked
     stopifnot(is.function(f),identical(names(formals(f)),args))
     assign(owner,f,envir=e)
