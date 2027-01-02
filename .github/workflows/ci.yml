@@ -101,8 +101,16 @@ jobs:
           stage=/tmp/testlab-finite-source-${GITHUB_RUN_ID}-rust
           sudo install -d -m 0755 "$stage"
           sudo cp -a backend "$stage/backend"
+          # The separate OS accounts must not traverse the runner's private
+          # rustup home. Stage the installed compiler and its matching lib
+          # sysroot; never relax permissions on the original runner home.
+          rust_sysroot="$("$TESTLAB_RUSTC" --print sysroot)"
+          sudo install -d -m 0755 "$stage/rust-sdk/bin"
+          sudo install -m 0755 "$TESTLAB_RUSTC" "$stage/rust-sdk/bin/rustc"
+          sudo cp -a "$rust_sysroot/lib" "$stage/rust-sdk/lib"
           sudo chmod -R a+rX "$stage"
-          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_RUSTC="$TESTLAB_RUSTC" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for rust" test/finite-source-specification.test.js)
+          test "$("$stage/rust-sdk/bin/rustc" --print sysroot)" = "$stage/rust-sdk"
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_RUSTC="$stage/rust-sdk/bin/rustc" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for rust" test/finite-source-specification.test.js)
           if ! test -x /usr/bin/clang; then
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends clang

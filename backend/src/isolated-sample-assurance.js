@@ -375,7 +375,14 @@ export async function createIsolatedSampleRuntime({
           attestation: produced.attestation, report, expected, sample: bound, adapter: active,
           workerPublicKey, workerUid: roles.workerUid
         })) throw Error('Sample worker evidence rejected');
-        if (!traceEligible(report)) throw Error('Static check is outside the approved coverage');
+        if (!traceEligible(report)) {
+          // Preserve a bounded categorical reason for qualification diagnosis;
+          // don't expose source, paths or untrusted raw role output.
+          const status=/^[A-Z][A-Z0-9_]{0,63}$/.test(report?.status??'')?report.status:'INVALID_STATUS';
+          const reason=/^[A-Z][A-Z0-9_]{0,79}$/.test(report?.reason??'')?report.reason:null;
+          lastRoleError=Error('Static check outside approved coverage: '+status+(reason?' ('+reason+')':''));
+          throw lastRoleError;
+        }
         await writeBundle(bundleRoot, expected.runId, {report, attestation: produced.attestation});
         return {
           ...expected, ...trace, ...intervalEvidence, evidenceId: expected.runId,
