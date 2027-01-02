@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {AccessError, requirePermission} from './api-access.js';
 import {normalizeProjectExecutionScope, sameProjectExecutionScope} from './project-execution-scope.js';
 import {coordinateJournalTests} from './journal-coordinator.js';
+import {wholeSystemScopeContextSha256} from './whole-system-cycle-scope.js';
 import { technologyIntelligenceRequirements } from './technology-intelligence-evidence.js';
 import { mathematicalAssuranceGaps } from './mathematical-toolchain-gate.js';
 import { createReviewedNodeTraceVerifier, createReviewedPythonProjectTraceVerifier, createTraceabilityPlan, evaluateTraceability } from './requirement-traceability.js';
@@ -239,14 +240,9 @@ export async function runWholeSystemAssurance(input, {
     ? assessment
     : await assessWholeSystemFormalEvidence(submitted, formalEvidence);
   const evidenceByTest = new Map();
-  const scopeContextSha256 = createHash('sha256').update(JSON.stringify({
-    ...(projectScope ? {projectScope} : {}),
-    properties: trace.properties.map(property => ({
-      id: property.id, assumptions: property.assumptions, components: property.components.map(link => link.id),
-      formalComponents: formalByProperty.get(property.id),
-    })),
-    componentByTest: [...componentByTest].sort(),
-  })).digest('hex');
+  const scopeContextSha256 = wholeSystemScopeContextSha256({
+    projectScope,properties:trace.properties,componentByTest,formalByProperty,
+  });
   const execution = await coordinateJournalTests({
     plan: approvedPlan, bindings: approvedBindings, journal, cycleId, scopeContextSha256,
     checkCapacity, signal, maxTests, nodeRuntime,

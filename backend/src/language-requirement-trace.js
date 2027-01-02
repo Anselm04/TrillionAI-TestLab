@@ -493,6 +493,12 @@ function withSolidityAstEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-solidity-ast-types',implementation:'backend/src/solidity-ast-type-observation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/solidity-ast-type-observation.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withCSharpClosedEvidence(language,row){
+  if(language.id!=='csharp'||!['LANG-05','LANG-06','LANG-08','LANG-21'].includes(row.id))return row;
+  const scope='Pinned SDK Roslyn SemanticModel attributes bounded closed submitted ASCII multi-file C# static scalar declarations, local and parameter references, overload and conversion, compiler diagnostics, exact spans and cross-file direct call dependencies. No arbitrary project build, emit, assembly load, execution or external package resolution.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-csharp-roslyn-closed-semantic',implementation:'backend/src/csharp-closed-semantics.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/csharp-closed-semantics.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 // These are exact successful fixture jobs, not independent production or
 // language-wide qualification. Retain the original evidence and row status.
 const hostedFixtureRuns = new Map([
@@ -558,7 +564,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

@@ -1,5 +1,32 @@
 # Language evidence at the integrated source revision
 
+## Integrated closed submitted source and four-track assurance follow-on
+
+C# now has actual pinned Roslyn semantic attribution for a closed bounded
+multi-file submitted source subset: scalar declaration and reference
+bindings, inferred locals, overload selection, argument conversion, typed
+compiler diagnostics and direct cross-file dependencies. The trusted
+helper alone is built offline, and submitted source is never emitted,
+loaded or executed. Unsupported syntax, framework member access, path and
+budget violations fail closed. No general C# runtime or language-wide claim.
+
+[Entitlement dispatch proof](FORMAL_ENTITLEMENT_DISPATCH.md) checks 44
+actual metered SQLite state transitions for expiry, generation lowering
+and stale renewal; Z3 and TLC refute intentional variants. [Scoped retest
+verification](WHOLE_SYSTEM_SCOPED_RETEST.md) authenticates project/tenant,
+registered component/test binding and distinct durable cycles for genuine
+HTTP/SQLite retesting. [Offline rack maintenance](OFFLINE_RACK_MAINTENANCE.md)
+requires protected inactive stores, independent signed observations,
+one-time fence-bound challenges and fresh inventory before reuse;
+no real physical stop or reset is claimed.
+
+Candidate 718 partial, 118 missing, 1,514 unassessed, 836 assessed of
+2,350. Zero language-wide cells fully verified. No deployment or payment
+activation; intended isolated hardware/provider acceptance remains open.
+Actual local SDK Roslyn, Solidity/Vyper, Z3 and digest-verified TLC full
+regression: 1,301 passed, 78 environment-gated skips, zero failures (1,379
+tests). Hosted exact qualification remains separate.
+
 ## Four-workstream integrated follow-on (candidate)
 
 The previously qualified numeric Wasm signature, pinned CPython scalar and
