@@ -259,6 +259,10 @@ traceShared(['c', 'cpp', 'java', 'rust'], 'native-compiler-observation',
     'LANG-04': 'Compiler diagnostics on eligible bounded source only. No native execution.',
     'LANG-31': 'Parser and host compiler observations include agreement and source-bound rejection cases.',
   });
+traceShared(['c', 'cpp'], 'registered-native-compiler-bindings',
+  'backend/src/native-object-replay.js', ['backend/test/native-compiler-binding-evidence.test.js'], {
+    'LANG-05': 'Fixed scalar compiler tree records identify parameter, local and return types and reject invalid call arity. No general type analysis.',
+  });
 traceShared(['c', 'cpp'], 'registered-native-object-replay',
   'backend/src/native-object-replay.js', ['backend/test/systems-language-frontends.test.js', 'backend/test/reproducible-build-evidence.test.js'], {
     'LANG-26': 'Inspect compiled relocatable ELF objects for fixed C and C++ fixtures. No native artifact execution or arbitrary binary understanding.',
@@ -348,6 +352,12 @@ const pythonReviewScope = new Map([
 ]);
 
 function withReviewEvidence(language, row) {
+  if (['c','cpp'].includes(language.id) && row.id==='LANG-06') {
+    if(row.status!=='PARTIALLY_IMPLEMENTED'||!row.evidence.length)throw Error('Missing existing C/C++ binding evidence');
+    return {...row,scope:row.scope+' Compiler-resolved direct calls bind to source line and signature, including distinct C++ overloads; clean local replay is bounded to registered fixtures. General symbol resolution, indirect calls and independent host qualification remain open.',
+      evidence:[...row.evidence,{profileId:'registered-native-compiler-bindings',implementation:'backend/src/native-object-replay.js',qualification:'PARTIAL',
+        evidence:{fixtures:['backend/test/native-compiler-binding-evidence.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
   if (language.id !== 'python' || !pythonReviewScope.has(row.id)) return row;
   const profileId = 'python-reviewed-imports';
   if (row.status !== 'PARTIALLY_IMPLEMENTED' || !row.evidence.length ||
