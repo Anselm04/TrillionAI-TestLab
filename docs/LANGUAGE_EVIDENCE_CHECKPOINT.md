@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native Julia syntax and typed IR intelligence (candidate)
+
+[Actual pinned JuliaSyntax and unoptimized typed IR](JULIA_CLOSED_IR.md)
+verify exact source token positions, function/local slot types, native
+direct call and arithmetic evidence and actual unresolved global
+observations. Native admitted function definitions are not invoked.
+39 focused trace/closure/strategy/native tests passed; integrated real
+Julia/binutils/Clojure/PowerShell/R/Elixir/OTP/Clang/GHC/OCaml/Terraform/
+Icarus/GHDL/COBOL/GNAT/Fortran/Zig/F#/SDK/GCC/Kotlin/Java/Go/solver:
+1,430 passed, 78 gated, zero failed (1,508). Julia LANG-05/06 advance
+from missing to scoped partial: 856 partial, 90 missing, 1,404
+unassessed, 946 assessed, zero fully verified.
+
 ## Native GNU assembly relocatable symbol/operand intelligence (candidate)
 
 [Actual GNU as, readelf and objdump](ASSEMBLY_CLOSED_RELOCATIONS.md)

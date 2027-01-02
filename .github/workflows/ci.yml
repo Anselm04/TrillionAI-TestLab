@@ -201,7 +201,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_JULIA_BIN="$(realpath "$(command -v julia)")"
-          TESTLAB_SPECIALIZED_LANGUAGES=julia node --test backend/test/registered-specialized-runtime.test.js
+          TESTLAB_SPECIALIZED_LANGUAGES=julia node --test backend/test/registered-specialized-runtime.test.js backend/test/julia-closed-ir.test.js
   specialized-native-apple-languages:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
