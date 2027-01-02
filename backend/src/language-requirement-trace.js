@@ -352,6 +352,12 @@ const pythonReviewScope = new Map([
 ]);
 
 function withReviewEvidence(language, row) {
+  if(language.id==='graphql'&&['LANG-05','LANG-06'].includes(row.id)){
+    const scope='Opt-in read-only local GraphQL document binds declared variable and input types, field types, fragments and conditional directives against SDL; rejects incompatible references and excessive expansion. No runtime values, resolver calls, external schema or authorization qualification.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
+      evidence:[...row.evidence,{profileId:'graphql-declared-read-only-document',implementation:'backend/src/query-schema-validation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/graphql-document-schema.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+
   if(language.id==='sql'&&['LANG-05','LANG-06'].includes(row.id)){
     const scope='Opt-in bounded inner and left join declared relation and column binding, projection lineage, alias visibility and ambiguous/missing name rejection. No query execution, broader SQL type system, or production database qualification.';
     return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,

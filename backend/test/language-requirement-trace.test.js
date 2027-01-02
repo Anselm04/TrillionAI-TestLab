@@ -250,7 +250,7 @@ test('shared parser and execution evidence resolve to the implementing component
     'backend/src/reviewed-native-grammar-evidence.js', 'backend/src/grammar-bounded-subset.js',
   ]);
   assert.deepEqual(implementations('sql', 'LANG-05'), ['backend/src/query-schema-validation.js','backend/src/query-schema-validation.js']);
-  assert.deepEqual(implementations('graphql', 'LANG-05'), ['backend/src/query-schema-validation.js']);
+  assert.deepEqual(implementations('graphql', 'LANG-05'), ['backend/src/query-schema-validation.js','backend/src/query-schema-validation.js']);
 });
 
 test('native object and Go build receipts remain scoped to exercised languages and partial evidence', () => {
@@ -308,4 +308,14 @@ test('joined SQL relation evidence augments single-table qualification without c
   assert.ok(row.evidence.some(e=>e.profileId==='sql-declared-joined-select'&&e.qualification==='PARTIAL'));
  }
  assert.ok(rows.find(r=>r.id==='LANG-05').evidence.some(e=>e.profileId==='sql-declared-single-table'&&e.qualification==='FIXTURE_QUALIFIED'));
+});
+
+test('GraphQL document variable and fragment evidence augments existing field validation',()=>{
+ const rows=languageRequirementTrace().languages.find(l=>l.id==='graphql').requirements;
+ for(const id of ['LANG-05','LANG-06']){
+  const row=rows.find(r=>r.id===id);
+  assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
+  assert.ok(row.evidence.some(e=>e.profileId==='graphql-declared-read-only-document'&&e.qualification==='PARTIAL'));
+ }
+ assert.ok(rows.find(r=>r.id==='LANG-05').evidence.some(e=>e.profileId==='graphql-declared-sdl'));
 });

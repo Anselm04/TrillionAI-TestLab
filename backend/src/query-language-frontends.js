@@ -579,7 +579,14 @@ export function analyzeQueryAgainstSchema({language, source, path, schema, revis
   if (typeof revisionSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(revisionSha256)) {
     throw new TypeError('Query revision digest required');
   }
-  if(profile!==undefined && profile!=='joined-select-v1')throw new TypeError('Unknown query schema profile');
+  if(profile!==undefined && !['joined-select-v1','graphql-document-v1'].includes(profile))throw new TypeError('Unknown query schema profile');
+  if(profile==='graphql-document-v1'){
+    if(language!=='graphql'||!relativePath(path)||!extensions.graphql.has(extensionOf(path)))throw new TypeError('Canonical GraphQL path required');
+    const text=sourceText(source),validation=validateGraphqlQuery(text,null,schema,{documentProfile:true});
+    return honesty({status:validation.status==='VALIDATED'?'PARSED':'NOT_VALIDATED',language:'graphql',dialect:'bounded-graphql-document-1',sourcePath:path,sourceSha256:hash(text),sourceBytes:Buffer.byteLength(text),revisionSha256,
+      diagnostics:validation.diagnostics,semanticAnalysis:validation.status==='VALIDATED'?'BOUNDED_DECLARED_DOCUMENT_BINDING':'NOT_CONFIRMED',
+      schemaValidation:{scope:'DECLARED_READ_ONLY_DOCUMENT_VALIDATION',...validation}});
+  }
   if(profile==='joined-select-v1'){
     if(language!=='sql'||!relativePath(path)||!extensions.sql.has(extensionOf(path)))throw new TypeError('Canonical SQL path required');
     const text=sourceText(source),parsed=parseJoinedSql(text);
