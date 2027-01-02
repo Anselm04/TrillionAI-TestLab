@@ -218,7 +218,16 @@ at `82191003c7347895909933f1308db2e4cb181ad2`, exact qualified tree
 add actual native parser/backend types, scopes, declared specs and exact
 source spans, with independent reviewer fixture extensions. 1,498 integrated
 pass, 78 gated, zero failed; candidate 870 partial, 77 missing, 1,403
-unassessed, zero fully verified.
+unassessed, zero fully verified. [#480](https://github.com/Anselm04/TrillionAI-TestLab/pull/480)
+merged at `f25fae9a1dcd61b06c6eecf72fad1166b0e3c8f4`, exact tree
+`60b861bc30a02e646588cec96f11df8d19ae9bbf`; all 33 checks. #481 in
+qualification. [Shell/Dockerfile/Octave scoped types](CONFIG_SHELL_NATIVE_TYPES.md)
+add actual Bash syntax/ShellCheck type-shape findings, native Dockerfile
+AST domain checks and fixed GNU Octave runtime type oracle. 1,505 integrated
+pass, 78 gated, zero failed; candidate 873 partial, 74 missing, 1,403
+unassessed, zero fully verified. All 47 scoped partial LANG-05; 34 signed
+review fixtures. Next expand actual cross-language interoperability and resource
+properties rather than reimplementing existing parser or type evidence.
 
 ## Outstanding engineering workstreams
 

@@ -112,10 +112,11 @@ jobs:
       - name: Observe bounded PHP, Ruby and Lua syntax and trusted fixed runtime fixtures
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends php-cli ruby lua5.4
+          sudo apt-get install -y --no-install-recommends php-cli ruby lua5.4 shellcheck
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SCRIPT_INTERPRETERS=1
-          node --test backend/test/scripting-language-frontends.test.js backend/test/script-native-runtime.test.js backend/test/dynamic-native-static.test.js
+          export TESTLAB_SHELLCHECK_BIN="$(command -v shellcheck)"
+          node --test backend/test/scripting-language-frontends.test.js backend/test/script-native-runtime.test.js backend/test/dynamic-native-static.test.js backend/test/config-shell-static-types.test.js
           node --test backend/test/governed-semantic-fixture-profile.test.js
   config-terraform-plan:
     runs-on: ubuntu-latest

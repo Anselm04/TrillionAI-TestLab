@@ -240,3 +240,46 @@ export async function observeDynamicNativeStatic(input={}){
    limitations:['Closed native compiler/parser observations only; literal or declared scalar types are not general dynamic inference','No body invocation, external dependencies, customer execution or universal language proof',...(language==='matlab'?['GNU Octave function identity and arity only, no proprietary MATLAB or inferred variable types']:[])]};
  }catch{return blocked('SOURCE_OR_OBSERVATION_UNCONFIRMED');}finally{await rm(cwd,{recursive:true,force:true});}
 }
+
+// Registered repository-owned type fixture, distinct from the static adapter.
+// No caller source can be supplied; only this generated fixture is executed
+// in the disposable qualification process.
+const octaveTypesSource=`values = {7, int32(7), single(2.5), true, "abc", [1, 2]};
+for k = 1:numel(values)
+  v = values{k};
+  printf("TYPE:%d:%s:%d:%d:%d\\n", k, class(v), rows(v), columns(v), isscalar(v));
+endfor
+`;
+const octaveTypesExpected=[
+ {index:1,nativeType:'double',rows:1,columns:1,scalar:true},
+ {index:2,nativeType:'int32',rows:1,columns:1,scalar:true},
+ {index:3,nativeType:'single',rows:1,columns:1,scalar:true},
+ {index:4,nativeType:'logical',rows:1,columns:1,scalar:true},
+ {index:5,nativeType:'char',rows:1,columns:3,scalar:false},
+ {index:6,nativeType:'double',rows:1,columns:2,scalar:false},
+];
+export async function observeFixedOctaveTypeFixture(input={}){
+ if(!input||Object.keys(input).some(k=>!['fixtureId','revisionSha256','expectedToolchainSha256','signal'].includes(k))||
+    !['scalar-types-v1','wrong-oracle-v1'].includes(input.fixtureId)||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||
+    typeof input.expectedToolchainSha256!=='string'||!sha.test(input.expectedToolchainSha256))return blocked('INVALID_FIXED_FIXTURE');
+ const {fixtureId,revisionSha256,expectedToolchainSha256,signal}=input;
+ const language='matlab';let pin;
+ try{pin=await registerDynamicNativeStaticToolchain({language,signal});}catch{return blocked('TOOLCHAIN_UNAVAILABLE');}
+ if(pin.toolchainSha256!==expectedToolchainSha256)return blocked('TOOLCHAIN_MISMATCH');
+ const path='fixed-types.m',cwd=await mkdtemp(join(tmpdir(),'testlab-octave-types-')),args=['--quiet','--no-init-file','--no-site-file','--no-history',path];
+ const oracle=structuredClone(octaveTypesExpected);if(fixtureId==='wrong-oracle-v1')oracle[1].nativeType='double';
+ const scope={fixtureId,path,revisionSha256,sourceSha256:hash(octaveTypesSource),toolchainSha256:expectedToolchainSha256,
+  configurationSha256:hash(JSON.stringify({args,environment:pin.environment})),oracleSha256:hash(JSON.stringify(oracle))};
+ try{
+  await writeFile(join(cwd,path),octaveTypesSource,{mode:0o600,flag:'wx'});
+  const runResult=await run(language,pin.binary.path,args,cwd,signal);
+  if(signal?.aborted||!good(runResult)||hash(await readFile(join(cwd,path)))!==scope.sourceSha256||
+     (await registerDynamicNativeStaticToolchain({language,signal})).toolchainSha256!==expectedToolchainSha256)return blocked('NATIVE_UNCONFIRMED');
+  const lines=runResult.output.replace(/^error: ignoring const execution_exception& while preparing to exit\r?\n$/m,'').trim().split('\n');
+  const observations=lines.map((line,i)=>{const m=/^TYPE:([1-6]):(double|int32|single|logical|char):([1-3]):([1-3]):([01])$/.exec(line);if(!m||Number(m[1])!==i+1)throw Error('Native type fixture output');return {index:Number(m[1]),nativeType:m[2],rows:Number(m[3]),columns:Number(m[4]),scalar:m[5]==='1'};});
+  if(observations.length!==6)throw Error('Incomplete native type fixture');
+  const observation={observations,compatibilityRuntime:'GNU_OCTAVE_NOT_PROPRIETARY_MATLAB'};
+  return {status:hash(JSON.stringify(observations))===scope.oracleSha256?'FIXED_TYPE_ORACLE_MATCHED':'FIXED_TYPE_ORACLE_MISMATCH',scope,observation,observationSha256:hash(JSON.stringify(observation)),
+   ...flags,executed:true,executedTrustedFixture:true,limitations:['Only six immutable repository-owned scalar/vector values were evaluated by GNU Octave','Observed runtime classes and dimensions, not inferred submitted MATLAB source types or general MATLAB compatibility']};
+ }catch{return blocked('NATIVE_OBSERVATION_UNCONFIRMED');}finally{await rm(cwd,{recursive:true,force:true});}
+}
