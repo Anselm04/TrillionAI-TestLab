@@ -527,6 +527,11 @@ function withRustCAbiEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-rust-c-aggregate-abi',implementation:'backend/src/rust-c-abi-layout.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/rust-c-abi-layout.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withPythonAsyncEvidence(language,row){
+  if(language.id!=='python'||row.id!=='LANG-11')return row;
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:'Actual CPython compiler and symbol-table observations for closed direct coroutine calls; awaited, discarded, returned-unawaited, and immediate stored consumption. Fixed positional arity and exact UTF-8 ranges; unresolved scopes/consumers remain partial, not runtime scheduling or race proof.',evidence:[...row.evidence,{profileId:'submitted-python-coroutine-semantics',implementation:'backend/tools/python-async-intelligence.py',qualification:'PARTIAL',evidence:{fixtures:['backend/test/python_async_intelligence_test.py'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 function withAsyncPromiseEvidence(language,row){
   if(!['javascript','typescript'].includes(language.id)||row.id!=='LANG-11')return row;
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:'Actual pinned TypeScript compiler semantic attribution of closed JS/TS promise-returning submitted calls, awaited/floating/returned/const-stored and unshadowed Promise.all joining, exact UTF-8 source ranges with compiler type checks. Unresolved consumers explicit; no runtime scheduling, rejection analysis or concurrency proof.',evidence:[...row.evidence,{profileId:'submitted-ts-js-async-promise-semantics',implementation:'backend/src/typescript-async-semantics.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/typescript-async-semantics.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
@@ -601,7 +606,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))))))))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))))))))))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

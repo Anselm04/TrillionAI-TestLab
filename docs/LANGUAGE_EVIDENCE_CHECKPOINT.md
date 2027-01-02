@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Python coroutine intelligence (candidate)
+
+[Native CPython coroutine observations](PYTHON_ASYNC_INTELLIGENCE.md) use
+the pinned actual interpreter compiler and symbol table, directly compare
+Python's transfer of an unawaited coroutine with a fixed trusted runtime
+fixture, and distinguish unresolved scope/consumption. Six tests passed on
+actual CPython 3.12.8; existing scalar suite five passed. Integrated local
+actual SDK/solver regression: 1,346 passed, 80 gated, zero failed (1,426).
+JavaScript/TypeScript
+empty promise observation is now explicitly partial. CI requalification
+remains pending. Candidate 819 partial, 117 missing, 1,414 unassessed,
+936 assessed of 2,350; zero fully verified.
+
 ## Language intelligence focus (candidate)
 
 [JavaScript/TypeScript asynchronous observations](TYPESCRIPT_ASYNC_SEMANTICS.md)
