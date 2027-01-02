@@ -285,6 +285,17 @@ All 47 actual reviewer fixture tests passed; full integrated native
 regression 1,547 passed, 78 gated, zero failed. All 47 LANG-20 scoped
 partial, 937 partial, 28 missing, 1,385 unassessed, 0 verified complete.
 
+[#488](https://github.com/Anselm04/TrillionAI-TestLab/pull/488) qualifying.
+[Native protobuf field payload data-flow](PROTOBUF_CROSS_RUNTIME_WIRE.md)
+adds exact tag, payload and repeated-field spans across actual
+protobufjs and generated Python/Java producers, deliberate drift and
+malformation controls; implementation-linked Z3/TLC proof of 24 actual
+bounded decoder transition witnesses and three counterexamples.
+Reconciles all 47 fixed adapter registrations under LANG-19 and scoped
+protobuf LANG-07. Integrated 1,552 pass, 78 gated, zero failed.
+Candidate 966 partial, zero explicit NOT_IMPLEMENTED, 1,384 unassessed,
+zero fully verified. No universal completion.
+
 ## Outstanding engineering workstreams
 
 1. **Universal language**: continue missing submitted type/binding,

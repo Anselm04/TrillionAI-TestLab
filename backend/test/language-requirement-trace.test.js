@@ -121,7 +121,7 @@ test('matrix accounting preserves all cells and does not count partial evidence 
       .filter(row => row.status === status).length);
   }
   assert.ok(summary.counts.UNASSESSED > 0);
-  assert.ok(summary.counts.NOT_IMPLEMENTED > 0);
+  assert.equal(summary.counts.NOT_IMPLEMENTED, 0);
   assert.equal(summary.counts.EXTERNALLY_BLOCKED, 0);
   assert.equal(summary.counts.NOT_APPLICABLE, 0);
   assert.equal(summary.counts.IMPLEMENTED_UNVERIFIED, 0);
