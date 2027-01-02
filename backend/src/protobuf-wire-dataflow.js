@@ -20,10 +20,10 @@ export function observeFixedProtobufFieldFlow(input){
    const occurrence=seen.get(number)??0;if((occurrence&&!field.repeated)||occurrence>=8||rows.length>=16)throw Error('Duplicate or excess field');seen.set(number,occurrence+1);
    let payloadStartByte=p,value;
    if(wireType===0){
-    value=readVarint(number===3?1:0xffffffff);
+    value=readVarint(number===3?1:number===5?0x7fffffff:0xffffffff);
    }else{
     const size=readVarint(128);payloadStartByte=p;if(p+size>b.length)throw Error('Truncated length');
-    value=new TextDecoder('utf-8',{fatal:true}).decode(b.subarray(p,p+size));p+=size;
+    value=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(b.subarray(p,p+size));p+=size;
    }
    rows.push({fieldNumber:number,field:field.name,occurrence,wireType,startByte,tagEndByte,payloadStartByte,endByte:p,payloadSha256:hash(b.subarray(payloadStartByte,p)),rawValue:value});
   }

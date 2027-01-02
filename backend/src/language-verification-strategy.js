@@ -1,8 +1,9 @@
 import {createHash} from 'node:crypto';
+import {lookupLanguageReferenceCorpus} from './language-reference-corpus.js';
 import {languageRequirementTrace} from './language-requirement-trace.js';
 
 const sha=/^[a-f0-9]{64}$/;
-const allowed=new Set(['languageId','goal','revisionSha256']);
+const allowed=new Set(['languageId','goal','revisionSha256','referenceEdition','referenceCorpusSha256']);
 const stages={
  SYNTAX:['LANG-01','LANG-02','LANG-03'],
  SEMANTIC:['LANG-02','LANG-05','LANG-06','LANG-07','LANG-08'],
@@ -27,7 +28,8 @@ export function planLanguageVerificationStrategy(input={}){
  if(!input||Object.getPrototypeOf(input)!==Object.prototype||Object.keys(input).some(k=>!allowed.has(k))||
     typeof input.languageId!=='string'||typeof input.goal!=='string'||!Object.hasOwn(verificationGoals,input.goal)||
     typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256))throw TypeError('Registered language, verification goal and exact revision required');
- const {languageId,goal,revisionSha256}=input;
+ const {languageId,goal,revisionSha256,referenceEdition,referenceCorpusSha256}=input;
+ const reference=referenceEdition===undefined&&referenceCorpusSha256===undefined?undefined:lookupLanguageReferenceCorpus({languageId,edition:referenceEdition,expectedCorpusSha256:referenceCorpusSha256,requirementIds:[...verificationGoals[goal]]});
  const [language]=languageRequirementTrace({languageId}).languages;
  const selected=verificationGoals[goal].map(requirementId=>{
   const row=language.requirements.find(cell=>cell.id===requirementId);
@@ -44,7 +46,7 @@ export function planLanguageVerificationStrategy(input={}){
  });
  const body={schemaVersion:1,languageId,goal,revisionSha256,
   status:selected.some(stage=>stage.disposition==='IMPLEMENT_OR_AUDIT'||stage.disposition==='EXTERNAL_BLOCKER')?'GAPS_REMAIN':'REVIEW_REQUIRED',
-  stages:selected,executed:false,customerExecutionAuthorized:false,cacheReuseAuthorized:false,productionReady:false,deploymentAuthorized:false,
+  stages:selected,...(reference?{referenceKnowledge:reference}:{}),executed:false,customerExecutionAuthorized:false,cacheReuseAuthorized:false,productionReady:false,deploymentAuthorized:false,
   limitations:['Advisory strategy derived from registered source-linked evidence scopes','Historical observations require fresh exact-revision qualification','No arbitrary command, tool installation, proof, execution or customer authorization']};
  return {...body,strategySha256:digest(body)};
 }

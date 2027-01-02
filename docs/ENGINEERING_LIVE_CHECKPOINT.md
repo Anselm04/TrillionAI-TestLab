@@ -276,7 +276,9 @@ and compares two protected encrypted restorations with adversarial
 transaction pairing and backup digest controls. Integrated 1,533 passed,
 78 gated, zero failed. No live settlement.
 
-[#487](https://github.com/Anselm04/TrillionAI-TestLab/pull/487) qualifying.
+[#487](https://github.com/Anselm04/TrillionAI-TestLab/pull/487) merged
+`1f46acd90d620fbed9538798022df1bdce507634`, exact tree
+`6f997be69ab0e2bf0b8f0528494fb22f637fd1f7`; all 33 after the slow package-install job was retried.
 [Independent fixed static semantic review](INDEPENDENT_STATIC_SEMANTIC_CORPUS.md)
 reconciles the existing 34 signed native static reviewer profiles
 and implements the other 13, with actual distinct process,
@@ -285,7 +287,9 @@ All 47 actual reviewer fixture tests passed; full integrated native
 regression 1,547 passed, 78 gated, zero failed. All 47 LANG-20 scoped
 partial, 937 partial, 28 missing, 1,385 unassessed, 0 verified complete.
 
-[#488](https://github.com/Anselm04/TrillionAI-TestLab/pull/488) qualifying.
+[#488](https://github.com/Anselm04/TrillionAI-TestLab/pull/488) merged
+`ccc90c68147544a34de1b2469656890c94d74525`, exact tree
+`1255eba1496dfe54010894b5227b7acc1133ecbc`; 33 checks passed.
 [Native protobuf field payload data-flow](PROTOBUF_CROSS_RUNTIME_WIRE.md)
 adds exact tag, payload and repeated-field spans across actual
 protobufjs and generated Python/Java producers, deliberate drift and
@@ -296,7 +300,9 @@ protobuf LANG-07. Integrated 1,552 pass, 78 gated, zero failed.
 Candidate 966 partial, zero explicit NOT_IMPLEMENTED, 1,384 unassessed,
 zero fully verified. No universal completion.
 
-[#489](https://github.com/Anselm04/TrillionAI-TestLab/pull/489) qualifying.
+[#489](https://github.com/Anselm04/TrillionAI-TestLab/pull/489) merged
+`fe845e4efdd83704655c8d319ad900ece9555dab`, exact tree
+`a78264b42284986c456dcc5dc24506521da26f32`; 33 checks passed.
 [Signed static semantic calibration](STATIC_SEMANTIC_CALIBRATION.md)
 checks independently specified positive, negative and unresolved
 labels for 13 actual native corpus profiles, requires exact current
@@ -304,6 +310,19 @@ signed durable receipts, rejects cross-project/revision/duplicate
 runs and mid-aggregation revocation. Integrated 1,553 passed,
 78 gated, zero failures. Candidate 979 partial, 1,371 unassessed,
 zero fully verified. No broad accuracy claim.
+
+[#490](https://github.com/Anselm04/TrillionAI-TestLab/pull/490) qualifying.
+Integrated [coverage-guided protobuf fuzz](FIXED_PROTOBUF_COVERAGE_FUZZ.md),
+[47 versioned reference cards](LANGUAGE_REFERENCE_CORPUS.md),
+[47 bounded language-specific advisory planners](LANGUAGE_SPECIALIST_ADVISORS.md),
+and [14-language framework declaration inventory](FRAMEWORK_MANIFEST_INVENTORY.md).
+Actual 768 fixed mutation observations, zero accepted-reference mismatches
+after correcting a real UTF-8 BOM discrepancy. Exact reference
+edition/digest, optional current signed evidence, bounded adviser and
+actual native JS/TS source attribution. 1,564 backend tests passed,
+78 gated, zero failures. Candidate 1,084 partial, 1,266 unassessed,
+0 fully verified. No claim of a trained/connected AI model, complete
+framework coverage, universal testing or production readiness.
 
 ## Outstanding engineering workstreams
 

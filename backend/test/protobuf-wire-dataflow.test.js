@@ -8,6 +8,8 @@ test('fixed protobuf wire field flow preserves actual tags, lengths, scalar and 
   ['id',0,0,1,1,2,7],['name',0,2,3,4,7,'ann'],['active',0,7,8,8,9,1],['tags',0,9,10,11,12,'x'],['tags',1,12,13,14,15,'y'],['delta',0,15,16,16,17,7]
  ]);
  assert.equal(observeFixedProtobufFieldFlow(Buffer.from('08071203616e6e1801220178220179280e','hex')).fields.at(-1).rawValue,14);
+ assert.equal(observeFixedProtobufFieldFlow(Buffer.from('08071203efbbbf18012201782201792807','hex')).fields[1].rawValue,'\uFEFF');
+ assert.equal(observeFixedProtobufFieldFlow(Buffer.from('08071203616e6e180122017822017928ffffffff0f','hex')).status,'FIELD_FLOW_REJECTED');
  for(const wire of ['80','080708071203616e6e18012201782201792807','0887001203616e6e18012201782201792807','080712ff','08071203616e6e18022201782201792807','08071203616e6e18012201782201793007','08071203616e6e1801220178220179','08071201ff18012201782807']){
   assert.equal(observeFixedProtobufFieldFlow(Buffer.from(wire,'hex')).status,'FIELD_FLOW_REJECTED',wire);
  }

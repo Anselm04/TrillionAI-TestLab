@@ -1,3 +1,5 @@
+import {frameworkManifestLanguageIds} from './framework-manifest-inventory.js';
+import {languageReferenceCorpusIds} from './language-reference-corpus.js';
 import {fixedSemanticFixtureIds,fixedSemanticFixture} from './fixed-semantic-fixtures.js';
 import {configRuntimeLanguages,configTypeLanguages} from './registered-config-runtime.js';
 import {specializedRuntimeLanguages,specializedTypeLanguages} from './registered-specialized-runtime.js';
@@ -534,6 +536,18 @@ function withRustCAbiEvidence(language,row){
 
 
 function withIndependentSemanticReviewCoverage(language,row){
+ if(['LANG-01','LANG-12'].includes(row.id)&&frameworkManifestLanguageIds.includes(language.id)){
+ const scope='Bounded exact-digest manifest library/framework declarations and version constraints across 11 ecosystems; direct native JS/TS AST imports bind to nearest manifest and flag undeclared or unresolved references. No resolved package versions, installation, framework runtime or full framework conformance.';
+ return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-framework-manifest-inventory',implementation:'backend/src/framework-manifest-inventory.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/framework-manifest-inventory.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(row.id==='LANG-14'&&languageReferenceCorpusIds.includes(language.id)){
+ const scope='Language-specific deterministic advisory specialist uses registered verification goals and versioned official reference cards; optional operator-supplied adviser can reorder only known requirements subject to bounded timeout and fallback, with gaps explicitly retained. No trained or connected generative model, arbitrary execution or universal engineering qualification.';
+ return {...row,status:'PARTIALLY_IMPLEMENTED',scope,evidence:[...row.evidence,{profileId:'registered-language-specialist-advisor',implementation:'backend/src/language-specialist-advisor.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/language-specialist-advisor.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(row.id==='LANG-15'&&languageReferenceCorpusIds.includes(language.id)){
+ const scope='Versioned curated rule cards cite identified official specification or implementation reference, exact edition and card/corpus digests; bounded verification planning lookup and optional exact current signed native language fixture review. Not archived upstream specification text, comprehensive knowledge or source proof.';
+ return {...row,status:'PARTIALLY_IMPLEMENTED',scope,evidence:[...row.evidence,{profileId:'registered-versioned-reference-cards',implementation:'backend/src/language-reference-corpus.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/language-reference-corpus.test.js','backend/test/governed-semantic-fixture-profile.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(!fixedSemanticFixtureIds.includes(language.id))return row;
  const entry=fixedSemanticFixture(language.id);
  if(row.id==='LANG-42'&&entry.module==='independent-static-corpus'){
@@ -559,6 +573,10 @@ function withWasmHostContractEvidence(language,row){
 }
 
 function withProtobufCrossRuntimeEvidence(language,row){
+ if(language.id==='protobuf'&&['LANG-31','LANG-32'].includes(row.id)){
+ const scope='Actual isolated-process V8 precise block coverage steers bounded deterministic synthetic fixed Account wire mutation corpus; independent protobufjs reference compares every admitted scalar and repeated value and range. Reference acceptance outside the deliberately closed profile stays separate from mismatches. No arbitrary input, exhaustive wire grammar or coverage guarantee.';
+ return {...row,status:'PARTIALLY_IMPLEMENTED',scope,evidence:[...row.evidence,{profileId:'registered-fixed-protobuf-coverage-fuzz',implementation:'backend/src/protobuf-coverage-fuzz.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/protobuf-coverage-fuzz.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(language.id==='protobuf'&&row.id==='LANG-17'){
  const scope='Real implementation-linked fixed Account wire model, native Z3 and TLC checks 24 reachable actual field decoder transitions and deliberately faulty duplicate/truncation/oracle policies. Finite declared fixture assumptions only; no arbitrary schema correctness or universal proof.';
  return {...row,status:'PARTIALLY_IMPLEMENTED',scope,evidence:[...row.evidence,{profileId:'registered-protobuf-formal-field-flow',implementation:'backend/src/formal-protobuf-field-flow.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/formal-protobuf-field-flow.test.js'],independentQualification:'NOT_QUALIFIED'}}]};

@@ -10,6 +10,7 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {fixedSemanticFixtureIds,fixedSemanticFixture} from '../src/fixed-semantic-fixtures.js';
 import {adapterGovernancePayload,openLanguageAdapterGovernance} from '../src/language-adapter-governance.js';
 import {prepareGovernedSemanticFixture,createGovernedSemanticFixtureProfile} from '../src/governed-semantic-fixture-profile.js';
+import {languageReferenceCorpusSha256,retrieveReviewedLanguageReference} from '../src/language-reference-corpus.js';
 import {calibrateStaticSemanticCorpus} from '../src/static-semantic-calibration.js';
 import {independentStaticCorpusIds} from '../src/independent-static-corpus.js';
 import {languageRequirementTrace} from '../src/language-requirement-trace.js';
@@ -144,11 +145,15 @@ test('calibration aggregates current independent SQL and YAML controls and withh
   const input={scope,revisionSha256,entries},result=await calibrateStaticSemanticCorpus(input,{journal});
   assert.equal(result.status,'SCOPED_BENCHMARK_MATCHED');assert.equal(result.observedLanguageCount,2);assert.equal(result.missingLanguages.length,11);
   assert.deepEqual(result.counters,{positive:{expected:2,matched:2},negative:{expected:3,matched:3},unresolved:{expected:0,matched:0}});assert.equal(result.fullyQualified,false);
+  const referenceInput={languageId:'sql',edition:'sqlite-c-api-reference-2027-01-02',expectedCorpusSha256:languageReferenceCorpusSha256,scope,revisionSha256,runId:entries[0].runId};
+  const linked=await retrieveReviewedLanguageReference(referenceInput,{journal});assert.equal(linked.status,'REFERENCE_WITH_SCOPED_NATIVE_REVIEW');assert.equal(linked.benchmark.scope,'LANGUAGE_FIXTURE_ONLY_NOT_RULE_PROOF');assert.equal(linked.sourceProved,false);assert.equal(linked.referenceOnly,true);
+  assert.equal((await retrieveReviewedLanguageReference({...referenceInput,runId:entries[1].runId},{journal})).reason,'CURRENT_REFERENCE_FIXTURE_REVIEW_REQUIRED');
   assert.equal((await calibrateStaticSemanticCorpus({...input,scope:{...scope,projectId:'foreign'}},{journal})).reason,'CALIBRATION_SCOPE_MISMATCH');
   assert.equal((await calibrateStaticSemanticCorpus({...input,entries:[entries[0],entries[0]]},{journal})).reason,'INVALID_OR_DUPLICATE_CONTROL_RUN');
   assert.equal((await calibrateStaticSemanticCorpus({...input,revisionSha256:'b'.repeat(64)},{journal})).reason,'CURRENT_SIGNED_CONTROL_EVIDENCE_REQUIRED');
   let revoked=false;const wrapped={scope:()=>journal.scope(),get:id=>journal.get(id),async verifyStoredObservation(args){const ok=await journal.verifyStoredObservation(args);if(!revoked&&args.runId===entries[1].runId){revoked=true;a.governance.apply(signed({...a.enrollment.manifest,generation:2,state:'REVOKED'}));}return ok;}};
   assert.equal((await calibrateStaticSemanticCorpus(input,{journal:wrapped})).reason,'CALIBRATION_EVIDENCE_RETIRED');
   assert.equal((await calibrateStaticSemanticCorpus(input,{journal})).reason,'CURRENT_SIGNED_CONTROL_EVIDENCE_REQUIRED');
+  assert.equal((await retrieveReviewedLanguageReference(referenceInput,{journal})).reason,'CURRENT_REFERENCE_FIXTURE_REVIEW_REQUIRED');
  }finally{journal.close();a.governance.close();b.governance.close();}
 });
