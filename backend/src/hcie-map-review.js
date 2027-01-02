@@ -12,5 +12,5 @@ export async function reviewMapObservation({scope,observation,readAgain,review,s
  const decision=await review({scope,bytes:source.bytes,observation:candidate,observationSha256,signal});
  if(signal?.aborted)throw Error('Review interrupted');
  if(decision?.accepted!==true||decision.observationSha256!==observationSha256||decision.chunkSha256!==scope.descriptor.chunkSha256)return null;
- return {accepted:true,observationSha256,chunkSha256:decision.chunkSha256,reviewerId:decision.reviewerId,reviewerDefinitionSha256:decision.reviewerDefinitionSha256};
+ return {accepted:true,observationSha256,chunkSha256:decision.chunkSha256,reviewerId:decision.reviewerId,reviewerDefinitionSha256:decision.reviewerDefinitionSha256,...(decision.signedReview!==undefined?{signedReview:structuredClone(decision.signedReview)}:{})};
 }

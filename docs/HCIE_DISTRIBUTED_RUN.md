@@ -66,9 +66,9 @@ See the [engineering completion register](ENGINEERING_COMPLETION_REGISTER.md) an
 
 ## Independent coverage replay
 
-Register the version 2 coverage profile with distinct collector and reviewer
-worker IDs and credentials. Re-enroll the new definition digest when upgrading
-a version 1 registration. Each roster is part of the definition, without
+Register the version 4 coverage profile with distinct collector and reviewer
+worker IDs, credentials and backing evidence stores. Re-enroll the changed
+definition digest when upgrading an earlier version. Each roster is part of the definition, without
 credential data. The reviewer must schedule a full run. The collector may
 use incremental reuse. Reserve separate identities for the independent map
 reviewers. An enrolled execution identity cannot accept an observation.
@@ -79,7 +79,9 @@ compares the ordered map queue against every reduction leaf. This also runs
 when verifying an existing observation. Keep both sets of stores available.
 Missing source or inconsistent review, reuse or queue records prevent
 verification. Configure the deadline for the cost of source replay. The
-profile's existing 1,000-task and 120-second limits still apply.
+profile admits a configured maximum of 100,000 tasks and 100,000
+steps; the default step budget is 1,000 and the maximum deadline is
+120 seconds. These are admission ceilings, not throughput evidence.
 
 Credential enrollment cannot prove physical separation of machines. The
 operator must provision protected accounts, forward authentication and
@@ -201,3 +203,74 @@ Each 64 KiB file consists of 1,024 repeated, padded JavaScript comment
 lines. Elapsed times depend on contention on the shared host. No scaling
 slope, aggregate memory ceiling, production throughput, realistic semantic
 workload or distributed capacity guarantee follows from these observations.
+
+
+### Backing evidence custody separation
+
+Independent collection and review previously checked distinct wrapper
+objects and, after reduction, the reduction database inode. Two
+independently constructed inventory or chunk store wrappers could
+still point at the same SQLite file or reuse the same source-object
+directory. The profile now checks all actual inventory, chunks,
+map queue, source directory, coordinator and reduction backing
+identities before collection and again when checking stored coverage.
+It rejects the same inode through distinct paths, hard-link aliases,
+nested evidence directory reuse and a replaced backing file even
+when its bytes are identical. Database/source handles retain their
+original identity; newly created coordinator/reduction files are
+bound when first observed. An existing unchanged authentic path
+can be reviewed again, but a replaced file requires a fresh
+registration and independent verification.
+
+These checks do not represent a hostile filesystem sandbox or prove
+separate physical hosts. Independent OS/operator custody and live
+production topology remain external acceptance gates.
+
+
+### Independently signed map review authority
+
+The coverage profile supports explicit distinct Ed25519 public map
+review authorities on both collector and independent reviewer runs.
+Enroll both reviewer IDs, reviewed implementation definition digests
+and public keys as protected operator configuration. A signed review
+receipt binds the exact tenant, run, task, revision, analysis policy,
+source chunk digest and observation digest. The private signing key
+remains with the enrolled reviewer; neither the worker nor the
+coordinator may substitute another receipt. The durable map queue
+and reduction preserve the signature. The signed-mode profile
+rechecks each analyzed leaf against the exact enrolled key and
+original run, and includes both public-key digests in the profile
+definition. Missing, cross-run, wrong-key or altered receipts cannot
+produce accepted signed evidence. Legacy local callback review is
+not promoted to cryptographically independent signed review.
+
+Actual two-run tests exercise independently signed map results,
+same-key enrollment refusal, authentic receipts signed for another
+run and an incorrect key, altered retained receipt, and restored
+original evidence. Distinct local signing keys prove two enrolled
+cryptographic authorities, not independent physical service
+identities. External key custody, host separation and production
+deployment remain separate acceptance gates.
+
+The independent profile also requires a single private link for
+each retained source object during reads and full replay. Separate
+directories are not sufficient if identical source objects are
+hard-linked to the same inode. A deliberately hard-linked reviewer
+copy is refused even though its digest matches; restoring the
+independently captured object restores the valid review. Ordinary
+capture deduplication within one store is unchanged.
+
+The existing measured 1,025-task per-role fixture now enrolls separate
+signed map reviewers on both runs. Actual full collector and full
+reviewer pass replays all 2,050 signed task observations and compares
+the same semantic outcome digest while keeping queue access paged.
+This is a scoped disposable-loopback measurement; intended network
+topology and production throughput remain open.
+
+The signed map coverage profile exposes an explicit
+`STATIC_SIGNED_HCIE_MAP_COVERAGE` evidence kind and the matched
+review authority status in whole-system traces. Stored evidence is
+rechecked before aggregating the scoped coverage. A deliberately
+altered retained signature causes the existing property to become
+unresolved rather than remaining a previously reviewed pass. No
+product certification, source execution or deployment claim follows.

@@ -1,6 +1,7 @@
 import {readVerifiedChunk} from './hcie-chunk-reader.js';
 import {HcieCoordinator} from './hcie-coordinator.js';
 import {createHcieIncrementalReuse} from './hcie-incremental-reuse.js';
+import {verifySignedHcieMapReview} from './hcie-review-evidence.js';
 import {reviewMapObservation} from './hcie-map-review.js';
 import {createHcieWorkerAdmission} from './hcie-worker-admission.js';
 import {createHcieWorkerService} from './hcie-worker-transport.js';
@@ -10,7 +11,7 @@ import {createReviewedGrammarPolicy} from './reviewed-grammar-policy.js';
 // revision. Forward the loopback listener only through a trusted tunnel.
 export function createHcieDistributedRun({
  runId, coordinatorPath, options, inventory, store, chunks, queue, workers, runAdmission, incremental, dependencyTrust,
- review, checkCapacity, maxActive = 32, leaseMs, maxAttemptMs, maxRequests, reviewedGrammar
+ review, checkCapacity, maxActive = 32, leaseMs, maxAttemptMs, maxRequests, reviewedGrammar,mapReviewAuthority,requirePrivateObjects=false
 } = {}) {
  const policy = {...options, runId, maxTasks: options?.maxTasks ?? 1000000, workerMode: 'remote'};
  if (typeof review !== 'function' || typeof checkCapacity !== 'function' || typeof runAdmission?.reserve !== 'function') {
@@ -28,7 +29,7 @@ export function createHcieDistributedRun({
   const source = await readVerifiedChunk({
    store, chunks, path: task.path, index: task.index,
    expectedRevisionSha256: task.revisionSha256,
-   expectedManifestSha256: task.manifestSha256, signal
+   expectedManifestSha256: task.manifestSha256,signal,requirePrivateLink:requirePrivateObjects
   });
   if (source.descriptor.id !== task.chunkId || source.descriptor.chunkSha256 !== task.chunkSha256) {
    throw Error('Task source mismatch');
@@ -39,12 +40,12 @@ export function createHcieDistributedRun({
  const reviewObservation = async ({task, observation, signal}) => {
   const source = await retrieve(task, signal);
   const scope = Object.freeze({
-   taskId: task.taskId, revisionSha256: task.revisionSha256, policySha256: task.policySha256,
+   taskId: task.taskId, revisionSha256: task.revisionSha256, policySha256: task.policySha256,tenantId:policy.tenantId,runId,
    descriptor: source.descriptor
   });
   const evidence = await reviewMapObservation({scope, observation, review, signal, readAgain: () => source});
   // Includes reused observations that bypass remote admission.
-  return workerIds.has(evidence?.reviewerId) ? null : evidence;
+  return workerIds.has(evidence?.reviewerId)||mapReviewAuthority!==undefined&&!verifySignedHcieMapReview(evidence,scope,mapReviewAuthority) ? null : evidence;
  };
  const reuse = incremental && createHcieIncrementalReuse({
   baseline: incremental.baseline, dependencies: incremental.dependencies,

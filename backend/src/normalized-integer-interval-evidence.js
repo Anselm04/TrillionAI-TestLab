@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {proveClosedIntegerLoopProgress} from './closed-integer-loop-progress.js';
 import {analyzeClosedIntegerIntervals} from './closed-interval-analysis.js';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const flags={executedCustomerSource:false,productionReady:false,deploymentAuthorized:false,terminationProved:false,proof:'ABSTRACT_OVERAPPROXIMATION_ONLY'};
@@ -22,4 +23,16 @@ export function analyzeNormalizedIntegerEvidence(n,input,prefix){
   const trace=result.trace.map(({range,...entry})=>({...entry,...(entry.name?{name:inverse.get(entry.name)}:{}),sourceStatementRange:mappedRange(range)}));
   if(trace.some(t=>!t.sourceStatementRange||t.kind==='ASSIGN'&&!t.name))return block(prefix+'_INTERVAL_ORIGIN_UNCONFIRMED');
   return {status:result.status,scope:{path,sourceSha256,revisionSha256,toolchainSha256:expectedToolchainSha256,generatedSourceSha256,inputIntervals:structuredClone(input.inputs),sourceAttribution:'EXACT_'+prefix+'_STATEMENT_RANGE',inputDomain:'DECLARED_SAFE_INTEGER_VALUES'},returnInterval:result.returnInterval,trace,...flags};
+}
+
+// Called only after the native front end's identity and original ranges
+// were checked. Carry the original-source loop range, not generated text.
+export async function proveNormalizedLoopProgress(n,input,observed,solver,{signal}={}){
+ const generated={source:n.normalized,sourceSha256:hash(n.normalized),revisionSha256:input.revisionSha256,path:'generated.js',inputs:Object.fromEntries(Object.keys(n.parameterMap).map(k=>[n.parameterMap[k],input.inputs[k]]))};
+ const result=await proveClosedIntegerLoopProgress(generated,solver,{signal});
+ if(!['CLOSED_MONOTONE_LOOP_BOUND_VERIFIED','CLOSED_LOOP_GUARD_UNREACHABLE'].includes(result.status))return {...result,scope:observed.scope};
+ const range=result.proof.range,line=Buffer.from(n.normalized).subarray(0,range.startByte).toString('utf8').split('\n').length-1;
+ const original=n.ranges.find(r=>r.generatedLine===line)?.sourceStatementRange;
+ if(!original)return {status:'LOOP_PROGRESS_INCONCLUSIVE',reason:'ORIGINAL_LOOP_RANGE_UNCONFIRMED',...flags,sourceProved:false,universalTerminationProved:false};
+ return {...result,scope:observed.scope,proof:{...result.proof,range:original}};
 }

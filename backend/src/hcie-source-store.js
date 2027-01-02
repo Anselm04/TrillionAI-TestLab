@@ -1,3 +1,4 @@
+import {bindHcieStorageIdentity} from './hcie-storage-identity.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
 import {open,mkdir,realpath,lstat,link,unlink,opendir} from 'node:fs/promises';
@@ -10,21 +11,24 @@ const unchanged=(a,b)=>a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs=
 // Operator-protected source snapshot and private store, with no concurrent
 // untrusted directory writers. Not an openat2 race-proof filesystem sandbox.
 export class HcieSourceStore{
- #root;
+ #root;#storageIdentity;
  constructor(root){if(typeof root!=='string'||!isAbsolute(root))throw Error('Absolute store required');this.#root=resolve(root);}
  async root(){
   await mkdir(this.#root,{recursive:true,mode:0o700});
   const s=await lstat(this.#root);
   if(!s.isDirectory()||(s.mode&0o077)!==0||await realpath(this.#root)!==this.#root)throw Error('Private canonical store required');
+  this.#storageIdentity??=bindHcieStorageIdentity(this.#root,'directory');
+  this.#storageIdentity();
   return this.#root;
  }
- async verify({sha256,bytes},{signal,checkCapacity}={}){
-  if(typeof sha256!=='string'||!digest.test(sha256)||!integer(bytes,0,2147483648))return false;
+ async storageIdentity(){await this.root();return this.#storageIdentity();}
+ async verify({sha256,bytes},{signal,checkCapacity,requirePrivateLink=false}={}){
+  if(typeof sha256!=='string'||!digest.test(sha256)||!integer(bytes,0,2147483648)||typeof requirePrivateLink!=='boolean')return false;
   let fd;
   try{
    fd=await open(join(await this.root(),sha256),flags);
    const before=await fd.stat({bigint:true});
-   if(!before.isFile()||before.size!==BigInt(bytes))return false;
+   if(!before.isFile()||before.size!==BigInt(bytes)||(requirePrivateLink&&before.nlink!==1n))return false;
    const h=createHash('sha256'),buffer=Buffer.alloc(65536);let pos=0;
    while(pos<bytes){
     if(signal?.aborted || (checkCapacity && await checkCapacity()!==true) || signal?.aborted)return false;
@@ -33,7 +37,8 @@ export class HcieSourceStore{
     h.update(buffer.subarray(0,bytesRead));
     pos+=bytesRead;
    }
-   return h.digest('hex')===sha256&&unchanged(before,await fd.stat({bigint:true}))&&!signal?.aborted;
+   const after=await fd.stat({bigint:true});
+   return h.digest('hex')===sha256&&unchanged(before,after)&&(!requirePrivateLink||after.nlink===1n)&&!signal?.aborted;
   }catch{return false;}finally{await fd?.close();}
  }
  async capture(path,{maxBytes=67108864,signal,checkCapacity=async()=>true}={}){

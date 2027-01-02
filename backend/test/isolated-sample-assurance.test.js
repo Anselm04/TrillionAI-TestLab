@@ -1,4 +1,4 @@
-import {prepareSubmittedIntegerIntervalCheck} from '../src/submission-interval-check.js';
+import {prepareSubmittedIntegerIntervalCheck,prepareSubmittedLoopProgressCheck} from '../src/submission-interval-check.js';
 import {registeredScriptIntervalToolchainSha256} from '../src/integer-interval-sample-adapter.js';
 import {registerPythonIntervalToolchain} from '../src/python-interval-analysis.js';
 import {registerGoIntervalToolchain} from '../src/go-interval-analysis.js';
@@ -668,6 +668,13 @@ test('distinct accounts isolate keys and reproduce registered source observation
     const revisionSha256=digest('closed-pipeline-separated'),first='function increment(x){return x+1;}',second='function scale(x:number):number{return x*2;}';
     const source=Buffer.from(JSON.stringify({revisionSha256,components:[{id:'first',language:'javascript',path:'first.js',source:first,sourceSha256:digest(first),inputs:{x:{min:0,max:4}}},{id:'second',language:'typescript',path:'second.ts',source:second,sourceSha256:digest(second),inputs:{x:{min:1,max:5}},from:{component:'first',parameter:'x'}}]}));
     await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'closed-pipeline.json',revisionSha256,source},{reportStatus:'PIPELINE_MODELS_COMPOSED',traceTestId:'reviewed-pipeline-model',requirementTitle:'Declared integer model interface containment',evidenceKind:'STATIC_REVIEWED_INTEGER_PIPELINE_MODELS'});
+    const loopId='typescript-closed-loop-progress',loopOptions={inputs:{x:{min:0,max:2}},maxIterations:5,expectedToolchainSha256:registeredScriptIntervalToolchainSha256,solver};
+    const loopIntake=await stageScriptComponent(root,{'src/loop.ts':'function f(x:number):number{while(x<5){x=x+1;}return x;}'});
+    try{
+      const selected=prepareSubmittedLoopProgressCheck({...loopIntake,componentPath:'src/loop.ts',approvedAdapters:[loopId],adapterOptions:loopOptions});assert.equal(selected.status,'SELECTED');
+      await runAdapter(selected.adapter,selected.adapterName,loopOptions,selected.sample,{reportStatus:'LOOP_BOUND_CONFIRMED',traceTestId:'reviewed-loop-ranking',requirementTitle:'Declared monotone integer loop maximum iterations',evidenceKind:'STATIC_REVIEWED_MONOTONE_LOOP_BOUND'});
+    }finally{loopIntake.admission.close();}
+
   }
   const typedTypeScript = typeScriptSubmittedTypesSampleAdapter();
   const typeScriptLibrary = 'export function read(value: number): number { return value; }\n';

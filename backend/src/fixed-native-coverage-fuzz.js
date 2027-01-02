@@ -1,14 +1,15 @@
 import {createHash} from 'node:crypto';
-import {readFile,mkdtemp,writeFile,rm,realpath,lstat} from 'node:fs/promises';
+import {readFile,mkdtemp,writeFile,rm,realpath,lstat,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {registerFixedDependencyToolchain} from './fixed-dependency-simulation.js';
+import {registerGoCrossImageToolchain} from './fixed-go-cross-image.js';
 import {registerNativeInterfaceToolchain} from './native-object-replay.js';
 import {runBoundedProcess} from './bounded-process.js';
 const sha=/^[a-f0-9]{64}$/,hash=x=>createHash('sha256').update(x).digest('hex');
 const flags={executedCustomerSource:false,externalServiceCalled:false,productionReady:false,deploymentAuthorized:false,proof:'NOT_A_PROOF'};
 const block=reason=>({status:'BLOCKED',reason,...flags});
-const names={javascript:'fixture.mjs',python:'fixture.py',c:'fixture.c',cpp:'fixture.cpp'};
+const names={javascript:'fixture.mjs',python:'fixture.py',c:'fixture.c',cpp:'fixture.cpp',go:'fixture.go'};
 export const nativeCoverageFuzzLanguages=Object.freeze(Object.keys(names).sort());
 const seeds=[[],[81,1,0,82],[81,1,1,5,88],[81,2,2,3,4,92],[81,2,1,6,90],
  [81,2,2,0,7,92],[0,1,0,1],[81,3,0,84],[81,1,13,95],[81,1,2,5,89],[81,1,1,5,0]];
@@ -16,11 +17,11 @@ const configurations=[{seed:123456,maxCases:96,seeds},{seed:987654,maxCases:96,s
 const configurationSha256=hash(JSON.stringify(configurations));
 const isCompiled=l=>['c','cpp'].includes(l);
 const worker=language=>new URL('../tools/fixed-native-fuzz/'+names[language==='cpp'?'c':language],import.meta.url);
-const coverageTool=l=>l==='javascript'?'V8_PRECISE_BLOCK':l==='python'?'CPYTHON_LINE_TRACE':'GCC_GCOV_BRANCH_AND_LINE';
+const coverageTool=l=>l==='javascript'?'V8_PRECISE_BLOCK':l==='python'?'CPYTHON_LINE_TRACE':l==='go'?'GO_NATIVE_COVDATA':'GCC_GCOV_BRANCH_AND_LINE';
 const good=r=>r.status==='COMMAND_SUCCEEDED'&&r.exitCode===0&&r.terminationConfirmed&&!r.outputTruncated;
 export async function registerNativeCoverageFuzzToolchain({language,signal}={}){
  if(!Object.hasOwn(names,language)||signal?.aborted)throw Error('Unregistered native fuzz toolchain');
- const native=isCompiled(language)?await registerNativeInterfaceToolchain({signal}):await registerFixedDependencyToolchain({language,signal}),source=await readFile(worker(language));
+ const native=isCompiled(language)?await registerNativeInterfaceToolchain({signal}):language==='go'?await registerGoCrossImageToolchain({signal}):await registerFixedDependencyToolchain({language,signal}),source=await readFile(worker(language));
  if(source.length>32768)throw Error('Fuzz fixture budget');
  let gcov=null;
  if(isCompiled(language)){
@@ -30,7 +31,14 @@ export async function registerNativeCoverageFuzzToolchain({language,signal}={}){
   if(!good(v))throw Error('gcov version unconfirmed');
   gcov={path,sha256:hash(await readFile(path)),version:v.output.trim()};
  }
- const body={language,native,gcov,sourceSha256:hash(source),configurationSha256,coverageTool:coverageTool(language)};
+ let goCover=null;
+ if(language==='go'){
+  const compilerDir=native.components.find(x=>x.path.endsWith('/compile')).path.replace(/\/compile$/,'');
+  const path=await realpath(join(compilerDir,'cover')),meta=await lstat(path);
+  if(!path.startsWith(compilerDir+'/')||!meta.isFile()||meta.size<1||meta.size>64*1024*1024)throw Error('Unregistered Go cover instrumenter');
+  goCover={path,sha256:hash(await readFile(path))};
+ }
+ const body={language,native,gcov,goCover,sourceSha256:hash(source),configurationSha256,coverageTool:coverageTool(language)};
  return {...body,toolchainSha256:hash(JSON.stringify(body))};
 }
 // The independent oracle uses a declarative ordered rejection table and
@@ -51,7 +59,7 @@ function summarize(raw,config,language){
   if(!row||Object.keys(row).sort().join(',')!=='gain,hex,ranges,value'||typeof row.hex!=='string'||!(/^(?:[0-9a-f]{2}){0,24}$/.test(row.hex))||seen.has(row.hex)||!Array.isArray(row.ranges)||row.ranges.length<1||row.ranges.length>128)throw Error('Invalid native fuzz row');
   if(index<config.seeds.length&&row.hex!==Buffer.from(config.seeds[index]).toString('hex'))throw Error('Fixed control changed');
   seen.add(row.hex);
-  const validRange=language==='javascript'?/^\d{1,5}:\d{1,5}$/:isCompiled(language)?/^(?:L:\d{1,4}|B:\d{1,4}:\d{1,3})$/:/^\d{1,4}$/;
+  const validRange=language==='javascript'?/^\d{1,5}:\d{1,5}$/:isCompiled(language)?/^(?:L:\d{1,4}|B:\d{1,4}:\d{1,3})$/:language==='go'?/^G:\d{1,4}\.\d{1,4},\d{1,4}\.\d{1,4}$/:/^\d{1,4}$/;
   if(row.ranges.some((r,i)=>typeof r!=='string'||!validRange.test(r)||(i>0&&row.ranges[i-1]>=r)))throw Error('Native range mismatch');
   const diff=row.ranges.filter(r=>!covered.has(r));if(row.gain!==diff.length)throw Error('Unconfirmed coverage gain');
   if(diff.length||!corpus){corpus++;for(const r of diff)covered.add(r);}
@@ -63,9 +71,7 @@ function summarize(raw,config,language){
  if(raw.covered!==covered.size||raw.corpus!==corpus||covered.size<12||corpus<5||statuses.size!==11||!positive||!negative||mutated<50)throw Error('Insufficient actual fuzz coverage');
  return {seed:config.seed,maxCases:config.maxCases,cases:rows.length,mutated,mutationGains,coveredRanges:covered.size,corpusCount:corpus,positive,negative,mismatch,observedStatuses:[...statuses].sort(),rows};
 }
-async function cCampaign(cwd,tool,source,config,signal,language){
- const stop=source.toString('utf8').split('\n').findIndex(l=>l.includes('END_FIXED_DECODER'))+1;
- if(stop<6)throw Error('Fixed decoder line boundary absent');
+async function driveNativeCampaign(config,signal,observe){
  const covered=new Set(),seen=new Set(),corpus=[],rows=[];
  let state=config.seed>>>0;const next=()=>{state^=state<<13;state^=state>>>17;state^=state<<5;return state>>>0;};
  const mutate=a=>{
@@ -79,6 +85,17 @@ async function cCampaign(cwd,tool,source,config,signal,language){
   let a=i<config.seeds.length?[...config.seeds[i]]:null;
   if(!a)for(let k=0;k<32;k++){a=mutate(corpus[next()%corpus.length]);if(!seen.has(Buffer.from(a).toString('hex')))break;}
   const hex=Buffer.from(a).toString('hex');if(seen.has(hex))continue;seen.add(hex);
+  const {ranges,value}=await observe(hex);
+  const observed=[...ranges].sort(),gain=observed.filter(r=>!covered.has(r));
+  if(gain.length||!corpus.length){corpus.push(a);for(const r of gain)covered.add(r);}
+  rows.push({hex,value,ranges:observed,gain:gain.length});
+ }
+ return {rows,covered:covered.size,corpus:corpus.length};
+}
+async function cCampaign(cwd,tool,source,config,signal,language){
+ const stop=source.toString('utf8').split('\n').findIndex(l=>l.includes('END_FIXED_DECODER'))+1;
+ if(stop<6)throw Error('Fixed decoder line boundary absent');
+ return driveNativeCampaign(config,signal,async hex=>{
   for(const f of ['fixture.gcda',names[language]+'.gcov'])await rm(join(cwd,f),{force:true});
   const run=await runBoundedProcess({binary:join(cwd,'fixture'),args:[hex],cwd,signal,timeoutMs:3000,outputLimit:1024});
   if(!good(run))throw Error('Native coverage execution unconfirmed');
@@ -91,11 +108,30 @@ async function cCampaign(cwd,tool,source,config,signal,language){
    const row=entry.match(/^\s*(\d+|#####|=====|-)\s*:\s*(\d+):/);if(row){line=Number(row[2]);if(line>=5&&line<stop&&/^\d+$/.test(row[1])&&Number(row[1])>0)ranges.add('L:'+line);continue;}
    const branch=entry.match(/^branch\s+(\d+) taken (\d+)/);if(branch&&line>=5&&line<stop&&Number(branch[2])>0)ranges.add('B:'+line+':'+branch[1]);
   }
-  const observed=[...ranges].sort(),gain=observed.filter(r=>!covered.has(r));
-  if(gain.length||!corpus.length){corpus.push(a);for(const r of gain)covered.add(r);}
-  rows.push({hex,value:JSON.parse(run.output),ranges:observed,gain:gain.length});
- }
- return {rows,covered:covered.size,corpus:corpus.length};
+
+  return {ranges,value:JSON.parse(run.output)};
+ });
+}
+const goModule='module testlab.local/coverage\n\ngo 1.27.5\n';
+async function goCampaign(cwd,source,config,signal){
+ const lines=source.toString('utf8').split('\n'),start=lines.findIndex(l=>l.startsWith('func decode'))+1,stop=lines.findIndex(l=>l.includes('END_FIXED_DECODER'))+1;
+ if(start<1||stop<=start)throw Error('Fixed Go decoder range absent');
+ const cov=join(cwd,'case-coverage'),resultPath=join(cwd,'coverage.txt');
+ return driveNativeCampaign(config,signal,async hex=>{
+  await rm(cov,{recursive:true,force:true});await mkdir(cov,{mode:0o700});await rm(resultPath,{force:true});
+  const r=await runBoundedProcess({binary:'/usr/bin/env',args:['GOCOVERDIR='+cov,join(cwd,'fixture'),hex],cwd,signal,timeoutMs:5000,outputLimit:1024});
+  if(!good(r))throw Error('Go native coverage execution unconfirmed');
+  const report=await runBoundedProcess({binary:join(cwd,'covdata'),args:['textfmt','-i='+cov,'-o='+resultPath],cwd,signal,timeoutMs:5000,outputLimit:4096});
+  if(!good(report))throw Error('Go native coverage tool unconfirmed');
+  const meta=await lstat(resultPath);if(!meta.isFile()||meta.size>32768)throw Error('Go native coverage result budget');
+  const rows=(await readFile(resultPath,'utf8')).trim().split('\n'),ranges=new Set();if(rows.shift()!=='mode: count')throw Error('Wrong Go coverage mode');
+  for(const row of rows){
+   const m=row.match(/^testlab\.local\/coverage\/fixture\.go:(\d+)\.(\d+),(\d+)\.(\d+) (\d+) (\d+)$/);
+   if(!m)throw Error('Unexpected Go coverage row');
+   if(Number(m[1])>=start&&Number(m[3])<stop&&Number(m[6])>0)ranges.add('G:'+m[1]+'.'+m[2]+','+m[3]+'.'+m[4]);
+  }
+  return {ranges,value:JSON.parse(r.output)};
+ });
 }
 export async function observeFixedNativeCoverageFuzz(input={}){
  if(!input||Object.keys(input).some(k=>!['language','revisionSha256','expectedToolchainSha256','signal'].includes(k))||!Object.hasOwn(names,input.language)||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||typeof input.expectedToolchainSha256!=='string'||!sha.test(input.expectedToolchainSha256)||input.signal?.aborted)return block('INVALID_NATIVE_FUZZ_REQUEST');
@@ -107,14 +143,24 @@ export async function observeFixedNativeCoverageFuzz(input={}){
   const path=join(cwd,names[language]),cfg=join(cwd,'config.json'),campaigns=[];
   const source=await readFile(worker(language));if(hash(source)!==tool.sourceSha256)return block('NATIVE_FUZZ_SOURCE_CHANGED');
   await writeFile(path,source,{mode:0o600,flag:'wx'});
-  let compiledDigest=null;
+  let compiledDigest=null,coverageDigest=null;
   if(isCompiled(language)){
    const driver=tool.native.compilers.find(c=>c.language===language).components[0].path;
    const build=await runBoundedProcess({binary:driver,args:['--coverage',language==='c'?'-std=c11':'-std=c++17','-Wall','-Wextra','-Werror','-O0','-g0','-fprofile-prefix-map='+cwd+'=.','-Wl,--build-id=none','-o','fixture',names[language]],cwd,signal,timeoutMs:30000,outputLimit:8192});
    if(!good(build))return block('NATIVE_FUZZ_BUILD_UNCONFIRMED');
    compiledDigest=hash(await readFile(join(cwd,'fixture')));
   }
+  if(language==='go'){
+   await writeFile(join(cwd,'go.mod'),goModule,{mode:0o600,flag:'wx'});const cache=join(cwd,'cache');await mkdir(cache,{mode:0o700});
+   const env=['GO111MODULE=on','GOWORK=off','GOTOOLCHAIN=local','GOENV=off','GOFLAGS=','GOPROXY=off','GOSUMDB=off','CGO_ENABLED=0','GOCACHE='+cache];
+   for(const [out,args] of [['fixture',['-cover','-covermode=count','.']],['covdata',['cmd/covdata']]]){
+    const r=await runBoundedProcess({binary:'/usr/bin/env',args:[...env,tool.native.go.binary.path,'build','-trimpath','-buildvcs=false','-ldflags=-buildid=','-o',out,...args],cwd,signal,timeoutMs:120000,outputLimit:8192});
+    if(!good(r))return block('NATIVE_FUZZ_BUILD_UNCONFIRMED');
+   }
+   compiledDigest=hash(await readFile(join(cwd,'fixture')));coverageDigest=hash(await readFile(join(cwd,'covdata')));
+  }
   for(const config of configurations){
+   if(language==='go'){campaigns.push(summarize(await goCampaign(cwd,source,config,signal),config,language));continue;}
    if(isCompiled(language)){
     campaigns.push(summarize(await cCampaign(cwd,tool,source,config,signal,language),config,language));continue;
    }
@@ -123,7 +169,7 @@ export async function observeFixedNativeCoverageFuzz(input={}){
    if(!good(r))return block('NATIVE_FUZZ_EXECUTION_UNCONFIRMED');
    campaigns.push(summarize(JSON.parse(r.output),config,language));
   }
-  if(signal?.aborted||hash(await readFile(path))!==tool.sourceSha256||(compiledDigest&&compiledDigest!==hash(await readFile(join(cwd,'fixture'))))||(await registerNativeCoverageFuzzToolchain({language,signal})).toolchainSha256!==expectedToolchainSha256)return block('NATIVE_FUZZ_EVIDENCE_CHANGED');
+  if(signal?.aborted||hash(await readFile(path))!==tool.sourceSha256||(compiledDigest&&compiledDigest!==hash(await readFile(join(cwd,'fixture'))))||(coverageDigest&&(coverageDigest!==hash(await readFile(join(cwd,'covdata')))||hash(await readFile(join(cwd,'go.mod')))!==hash(goModule)))||(await registerNativeCoverageFuzzToolchain({language,signal})).toolchainSha256!==expectedToolchainSha256)return block('NATIVE_FUZZ_EVIDENCE_CHANGED');
   return {status:campaigns.some(c=>c.mismatch)?'FIXED_NATIVE_FUZZ_MISMATCH':'FIXED_NATIVE_FUZZ_MATCHED',language,scope:{fixtureId:'fixed-native-coverage-fuzz',revisionSha256,toolchainSha256:expectedToolchainSha256,sourceSha256:tool.sourceSha256,configurationSha256},coverageTool:tool.coverageTool,campaigns,...flags};
  }catch{return block('NATIVE_FUZZ_OBSERVATION_UNCONFIRMED');}finally{await rm(cwd,{recursive:true,force:true});}
 }

@@ -1,10 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,generateKeyPairSync,sign} from 'node:crypto';
+import {hcieMapReviewPayload,hcieMapReviewerKeySha256} from '../src/hcie-review-evidence.js';
 import {createServer} from 'node:http';
-import {mkdtemp, rename, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, rename, rm, writeFile, copyFile, link} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,dirname} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {createHcieDistributedRun} from '../src/hcie-distributed-run.js';
@@ -856,6 +857,10 @@ test('whole-system coverage independently replays over 1,000 distributed tasks u
  const {config:collector}=await fixture(t,{runId:'large-collector',contents,maxTasks:count,maxSourceBytes:contents.length});
  const {config:reviewer}=await fixture(t,{runId:'large-reviewer',contents,maxTasks:count,maxSourceBytes:contents.length});
  collector.workers=[firstWorker];reviewer.workers=[nextWorker];
+ // Exercise actual signed independent reviewer authorities at journal scale,
+ // not only the three-task synthetic control above.
+ configureSignedMapReview({config:collector},'large-collector-review',generateKeyPairSync('ed25519'));
+ configureSignedMapReview({config:reviewer},'large-reviewer-review',generateKeyPairSync('ed25519'));
  const analyzed={collector:0,reviewer:0},singlePages={collector:0,reviewer:0};
  for(const [role,configuration] of [['collector',collector],['reviewer',reviewer]]){
   const page=configuration.queue.page.bind(configuration.queue);
@@ -874,6 +879,7 @@ test('whole-system coverage independently replays over 1,000 distributed tasks u
  const context={runId:'large-coverage',profileId:profile.id,definitionSha256:profile.definitionSha256,revisionSha256};
  const observed=await profile.execute(context);
  assert.equal(observed.status,'PASSED');
+ assert.equal(observed.reviewAuthority,'DISTINCT_ENROLLED_MAP_SIGNATURES_VERIFIED');
  assert.equal(observed.report.expectedCount,count);
  assert.equal(observed.report.analyzed,count);
  assert.equal(observed.report.testingComplete,false);
@@ -883,4 +889,112 @@ test('whole-system coverage independently replays over 1,000 distributed tasks u
  assert.deepEqual(analyzed,{collector:count,reviewer:count});
  // The former per-leaf lookup used at least 1,025 one-row pages per role.
  assert.ok(singlePages.collector<30&&singlePages.reviewer<30,JSON.stringify(singlePages));
+});
+
+test('independent HCIE coverage refuses separately constructed aliases of inventory, chunk and source backing stores',async t=>{
+ const collector=await fixture(t,{runId:'store-collector'}),reviewer=await fixture(t,{runId:'store-reviewer'});
+ collector.config.workers=[firstWorker];reviewer.config.workers=[nextWorker];
+ const registration={profileId:'backing-separation',environmentId:'loopback',collector:collector.config,reviewer:reviewer.config,checkCapacity:()=>true,driveWorker:()=>assert.fail('Aliased evidence must be refused before worker dispatch')};
+ for(const key of ['inventory','chunks','store','queue'])assert.throws(()=>createHcieCoverageProfile({...registration,reviewer:{...reviewer.config,[key]:collector.config[key]}}),/Separate bounded HCIE/);
+ const root=dirname(collector.config.coordinatorPath),aliases=[
+  ['inventory',new HcieInventoryStore(join(root,'inventory.sqlite'),{revisionSha256})],
+  ['chunks',new HcieChunkStore(join(root,'chunks.sqlite'),{revisionSha256})],
+  ['store',new HcieSourceStore(await collector.config.store.root())]
+ ];
+ try{
+  for(const [key,alias] of aliases){
+   const profile=createHcieCoverageProfile({...registration,reviewer:{...reviewer.config,[key]:alias}});
+   const context={profileId:profile.id,runId:'same-store',revisionSha256,definitionSha256:profile.definitionSha256};
+   await assert.rejects(profile.execute(context),/aliased/);
+  }
+ }finally{for(const [key,alias] of aliases)if(key!=='store')alias.close();}
+ const linkPath=join(root,'inventory-alias.sqlite');await link(join(root,'inventory.sqlite'),linkPath);
+ try{
+  const profile=createHcieCoverageProfile(registration);
+  await assert.rejects(profile.execute({profileId:profile.id,runId:'hardlink',revisionSha256,definitionSha256:profile.definitionSha256}),/aliased/);
+ }finally{await rm(linkPath);}
+});
+
+test('independent HCIE coverage refuses identical bytes moved into a replacement reduction file after verified collection',async t=>{
+ const collector=await fixture(t,{runId:'replacement-collector'}),reviewer=await fixture(t,{runId:'replacement-reviewer'});
+ collector.config.workers=[firstWorker];reviewer.config.workers=[nextWorker];
+ const profile=createHcieCoverageProfile({profileId:'backing-replacement',environmentId:'loopback',collector:collector.config,reviewer:reviewer.config,checkCapacity:()=>true,
+  driveWorker:({origin,role})=>work(origin,role==='collector'?firstWorker:nextWorker,({bytes})=>({status:'ANALYZED',summary:bytes.toString()}))});
+ const context={profileId:profile.id,runId:'replacement',revisionSha256,definitionSha256:profile.definitionSha256},observation=await profile.execute(context);
+ assert.equal(await profile.verify(observation,context),true);
+ const filename=collector.config.options.reductionPath,backup=filename+'.original';await rename(filename,backup);await copyFile(backup,filename);
+ try{assert.equal(await profile.verify(observation,context),false);}finally{await rm(filename);await rename(backup,filename);}
+ assert.equal(await profile.verify(observation,context),true);
+});
+
+function configureSignedMapReview(f,reviewerId,key,{wrongRun=false,wrongKey}={}){
+ const reviewerDefinitionSha256=createHash('sha256').update('definition-'+reviewerId).digest('hex'),reviewerKeySha256=hcieMapReviewerKeySha256(key.publicKey);
+ f.config.mapReviewAuthority={reviewerId,reviewerDefinitionSha256,publicKey:key.publicKey};
+ f.config.review=({scope,bytes,observation,observationSha256})=>{
+  const signedScope=wrongRun?{...scope,runId:'another-authentic-run'}:scope,chunkSha256=scope.descriptor.chunkSha256;
+  const payload=hcieMapReviewPayload({scope:signedScope,reviewerId,reviewerDefinitionSha256,reviewerKeySha256,observationSha256,chunkSha256});
+  return {accepted:observation.summary===bytes.toString(),observationSha256,chunkSha256,reviewerId,reviewerDefinitionSha256,signedReview:{tenantId:scope.tenantId,runId:scope.runId,reviewerKeySha256,signature:sign(null,payload,wrongKey??key.privateKey).toString('base64')}};
+ };
+}
+test('actual two independent HCIE runs reproduce complete coverage with separately enrolled signed map reviewer keys',async t=>{
+ const a=await fixture(t,{runId:'signed-collector'}),b=await fixture(t,{runId:'signed-reviewer'}),ka=generateKeyPairSync('ed25519'),kb=generateKeyPairSync('ed25519');
+ a.config.workers=[firstWorker];b.config.workers=[nextWorker];configureSignedMapReview(a,'collector-map-review',ka);configureSignedMapReview(b,'independent-map-review',kb);
+ const reg={profileId:'signed-map-coverage',environmentId:'loopback',collector:a.config,reviewer:b.config,checkCapacity:()=>true,
+ driveWorker:({origin,role})=>work(origin,role==='collector'?firstWorker:nextWorker,({bytes})=>({status:'ANALYZED',summary:bytes.toString()}))};
+ assert.throws(()=>createHcieCoverageProfile({...reg,reviewer:{...b.config,mapReviewAuthority:{...b.config.mapReviewAuthority,publicKey:ka.publicKey}}}),/Distinct signed/);
+ assert.throws(()=>createHcieCoverageProfile({...reg,reviewer:{...b.config,mapReviewAuthority:undefined}}),/Both independent/);
+ const profile=createHcieCoverageProfile(reg),context={profileId:profile.id,runId:'signed-coverage',revisionSha256,definitionSha256:profile.definitionSha256},observation=await profile.execute(context);
+ assert.equal(observation.status,'PASSED');assert.equal(observation.reviewAuthority,'DISTINCT_ENROLLED_MAP_SIGNATURES_VERIFIED');assert.equal(await profile.verify(observation,context),true);
+ assert.equal(await profile.verify({...observation,reviewAuthority:'UNSIGNED'},context),false);
+ for(const [f,key] of [[a,ka],[b,kb]])for(const task of f.queue.page().entries){
+  assert.equal(task.result.reviewEvidence.signedReview.reviewerKeySha256,hcieMapReviewerKeySha256(key.publicKey));assert.equal(task.result.reviewEvidence.signedReview.runId,f.config.runId);
+ }
+ const db=new DatabaseSync(a.queuePath);
+ try{
+  const row=db.prepare('SELECT result FROM map_tasks WHERE seq=1').get(),changed=JSON.parse(row.result);changed.reviewEvidence.signedReview.signature=Buffer.alloc(64).toString('base64');
+  db.prepare('UPDATE map_tasks SET result=? WHERE seq=1').run(JSON.stringify(changed));assert.equal(await profile.verify(observation,context),false);
+  db.prepare('UPDATE map_tasks SET result=? WHERE seq=1').run(row.result);assert.equal(await profile.verify(observation,context),true);
+ }finally{db.close();}
+});
+
+for(const scenario of ['wrong-run','wrong-key','missing-signature'])test('signed HCIE map review refuses '+scenario+' before accepting any candidate observation',async t=>{
+ const f=await fixture(t,{runId:'signature-'+scenario}),key=generateKeyPairSync('ed25519'),other=generateKeyPairSync('ed25519');
+ configureSignedMapReview(f,'registered-map-reviewer',key,{wrongRun:scenario==='wrong-run',wrongKey:scenario==='wrong-key'?other.privateKey:undefined});
+ if(scenario==='missing-signature'){const previous=f.config.review;f.config.review=input=>{const decision=previous(input);delete decision.signedReview;return decision;};}
+ const server=await start({...f.config,workers:[firstWorker]});
+ try{
+  await until(server.run,'ANALYZE');
+  const result=await work(server.origin,firstWorker,({bytes})=>({status:'ANALYZED',summary:bytes.toString()}));
+  assert.equal(result.status,'RECORDED');const task=f.queue.page().entries.find(x=>x.taskId===result.taskId);
+  assert.equal(task.state,'INCOMPLETE');assert.equal(task.result.reviewEvidence,null);
+ }finally{await server.close();}
+});
+
+test('separate source directory names cannot qualify hard-linked identical source objects',async t=>{
+ const a=await fixture(t,{runId:'source-link-collector'}),b=await fixture(t,{runId:'source-link-reviewer'});
+ a.config.workers=[firstWorker];b.config.workers=[nextWorker];
+ const profile=createHcieCoverageProfile({profileId:'source-link-coverage',environmentId:'loopback',collector:a.config,reviewer:b.config,checkCapacity:()=>true,driveWorker:({origin,role})=>work(origin,role==='collector'?firstWorker:nextWorker,({bytes})=>({status:'ANALYZED',summary:bytes.toString()}))});
+ const context={profileId:profile.id,runId:'source-link',revisionSha256,definitionSha256:profile.definitionSha256},observation=await profile.execute(context);assert.equal(await profile.verify(observation,context),true);
+ const [entry]=a.config.inventory.page().entries,collectorObject=join(await a.config.store.root(),entry.sha256),reviewerObject=join(await b.config.store.root(),entry.sha256),old=reviewerObject+'.original';
+ await rename(reviewerObject,old);await link(collectorObject,reviewerObject);
+ try{assert.equal(await profile.verify(observation,context),false);}finally{await rm(reviewerObject);await rename(old,reviewerObject);}
+ assert.equal(await profile.verify(observation,context),true);
+});
+
+test('actual signed independent HCIE map coverage remains scoped in whole-system evidence and rechecks changed retained signatures',async t=>{
+ const a=await fixture(t,{runId:'whole-signed-a'}),b=await fixture(t,{runId:'whole-signed-b'}),ka=generateKeyPairSync('ed25519'),kb=generateKeyPairSync('ed25519');
+ a.config.workers=[firstWorker];b.config.workers=[nextWorker];configureSignedMapReview(a,'whole-a-review',ka);configureSignedMapReview(b,'whole-b-review',kb);
+ const profileId='whole-signed-map',environmentId='hcie-loopback',componentId='source-inventory';
+ const profile=createHcieCoverageProfile({profileId,environmentId,collector:a.config,reviewer:b.config,checkCapacity:()=>true,
+ driveWorker:({origin,role})=>work(origin,role==='collector'?firstWorker:nextWorker,({bytes})=>({status:'ANALYZED',summary:bytes.toString()}))});
+ const {definitionSha256}=profile;
+ const plan=createTraceabilityPlan({revisionSha256,requirements:[{id:profileId,title:'Independently signed map coverage'}],tests:[{id:profileId,environmentId,definitionSha256,requirementIds:[profileId]}]});
+ const input={catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[{id:componentId,revisionSha256,runStatus:'NOT_EXECUTED',semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED'}],propertyManifest:{revisionSha256,properties:[{id:profileId,componentIds:[componentId],assumptions:['Fixed source inventory only']}]}};
+ const journal=new DurableExecution(a.config.coordinatorPath+'.journal',{profiles:[profile]});
+ const run=()=>runWholeSystemAssurance(input,{plan,bindings:[{testId:profileId,environmentId,profileId,definitionSha256,componentId}],journal,cycleId:'signed-map-whole',checkCapacity:()=>true});
+ try{
+  const r=await run(),p=r.propertyTrace.properties[0];assert.equal(r.wholeSystem,'NOT_ASSURED');assert.equal(p.evidenceStatus,'DECLARED_CHECKS_REVIEWED');
+  const e=p.reviewedRuntime.tests[0].evidence;assert.equal(e.evidenceKind,'STATIC_SIGNED_HCIE_MAP_COVERAGE');assert.equal(e.executedCustomerSource,false);assert.equal(e.reviewAuthority,'DISTINCT_ENROLLED_MAP_SIGNATURES_VERIFIED');
+  const raw=new DatabaseSync(a.queuePath);try{const row=raw.prepare('SELECT result FROM map_tasks WHERE seq=1').get();const changed=JSON.parse(row.result);changed.reviewEvidence.signedReview.signature=Buffer.alloc(64).toString('base64');raw.prepare('UPDATE map_tasks SET result=? WHERE seq=1').run(JSON.stringify(changed));assert.equal((await run()).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');}finally{raw.close();}
+ }finally{journal.close();}
 });

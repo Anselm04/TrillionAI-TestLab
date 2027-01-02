@@ -1,3 +1,4 @@
+import {bindHcieStorageIdentity} from './hcie-storage-identity.js';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {describeSourceChunks} from './hcie-chunks.js';
@@ -12,7 +13,7 @@ const pathOK=p=>typeof p==='string'&&p.length>0&&p.length<=4096&&!p.includes('\\
 // One operator-owned revision database. A single supervisor writes it;
 // workers may page only sealed manifests. Never expose provisional rows.
 export class HcieChunkStore {
- #db; #revision; #busy=false;
+ #db; #revision; #busy=false;#storageIdentity;
  constructor(path,{revisionSha256}={}){
   if(typeof path!=='string'||!path||path===':memory:'||!valid(revisionSha256))throw Error('Persistent revision database required');
   this.#revision=revisionSha256;this.#db=new DatabaseSync(path);
@@ -23,8 +24,10 @@ export class HcieChunkStore {
     CREATE TABLE IF NOT EXISTS chunk_rows(path TEXT NOT NULL,idx INTEGER NOT NULL,id TEXT NOT NULL UNIQUE,body TEXT NOT NULL,PRIMARY KEY(path,idx),FOREIGN KEY(path) REFERENCES chunk_files(path));`);
    this.#db.prepare('INSERT OR IGNORE INTO chunk_meta VALUES(1,?)').run(revisionSha256);
    if(this.#db.prepare('SELECT revision FROM chunk_meta WHERE id=1').get().revision!==revisionSha256)throw Error('Revision mismatch');
+    this.#storageIdentity=bindHcieStorageIdentity(path);
   }catch(e){this.#db.close();throw e;}
  }
+ storageIdentity(){return this.#storageIdentity();}
  #file(path){return this.#db.prepare('SELECT * FROM chunk_files WHERE path=?').get(path);}
  #validate(d,path,f,index,offset){
   const {id,...body}=d;

@@ -6,7 +6,7 @@ import {isAbsolute,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runBoundedProcess} from './bounded-process.js';
 import {verifyClosedIntegerInterval} from './closed-interval-symbolic.js';
-import {analyzeNormalizedIntegerEvidence} from './normalized-integer-interval-evidence.js';
+import {analyzeNormalizedIntegerEvidence,proveNormalizedLoopProgress} from './normalized-integer-interval-evidence.js';
 const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
 const worker=fileURLToPath(new URL('../tools/python-interval-frontend.py',import.meta.url));
 const flags={executedCustomerSource:false,productionReady:false,deploymentAuthorized:false,terminationProved:false,proof:'ABSTRACT_OVERAPPROXIMATION_ONLY'};
@@ -29,6 +29,9 @@ export async function analyzePythonIntegerIntervals(input={},options={}){
 export async function verifyPythonIntegerInterval(input={},solver,{claimedInterval,pythonPath}={}){
  return observePythonIntervals(input,solver,claimedInterval,true,{pythonPath});
 }
+export async function provePythonIntegerLoopProgress(input={},solver,{pythonPath}={}){
+ return observePythonIntervals(input,solver,undefined,'progress',{pythonPath});
+}
 async function observePythonIntervals(input={},solver,claimedInterval,verifyModel=false,{pythonPath}={}){
  if(!input||Object.keys(input).some(k=>!['source','sourceSha256','revisionSha256','path','inputs','expectedToolchainSha256','signal'].includes(k))||typeof input.source!=='string'||Buffer.byteLength(input.source)>32768||input.source.length<1||
  typeof input.path!=='string'||input.path.length>256||! /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.py$/.test(input.path)||
@@ -48,6 +51,12 @@ async function observePythonIntervals(input={},solver,claimedInterval,verifyMode
   if(signal?.aborted||(await registerPythonIntervalToolchain({signal,pythonPath})).toolchainSha256!==expectedToolchainSha256)return block('PYTHON_INTERVAL_TOOLCHAIN_CHANGED');
   const observed=analyzeNormalizedIntegerEvidence(n,input,'PYTHON');
   if(!verifyModel||observed.status!=='INTERVALS_OBSERVED')return observed;
+  if(verifyModel==='progress'){
+   const progress=await proveNormalizedLoopProgress(n,input,observed,solver,{signal});
+   if(signal?.aborted||(await registerPythonIntervalToolchain({signal,pythonPath})).toolchainSha256!==expectedToolchainSha256)return block('PYTHON_INTERVAL_TOOLCHAIN_CHANGED');
+   return progress;
+  }
+
   const generated={source:n.normalized,sourceSha256:hash(n.normalized),revisionSha256,path:'generated.js',inputs:Object.fromEntries(Object.keys(n.parameterMap).map(k=>[n.parameterMap[k],input.inputs[k]]))};
   const formal=await verifyClosedIntegerInterval(generated,solver,{signal,claimedInterval});
   if(signal?.aborted||(await registerPythonIntervalToolchain({signal,pythonPath})).toolchainSha256!==expectedToolchainSha256)return block('PYTHON_INTERVAL_TOOLCHAIN_CHANGED');

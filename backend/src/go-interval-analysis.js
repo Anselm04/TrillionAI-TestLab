@@ -6,7 +6,7 @@ import {isAbsolute,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runBoundedProcess} from './bounded-process.js';
 import {verifyClosedIntegerInterval} from './closed-interval-symbolic.js';
-import {analyzeNormalizedIntegerEvidence} from './normalized-integer-interval-evidence.js';
+import {analyzeNormalizedIntegerEvidence,proveNormalizedLoopProgress} from './normalized-integer-interval-evidence.js';
 const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
 const flags={executedCustomerSource:false,productionReady:false,deploymentAuthorized:false,terminationProved:false,proof:'ABSTRACT_OVERAPPROXIMATION_ONLY'};
 const block=reason=>({status:'BLOCKED',reason,...flags});
@@ -32,6 +32,9 @@ export async function analyzeGoIntegerIntervals(input={},options={}){
 export async function verifyGoIntegerInterval(input={},solver,{claimedInterval,workerPath}={}){
  return observeGoIntervals(input,solver,claimedInterval,true,{workerPath});
 }
+export async function proveGoIntegerLoopProgress(input={},solver,{workerPath}={}){
+ return observeGoIntervals(input,solver,undefined,'progress',{workerPath});
+}
 async function observeGoIntervals(input={},solver,claimedInterval,verifyModel=false,{workerPath}={}){
  if(!input||Object.keys(input).some(k=>!['source','sourceSha256','revisionSha256','path','inputs','expectedToolchainSha256','signal'].includes(k))||typeof input.source!=='string'||Buffer.byteLength(input.source)>32768||input.source.length<1||
  typeof input.path!=='string'||input.path.length>256||! /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.go$/.test(input.path)||
@@ -51,6 +54,12 @@ async function observeGoIntervals(input={},solver,claimedInterval,verifyModel=fa
   if(signal?.aborted||(await registerGoIntervalToolchain({signal,workerPath})).toolchainSha256!==expectedToolchainSha256)return block('GO_INTERVAL_TOOLCHAIN_CHANGED');
   const observed=analyzeNormalizedIntegerEvidence(n,input,'GO');
   if(!verifyModel||observed.status!=='INTERVALS_OBSERVED')return observed;
+  if(verifyModel==='progress'){
+   const progress=await proveNormalizedLoopProgress(n,input,observed,solver,{signal});
+   if(signal?.aborted||(await registerGoIntervalToolchain({signal,workerPath})).toolchainSha256!==expectedToolchainSha256)return block('GO_INTERVAL_TOOLCHAIN_CHANGED');
+   return progress;
+  }
+
   const generated={source:n.normalized,sourceSha256:hash(n.normalized),revisionSha256,path:'generated.js',inputs:Object.fromEntries(Object.keys(n.parameterMap).map(k=>[n.parameterMap[k],input.inputs[k]]))};
   const formal=await verifyClosedIntegerInterval(generated,solver,{signal,claimedInterval});
   if(signal?.aborted||(await registerGoIntervalToolchain({signal,workerPath})).toolchainSha256!==expectedToolchainSha256)return block('GO_INTERVAL_TOOLCHAIN_CHANGED');
