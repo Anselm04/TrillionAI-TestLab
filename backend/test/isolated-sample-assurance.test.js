@@ -588,10 +588,10 @@ test('distinct accounts isolate keys and reproduce registered source observation
         completed = await journal.runNext({expectedRunId: queued.runId, checkCapacity: async () => true});
       }
       assert.equal(completed.state, 'VERIFIED', runtime.lastRoleError()?.message ?? JSON.stringify(completed));
-      assert.equal(completed.result.observation.status, observationStatus);
+      const bundle = await runtime.readBundle(queued.runId);
+      assert.equal(completed.result.observation.status, observationStatus, JSON.stringify({adapter:adapter.id,reportStatus:bundle.report?.status,reason:bundle.report?.reason}));
       assert.equal(completed.productionReady, false);
       assert.equal(completed.deploymentAuthorized, false);
-      const bundle = await runtime.readBundle(queued.runId);
       assert.equal(bundle.decision.body.decision, 'ACCEPTED');
       assert.equal(bundle.decision.body.identitySeparation, 'OS_ACCOUNT');
       assert.equal(bundle.decision.body.workerUid, identities.workerUid);
