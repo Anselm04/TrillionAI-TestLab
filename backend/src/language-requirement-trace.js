@@ -539,6 +539,11 @@ function withRustCAbiEvidence(language,row){
 
 
 function withIndependentSemanticReviewCoverage(language,row){
+ if(['javascript','python','c','cpp'].includes(language.id)&&['LANG-31','LANG-32'].includes(row.id)){
+ const scope='Two deterministic native coverage-guided mutation campaigns on fixed bounded data parser, V8 precise block-derived source positions, CPython native line tracing or actual GCC gcov line/branch counts, coverage-based seed retention, independent declarative oracle for all generated positive and rejection controls, independently signed exact replay. No submitted source execution, general fuzzing or full coverage claim.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-coverage-fuzz',implementation:'backend/src/fixed-native-coverage-fuzz.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-coverage-fuzz.test.js','backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+
  if(language.id==='go'&&['LANG-24','LANG-26','LANG-27'].includes(row.id)){
  const scope='Actual pinned pure Go cross compilation of x64 and ARM64 Windows PE32+ and Darwin Mach-O executable images; bounded file and virtual entry mapping including x86-64 thread-state entry, independent exact artifact reproduction, no target execution, signing or physical target qualification.';
  row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-cross-platform-image',implementation:'backend/src/fixed-go-cross-image.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-go-cross-image.test.js','backend/test/governed-semantic-fixture-profile.test.js'],independentQualification:'NOT_QUALIFIED'}}]};

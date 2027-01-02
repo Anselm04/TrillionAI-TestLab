@@ -232,3 +232,39 @@ test('actual trusted Go race detector independently reproduces the native diagno
   f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
  }finally{journal.close();}
 });
+
+for(const languageId of ['javascript','python','c','cpp'])test('actual trusted '+languageId+' native coverage-guided mutation independently reproduces complete cases and coverage',{skip:['c','cpp'].includes(languageId)&&env.TESTLAB_C_BINDINGS_NATIVE!=='1'&&env.TESTLAB_SYSTEMS_COMPILERS!=='1',timeout:180000},async t=>{
+ const f=await setup(t,languageId,'native-coverage-fuzz'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{
+  f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});
+  const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
+  assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_NATIVE_COVERAGE_FUZZ_FIXTURE');assert.equal(o.executedCustomerSource,false);
+  assert.ok(o.reports[0].result.campaigns.every(c=>c.mismatch===0&&c.mutated>=50));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
+
+test('native coverage-guided fixture evidence is limited to four registered languages and requirements',()=>{
+ for(const l of languageRequirementTrace().languages)for(const row of l.requirements){
+  const e=row.evidence.find(x=>x.profileId==='registered-fixed-native-coverage-fuzz');
+  assert.equal(Boolean(e),['javascript','python','c','cpp'].includes(l.id)&&['LANG-31','LANG-32'].includes(row.id));
+  if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
+ }
+});
+
+test('actual trusted native coverage-guided mutation remains scoped in whole-system evidence and revocation',{timeout:120000},async t=>{
+ const f=await setup(t,'javascript','native-coverage-fuzz'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));
+ const requirementIds=['native-coverage-guided'],requirements=[{id:requirementIds[0],title:'Fixed generated mutation evidence'}],componentId='native-fuzz';
+ const registry=createReviewedCapabilityRegistry({revisionSha256,scope,registrations:[{profile:p,testId:p.testId,environmentId:p.environmentId,componentId,domain:'testing-quality',requirementIds,revisionSha256,scope}]});
+ const journal=new DurableExecution(f.path,{profiles:registry.profiles,scope});
+ const input={catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[{id:componentId,revisionSha256,executed:false,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',runStatus:'NOT_EXECUTED'}],propertyManifest:{revisionSha256,properties:[{id:requirementIds[0],componentIds:[componentId],formalComponentIds:[],assumptions:['Fixed native data parser and bounded generated inputs only']}]}};
+ const principal={local:false,userId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',tenantId:scope.tenantId,projects:[scope.projectId],permissions:['runs:read','runs:submit']};
+ const run=()=>runWholeSystemAssurance(input,{registry,requirements,journal,principal,cycleId:'native-fuzz-cycle',checkCapacity:()=>true});
+ try{
+  const report=await run(),property=report.propertyTrace.properties[0];assert.equal(property.evidenceStatus,'DECLARED_CHECKS_REVIEWED');assert.equal(report.wholeSystem,'NOT_ASSURED');
+  assert.equal(property.reviewedRuntime.tests[0].evidence.evidenceKind,'TRUSTED_NATIVE_COVERAGE_FUZZ_FIXTURE');
+  assert.equal(property.reviewedRuntime.tests[0].evidence.executedCustomerSource,false);assert.equal(property.reviewedRuntime.tests[0].evidence.executedTrustedFixture,true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));
+  assert.equal((await run()).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
+ }finally{journal.close();}
+});
