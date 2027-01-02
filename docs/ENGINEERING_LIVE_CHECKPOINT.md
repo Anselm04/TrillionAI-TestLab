@@ -146,15 +146,18 @@ hosted checks. [#467](https://github.com/Anselm04/TrillionAI-TestLab/pull/467)
 native R lexical scope merged `73c7bd853c19992c1bd1b902b6f2ab28b6c65ce8`,
 qualified tree `68d9158834489387c448b6d031d7ab479f25f76c`, all 33 hosted
 checks. [#468](https://github.com/Anselm04/TrillionAI-TestLab/pull/468)
-PowerShell actual static scope and type inference advanced LANG-05/06,
-39 focused, 1,421 integrated passed, 78 gated, zero failed; all 30 core
-hosted passed, VM qualification pending. [#469](https://github.com/Anselm04/TrillionAI-TestLab/pull/469) native Clojure
+PowerShell actual static scope and type inference merged
+`6c7075b237fc12e7764426d2b9d5cbd3c60765f4`, qualified tree
+`a3587c6e63f6554eacb8c08f2991ccc034723027`; all 33 hosted checks. [#469](https://github.com/Anselm04/TrillionAI-TestLab/pull/469) native Clojure
 analyzer candidate advanced LANG-05/06, 39 focused, 1,424 integrated
 passed, 78 gated, zero failed; actual hosted managed script job passed.
-Current GNU assembly relocatable symbol and operand-width candidate
-advances LANG-05/06; 39 focused, 1,427 integrated passed, 78 gated,
-zero failed. Candidate 854 partial, 92 missing, 1,404 unassessed,
-946 assessed, zero fully verified.
+[#470](https://github.com/Anselm04/TrillionAI-TestLab/pull/470) GNU assembly
+relocatable symbol and operand-width candidate advances LANG-05/06; 39
+focused, 1,427 integrated passed, 78 gated, zero failed; all 30 core
+checks passed, VM pending. Current Julia native syntax and typed-IR
+candidate advances LANG-05/06; 39 focused, 1,430 integrated passed,
+78 gated, zero failed. Candidate 856 partial, 90 missing,
+1,404 unassessed, 946 assessed, zero fully verified.
 
 ## Outstanding engineering workstreams
 
