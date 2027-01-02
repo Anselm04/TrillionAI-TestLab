@@ -1,0 +1,65 @@
+# Fixed native concurrency and actual Go race detector
+
+Actual Node worker threads, CPython threads, Java threads and Go
+goroutines exercise two admitted synthetic workers. An atomic/guarded
+increment preserves both updates. A deterministic barrier forces both
+workers to read the same value before writing, producing one lost
+logical update. Independent exact result labels require two completed
+workers, two versus one final value and zero versus one lost update.
+Fresh native toolchain execution and separate signed replay reproduce
+those records and artifact digests. This is a logical concurrency fault;
+it is not itself a native data-race detector or scheduler proof.
+
+The separate Go fixture actually compiles a race-instrumented native
+binary with pinned Go compile/link/asm/cgo executables, runtime race
+object and admitted GNU compiler/linker identity. Its atomic control
+must exit normally with value two. Deliberately unsynchronized writes
+must trigger actual race runtime warning, source-bound diagnostic,
+nonzero race-specific exit code 66 and final value one. The
+binary is bit-reproducible across fresh private build roots; the
+independent reviewer rebuilds and reruns both controls and signs the
+exact normalized results. Random diagnostic addresses and goroutine
+numbers are not evidence identity. This fixture provides actual race
+detection only for the declared case, not general race freedom,
+workload isolation or arbitrary customer code execution.
+
+Both fixture classes remain revision/project/toolchain bound,
+independently reviewable and revocable. Scoped LANG-11/16 only. No
+production deployment, live provider or additional paid service.
+
+## Closed integer abstract interpretation
+
+Actual pinned TypeScript/JavaScript ASTs and the pinned CPython AST
+frontend now support bounded submitted integer functions, with exact
+source digests and declared safe-integer parameter intervals. The
+closed interpreter uses abstract arithmetic transfer, conditional
+interval refinement, conservative joins, bounded loop postfixed
+points and widening. Potential unsafe integer overflow, coercion,
+external calls, unknown names, unsupported control flow and unsupported
+syntax anywhere in the closed function are refused. Python ASTs are
+normalized only to the same closed integer semantics with exact
+original statement attribution, preserving original symbol identities;
+neither source nor its normalization is executed.
+
+An independent concrete arithmetic test enumerates many fixed
+parameter intervals, coefficients and branch boundaries; known
+overflow, unsupported input and nonconverging/returnless behavior
+do not become evidence of correctness. Output intervals are
+overapproximations under the supplied safe-integer domain and do
+not preserve floating-point coercion or signed-zero details.
+Termination, general abstract interpretation and arbitrary code
+correctness are not proved. Scoped LANG-33 for JS, TS and Python only.
+
+### Independent symbolic interval validation
+
+A separate loop-free branch compiler builds bounded SMT-LIB integer
+formulas from the actual admitted JavaScript/TypeScript AST with
+internally assigned symbols, never passing user-provided solver text.
+The formula guards every intermediate arithmetic result under its
+execution path and checks for a counterexample to the declared
+safe-integer bounds. Pinned Z3 confirms unsatisfiability for the
+observed interval and detects satisfiability for a deliberately
+narrowed false interval. Unknown, timeout, a satisfiable violation,
+loop syntax and unsupported source remain inconclusive. This is an
+independent mathematical check for the admitted loop-free model, not
+general source correctness or termination. Scoped LANG-17 for JS/TS.

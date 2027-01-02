@@ -241,7 +241,7 @@ test('shared parser and execution evidence resolve to the implementing component
     return languages.find(item => item.id === language).requirements.find(row => row.id === id)
       .evidence.map(profile => profile.implementation);
   }
-  assert.deepEqual(implementations('javascript', 'LANG-16'), ['backend/src/core.js', 'backend/src/vm-node-runner.js', 'backend/src/wasm-host-contract.js','backend/src/fixed-native-numerical-contract.js','backend/src/fixed-cross-language-information-flow.js','backend/src/fixed-dependency-simulation.js']);
+  assert.deepEqual(implementations('javascript', 'LANG-16'), ['backend/src/core.js', 'backend/src/vm-node-runner.js', 'backend/src/wasm-host-contract.js','backend/src/fixed-native-concurrency.js','backend/src/fixed-native-numerical-contract.js','backend/src/fixed-cross-language-information-flow.js','backend/src/fixed-dependency-simulation.js']);
   assert.deepEqual(implementations('go', 'LANG-21'), ['backend/src/go-semantic-evidence.js']);
   assert.deepEqual(implementations('python', 'LANG-21'), ['backend/src/python-semantic-replay.js', 'backend/src/python-import-review.js', 'backend/src/native-cross-runtime-abi.js']);
   assert.deepEqual(implementations('go', 'LANG-05'), ['backend/tools/go-syntax/submitted_types.go','backend/src/independent-static-corpus.js']);
@@ -463,4 +463,12 @@ test('custom declarative onboarding is separately reported and does not promote 
  assert.equal(trace.languages.length,47);assert.equal(trace.summary.total,2350);
  assert.ok(trace.languages.every(l=>l.requirements.find(r=>r.id==='LANG-41').evidence.every(e=>e.implementation!==onboarding.implementation)));
  assert.equal(languageRequirementTrace({languageId:'javascript'}).crossCutting,undefined);
+});
+
+test('bounded native interval interpretation covers only the three supported languages and LANG-33',()=>{
+ for(const language of languageRequirementTrace().languages)for(const row of language.requirements){
+  const entry=row.evidence.find(e=>e.profileId==='registered-closed-integer-interval-analysis');
+  assert.equal(Boolean(entry),['javascript','typescript','python'].includes(language.id)&&row.id==='LANG-33');
+  if(entry){assert.equal(row.status,'PARTIALLY_IMPLEMENTED');assert.equal(entry.qualification,'PARTIAL');}
+ }
 });

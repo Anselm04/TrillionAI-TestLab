@@ -208,3 +208,27 @@ test('actual trusted Verilog HDL cycle deadline whole-system check remains scope
   f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal((await run()).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
  }finally{journal.close();}
 });
+
+for(const languageId of Object.keys(dependencyEnabled))test('actual trusted '+languageId+' concurrency independently replays guarded and lost-update controls',{skip:!dependencyEnabled[languageId],timeout:240000},async t=>{
+ const f=await setup(t,languageId,'native-concurrency'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{
+  f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});
+  const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
+  assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_NATIVE_CONCURRENCY_FIXTURE');assert.equal(o.executedCustomerSource,false);
+  assert.deepEqual(o.reports[0].result.records.map(v=>v.lostUpdates),[0,1]);assert.equal(o.reports[0].result.nativeDataRaceDetector,'NOT_RUN');
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
+
+test('actual trusted Go race detector independently reproduces the native diagnostic and exact instrumented binary',{skip:!env.TESTLAB_GO_DEPENDENCY_BIN,timeout:360000},async t=>{
+ const f=await setup(t,'go','go-race'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{
+  f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});
+  const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
+  assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_GO_RACE_FIXTURE');assert.equal(o.executedCustomerSource,false);
+  assert.deepEqual(o.reports[0].result.records.map(v=>[v.mode,v.raceDetected,v.exitCode]),[['safe',false,0],['race',true,66]]);
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});

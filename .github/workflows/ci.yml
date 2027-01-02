@@ -52,6 +52,7 @@ jobs:
           node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js backend/test/formal-device-leases.test.js backend/test/formal-execution-credits.test.js backend/test/formal-restored-credit-admission.test.js backend/test/formal-plan-admission.test.js backend/test/formal-session-dispatch.test.js backend/test/formal-recovery-receipt.test.js backend/test/formal-entitlement-dispatch.test.js backend/test/formal-managed-grant-generation.test.js backend/test/formal-cancelled-dispatch.test.js backend/test/formal-proof-composition.test.js backend/test/mathematical-toolchain-gate.test.js backend/test/whole-system-workflow.test.js
           node --test backend/test/formal-semantic-governance.test.js backend/test/formal-semantic-review.test.js backend/test/formal-protobuf-field-flow.test.js backend/test/formal-fixed-dependency-simulation.test.js
           node --test --test-name-pattern="pinned Z3 recurrence" backend/test/fixed-native-translation-validation.test.js
+          node --test backend/test/closed-interval-symbolic.test.js
           node --test --test-name-pattern="checks mixed static/runtime whole-system composition" backend/test/semantic-whole-system.test.js
   systems-language-frontends:
     runs-on: ubuntu-24.04
@@ -80,7 +81,7 @@ jobs:
           node --test backend/test/governed-semantic-fixture-profile.test.js
           TESTLAB_PYTHON_FFI_BIN=/usr/bin/python3 node --test backend/test/native-cross-runtime-abi.test.js backend/test/native-jni-abi.test.js backend/test/native-cross-runtime-resource.test.js
           TESTLAB_PYTHON_FFI_BIN=/usr/bin/python3 node --test backend/test/governed-native-runtime-fixture.test.js
-          node --test backend/test/fixed-native-translation-validation.test.js backend/test/fixed-native-macro-origin.test.js backend/test/fixed-native-target-layout.test.js backend/test/native-compiler-loaded-closure.test.js
+          node --test backend/test/fixed-native-translation-validation.test.js backend/test/fixed-native-macro-origin.test.js backend/test/fixed-native-target-layout.test.js backend/test/native-compiler-loaded-closure.test.js backend/test/fixed-native-concurrency.test.js
           node --test --test-name-pattern="actual java local dependency response policy" backend/test/formal-fixed-dependency-simulation.test.js
       - name: Qualify native protobuf wire compatibility across Java Python and Node
         run: |
@@ -574,7 +575,7 @@ jobs:
           export TESTLAB_PYTHON_SCALAR_BIN="$(realpath "$(command -v python)")"
           node --test --test-name-pattern="governed native fixed python fixture" backend/test/governed-semantic-fixture-profile.test.js
           python -B backend/test/python_information_flow_test.py
-          node --test backend/test/fixed-cross-language-information-flow.test.js
+          node --test backend/test/fixed-cross-language-information-flow.test.js backend/test/python-interval-analysis.test.js
           node --test --test-name-pattern="actual trusted JS/CPython sensitive packet flow" backend/test/governed-native-runtime-fixture.test.js
       - run: python backend/test/python_same_scope_loads_test.py
       - run: python backend/test/python_straight_line_definitions_test.py
@@ -620,7 +621,7 @@ jobs:
 
   go-syntax-parser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -653,6 +654,12 @@ jobs:
           node --test --test-name-pattern="actual go local dependency response policy" backend/test/formal-fixed-dependency-simulation.test.js
           node --test --test-name-pattern="actual trusted go numeric oracle" backend/test/governed-native-runtime-fixture.test.js
           node --test --test-name-pattern="actual trusted go translation|native go translation" backend/test/governed-native-runtime-fixture.test.js backend/test/fixed-native-translation-validation.test.js
+          node --test --test-name-pattern="actual trusted go concurrency|actual go concurrent" backend/test/governed-native-runtime-fixture.test.js backend/test/fixed-native-concurrency.test.js
+          if ! command -v gcc || ! command -v g++; then
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends gcc g++
+          fi
+          node --test --test-name-pattern="actual trusted Go race detector|actual Go native race detector" backend/test/governed-native-runtime-fixture.test.js backend/test/fixed-go-race-detector.test.js
       - name: Isolate sample worker and reviewer on distinct accounts
         run: |
           if ! command -v gcc || ! command -v g++; then
