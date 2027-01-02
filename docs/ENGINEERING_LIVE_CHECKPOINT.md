@@ -131,10 +131,13 @@ qualified tree `813f5bd8c69be3c39c369aa2df23b87676ca8564`, all 33 hosted
 checks. [#463](https://github.com/Anselm04/TrillionAI-TestLab/pull/463)
 native GHC renamer/typechecker advanced LANG-06; 39 focused, 1,406
 integrated passed, 78 gated, zero failed; all 30 core hosted checks
-passed, remaining VM qualification pending. Current Objective-C
-semantic AST candidate advances LANG-06; 39 focused, 1,409 integrated
-passed, 78 gated, zero failed. Candidate 845 partial, 101 missing,
-1,404 unassessed, 946 assessed, zero fully verified.
+passed, remaining VM qualification pending. [#464](https://github.com/Anselm04/TrillionAI-TestLab/pull/464) Objective-C
+semantic AST advances LANG-06; 39 focused, 1,409 integrated passed, 78
+gated, zero failed, hosted native Objective-C checks passed. Current
+Erlang native scanner/lint/Core candidate advances LANG-06 only (not
+inferred type checking); 39 focused, 1,412 integrated passed, 78 gated,
+zero failed. Candidate 846 partial, 100 missing, 1,404 unassessed,
+946 assessed, zero fully verified.
 
 ## Outstanding engineering workstreams
 
