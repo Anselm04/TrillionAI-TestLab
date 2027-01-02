@@ -91,12 +91,15 @@ merged `744b9922a4d627c535322f5f5ecfb57d31613171`, exact tree
 Main now includes native C/C++ memory analyzer and JS/TS dynamic-code
 observations. Main strict trace 829 partial, 116 missing, 1,405
 unassessed, 945 assessed, zero fully verified.
-[#453](https://github.com/Anselm04/TrillionAI-TestLab/pull/453) actual
-native CPython shell/dynamic-code source observations retargeted main,
-core qualified, VM checks pending. Current F# actual compiler service
-ordered multi-file source semantics advance missing F# LANG-06 to scoped
-partial; candidate 831 partial, 115 missing, 1,404 unassessed, 946
-assessed of 2,350, zero fully verified.
+[#453](https://github.com/Anselm04/TrillionAI-TestLab/pull/453) merged
+`840fc9763e8b32340ba09b03154410cd188d1f46`, exact tree
+`d5b60a7645d0627792543f63442b33dc5f4f4e98`; all 33 hosted checks.
+Main native Python security source observations; strict 830 partial,
+116 missing, 1,404 unassessed. #454 F# actual compiler service ordered
+multi-file semantics retargeted main, core qualified, VM pending. Current
+native Zig candidate adds actual LLVM type/symbol and debug local evidence.
+Candidate 832 partial, 114 missing, 1,404 unassessed, 946 assessed, zero
+fully verified.
 
 ## Outstanding engineering workstreams
 
