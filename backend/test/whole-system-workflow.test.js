@@ -90,7 +90,7 @@ async function registerFormal(root, workspaceRoot, submission, corrected, observ
   };
 }
 
-async function fixtureCycle(root, workspaceRoot, admission, corrected, withFormal) {
+async function fixtureCycle(root, workspaceRoot, admission, corrected, withFormal, projectScope) {
   const files = {
     'service.mjs': Buffer.from('export function payload(db) { return { owner: db.prepare(' +
       JSON.stringify(ownerQuery) + ').get()?.id ?? null }; }'),
@@ -202,11 +202,11 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
         formalRunId: formal.formalRunId, formalEvidenceSha256: formal.formalEvidenceSha256,
       } : {}),
     }))};
-  const registry = createReviewedCapabilityRegistry({revisionSha256, registrations: [
+  const registry = createReviewedCapabilityRegistry({revisionSha256, ...(projectScope ? {scope:projectScope} : {}), registrations: [
     {profile: http, testId: http.id, componentId: http.id, environmentId: httpScope.environmentId,
-      domain: 'api', revisionSha256, requirementIds: [requirementId]},
+      domain: 'api', revisionSha256, ...(projectScope ? {scope:projectScope} : {}), requirementIds: [requirementId]},
     {profile: sqlite, testId: sqlite.id, componentId: sqlite.id, environmentId: sqliteScope.environmentId,
-      domain: 'data', revisionSha256, requirementIds: [requirementId]},
+      domain: 'data', revisionSha256, ...(projectScope ? {scope:projectScope} : {}), requirementIds: [requirementId]},
   ]});
   const requirements = [
     {id: requirementId, title: 'Entry resolves its tenant-scoped owner'},
@@ -216,7 +216,7 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
   assert.equal(registry.catalog().domains.find(domain => domain.id === 'api').registeredProfiles.length, 1);
   assert.equal(registry.catalog().domains.find(domain => domain.id === 'concurrency').registeredProfiles.length, 0);
   return {http, sqlite, httpCollections, formal, input, bindings, plan, registry, requirements,
-    reopen: () => new DurableExecution(join(root, 'execution.sqlite'), {profiles: registry.profiles}),
+    reopen: () => new DurableExecution(join(root, 'execution.sqlite'), {profiles: registry.profiles, ...(projectScope ? {scope:projectScope} : {})}),
     disagree: () => { disagree = true; }};
 }
 
@@ -341,3 +341,33 @@ async function demonstrate(t, withFormal) {
 test('whole-system cycle registers and retests an independently reviewed HTTP and SQLite fixture', t => demonstrate(t, false));
 test('whole-system cycle composes protected formal and runtime evidence on each revision',
   {skip: !solver.library}, t => demonstrate(t, true));
+
+test('registered HTTP and SQLite assurance is bound to tenant and project before any execution or evidence reuse',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'testlab-scoped-assurance-'));
+  const workspaceRoot=join(root,'submissions');await mkdir(workspaceRoot,{mode:0o700});
+  const admission=new SubmissionAdmission(join(root,'intake.sqlite'));
+  t.after(async()=>{admission.close();await rm(root,{recursive:true,force:true});});
+  const scope={tenantId:'tenant-a',projectId:'project-a'};
+  const fixture=await fixtureCycle(root,workspaceRoot,admission,true,false,scope);
+  const principal={local:false,tenantId:scope.tenantId,userId:'fixture-user',projects:[scope.projectId],permissions:['runs:read','runs:submit']};
+  let journal=fixture.reopen();
+  const otherScope={...scope,projectId:'project-b'};
+  assert.throws(()=>new DurableExecution(join(root,'wrong.sqlite'),{profiles:fixture.registry.profiles,scope:otherScope}),/scope mismatch/i);
+  const other=new DurableExecution(join(root,'other.sqlite'),{profiles:fixture.registry.profiles.map(profile=>({...profile,scope:otherScope})),scope:otherScope});
+  const unscoped=new DurableExecution(join(root,'unscoped.sqlite'),{profiles:fixture.registry.profiles.map(({scope,...profile})=>profile)});
+  const run=(overrides={})=>runWholeSystemAssurance(fixture.input,{registry:fixture.registry,requirements:fixture.requirements,journal,cycleId:'scoped-cycle',principal,checkCapacity:capacity,...overrides});
+  try{
+    for(const overrides of [{principal:{...principal,tenantId:'tenant-b'}},{principal:{...principal,projects:['project-b']}},{principal:{...principal,permissions:['runs:read']}},{principal:{...principal,local:true}},{journal:other},{journal:unscoped},{registry:undefined,requirements:undefined,plan:fixture.plan,bindings:fixture.bindings}]){
+      await assert.rejects(run(overrides),/scope|ACCESS_DENIED/i);
+    }
+    assert.equal(journal.historyPage().entries.length,0);
+    assert.equal(other.historyPage().entries.length,0);
+    assert.equal(unscoped.historyPage().entries.length,0);
+    const first=await run({maxTests:1});assert.equal(first.execution.attempts,1);
+    journal.close();journal=fixture.reopen();
+    const completed=await run();assert.equal(completed.execution.attempts,1);
+    assert.equal(completed.execution.coverage.tests.every(item=>item.status==='PASSED'),true);
+    assert.equal(completed.wholeSystem,'NOT_ASSURED');assert.equal(completed.productionReady,false);
+    assert.equal(journal.historyPage().entries.length,2);
+  }finally{journal.close();other.close();unscoped.close();}
+});

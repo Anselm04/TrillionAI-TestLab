@@ -44,3 +44,16 @@ test('mismatched or missing observation profile identity cannot be verified',asy
   }finally{d.close();}
  }
 });
+
+test('project-scoped journal persists its tenant/project binding and refuses downgrade or cross-scope reopening',async t=>{
+ const path=fixture(t), scope={tenantId:'owner-a',projectId:'project-a'};
+ const scopedProfile={...profile,scope};
+ let d=new DurableExecution(path,{profiles:[scopedProfile],scope});
+ const run=submit(d);await d.runNext({checkCapacity:async()=>true});d.close();
+ for(const wrong of [undefined,{tenantId:'owner-b',projectId:'project-a'},{tenantId:'owner-a',projectId:'project-b'}])
+   assert.throws(()=>new DurableExecution(path,{profiles:[{...profile,...(wrong?{scope:wrong}:{})}],scope:wrong}),/scope mismatch/i);
+ d=new DurableExecution(path,{profiles:[scopedProfile],scope});
+ try{assert.deepEqual(d.scope(),scope);assert.equal(d.get(run.runId).state,'VERIFIED');}finally{d.close();}
+ const legacyPath=fixture(t);const legacy=new DurableExecution(legacyPath,{profiles:[profile]});submit(legacy);legacy.close();
+ assert.throws(()=>new DurableExecution(legacyPath,{profiles:[scopedProfile],scope}),/scope mismatch/i);
+});
