@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native provider-free Terraform dependency intelligence (candidate)
+
+[Actual pinned Terraform 1.13.5 graph and plan](TERRAFORM_CLOSED_DEPENDENCIES.md)
+verify native variable/local/output reference edges, exact source ranges,
+planned numeric output values/types and actual invalid variable default
+diagnostics. No resource, provider, external reference, apply or
+provisioning. 39 focused trace/closure/strategy/native tests passed.
+Integrated real Terraform/Icarus/GHDL/COBOL/GNAT/Fortran/Zig/F#/
+SDK/GCC/Kotlin/Java/Go/solver regression: 1,400 passed, 78 gated, zero
+failed (1,478). Terraform LANG-06 advances from missing to scoped
+partial: candidate 842 partial, 104 missing, 1,404 unassessed, 946
+assessed of 2,350, zero fully verified.
+
 ## Native Icarus Verilog/SystemVerilog packed-net intelligence (candidate)
 
 [Actual Icarus null-target native elaboration](HDL_CLOSED_NETLIST.md)

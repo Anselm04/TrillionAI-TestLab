@@ -131,7 +131,7 @@ jobs:
           export TESTLAB_TERRAFORM_BIN="$RUNNER_TEMP/testlab-terraform/terraform"
           export TESTLAB_TERRAFORM_BINARY_SHA256="$(sha256sum "$TESTLAB_TERRAFORM_BIN" | cut -d ' ' -f1)"
           npm ci --prefix backend --ignore-scripts
-          TESTLAB_CONFIG_LANGUAGES=terraform node --test backend/test/registered-config-runtime.test.js
+          TESTLAB_CONFIG_LANGUAGES=terraform node --test backend/test/registered-config-runtime.test.js backend/test/terraform-closed-dependencies.test.js
   config-in-memory-evm:
     runs-on: ubuntu-latest
     timeout-minutes: 10
