@@ -1,0 +1,41 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync} from 'node:crypto';
+import {mkdtemp,mkdir,chmod,chown,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {sampleAssuranceAdapter} from '../src/sample-assurance-adapters.js';
+import {createIsolatedSampleRuntime,sampleKeyId} from '../src/isolated-sample-assurance.js';
+import {DurableExecution} from '../src/durable-execution.js';
+import {registerFixedDartAotToolchain,FIXED_DART_AOT_SOURCE} from '../src/fixed-dart-aot-provenance.js';
+import {registerFixedRustObjectToolchain,FIXED_RUST_OBJECT_SOURCE} from '../src/fixed-rust-object-provenance.js';
+import {createTraceabilityPlan} from '../src/requirement-traceability.js';
+import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
+const enabled=process.env.TESTLAB_FIXED_ARTIFACT_SEPARATED_E2E==='1',rev='a'.repeat(64);
+const profiles={
+ rust:{binary:process.env.TESTLAB_RUSTC,register:binary=>registerFixedRustObjectToolchain({rustcPath:binary}),id:'fixed-rust-object-provenance',source:FIXED_RUST_OBJECT_SOURCE,path:'fixture.rs',status:'RUST_OBJECT_PROVENANCE_MATCHED'},
+ dart:{binary:process.env.TESTLAB_DART_BIN,register:binary=>registerFixedDartAotToolchain({dartPath:binary}),id:'fixed-dart-aot-provenance',source:FIXED_DART_AOT_SOURCE,path:'fixture.dart',status:'DART_AOT_PROVENANCE_MATCHED'}
+};
+for(const [language,p] of Object.entries(profiles))test('separate OS roles review fixed artifact provenance for '+language,{skip:!enabled||!p.binary,timeout:300000},async t=>{
+ assert.equal(process.getuid(),0);
+ const root=await mkdtemp(join(tmpdir(),'testlab-artifact-roles-'));t.after(()=>rm(root,{recursive:true,force:true}));await chmod(root,0o755);
+ const identities={controllerUid:21021,workerUid:21022,reviewerUid:21023},worker=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519');
+ const pin=await p.register(p.binary),options={binary:p.binary,expectedToolchainSha256:pin.toolchainSha256},adapter=sampleAssuranceAdapter(p.id,options),sample={path:p.path,revisionSha256:rev,source:Buffer.from(p.source)};
+ const workerDirectory=join(root,'worker'),reviewerDirectory=join(root,'reviewer'),bundleRoot=join(root,'bundle');
+ for(const [dir,uid] of [[workerDirectory,identities.workerUid],[reviewerDirectory,identities.reviewerUid]]){await mkdir(dir,{mode:0o700});await chown(dir,uid,uid);}
+ async function privateFile(dir,name,content,uid){const path=join(dir,name);await writeFile(path,content,{mode:0o600});await chown(path,uid,uid);return path;}
+ const wp=await privateFile(workerDirectory,'worker.pem',worker.privateKey.export({type:'pkcs8',format:'pem'}),identities.workerUid),rp=await privateFile(reviewerDirectory,'reviewer.pem',reviewer.privateKey.export({type:'pkcs8',format:'pem'}),identities.reviewerUid),workerPublic=join(root,'worker.pub');
+ await writeFile(workerPublic,worker.publicKey.export({type:'spki',format:'pem'}),{mode:0o644});
+ const common={...identities,adapter:p.id,adapterOptions:options,workerKeyId:sampleKeyId(worker.publicKey)};
+ const workerConfig=await privateFile(workerDirectory,'config.json',JSON.stringify({...common,workerPrivateKey:wp}),identities.workerUid),reviewerConfig=await privateFile(reviewerDirectory,'config.json',JSON.stringify({...common,workerPublicKey:workerPublic,reviewerPrivateKey:rp,reviewerKeyId:sampleKeyId(reviewer.publicKey)}),identities.reviewerUid);
+ const runtime=await createIsolatedSampleRuntime({adapter,sample,identities,workerPublicKey:worker.publicKey,reviewerPublicKey:reviewer.publicKey,workerConfig,reviewerConfig,workerDirectory,reviewerDirectory,bundleRoot,roleTimeoutMs:120000,traceTestId:'fixed-artifact-'+language});
+ const {trace,definitionSha256}=runtime.profiles[0],requirementId='fixed-artifact',componentId=language+'-fixture',plan=createTraceabilityPlan({revisionSha256:rev,requirements:[{id:requirementId,title:'Fixed compiler artifact provenance'}],tests:[{id:trace.testId,environmentId:trace.environmentId,definitionSha256,requirementIds:[requirementId]}]});
+ const journal=new DurableExecution(join(root,'journal.sqlite'),{profiles:runtime.profiles});
+ try{
+  const result=await runWholeSystemAssurance({catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[{id:componentId,revisionSha256:rev,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',runStatus:'NOT_EXECUTED'}],propertyManifest:{revisionSha256:rev,properties:[{id:requirementId,componentIds:[componentId],assumptions:[]}]}},{plan,bindings:[{...trace,profileId:adapter.id,definitionSha256,componentId}],cycleId:'fixed-artifact-cycle',journal,checkCapacity:()=>true});
+  const property=result.propertyTrace.properties[0];assert.equal(property.evidenceStatus,'DECLARED_CHECKS_REVIEWED',runtime.lastRoleError()?.message??JSON.stringify(result.execution.events));
+  assert.equal(result.wholeSystem,'NOT_ASSURED');const evidence=property.reviewedRuntime.tests[0].evidence;
+  assert.equal(evidence.evidenceKind,'STATIC_REVIEWED_FIXED_ARTIFACT_PROVENANCE');assert.equal(evidence.executedCustomerSource,false);
+  const bundle=await runtime.readBundle(evidence.runId);assert.equal(bundle.report.status,p.status);assert.equal(bundle.decision.body.identitySeparation,'OS_ACCOUNT');assert.notEqual(bundle.decision.body.workerKeyId,bundle.decision.body.reviewerKeyId);
+ }finally{journal.close();}
+});

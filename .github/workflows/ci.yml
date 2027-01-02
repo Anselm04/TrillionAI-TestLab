@@ -111,6 +111,7 @@ jobs:
           sudo chmod -R a+rX "$stage"
           test "$("$stage/rust-sdk/bin/rustc" --print sysroot)" = "$stage/rust-sdk"
           (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_RUSTC="$stage/rust-sdk/bin/rustc" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for rust" test/finite-source-specification.test.js)
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FIXED_ARTIFACT_SEPARATED_E2E=1 TESTLAB_RUSTC="$stage/rust-sdk/bin/rustc" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test test/fixed-artifact-separated.test.js)
           if ! test -x /usr/bin/clang; then
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends clang
@@ -134,7 +135,7 @@ jobs:
           export TESTLAB_SCALA_DISTRIBUTION="$RUNNER_TEMP/testlab-scala/scala3-3.3.8"
           node backend/test/scala-compiler-qualification.mjs
           node --test --test-name-pattern="governed native fixed scala fixture" backend/test/governed-semantic-fixture-profile.test.js
-          TESTLAB_MANAGED_NATIVE_LANGUAGES=scala node --test backend/test/registered-managed-runtime.test.js
+          TESTLAB_MANAGED_NATIVE_LANGUAGES=scala node --test backend/test/registered-managed-runtime.test.js backend/test/fixed-jvm-language-artifact.test.js
       - name: Verify byte ranges and recovery for the native grammar catalogue
         run: |
           toolchain="$RUNNER_TEMP/testlab-native-grammars"
@@ -239,7 +240,7 @@ jobs:
           export TESTLAB_ZIG_BIN="$RUNNER_TEMP/testlab-specialized/zig-x86_64-linux-0.15.2/zig"
           export TESTLAB_KOTLIN_BIN="$RUNNER_TEMP/testlab-specialized/kotlinc/bin/kotlinc"
           export TESTLAB_KOTLIN_JAVA="$(realpath "$(command -v java)")"
-          TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/registered-specialized-runtime.test.js backend/test/kotlin-closed-ir.test.js backend/test/zig-closed-ir.test.js
+          TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/registered-specialized-runtime.test.js backend/test/kotlin-closed-ir.test.js backend/test/zig-closed-ir.test.js backend/test/fixed-jvm-language-artifact.test.js
           TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/governed-semantic-fixture-profile.test.js
   specialized-julia:
     runs-on: ubuntu-24.04
@@ -327,7 +328,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_DART_BIN="$(dirname "$(realpath "$(command -v flutter)")")/cache/dart-sdk/bin/dart"
-          TESTLAB_MANAGED_NATIVE_LANGUAGES=dart node --test backend/test/registered-managed-runtime.test.js backend/test/dart-closed-semantics.test.js backend/test/dart-future-intelligence.test.js
+          TESTLAB_MANAGED_NATIVE_LANGUAGES=dart node --test backend/test/registered-managed-runtime.test.js backend/test/dart-closed-semantics.test.js backend/test/dart-future-intelligence.test.js backend/test/fixed-dart-aot-provenance.test.js
           TESTLAB_MANAGED_NATIVE_LANGUAGES=dart node --test backend/test/governed-semantic-fixture-profile.test.js backend/test/native-cross-runtime-abi.test.js backend/test/native-cross-runtime-resource.test.js
           TESTLAB_MANAGED_NATIVE_LANGUAGES=dart node --test backend/test/governed-native-runtime-fixture.test.js
           if ! test -e /usr/lib/x86_64-linux-gnu/libz3.so.4; then
@@ -350,6 +351,7 @@ jobs:
           sudo cp -a backend "$stage/backend"
           sudo chmod -R a+rX "$stage"
           (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_DART_BIN="$TESTLAB_DART_BIN" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for dart" test/finite-source-specification.test.js)
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FIXED_ARTIFACT_SEPARATED_E2E=1 TESTLAB_DART_BIN="$TESTLAB_DART_BIN" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test test/fixed-artifact-separated.test.js)
   managed-dotnet-runtime:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -365,7 +367,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_DOTNET_BIN="$(realpath "$(command -v dotnet)")"
-          TESTLAB_MANAGED_NATIVE_LANGUAGES=csharp,fsharp node --test backend/test/registered-managed-runtime.test.js backend/test/csharp-closed-semantics.test.js backend/test/csharp-async-intelligence.test.js backend/test/fsharp-closed-semantics.test.js
+          TESTLAB_MANAGED_NATIVE_LANGUAGES=csharp,fsharp node --test backend/test/registered-managed-runtime.test.js backend/test/csharp-closed-semantics.test.js backend/test/csharp-async-intelligence.test.js backend/test/fixed-csharp-il-provenance.test.js backend/test/fsharp-closed-semantics.test.js
           TESTLAB_MANAGED_NATIVE_LANGUAGES=csharp,fsharp node --test backend/test/governed-semantic-fixture-profile.test.js backend/test/native-cross-runtime-abi.test.js backend/test/native-cross-runtime-resource.test.js
           TESTLAB_MANAGED_NATIVE_LANGUAGES=csharp,fsharp node --test backend/test/governed-native-runtime-fixture.test.js
   managed-script-runtimes:

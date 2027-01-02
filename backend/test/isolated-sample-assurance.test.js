@@ -554,7 +554,7 @@ test('distinct accounts isolate keys and reproduce registered source observation
     const runtime = await createIsolatedSampleRuntime({
       adapter, sample: input, identities, workerPublicKey: workerKeys.publicKey, reviewerPublicKey: reviewerKeys.publicKey,
       workerConfig, reviewerConfig, workerDirectory: workerDir, reviewerDirectory: reviewerDir, bundleRoot,
-      traceTestId: outcome.traceTestId,
+      traceTestId: outcome.traceTestId,roleTimeoutMs:outcome.roleTimeoutMs??15000,
     });
     const journal = new DurableExecution(join(root, `${adapter.id}-${observationStatus}-${outcome.blockedTrace?'blocked':'normal'}.sqlite`), {profiles: runtime.profiles});
     try {
@@ -708,6 +708,11 @@ test('distinct accounts isolate keys and reproduce registered source observation
     const binary=process.env.TESTLAB_DOTNET_BIN,{registerCSharpSecurityToolchain}=await import('../src/csharp-security-intelligence.js'),pin=await registerCSharpSecurityToolchain({dotnetPath:binary});
     const id='csharp-native-security-api-review',options={binary,expectedToolchainSha256:pin.toolchainSha256},source=Buffer.from('using System.Diagnostics;class Fixture {void F(string input){Process.Start(input);}}');
     await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.cs',revisionSha256:digest('csharp-security-api-role'),source},{reportStatus:'OBSERVED'});
+  }
+  if(process.env.TESTLAB_DOTNET_BIN){
+    const binary=process.env.TESTLAB_DOTNET_BIN,{registerFixedCSharpIlToolchain,FIXED_CSHARP_IL_SOURCE}=await import('../src/fixed-csharp-il-provenance.js'),pin=await registerFixedCSharpIlToolchain({dotnetPath:binary});
+    const id='fixed-csharp-il-provenance',options={binary,expectedToolchainSha256:pin.toolchainSha256};
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.cs',revisionSha256:digest('csharp-il-provenance-role'),source:Buffer.from(FIXED_CSHARP_IL_SOURCE)},{reportStatus:'CSHARP_IL_PROVENANCE_MATCHED',traceTestId:'reviewed-csharp-il-provenance',requirementTitle:'Fixed C# IL and PDB provenance',evidenceKind:'STATIC_REVIEWED_FIXED_ARTIFACT_PROVENANCE',roleTimeoutMs:120000});
   }
   if(process.env.TESTLAB_Z3_LIBRARY){
     const id='closed-integer-pipeline',solver={library:process.env.TESTLAB_Z3_LIBRARY,librarySha256:process.env.TESTLAB_Z3_SHA256,version:process.env.TESTLAB_Z3_VERSION},options={solver,toolchains:{}};

@@ -1,3 +1,6 @@
+import {createFixedJvmLanguageArtifactSampleAdapter} from './fixed-jvm-language-artifact.js';
+import {createFixedCSharpIlSampleAdapter} from './fixed-csharp-il-provenance.js';
+import {createFixedDartAotSampleAdapter} from './fixed-dart-aot-provenance.js';
 import {createFixedRustObjectSampleAdapter} from './fixed-rust-object-provenance.js';
 import {createFixedPythonBytecodeSampleAdapter} from './fixed-python-bytecode.js';
 import {createCSharpSecuritySampleAdapter} from './csharp-security-intelligence.js';
@@ -1551,6 +1554,9 @@ export function pythonStraightSampleAdapter(options = {}) {
 
 export function sampleAssuranceAdapter(id, options = {}) {
   if (['javascript','typescript','python','go','c','cpp','java','csharp','dart','rust'].some(language=>id===language+'-closed-loop-progress')) return createLoopProgressSampleAdapter(id.replace('-closed-loop-progress',''),options);
+  if(id==='fixed-jvm-language-artifact') return createFixedJvmLanguageArtifactSampleAdapter(options);
+  if(id==='fixed-csharp-il-provenance') return createFixedCSharpIlSampleAdapter(options);
+  if(id==='fixed-dart-aot-provenance') return createFixedDartAotSampleAdapter(options);
   if(id==='fixed-rust-object-provenance') return createFixedRustObjectSampleAdapter(options);
   if(id==='fixed-python-bytecode-provenance') return createFixedPythonBytecodeSampleAdapter(options);
   if(id==='fixed-java-classfile-provenance') return createFixedJavaClassfileSampleAdapter(options);

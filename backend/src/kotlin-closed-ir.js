@@ -23,9 +23,9 @@ async function pin(path){
  return {path:resolved,sha256:h.digest('hex')};
 }
 const launch=(tool,args,cwd,signal,timeoutMs=30000)=>runBoundedProcess({binary:tool.java.path,args:['-Xmx256m','-XX:ActiveProcessorCount=2','-cp',tool.compiler.path,'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-kotlin-home',tool.kotlinRoot,...args],cwd,signal,timeoutMs,outputLimit:65536});
-export async function registerKotlinClosedToolchain({signal}={}){
+export async function registerKotlinClosedToolchain({signal,kotlinPath=process.env.TESTLAB_KOTLIN_BIN,javaPath=process.env.TESTLAB_KOTLIN_JAVA}={}){
  if(process.platform!=='linux'||signal?.aborted)throw Error('Toolchain unavailable');
- const script=await pin(process.env.TESTLAB_KOTLIN_BIN),java=await pin(process.env.TESTLAB_KOTLIN_JAVA);
+ const script=await pin(kotlinPath),java=await pin(javaPath);
  if(!script.path.endsWith('/kotlinc/bin/kotlinc')||!java.path.endsWith('/bin/java'))throw Error('Expected enrolled distribution');
  const kotlinRoot=dirname(dirname(script.path)),jdk=dirname(dirname(java.path)),lib=join(kotlinRoot,'lib');
  const compiler=await pin(join(lib,'kotlin-compiler.jar')),stdlib=await pin(join(lib,'kotlin-stdlib.jar'));
