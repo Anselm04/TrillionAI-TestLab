@@ -94,12 +94,16 @@ unassessed, 945 assessed, zero fully verified.
 [#453](https://github.com/Anselm04/TrillionAI-TestLab/pull/453) merged
 `840fc9763e8b32340ba09b03154410cd188d1f46`, exact tree
 `d5b60a7645d0627792543f63442b33dc5f4f4e98`; all 33 hosted checks.
-Main native Python security source observations; strict 830 partial,
-116 missing, 1,404 unassessed. #454 F# actual compiler service ordered
-multi-file semantics retargeted main, core qualified, VM pending. Current
-native Zig candidate adds actual LLVM type/symbol and debug local evidence.
-Candidate 832 partial, 114 missing, 1,404 unassessed, 946 assessed, zero
-fully verified.
+Main native Python security source observations. #454 merged
+`34b7122b30f230b73b7a337daf377c3b37c7dc7c`, exact tree
+`35825e742da49478516b22c6c662202f403e4ff2`; all 33 hosted checks.
+Actual F# compiler service ordered multi-file symbols move missing LANG-06
+to scoped partial. Main strict trace 831 partial, 115 missing, 1,404
+unassessed, 946 assessed, zero fully verified. #455 actual native Zig
+LLVM symbol/type intelligence retargeted main, core passed and VM
+qualification pending. Current Fortran native frontend namespace candidate
+advances missing LANG-06 to scoped partial, candidate 833 partial, 113
+missing, 1,404 unassessed, 946 assessed, zero fully verified.
 
 ## Outstanding engineering workstreams
 
