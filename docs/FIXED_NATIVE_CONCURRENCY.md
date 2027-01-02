@@ -88,3 +88,40 @@ normalization digest. A deliberately too-narrow bound produces a
 satisfiable violation and is refused. No arbitrary Go source proof,
 loop verification or execution authorization follows; LANG-17 is
 recorded as partial only.
+
+### Product submission and independent sample review
+
+A registered closed integer interval sample adapter now connects
+JavaScript, TypeScript, Python and Go observations to the existing
+protected sample assurance process. The exact enrolled adapter
+configuration digest (language, native toolchain pin, parameter
+intervals) is included in the signed definition; a changed range
+cannot reuse the original attestation. The canonical observation
+contains the output interval and bounded original-source statement
+trace, with no source execution or general proof claim. Native
+worker paths are operator-owned configuration, not submitted data.
+
+The protected staged-intake selector independently reconstructs the
+full submission manifest, selects only the explicitly approved
+single component and enrolled interval profile, and refuses a
+foreign tenant, altered nonselected file, missing authorization or
+unsupported language. The existing role-separated workflow can
+independently reproduce and sign the selected observation; the
+coordinator does not treat the result as a completed customer
+execution. Focused cryptographic review exercises all four
+languages; the existing hosted OS-account fixture also enrolls the
+TypeScript intake and Go worker observations. Real OS-account
+qualification is recorded only after its exact hosted run passes.
+
+A distinct trace registration for the closed interval adapter requires
+an operator-enrolled expected output interval. Only independently
+reproduced abstract intervals entirely within that expected range enter the
+existing whole-system requirement trace as
+`STATIC_REVIEWED_INTEGER_INTERVAL`, explicitly nonexecuted. An
+unsupported or inconclusive source cannot contribute a reviewed pass
+or a false reviewed finding: the registered property remains
+unresolved. Reused signed evidence is revalidated before coverage
+aggregation. A too-narrow bound is inconclusive rather than a false counterexample.
+An interval observation without an enrolled expected bound cannot
+be registered as a whole-system reviewed check, and no correctness
+claim follows.

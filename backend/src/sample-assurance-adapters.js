@@ -1,3 +1,5 @@
+import {createIntegerPipelineSampleAdapter} from './integer-pipeline-sample-adapter.js';
+import {createIntegerIntervalSampleAdapter} from './integer-interval-sample-adapter.js';
 import {createHash, createPublicKey} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
@@ -1540,6 +1542,8 @@ export function pythonStraightSampleAdapter(options = {}) {
 }
 
 export function sampleAssuranceAdapter(id, options = {}) {
+  if(id==='closed-integer-pipeline') return createIntegerPipelineSampleAdapter(options);
+  if (['javascript','typescript','python','go'].some(language=>id===language+'-closed-integer-interval')) return createIntegerIntervalSampleAdapter(id.replace('-closed-integer-interval',''),options);
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
   if (id === 'c-native-memory-analyzer') return nativeMemorySampleAdapter('c');
   if (id === 'cpp-native-memory-analyzer') return nativeMemorySampleAdapter('cpp');
