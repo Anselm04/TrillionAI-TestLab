@@ -108,6 +108,7 @@ export async function openLanguageAdapterGovernance({path,workspaceRoot,operator
   return body;
  }
  return Object.freeze({
+  reviewerIdentity(){return createHash('sha256').update(reviewerPublicKey.export({type:'spki',format:'der'})).digest('hex');},
   apply(envelope){
    const body=verifyEnvelope(envelope,operatorPublicKey,reviewerPublicKey);
    return tx(()=>{
