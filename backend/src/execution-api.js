@@ -2,20 +2,28 @@ import {createHash} from 'node:crypto';
 import {maximumGuestMilliseconds} from './execution-credits.js';
 import {AccessError,requirePermission} from './api-access.js';
 import {recoverReviewedNodeRun} from './node-review-recovery.js';
+import {normalizeProjectExecutionScope,sameProjectExecutionScope} from './project-execution-scope.js';
 // One API coordinator, one durable journal. Reservation/ownership publication
 // precedes dispatch; orphaned unowned journal rows are never picked up.
 export function createExecutionApi({journal,runtime,resources,profiles,checkCapacity,mayDispatch,creditMode=false,now=Date.now,schedule=setImmediate}={}){
  if(!journal||!runtime||!resources||!Array.isArray(profiles)||typeof checkCapacity!=='function')throw Error('Durable execution dependencies required');
  if(creditMode&&!mayDispatch)throw Error('Execution credits require managed queue authorization');
+ const projectScope=normalizeProjectExecutionScope(runtime.scope);
+ const journalScope=normalizeProjectExecutionScope(typeof journal.scope==='function'?journal.scope():null);
+ if(!sameProjectExecutionScope(projectScope,journalScope))throw Error('Execution runtime and journal scope mismatch');
+ if(projectScope&&(!creditMode||typeof mayDispatch!=='function'||typeof runtime.settlementEvidence!=='function'||typeof runtime.verifyStored!=='function'||typeof runtime.recover!=='function'||!Array.isArray(runtime.profiles)||!runtime.profiles.length))throw Error('Scoped Python execution requires protected metered runtime and credits');
+ if(!projectScope&&runtime.settlementEvidence!==undefined)throw Error('Signed Python settlement requires a project-scoped runtime');
  // Bind submission profiles to their operator-approved tenant; ordinary legacy profiles retain project grants.
  const byId=new Map(profiles.map(p=>[p.id,structuredClone(p)]));
  if(byId.size!==profiles.length)throw Error('Duplicate execution profile identity');
  const projects=new Map();
  for(const p of byId.values()){
   if(p.id.startsWith('submission-')&&(!p.tenantId||p.id!=='submission-'+p.project))throw Error('Tenant-bound submission profile required');
+  if(projectScope){const actual=runtime.profiles.find(candidate=>candidate.id===p.id);if(p.tenantId!==projectScope.tenantId||p.project!==projectScope.projectId||!actual||actual.kind!=='python-runtime-project'||actual.revisionSha256!==p.revisionSha256||!sameProjectExecutionScope(projectScope,normalizeProjectExecutionScope(actual.scope)))throw Error('Approved Python profile scope mismatch');}
   const group=projects.get(p.project)??[];group.push(p);projects.set(p.project,group);
  }
  function authorizeProfile(principal,profile,permission){
+  if(projectScope&&(principal?.local!==false||principal.tenantId!==projectScope.tenantId||!Array.isArray(principal.projects)||!principal.projects.includes(projectScope.projectId)))throw new AccessError(403,'ACCESS_DENIED');
   if(profile.tenantId!==undefined&&profile.tenantId!==principal.tenantId)throw new AccessError(403,'ACCESS_DENIED');
   requirePermission(principal,permission,profile.project);
  }
@@ -25,9 +33,9 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
      !/^[a-f0-9]{64}$/.test(actual.definitionSha256??'')||
      !/^[a-f0-9]{64}$/.test(profile.revisionSha256??''))return null;
   const details={project:profile.project,profileId:profile.id,revisionSha256:profile.revisionSha256,
-   definitionSha256:actual.definitionSha256,environmentId:'qemu-node-v1',runStatus:'NOT_EXECUTED',
-   memoryMiB:1024,cpus:1,testTimeoutMs:profile.testTimeoutMs??30000,
-   maximumCreditHold:creditMode?maximumGuestMilliseconds:0};
+   definitionSha256:actual.definitionSha256,environmentId:projectScope?'qemu-python-project-v1':'qemu-node-v1',runStatus:'NOT_EXECUTED',
+   memoryMiB:projectScope?512:1024,cpus:1,testTimeoutMs:projectScope?15000:profile.testTimeoutMs??30000,
+   ...(projectScope?{childMemoryMiB:256,testKind:'python-standard-library-unittest'}:{}),maximumCreditHold:creditMode?maximumGuestMilliseconds:0};
   // Concurrency precondition, never a substitute for current access checks.
   const approvalSha256=createHash('sha256').update(JSON.stringify([
    'testlab-reviewed-offer-v1',principal.tenantId,principal.userId,details
@@ -82,12 +90,17 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    if(!recovered||!recovered.integrity||recovered.state==='BLOCKED')resources.blockExecution(admission.jobId,{unconfirmed:!recovered||!recovered.integrity||recovered.result?.executionStarted!==false});
   }
  }catch(error){releaseSupervisor();throw error;}
- function account(admission,completed,bundle,{recovered=false}={}){
+ async function account(admission,completed,bundle,{recovered=false}={}){
   // The signed bundle, raw worker report and journal metadata are charged
   // against the existing storage reservation.
   const bytes=2*Buffer.byteLength(JSON.stringify(bundle))+4096;
-  resources.completeRun(admission.reservationId,{runId:bundle.report.id,bytes,jobId:completed.runId,recovered,
-   ...(creditMode?{consumed:bundle.report.execution?.guestMilliseconds}:{})});
+  let reportId,consumed;
+  if(projectScope){
+   const evidence=await runtime.settlementEvidence(completed.result?.observation??completed.result?.settlementReceipt,completed,bundle);
+   if(!evidence||evidence.unit!=='guest-millisecond'||!Number.isSafeInteger(evidence.guestMilliseconds)||evidence.guestMilliseconds<1||evidence.guestMilliseconds>maximumGuestMilliseconds||evidence.billingAuthorized!==false||typeof evidence.reportId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(evidence.reportId))throw Error('Verified scoped Python meter required');
+   reportId=evidence.reportId;consumed=evidence.guestMilliseconds;
+  }else {reportId=bundle.report.id;consumed=bundle.report.execution?.guestMilliseconds;}
+  resources.completeRun(admission.reservationId,{runId:reportId,bytes,jobId:completed.runId,recovered,...(creditMode?{consumed}:{})});
  }
  async function reconcile(){
   const admission=resources.nextReconciliation(recoveryCursor);
@@ -113,7 +126,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    }
    if(job?.state!=='VERIFIED'||!bundle||signal.aborted||
       await runtime.verifyStored(job.result?.observation??job.result?.settlementReceipt,job,bundle)!==true||signal.aborted)return;
-   account(admission,job,bundle,{recovered:true});
+   try{await account(admission,job,bundle,{recovered:true});}catch(error){if(!projectScope)throw error;/* Existing uncertain hold remains for reconciliation. */}
   }finally{recoveryController=null;}
  }
  function pump(){
@@ -169,7 +182,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     const bundle=await runtime.readBundle(completed.runId).catch(()=>null);
     if(!bundle||await runtime.verifyStored(observation,completed,bundle)!==true){resources.blockExecution(admission.jobId,{unconfirmed:true});continue;}
     try{
-     account(admission,completed,bundle);
+     await account(admission,completed,bundle);
     }catch(error){
      if(!creditMode)throw error;
      resources.blockExecution(completed.runId,{unconfirmed:true});
@@ -193,7 +206,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     const entry=offer(principal,profile);
     if(entry)visible.push(entry);
    }
-   return {schemaVersion:1,scope:'REGISTERED_REVIEWED_NODE_PROFILES',
+   return {schemaVersion:1,scope:projectScope?'REGISTERED_REVIEWED_PYTHON_PROJECT_PROFILES':'REGISTERED_REVIEWED_NODE_PROFILES',
     profiles:visible.sort((a,b)=>a.project.localeCompare(b.project)||a.profileId.localeCompare(b.profileId)),
     productionReady:false,deploymentAuthorized:false};
   },
@@ -222,7 +235,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     if(!profile)throw new AccessError(403,'ACCESS_DENIED');
     if(approvalSha256===undefined)throw new AccessError(409,'EXECUTION_APPROVAL_REQUIRED');
    }else{
-    if(eligible.length>1)throw new AccessError(409,'EXECUTION_PROFILE_REQUIRED');
+    if(projectScope||eligible.length>1)throw new AccessError(409,'EXECUTION_PROFILE_REQUIRED');
     profile=eligible[0];if(!profile)throw new AccessError(403,'ACCESS_DENIED');
    }
    authorizeProfile(principal,profile,'runs:submit');
@@ -278,6 +291,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    const bundle=admission.state==='COMPLETE'&&await runtime.readBundle(jobId).catch(()=>null);
    if(!bundle||await runtime.verifyStored(job.result?.observation??job.result?.settlementReceipt,job,bundle)!==true)return {...job,state:'BLOCKED',result:null,integrity:false};
    if(job.result?.settlementReceipt)return {...job,state:'BLOCKED',result:{reason:'CANCELLED_RECEIPT_RECONCILED'}};
+   if(projectScope)return {...job,runtimeEvidence:{kind:'reviewed-python-project',report:bundle.observation.report,settlement:bundle.settlement}};
    return {...job,report:bundle.report,review:bundle.review,independent:bundle.independent,attestation:bundle.attestation};
   },
   cancel(principal,jobId){
