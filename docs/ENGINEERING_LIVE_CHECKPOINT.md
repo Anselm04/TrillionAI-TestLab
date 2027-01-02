@@ -376,3 +376,16 @@ reproduction of the native observations. Full actual local regression:
 1,589 passed, 78 gated, zero failures. Hosted qualification pending.
 No universal data-flow proof, general numerical correctness or customer
 execution is asserted.
+
+### Native translation and commercial restoration candidate
+
+#492 merged as `d46e3e102803f0b052178f00c91b8181083d661a`, tree
+`e1b83d72f564ecf2094c5c6269ce8e1b8ab8e1c0`; all 33 hosted checks passed.
+#493 exact source passed 1,589 local tests and is undergoing hosted checks.
+This candidate adds actual C/C++/Go finite 256-input compiler optimization
+differential, known mutation, pinned Z3 bit-vector recurrence and mixed
+signed whole-system property revocation. Corrects the inactive sandbox
+journal structural corruption false local match before external review,
+with 26 SQLite-focused tests passed. Full actual native regression:
+1,599 passed, 78 gated, zero failures. Strict 1,112 partial, 1,238
+unassessed, zero fully qualified. No live provider or production operation.

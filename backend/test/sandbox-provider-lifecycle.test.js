@@ -169,10 +169,28 @@ test('independent encrypted sandbox restores preserve the atomic provider journa
  }
  // Change only the retained transaction pairing, not the credit counters.
  const raw=new DatabaseSync(paths[1]);try{raw.prepare("UPDATE api_provider_sandbox_events SET transaction_id=? WHERE event_id=?").run('topup',a.credit.eventId);}finally{raw.close();}
- const drift=await reconcileInactiveExecutionCredits(input(paths[1]));assert.equal(drift.status,'MATCHED');
+ const drift=await reconcileInactiveExecutionCredits(input(paths[1]));assert.equal(drift.status,'MISMATCH');assert.ok(drift.issues.includes('SANDBOX_TRANSACTION_PAIRING_MISMATCH'));
  await assert.rejects(binding(drift.snapshotSha256),/does not match pinned backup/);
  await assert.rejects(reconcileInactiveExecutionCredits({...input(paths[1]),providerEvidence:evidence(body)}),/scope does not match/);
  const rematched=await reconcileInactiveExecutionCredits({...input(paths[1]),providerEvidence:evidence({...body,snapshotSha256:drift.snapshotSha256})});
  assert.equal(rematched.status,'MISMATCH');assert.ok(rematched.issues.includes('SANDBOX_TRANSACTION_PAIRING_MISMATCH'));
  assert.equal((await reconcileInactiveExecutionCredits({...input(paths[0]),providerEvidence:evidence(body)})).status,'MATCHED');
+});
+
+test('inactive sandbox restoration detects structural corruption before provider keys are supplied',async t=>{
+ const f=await setup(t),a=renewal('restore-validation',1,100);
+ const db=await openSandboxProviderLifecycle(f.options);try{db.apply(signed(a));}finally{db.close();}
+ const input={database:f.path,workspaceRoot:f.workspaceRoot,tenantId:scope.tenantId};
+ assert.equal((await reconcileInactiveExecutionCredits(input)).sandboxTransactionEvidence.status,'SANDBOX_TRANSACTION_PAIRING_REVIEW_REQUIRED');
+ const raw=new DatabaseSync(f.path);
+ try{raw.prepare('UPDATE api_provider_sandbox_transactions SET digest=? WHERE transaction_id=?').run('b'.repeat(64),a.transactionId);}finally{raw.close();}
+ const result=await reconcileInactiveExecutionCredits(input);assert.equal(result.status,'MISMATCH');assert.ok(result.issues.includes('SANDBOX_TRANSACTION_PAIRING_MISMATCH'));
+ // Even a matching stored digest cannot establish external authenticity.
+ const digest=hash(sandboxProviderLifecyclePayload(a));const repaired=new DatabaseSync(f.path);
+ try{repaired.prepare('UPDATE api_provider_sandbox_transactions SET digest=?,collector_signature=? WHERE transaction_id=?').run(digest,'invalid',a.transactionId);}finally{repaired.close();}
+ assert.equal((await reconcileInactiveExecutionCredits(input)).status,'MISMATCH');
+ const syntactic=new DatabaseSync(f.path);
+ try{syntactic.prepare('UPDATE api_provider_sandbox_transactions SET collector_signature=? WHERE transaction_id=?').run(Buffer.alloc(64).toString('base64'),a.transactionId);}finally{syntactic.close();}
+ const reviewRequired=await reconcileInactiveExecutionCredits(input);
+ assert.equal(reviewRequired.status,'MATCHED');assert.equal(reviewRequired.sandboxTransactionEvidence.status,'SANDBOX_TRANSACTION_PAIRING_REVIEW_REQUIRED');assert.equal(reviewRequired.sandboxTransactionEvidence.settlementAuthorized,false);
 });
