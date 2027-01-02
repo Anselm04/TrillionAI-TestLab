@@ -176,6 +176,12 @@ connects 14 fixed language scopes to signed adapter governance, independently
 reproduced native evidence and durable project journals. Local 17/17 focused
 and 1,457 integrated passed, 78 gated, zero failed. Same-host separate-process
 qualification only; no arbitrary public execution, no trace promotion.
+[#475](https://github.com/Anselm04/TrillionAI-TestLab/pull/475) is in hosted
+qualification. [Formal semantic lifecycle](FORMAL_SEMANTIC_GOVERNANCE.md)
+adds 28 actual governance and 48 independently signed native review
+transition witnesses, six negative controls and actual Z3/TLC checking.
+Seven focused, 1,464 integrated passed, 78 gated, zero failed; no proof of
+arbitrary customer source or physical custody.
 
 ## Outstanding engineering workstreams
 
