@@ -446,3 +446,11 @@ test('native Python coroutine compiler and symbol-table evidence only advances i
     }
   }
 });
+
+test('native Python security observations advance only scoped Python vulnerability requirements',()=>{
+ for(const language of languageRequirementTrace().languages)for(const row of language.requirements){
+  const p=row.evidence.find(e=>e.profileId==='submitted-python-native-security-intelligence');
+  assert.equal(Boolean(p),language.id==='python'&&row.id==='LANG-13');
+  if(p){assert.equal(row.status,'PARTIALLY_IMPLEMENTED');assert.equal(p.qualification,'PARTIAL');}
+ }
+});
