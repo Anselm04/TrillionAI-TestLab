@@ -1,3 +1,4 @@
+import {integerModelExtensions} from './integer-model-language-registry.js';
 import {integerComponentProofIdentity} from './closed-integer-pipeline.js';
 import {createHash,createPublicKey} from 'node:crypto';
 import {isAbsolute} from 'node:path';
@@ -8,7 +9,7 @@ const hash=x=>createHash('sha256').update(x).digest('hex'),digest=x=>hash(JSON.s
 const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===k;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),reason=/^[A-Z][A-Z0-9_]{0,79}$/;
 const allowedPath=x=>typeof x==='string'&&isAbsolute(x)&&!x.includes('\0')&&!x.split('/').includes('..');
-const suffix={javascript:'js',typescript:'ts',python:'py',go:'go',c:'c',cpp:'cpp',java:'java',csharp:'cs',dart:'dart',rust:'rs',swift:'swift'};
+const suffix=integerModelExtensions;
 const signature=x=>typeof x==='string'&&/^[A-Za-z0-9+/]{86}==$/.test(x)&&Buffer.from(x,'base64').toString('base64')===x;
 function publicKey(pem){
  if(typeof pem!=='string'||pem.length>4096||!pem.startsWith('-----BEGIN PUBLIC KEY-----'))throw Error('Public authority key required');
@@ -24,7 +25,7 @@ export function createFiniteSourceSpecificationSampleAdapter(options={}){
  const specReport=assessFiniteSpecification(specification);
  if(specification.clauses.some(c=>typeof c.expect!=='number')||specification.domain.some(d=>!/^[_A-Za-z][_A-Za-z0-9]{0,63}$/.test(d.name)))throw Error('Exact integer return clauses required');
  const names=Object.keys(toolchains);
- if(script?names.length!==0||expectedToolchainSha256!==registeredScriptIntervalToolchainSha256:names.length!==1||names[0]!==language||!allowedPath(toolchains[language]?.binary)||toolchains[language]?.toolchainSha256!==expectedToolchainSha256||!(exact(toolchains[language],'binary,toolchainSha256')||['c','cpp'].includes(language)&&exact(toolchains[language],'binary,library,toolchainSha256')&&allowedPath(toolchains[language].library)))throw Error('Invalid configured native source pin');
+ if(script?names.length!==0||expectedToolchainSha256!==registeredScriptIntervalToolchainSha256:names.length!==1||names[0]!==language||!allowedPath(toolchains[language]?.binary)||toolchains[language]?.toolchainSha256!==expectedToolchainSha256||!((!['kotlin','scala'].includes(language)&&exact(toolchains[language],'binary,toolchainSha256')||['kotlin','scala'].includes(language)&&exact(toolchains[language],'binary,javaBinary,toolchainSha256')&&allowedPath(toolchains[language].javaBinary))||['c','cpp'].includes(language)&&exact(toolchains[language],'binary,library,toolchainSha256')&&allowedPath(toolchains[language].library)))throw Error('Invalid configured native source pin');
  const authority={author:hash(authorPublicKey.export({type:'spki',format:'der'})),reviewer:hash(reviewerPublicKey.export({type:'spki',format:'der'}))};
  const configurationSha256=digest({language,expectedToolchainSha256,specificationSha256:specReport.specificationSha256,solver,toolchains,sourceApproval,specificationApproval,authority});
  const pathPattern=new RegExp('^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.'+suffix[language]+'$');

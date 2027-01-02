@@ -1,4 +1,6 @@
 import {createHash,createPublicKey} from 'node:crypto';
+import {providerCreditStatementPayload} from './provider-credit-statement.js';
+import {sandboxCurrentCheckpointPayload} from './sandbox-provider-lifecycle.js';
 import {reconcileInactiveExecutionCredits} from './execution-credit-reconciliation.js';
 import {readInactiveDatabase} from './interrupted-recovery.js';
 import {verifyBackupStoreDigests} from './protected-backup.js';
@@ -186,7 +188,7 @@ function hcieInventory(database, tenantId) {
   return {...row, reservationReconciliation:inspectHcieReservationAccounting(database), disposition: 'RETAIN_TENANT_CUSTODY'};
 }
 
-export async function inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority} = {}) {
+export async function inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview} = {}) {
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId) ||
       typeof subjectId !== 'string' || !subjectPattern.test(subjectId) ||
       !stores || typeof stores !== 'object' || Array.isArray(stores) ||
@@ -227,17 +229,42 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
     });
   }
   const api = results.api;
+  let providerEvidence,sandboxCheckpoint;
+  if(sandboxReview!==undefined){
+    if(!sandboxReview||Object.keys(sandboxReview).sort().join(',')!=='providerEvidence,sandboxCheckpoint'||
+      !sandboxReview.providerEvidence||Object.keys(sandboxReview.providerEvidence).sort().join(',')!=='body,collectorPublicKeyPem,collectorSignature,expectedProvider,reviewerPublicKeyPem,reviewerSignature')throw Error('Current sandbox retention review required');
+    const {collectorPublicKeyPem,reviewerPublicKeyPem,...evidence}=sandboxReview.providerEvidence;
+    if(![collectorPublicKeyPem,reviewerPublicKeyPem].every(key=>typeof key==='string'&&key.length<=4096&&key.startsWith('-----BEGIN PUBLIC KEY-----'))||
+      !sandboxReview.sandboxCheckpoint)throw Error('Current sandbox retention review required');
+    providerEvidence={...evidence,collectorKey:createPublicKey(collectorPublicKeyPem),reviewerKey:createPublicKey(reviewerPublicKeyPem)};
+    sandboxCheckpoint=sandboxReview.sandboxCheckpoint;
+  }
   if (api.creditLedgerAvailable) {
     // Reuse the existing accounting checks without exposing the ledger or
     // attaching a financial result taken from a different restoration.
-    const credit = await reconcileInactiveExecutionCredits({database: sources.api, workspaceRoot, tenantId});
+    let credit;
+    try{credit=await reconcileInactiveExecutionCredits({database: sources.api, workspaceRoot, tenantId,currentCreditEvidence,providerEvidence,sandboxCheckpoint});}
+    catch(error){if(sandboxReview!==undefined)throw Error('Current sandbox retention checkpoint not confirmed');throw error;}
     if (credit.snapshotSha256 !== api.storeSha256) throw Error('Retention snapshot changed during credit reconciliation');
+    if(currentCreditEvidence!==undefined&&(credit.status!=='MATCHED'||credit.currentCreditCheckpoint?.status!=='EXTERNAL_CURRENT_CREDIT_CHECKPOINT_MATCHED')){
+      throw Error('Current credit retention checkpoint not confirmed');
+    }
+    if(sandboxReview!==undefined&&(credit.status!=='MATCHED'||credit.provider?.status!=='MATCHED_REVIEWED_NORMALIZED_STATEMENT'||
+      credit.provider.sandboxTransactionEvidence?.status!=='MATCHED_ATOMIC_SANDBOX_TRANSACTION_JOURNAL'||
+      credit.provider.sandboxTransactionEvidence.rollbackQualification!=='EXACT_EXTERNAL_CURRENT_CHECKPOINT_MATCHED'))throw Error('Current sandbox retention checkpoint not confirmed');
     api.creditReconciliation = {
       status: credit.status, heldMilliseconds: credit.observed?.held ?? null,
       unresolvedHolds: credit.unresolvedHolds ?? null, issues: credit.issues ?? [],
-      ...(credit.sandboxTransactionEvidence?{sandboxTransactionEvidence:credit.sandboxTransactionEvidence}:{})
+      ...(credit.sandboxTransactionEvidence?{sandboxTransactionEvidence:credit.sandboxTransactionEvidence}:{}),
+      ...(currentCreditEvidence!==undefined?{currentCreditCheckpoint:credit.currentCreditCheckpoint}:{}),
+      ...(sandboxReview!==undefined?{sandboxCurrentReview:{
+        statementSha256:createHash('sha256').update(providerCreditStatementPayload(providerEvidence.body)).digest('hex'),checkpointSha256:createHash('sha256').update(sandboxCurrentCheckpointPayload(sandboxCheckpoint.body)).digest('hex'),
+        ...credit.provider.sandboxTransactionEvidence
+      }}:{})
     };
   } else {
+    if(currentCreditEvidence!==undefined)throw Error('Current credit retention checkpoint not confirmed');
+    if(sandboxReview!==undefined)throw Error('Current sandbox retention checkpoint not confirmed');
     api.creditReconciliation = {status: 'NOT_AVAILABLE', heldMilliseconds: null, unresolvedHolds: null, issues: []};
   }
   if (mobile) {

@@ -284,3 +284,56 @@ test('separately retained current sandbox checkpoint refuses an older authentic 
  }
 
 });
+
+test('current sandbox provider retention requires a valid same-snapshot statement and independent current checkpoint',async t=>{
+ const {attestAccountRetentionInventory}=await import('../src/deletion-inventory-binding.js');
+ const f=await setup(t),first=renewal('retention-first',1,100),second={...base,transactionId:'retention-next',kind:'TOPUP',credit:credit('retention-topup',20)};
+ const checkpoint=body=>({body,collectorSignature:sign(null,sandboxCurrentCheckpointPayload(body),collector.privateKey).toString('base64'),reviewerSignature:sign(null,sandboxCurrentCheckpointPayload(body),reviewer.privateKey).toString('base64')});
+ let s=await openSandboxProviderLifecycle(f.options),old,current;const oldPath=join(f.root,'retention-older.sqlite');
+ try{
+  s.apply(signed(first));old=checkpoint(s.checkpoint().body);s.close();await copyFile(f.path,oldPath);await chmod(oldPath,0o600);
+  s=await openSandboxProviderLifecycle(f.options);s.apply(signed(second),{checkpoint:old});current=checkpoint(s.checkpoint().body);
+ }finally{s.close();}
+ const subjectId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',pub=k=>k.export({type:'spki',format:'pem'});
+ const options=path=>({workspaceRoot:f.workspaceRoot,tenantId:scope.tenantId,subjectId,stores:{api:path}});
+ async function review(path,events,anchor){
+  const local=await reconcileInactiveExecutionCredits({database:path,workspaceRoot:f.workspaceRoot,tenantId:scope.tenantId});
+  const body={schemaVersion:2,provider:scope.provider,tenantId:scope.tenantId,snapshotSha256:local.snapshotSha256,statementSha256:hash('reviewed-sandbox-retention'),entries:events.map(({kind,transactionId,credit,entitlement})=>({kind,transactionId,...(credit?{credit}:{}),...(entitlement?{entitlement}:{})}))};
+  return {providerEvidence:{body,expectedProvider:scope.provider,collectorPublicKeyPem:pub(collector.publicKey),reviewerPublicKeyPem:pub(reviewer.publicKey),collectorSignature:sign(null,providerCreditStatementPayload(body),collector.privateKey).toString('base64'),reviewerSignature:sign(null,providerCreditStatementPayload(body),reviewer.privateKey).toString('base64')},sandboxCheckpoint:anchor};
+ }
+ const latest=await review(f.path,[first,second],current),stale=await review(oldPath,[first],current),oldReview=await review(oldPath,[first],old);
+ const before=await readFile(f.path),olderBefore=await readFile(oldPath);
+ const accepted=await inventoryAccountRetention({...options(f.path),sandboxReview:latest});
+ assert.equal(accepted.stores.api.creditReconciliation.sandboxCurrentReview.rollbackQualification,'EXACT_EXTERNAL_CURRENT_CHECKPOINT_MATCHED');
+ assert.equal(accepted.stores.api.creditReconciliation.sandboxCurrentReview.transactions,2);
+ assert.equal(accepted.deletionAuthorized,false);
+ assert.doesNotMatch(JSON.stringify(accepted.stores.api.creditReconciliation.sandboxCurrentReview),/retention-first|retention-topup|BEGIN PUBLIC KEY/);
+ assert.equal((await inventoryAccountRetention(options(oldPath))).stores.api.creditReconciliation.sandboxTransactionEvidence.status,'SANDBOX_TRANSACTION_PAIRING_REVIEW_REQUIRED');
+ assert.equal((await inventoryAccountRetention({...options(oldPath),sandboxReview:oldReview})).stores.api.creditReconciliation.sandboxCurrentReview.transactions,1);
+ await assert.rejects(inventoryAccountRetention({...options(oldPath),sandboxReview:stale}),/Current sandbox retention checkpoint not confirmed/);
+ await assert.rejects(inventoryAccountRetention({...options(f.path),sandboxReview:{...latest,sandboxCheckpoint:old}}),/Current sandbox retention checkpoint not confirmed/);
+ await assert.rejects(inventoryAccountRetention({...options(f.path),sandboxReview:{...latest,providerEvidence:oldReview.providerEvidence}}),/Current sandbox retention checkpoint not confirmed/);
+ const requestId='11111111-1111-4111-8111-111111111111',attest=(path,sandboxReview,role,privateKey)=>attestAccountRetentionInventory({...options(path),sandboxReview,role,privateKey,requestId});
+ const firstReceipt=await attest(f.path,latest,'collector',collector.privateKey),secondReceipt=await attest(f.path,latest,'reviewer',reviewer.privateKey);assert.deepEqual(firstReceipt.body,secondReceipt.body);
+ await assert.rejects(attest(oldPath,stale,'reviewer',reviewer.privateKey),/Current sandbox retention checkpoint not confirmed/);
+ const cfg=join(f.root,'sandbox-retention.json'),cli=new URL('../../scripts/testlab-retention.mjs',import.meta.url);
+ for(const [path,anchor,code] of [[f.path,latest,0],[oldPath,stale,1]]){
+  await writeFile(cfg,JSON.stringify({...options(path),sandboxReview:anchor}),{mode:0o600});
+  const run=spawnSync(process.execPath,[cli.pathname,cfg],{encoding:'utf8',timeout:10000});assert.equal(run.status,code,run.stderr);
+  if(code)assert.match(run.stderr,/Current sandbox retention checkpoint not confirmed/);else assert.deepEqual(JSON.parse(run.stdout),accepted);
+ }
+ const {bindAccountDeletionInventory}=await import('../src/deletion-inventory-binding.js');
+ const requestDatabase=join(f.root,'sandbox-retention-requests.sqlite'),resources=new ApiResources(requestDatabase),principal={tenantId:scope.tenantId,userId:subjectId,permissions:['account:erasure'],aal2:true};
+ try{
+  const pending=resources.requestAccountDeletion(principal,'sandbox-retention');
+  const receipt=(role,privateKey)=>attestAccountRetentionInventory({...options(f.path),sandboxReview:latest,role,privateKey,requestId:pending.id});
+  const review={collectorKey:collector.publicKey,reviewerKey:reviewer.publicKey,collector:await receipt('collector',collector.privateKey),reviewer:await receipt('reviewer',reviewer.privateKey)};
+  const bindingOptions={resources,principal,workspaceRoot:f.workspaceRoot,stores:{api:f.path},expectedRequestId:pending.id,review,sandboxReview:latest};
+  await assert.rejects(bindAccountDeletionInventory({...bindingOptions,stores:{api:oldPath},sandboxReview:stale}),/Current sandbox retention checkpoint not confirmed/);
+  const check=new DatabaseSync(requestDatabase,{readOnly:true});try{assert.equal(check.prepare('SELECT COUNT(*) AS n FROM api_account_deletion_bindings').get().n,0);}finally{check.close();}
+  const bound=await bindAccountDeletionInventory(bindingOptions);assert.equal(bound.deletionAuthorized,false);assert.equal(bound.erasureExecuted,false);
+  assert.deepEqual(bound.summary.creditReconciliation.sandboxCurrentReview,accepted.stores.api.creditReconciliation.sandboxCurrentReview);
+  assert.deepEqual(await bindAccountDeletionInventory(bindingOptions),bound);
+ }finally{resources.close();}
+ assert.deepEqual(await readFile(f.path),before);assert.deepEqual(await readFile(oldPath),olderBefore);
+});

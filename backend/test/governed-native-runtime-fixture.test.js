@@ -298,3 +298,32 @@ test('actual trusted native systems pipeline independently signs C/C++/Java/Rust
   assert.equal((await run()).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
  }finally{journal.close();}
 });
+
+test('actual fixed script integer pipeline persists independent evidence and refuses revoked scope',{skip:!env.TESTLAB_PHP_STATIC_BIN||!env.TESTLAB_RUBY_STATIC_BIN||!env.TESTLAB_LUAC_STATIC_BIN||!env.TESTLAB_LUA_RUNTIME_BIN||!env.TESTLAB_Z3_LIBRARY,timeout:180000},async t=>{
+ const f=await setup(t,'php','script-integer-pipeline'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{
+  f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});
+  assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_INTEGER_PIPELINE_RUNTIME_FIXTURE');assert.equal(o.executedCustomerSource,false);
+  assert.deepEqual(o.reports[0].result.records.map(v=>v.mismatches),[0,4]);assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
+
+test('actual trusted script integer pipeline independently signs PHP/Ruby/Lua transport and carries scoped whole-system evidence',{skip:!env.TESTLAB_PHP_STATIC_BIN||!env.TESTLAB_RUBY_STATIC_BIN||!env.TESTLAB_LUAC_STATIC_BIN||!env.TESTLAB_LUA_RUNTIME_BIN||!env.TESTLAB_Z3_LIBRARY,timeout:300000},async t=>{
+ const f=await setup(t,'php','script-integer-pipeline'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));
+ const id='script-integer-transport',componentId='script-chain',requirements=[{id,title:'Fixed native script chain'}],registry=createReviewedCapabilityRegistry({revisionSha256,scope,registrations:[{profile:p,testId:p.testId,environmentId:p.environmentId,componentId,domain:'testing-quality',requirementIds:[id],revisionSha256,scope}]});
+ const opts={profiles:registry.profiles,scope};let journal=new DurableExecution(f.path,opts);
+ const input={catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[{id:componentId,revisionSha256,executed:false,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',runStatus:'NOT_EXECUTED'}],propertyManifest:{revisionSha256,properties:[{id,componentIds:[componentId],formalComponentIds:[],assumptions:['Fixed native signed integer transport only']}]}};
+ const principal={local:false,userId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',tenantId:scope.tenantId,projects:[scope.projectId],permissions:['runs:read','runs:submit']};
+ const run=()=>runWholeSystemAssurance(input,{registry,requirements,journal,principal,cycleId:'native-script-chain-cycle',checkCapacity:()=>true});
+ try{
+  const r=await run(),property=r.propertyTrace.properties[0];assert.equal(property.evidenceStatus,'DECLARED_CHECKS_REVIEWED',JSON.stringify(r));assert.equal(r.wholeSystem,'NOT_ASSURED');
+  assert.equal(property.reviewedRuntime.tests[0].evidence.evidenceKind,'TRUSTED_INTEGER_PIPELINE_RUNTIME_FIXTURE');
+  assert.equal(property.reviewedRuntime.tests[0].evidence.executedCustomerSource,false);
+  assert.equal(property.reviewedRuntime.tests[0].evidence.executedTrustedFixture,true);
+  journal.close();journal=new DurableExecution(f.path,opts);
+  assert.equal((await run()).execution.attempts,0);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));
+  assert.equal((await run()).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
+ }finally{journal.close();}
+});

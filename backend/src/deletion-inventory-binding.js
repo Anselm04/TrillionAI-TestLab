@@ -43,13 +43,13 @@ function reviewBody(requestId, inventory) {
 
 // Each enrolled signer runs this against its own protected inactive restoration.
 export async function attestAccountRetentionInventory({
-  role, privateKey, requestId, tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority
+  role, privateKey, requestId, tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview
 } = {}) {
   if (!['collector', 'reviewer'].includes(role) || privateKey?.type !== 'private' ||
       privateKey.asymmetricKeyType !== 'ed25519' || typeof requestId !== 'string' || !requestPattern.test(requestId)) {
     throw Error('Registered retention signer and request required');
   }
-  const inventory = await inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority});
+  const inventory = await inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview});
   requireRetained(inventory);
   const body = reviewBody(requestId, inventory);
   return {body, signature: sign(null, rolePayload(role, body), privateKey).toString('base64')};
@@ -99,7 +99,7 @@ function bindingSummary(inventory) {
 
 // Associates an existing authenticated deletion request with an inactive inventory.
 // It never deletes tenant assets, financial records, evidence or the Identity account.
-export async function bindAccountDeletionInventory({resources, principal, workspaceRoot, stores, expectedRequestId, review, backupBinding, reservationAuthority} = {}) {
+export async function bindAccountDeletionInventory({resources, principal, workspaceRoot, stores, expectedRequestId, review, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview} = {}) {
   if (!resources || typeof resources.getAccountDeletion !== 'function' || typeof resources.recordDeletionInventoryBinding !== 'function') {
     throw Error('Deletion request store required');
   }
@@ -109,7 +109,7 @@ export async function bindAccountDeletionInventory({resources, principal, worksp
     throw Error('The specified deletion request is no longer pending');
   }
   const inventory = await inventoryAccountRetention({
-    tenantId: principal.tenantId, subjectId: principal.userId, workspaceRoot, stores, backupBinding, reservationAuthority
+    tenantId: principal.tenantId, subjectId: principal.userId, workspaceRoot, stores, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview
   });
   requireRetained(inventory);
   const body = reviewBody(request.id, inventory);

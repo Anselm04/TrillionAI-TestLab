@@ -8,7 +8,7 @@ intermediate safe integer bounds and the proposed output interval.
 A narrower false bound is refused by a satisfiable query. This is
 not a proof of arbitrary source, compiler correctness or termination.
 
-A bounded declared pipeline has two to eleven components in linear
+A bounded declared pipeline has two to eighteen components in linear
 order. The first component may have multiple declared integer inputs;
 each subsequent component must take exactly one declared integer
 value from its immediate predecessor. Each component's original
@@ -238,9 +238,9 @@ generate a source observation. Wrong source binding, unsupported
 source, unsupported loops, unsafe values, missing assignments or
 inconclusive solver outcomes never count as completeness.
 
-All eleven registered native language model frontends have actual
+All eighteen registered native language model frontends have actual
 two-state source controls: JS, TS, Python, Go, C, C++, Java, C#,
-Dart, Rust and Swift. A deliberate changed source is refused by
+Dart, Rust, Swift, Kotlin, Scala, Zig, Fortran, Lua, PHP and Ruby. A deliberate changed source is refused by
 the existing signature and yields a mismatch only when the changed
 source is independently approved for comparison. Gap, contradiction,
 and exact staged-source negative controls are also exercised.
@@ -268,8 +268,139 @@ This is scoped provenance/evidence lifecycle, not general compiler
 correctness.
 
 The approved finite source clauses also provide an independently
-declared expected-output oracle for the exact eleven-language
+declared expected-output oracle for the exact eighteen-language
 bounded model scope (LANG-30 partial). The separate signed systems
 runtime fixture supplies scoped actual multi-language whole-system
 transport evidence (LANG-25 partial for its four participating
 languages). Neither marks an entire language or system qualified.
+
+
+### Kotlin native Long straight-line model
+
+The actual pinned Kotlin compiler's pre-lowering IR is compared with
+a closed immutable Long function grammar. Each native parameter, local,
+literal, variable reference and arithmetic operator must appear in exact
+source statement order in the native IR. Unsupported shapes, mutable
+locals, arbitrary calls, loops and imports are refused before compilation.
+Original source statement ranges and the generated model digest bind the
+independently verified Z3 interval. A declared safe-integer domain and
+every intermediate bound are checked; the actual Kotlin program is never
+executed. Kotlin can be the twelfth declared component, with no Kotlin
+loop ranking or general semantics claim. Independent signed sample,
+protected staged source, finite return specification and whole-system
+declared interval trace retain the same toolchain and source identity.
+
+
+### Scala native typed Long subset
+
+The actual Scala 3.3.8 typer must reproduce the one fixed-file package
+module, exact primitive Long function parameters, immutable locals,
+literal values and arithmetic method selections in source statement order.
+The Scala compiler stops at typing, without executing or loading
+submitted code. A separate closed normalizer maps the exact original
+statement ranges and safe-integer domain to the same independently
+verified Z3 model. One Scala component can extend the declared pipeline
+to thirteen stages. Signed independent sample and finite-source
+specification review bind the pinned native typer, exact source
+and returned model values. The closed grammar excludes loops, imports,
+classes, arbitrary calls, macros, and user-defined implicit conversions.
+No general Scala source or runtime proof is made.
+
+
+### Zig and GNU Fortran native single-operation signed integer models
+
+The closed Zig subset compiles a fixed-shape submitted signed i64
+function to native LLVM IR, with no object or runtime execution.
+The exact function ABI, signed debug parameter and source location,
+single arithmetic operation and return SSA value are checked. The
+one native operation can be add/subtract/multiply (including an
+equivalent compiler lowering), never an arbitrary call or branch.
+
+The matching Fortran subset admits one kind-8 module function with
+one intent-in signed integer, result assignment and no external IO,
+preprocessor, imports, branches or calls. GNU Fortran's actual typed
+original symbol and expression dump and lowered tree must independently
+confirm the declared kind, variables and operation.
+
+Both use the same declared safe-integer mathematical model and
+pinned Z3 range check, exact original statement ranges, independently
+signed staged source and finite expected-value comparisons. A
+15-component declared linear pipeline can bind these two new
+models after the previous thirteen; no general language correctness,
+arbitrary runtime, Zig overflow behavior outside the admitted safe
+domain, or Fortran portability across compiler kinds is claimed.
+
+
+### Lua 5.4 declared integer bytecode subset
+
+The native compile-only Lua compiler admits a fixed single local scalar
+function which is returned, never invoked by TestLab. The bytecode header
+must prove the enrolled build's 64-bit integer and number representations.
+The native function has exactly one parameter, no nested functions or
+upvalues, one add/subtract/multiply integer operation, the corresponding
+metamethod fallback instruction and the same return register. The fallback
+is not a claim about dynamic types: only declared safe integer inputs
+are part of the mathematical model. Exact native integer operands,
+constant subtype, source attribution and safe intermediate interval are
+bound to the pinned independent Z3 query. Signed staged review and
+finite source clauses preserve the same selected source. No Lua runtime
+execution, metamethod execution, arbitrary dynamic semantics or general
+source proof is claimed.
+
+
+### PHP strict integer compile-only opcode subset
+
+The actual pinned PHP compiler/OPcache produces the before-optimizer
+opcodes for one strict typed int parameter and typed int return, with
+one admitted add/subtract/multiply integer literal operation. The
+repository-owned compile-only worker refuses a non-64-bit PHP integer
+build. The compiler's exact receive register, arithmetic temporary,
+integer literal, typed return verification and return register must
+match the source. The top-level code has no customer execution opcode;
+the source function is not invoked. Safe mathematical intermediate
+ranges exclude PHP integer overflow/promotion to float from the
+admitted domain. The source-bound normalization and pinned Z3 output
+interval are independently reviewed, including finite source
+specification values and exact staged selection.
+
+The longest declared direct model test now performs one actual
+native pipeline verification and checks every intermediate component
+interval and contained interface. This removes redundant repeated
+compilation of the same prefixes without dropping checked stages.
+The registered scope is not general PHP dynamic semantics, arbitrary
+execution or compiler correctness.
+
+### Ruby native primitive integer AST subset
+
+A pinned Ruby 3.2/3.3 parser inspects the exact native AST without evaluating
+submitted code. The worker checks the sole function, single argument and
+local-variable binding, primitive arithmetic operator, positive integer literal,
+and exact line/column boundaries. The model assumes a declared primitive
+Integer input and the standard arithmetic semantics; no monkey patching,
+coercion, arbitrary methods, or runtime dispatch is qualified. The existing
+safe-integer interval and pinned Z3 proof path refuses out-of-domain results.
+Signed replay and staged finite source specification bind the same source
+and toolchain. The composed pipeline now permits eighteen scoped components,
+not arbitrary Ruby execution or production interoperability.
+
+### Actual native PHP/Ruby/Lua integer process transport
+
+A separate fixed runtime profile executes only the repository-owned PHP,
+Ruby and Lua fixtures. The actual pinned interpreter binaries, linked
+runtime components, Lua compiler and interpreter versions, exact script
+bytes and independently solved three-component model are bound into
+the evidence. Four known inputs cross the three process boundaries as
+canonical integers, checking every stage against a separately declared
+oracle. The final-stage Lua mutation must be detected in every case.
+The independently reviewed signed durable evidence becomes unresolved
+after revocation; it grants no customer execution or production authority.
+
+The shared integer-language registry supplies the same exact extension
+and supported-language inventory to the model, staged intake, protected
+interval, finite source and pipeline adapters, trace registration and
+native component pin checks. This closes a mismatch where a newly
+supported language could pass the direct model yet fail protected
+finite-source or separate reviewer enrollment. Actual Ruby protected
+finite-source and composed pipeline samples independently bind the
+native proof identity, reject an incorrect extension or substituted
+toolchain pin, and preserve the same no-execution authority.

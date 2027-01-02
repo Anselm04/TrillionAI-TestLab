@@ -33,11 +33,11 @@ async function version(tool,args,signal,environment=[]){
  try{const r=await run(tool,args,root,signal,20000,environment);if(!completed(r)||!r.output.trim())throw Error('Tool version unavailable');return r.output.trim();}
  finally{await rm(root,{recursive:true,force:true});}
 }
-export async function registerSpecializedRuntime(language,{signal}={}){
+export async function registerSpecializedRuntime(language,{signal,zigPath=process.env.TESTLAB_ZIG_BIN}={}){
  if(!specializedRuntimeLanguages.includes(language)||process.platform!=='linux')throw Error('Unregistered specialized runtime');
  const components=[{role:'environment-wrapper',...await pin('/usr/bin/env')}];let tool,metadata={},v;
  if(language==='zig'){
-  tool=await pin(process.env.TESTLAB_ZIG_BIN);
+  tool=await pin(zigPath);
   if(!tool.path.endsWith('/zig-x86_64-linux-0.15.2/zig'))throw Error('Pinned Zig distribution required');
   v=await version(tool.path,['version'],signal);if(v!=='0.15.2')throw Error('Zig version mismatch');
  }else if(language==='kotlin'){

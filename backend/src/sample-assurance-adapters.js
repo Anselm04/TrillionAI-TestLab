@@ -1,3 +1,4 @@
+import {integerModelLanguages} from './integer-model-language-registry.js';
 import {createFixedJvmLanguageArtifactSampleAdapter} from './fixed-jvm-language-artifact.js';
 import {createFixedCSharpIlSampleAdapter} from './fixed-csharp-il-provenance.js';
 import {createFixedDartAotSampleAdapter} from './fixed-dart-aot-provenance.js';
@@ -1565,7 +1566,7 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if(id==='go-enrolled-security-api-review') return createGoSecuritySampleAdapter(options);
   if(id==='closed-finite-source-specification') return createFiniteSourceSpecificationSampleAdapter(options);
   if(id==='closed-integer-pipeline') return createIntegerPipelineSampleAdapter(options);
-  if (['javascript','typescript','python','go','c','cpp','java','csharp','dart','rust','swift'].some(language=>id===language+'-closed-integer-interval')) return createIntegerIntervalSampleAdapter(id.replace('-closed-integer-interval',''),options);
+  if (integerModelLanguages.some(language=>id===language+'-closed-integer-interval')) return createIntegerIntervalSampleAdapter(id.replace('-closed-integer-interval',''),options);
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
   if (id === 'c-native-memory-analyzer') return nativeMemorySampleAdapter('c');
   if (id === 'cpp-native-memory-analyzer') return nativeMemorySampleAdapter('cpp');

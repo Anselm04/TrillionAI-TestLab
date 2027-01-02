@@ -125,6 +125,7 @@ test('legacy custody is visible while missing subject and credit records stay un
   assert.deepEqual(observed.stores.api.tenantAssets, [{kind: 'run', count: 1}]);
   assert.equal(observed.stores.api.subjectExecutions, null);
   assert.equal(observed.stores.api.creditEvents, null);
+  await assert.rejects(inventoryAccountRetention({...f,stores:{api:f.stores.api},currentCreditEvidence:{expectedGeneration:1}}),/Current credit retention checkpoint not confirmed/);
 });
 
 test('retention hashes the inspected snapshot without writing under the inactive archive', async t => {

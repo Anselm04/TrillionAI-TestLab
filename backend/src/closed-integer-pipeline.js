@@ -1,3 +1,10 @@
+import {nativeIntegerModelLanguages,integerModelExtensions,integerModelPipelineLimit} from './integer-model-language-registry.js';
+import {verifyRubyIntegerInterval} from './ruby-interval-analysis.js';
+import {verifyPhpIntegerInterval} from './php-interval-analysis.js';
+import {verifyLuaIntegerInterval} from './lua-interval-analysis.js';
+import {verifyNativeSingleIntegerInterval} from './native-single-integer-interval.js';
+import {verifyScalaIntegerInterval} from './scala-interval-analysis.js';
+import {verifyKotlinIntegerInterval} from './kotlin-interval-analysis.js';
 import {PINNED_TYPESCRIPT_VERSION,PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256} from './typescript-syntax.js';
 import {verifySwiftIntegerInterval} from './swift-interval-analysis.js';
 import {verifyRustIntegerInterval} from './rust-interval-analysis.js';
@@ -15,7 +22,7 @@ const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sor
 const interval=x=>exact(x,'max,min')&&Number.isSafeInteger(x.min)&&Number.isSafeInteger(x.max)&&x.min<=x.max;
 const contains=(outer,inner)=>outer.min<=inner.min&&outer.max>=inner.max;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const suffix={javascript:'js',typescript:'ts',python:'py',go:'go',c:'c',cpp:'cpp',java:'java',csharp:'cs',dart:'dart',rust:'rs',swift:'swift'};
+const suffix=integerModelExtensions;
 const flags={executedCustomerSource:false,sourceProved:false,terminationProved:false,interfaceRuntimeQualified:false,productionReady:false,deploymentAuthorized:false};
 const blocked=(reason,extra={})=>({status:'PIPELINE_INCONCLUSIVE',reason,...extra,...flags});
 export const closedScriptModelToolchainSha256=digest({version:PINNED_TYPESCRIPT_VERSION,implementationSha256:PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256});
@@ -35,7 +42,7 @@ export function integerPipelineProofIdentity(modelSha256,observations,interfaces
 // generated glue, foreign function call, dynamic import, or customer
 // execution occurs. General graph/cyclic dependencies remain unsupported.
 export function canonicalClosedIntegerPipeline(input){
- if(!exact(input,'components,revisionSha256')||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||!Array.isArray(input.components)||input.components.length<2||input.components.length>11)throw Error('INVALID_PIPELINE_SCOPE');
+ if(!exact(input,'components,revisionSha256')||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||!Array.isArray(input.components)||input.components.length<2||input.components.length>integerModelPipelineLimit)throw Error('INVALID_PIPELINE_SCOPE');
  const ids=new Set();let total=0;
  const components=input.components.map((c,i)=>{
   if(!exact(c,i?'from,id,inputs,language,path,source,sourceSha256':'id,inputs,language,path,source,sourceSha256')||typeof c.id!=='string'||!ident.test(c.id)||ids.has(c.id)||!Object.hasOwn(suffix,c.language)||
@@ -57,17 +64,23 @@ export async function verifyClosedIntegerComponentModel(input,{solver,toolchains
  if(!exact(input,'inputs,language,path,revisionSha256,source,sourceSha256')||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||!Object.hasOwn(suffix,input.language)||
  typeof input.path!=='string'||input.path.length>256||!new RegExp('^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.'+suffix[input.language]+'$').test(input.path)||
  typeof input.source!=='string'||input.source.length<1||Buffer.byteLength(input.source)>32768||typeof input.sourceSha256!=='string'||hash(input.source)!==input.sourceSha256||
- !input.inputs||typeof input.inputs!=='object'||Array.isArray(input.inputs)||signal?.aborted||!solver||!toolchains||typeof toolchains!=='object'||Array.isArray(toolchains)||Object.keys(toolchains).some(k=>!['go','python','c','cpp','java','csharp','dart','rust','swift'].includes(k)))return blocked('INVALID_COMPONENT_SCOPE');
+ !input.inputs||typeof input.inputs!=='object'||Array.isArray(input.inputs)||signal?.aborted||!solver||!toolchains||typeof toolchains!=='object'||Array.isArray(toolchains)||Object.keys(toolchains).some(k=>!nativeIntegerModelLanguages.includes(k)))return blocked('INVALID_COMPONENT_SCOPE');
  const names=Object.keys(input.inputs).sort();
  if(!names.length||names.length>16||names.some(n=>!ident.test(n)||!interval(input.inputs[n])))return blocked('INVALID_COMPONENT_INPUTS');
  const {revisionSha256,...raw}=input,c={...raw,inputs:Object.fromEntries(names.map(n=>[n,{min:input.inputs[n].min,max:input.inputs[n].max}]))};
   const request={source:c.source,path:c.path,sourceSha256:c.sourceSha256,revisionSha256,inputs:c.inputs};
   let result,expectedStatus;
-  if(['go','python','c','cpp','java','csharp','dart','rust','swift'].includes(c.language)){
-   const pin=toolchains[c.language];if(!(exact(pin,'binary,toolchainSha256')||['c','cpp'].includes(c.language)&&exact(pin,'binary,library,toolchainSha256'))||typeof pin.binary!=='string'||!sha.test(pin.toolchainSha256??''))return blocked('PINNED_COMPONENT_TOOLCHAIN_REQUIRED');
+  if(nativeIntegerModelLanguages.includes(c.language)){
+   const pin=toolchains[c.language];if(!((!['kotlin','scala'].includes(c.language)&&exact(pin,'binary,toolchainSha256')||['kotlin','scala'].includes(c.language)&&exact(pin,'binary,javaBinary,toolchainSha256')&&typeof pin.javaBinary==='string')||['c','cpp'].includes(c.language)&&exact(pin,'binary,library,toolchainSha256'))||typeof pin.binary!=='string'||!sha.test(pin.toolchainSha256??''))return blocked('PINNED_COMPONENT_TOOLCHAIN_REQUIRED');
    const native={...request,expectedToolchainSha256:pin.toolchainSha256,signal};
    if(c.language==='go'){expectedStatus='CLOSED_GO_INTERVAL_MODEL_VERIFIED';result=await verifyGoIntegerInterval(native,solver,{workerPath:pin.binary});}
    else if(c.language==='python'){expectedStatus='CLOSED_PYTHON_INTERVAL_MODEL_VERIFIED';result=await verifyPythonIntegerInterval(native,solver,{pythonPath:pin.binary});}
+   else if(c.language==='ruby'){expectedStatus='CLOSED_RUBY_INTERVAL_MODEL_VERIFIED';result=await verifyRubyIntegerInterval(native,solver,{binary:pin.binary});}
+   else if(c.language==='php'){expectedStatus='CLOSED_PHP_INTERVAL_MODEL_VERIFIED';result=await verifyPhpIntegerInterval(native,solver,{binary:pin.binary});}
+   else if(c.language==='lua'){expectedStatus='CLOSED_LUA_INTERVAL_MODEL_VERIFIED';result=await verifyLuaIntegerInterval(native,solver,{binary:pin.binary});}
+   else if(['zig','fortran'].includes(c.language)){expectedStatus='CLOSED_'+c.language.toUpperCase()+'_INTERVAL_MODEL_VERIFIED';result=await verifyNativeSingleIntegerInterval({...native,language:c.language},solver,{binary:pin.binary});}
+   else if(c.language==='scala'){expectedStatus='CLOSED_SCALA_INTERVAL_MODEL_VERIFIED';result=await verifyScalaIntegerInterval(native,solver,{distribution:pin.binary,javaPath:pin.javaBinary});}
+   else if(c.language==='kotlin'){expectedStatus='CLOSED_KOTLIN_INTERVAL_MODEL_VERIFIED';result=await verifyKotlinIntegerInterval(native,solver,{kotlinPath:pin.binary,javaPath:pin.javaBinary});}
    else if(c.language==='swift'){expectedStatus='CLOSED_SWIFT_INTERVAL_MODEL_VERIFIED';result=await verifySwiftIntegerInterval(native,solver,{swiftPath:pin.binary});}
    else if(c.language==='rust'){expectedStatus='CLOSED_RUST_INTERVAL_MODEL_VERIFIED';result=await verifyRustIntegerInterval(native,solver,{rustcPath:pin.binary});}
    else if(c.language==='dart'){expectedStatus='CLOSED_DART_INTERVAL_MODEL_VERIFIED';result=await verifyDartIntegerInterval(native,solver,{dartPath:pin.binary});}
@@ -87,7 +100,7 @@ export async function verifyClosedIntegerComponentModel(input,{solver,toolchains
 
 export async function verifyClosedIntegerPipeline(input,{solver,toolchains={},signal}={}){
  let model;try{model=canonicalClosedIntegerPipeline(input);}catch(e){return blocked(e.message);}
- if(signal?.aborted||!solver||!toolchains||typeof toolchains!=='object'||Array.isArray(toolchains)||Object.keys(toolchains).some(k=>!['go','python','c','cpp','java','csharp','dart','rust','swift'].includes(k)))return blocked('INVALID_PIPELINE_TOOLCHAIN');
+ if(signal?.aborted||!solver||!toolchains||typeof toolchains!=='object'||Array.isArray(toolchains)||Object.keys(toolchains).some(k=>!nativeIntegerModelLanguages.includes(k)))return blocked('INVALID_PIPELINE_TOOLCHAIN');
  const modelSha256=digest({revisionSha256:model.revisionSha256,components:model.components.map(({source,...c})=>c)});
  const observations=[],interfaces=[];let previous=null;
  for(const c of model.components){

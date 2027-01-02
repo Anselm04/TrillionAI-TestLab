@@ -1,10 +1,11 @@
+import {integerModelExtensions} from './integer-model-language-registry.js';
 import {createHash,createPublicKey,sign,verify} from 'node:crypto';
 import {assessFiniteSpecification,finiteSpecificationAssignments,verifyFiniteSpecification,compareFiniteSpecificationObservations} from './finite-specification-coverage.js';
 import {verifyClosedIntegerComponentModel} from './closed-integer-pipeline.js';
 import {registeredScriptIntervalToolchainSha256} from './integer-interval-sample-adapter.js';
 const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
 const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===k;
-const suffix={javascript:'js',typescript:'ts',python:'py',go:'go',c:'c',cpp:'cpp',java:'java',csharp:'cs',dart:'dart',rust:'rs',swift:'swift'};
+const suffix=integerModelExtensions;
 export const finiteSourceSpecificationLanguages=Object.freeze(Object.keys(suffix));
 const flags={sourceProved:false,executedCustomerSource:false,productionReady:false,deploymentAuthorized:false,completeness:'NO_GENERAL_COMPLETENESS_CLAIM'};
 const blocked=(reason,extra={})=>({status:'SOURCE_SPECIFICATION_INCONCLUSIVE',reason,...extra,...flags});
