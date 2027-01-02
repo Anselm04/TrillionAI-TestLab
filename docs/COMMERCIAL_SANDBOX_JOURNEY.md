@@ -21,3 +21,18 @@ Each balance and settlement document includes the original `accountRef`, subscri
 Run `node --test backend/test/commercial-sandbox-journey.test.js backend/test/durable-execution.test.js backend/test/http-contract-profile.test.js` with loopback enabled. The operator fixtures use synthetic session references, credits and purchases. They do not authenticate with a real Identity provider, settle actual VM usage, qualify a customer product or enable live payments.
 
 Local Node 22.24.0 ran all 29 tests across those suites with no failures or skips. The original profile digest is pinned by a regression against main at `512a29c`.
+
+## Version 3 — exhaustion, renewal and resumption
+
+To enroll the optional version 3 contract, set `prepaid.usageUnits` equal to `prepaid.grantedUnits` and supply `renewal: {resumeUsageUnits}` with a positive safe integer no greater than the grant. Insert these steps after `restoredBalance` and before refund and cancellation:
+
+| Step | Request | Required observation |
+| --- | --- | --- |
+| exhaustedUsage | POST usage, one additional unit | 429 USAGE_PAUSED; zero balance, unchanged usage, paused project |
+| failedRenewal | POST renewal, FAILED synthetic event | 402 RENEWAL_UNPAID; no refill, paused project |
+| paidRenewal | POST renewal, PAID synthetic event | 200 RENEWAL_PAID; exactly one grant, zero new usage, resumable project |
+| duplicateRenewal | POST same renewal, same request reference | Same invoice, balance and usage; no duplicate grant |
+| resumeProject | POST resume | 200 PROJECT_RESUMED; same project and checkpoint, running |
+| useRenewedCredits | POST usage with enrolled units | 200 USAGE_SETTLED; exact debit and running project |
+
+Delivery enrolls the original opaque project reference. The pause enrolls its checkpoint. All six steps bind the original account, order, project and checkpoint; paid and repeated renewal additionally bind the same invoice. The sanitized evidence contains only expected values and match indicators. The independent fixture reproduces the entire result. This is a local, synthetic lifecycle testing contract, not a live billing or entitlement implementation. No Stripe or Identity connection is opened, and no customer payment is made.

@@ -37,7 +37,18 @@ const continuitySteps = [
   ...steps.slice(7)
 ];
 
-function listen(t, defect, collectToken, continuity = false) {
+const renewalSteps = [
+  ...continuitySteps.slice(0, -2),
+  {id: 'exhaustedUsage', method: 'POST', route: '/sandbox/usage'},
+  {id: 'failedRenewal', method: 'POST', route: '/sandbox/renewal'},
+  {id: 'paidRenewal', method: 'POST', route: '/sandbox/renewal'},
+  {id: 'duplicateRenewal', method: 'POST', route: '/sandbox/renewal'},
+  {id: 'resumeProject', method: 'POST', route: '/sandbox/resume'},
+  {id: 'useRenewedCredits', method: 'POST', route: '/sandbox/usage'},
+  ...continuitySteps.slice(-2),
+];
+
+function listen(t, defect, collectToken, continuity = false, cycle = false) {
   const customers = new Map();
   let followed = false;
   const server = createServer(async (request, response) => {
@@ -104,11 +115,42 @@ function listen(t, defect, collectToken, continuity = false) {
         customer.session = null;
         return reply(200, {state: defect === 'logout' ? 'SIGNED_IN' : 'SIGNED_OUT'});
       }
+      const projectFields = () => ({accountRef, orderRef, projectRef: customer.projectRef,
+        checkpointRef: customer.checkpointRef, projectState: customer.projectState,
+        balanceUnits: customer.balance, usedUnits: customer.used});
+      if (cycle && route === '/sandbox/renewal') {
+        if (body.cycleEvent === 'FAILED') {
+          if (defect === 'failed-credit') customer.balance += 100;
+          return reply(402, {state: 'RENEWAL_UNPAID', paymentInstrument: 'SANDBOX', ...projectFields()});
+        }
+        if (body.cycleEvent !== 'PAID' || typeof body.renewalRequestRef !== 'string') return reply(400, {state: 'MALFORMED_RENEWAL'});
+        if (!customer.renewalRef || defect === 'duplicate-credit') {
+          customer.balance += 100;
+          customer.used = 0;
+          customer.renewalRef = body.renewalRequestRef;
+        }
+        customer.projectState = 'RESUMABLE';
+        const invoiceRef = defect === 'changed-invoice' && customer.renewalSeen ? 'invoice_changed' : 'invoice_' + token.slice(-8);
+        customer.renewalSeen = true;
+        return reply(200, {state: 'RENEWAL_PAID', amountMinor: 2500, paymentInstrument: 'SANDBOX',
+          invoiceRef, ...projectFields()});
+      }
+      if (cycle && route === '/sandbox/resume') {
+        customer.projectState = 'RUNNING';
+        return reply(200, {state: 'PROJECT_RESUMED', ...projectFields(),
+          projectRef: defect === 'new-project' ? 'project_changed' : customer.projectRef,
+          checkpointRef: defect === 'lost-checkpoint' ? 'checkpoint_changed' : customer.checkpointRef});
+      }
       if (route === '/sandbox/usage') {
+        if (cycle && customer.balance < body.units && defect !== 'overrun') {
+          customer.projectState = 'PAUSED';
+          customer.checkpointRef = 'checkpoint_' + token.slice(-8);
+          return reply(429, {state: 'USAGE_PAUSED', ...projectFields()});
+        }
         customer.used += body.units;
         customer.balance -= body.units;
         return reply(200, {state: 'USAGE_SETTLED', accountRef, orderRef, usedUnits: customer.used,
-          balanceUnits: defect === 'debit' ? 100 : customer.balance});
+          balanceUnits: defect === 'debit' ? 100 : customer.balance, ...(cycle ? projectFields() : {})});
       }
       if (route === '/sandbox/balance') {
         return reply(200, {state: 'BALANCE_RECORDED', accountRef,
@@ -130,10 +172,12 @@ function listen(t, defect, collectToken, continuity = false) {
       return reply(200, {state: 'INVOICE_ISSUED', amountMinor: defect === 'invoice' ? 2600 : 2500, orderRef: customer.orderRef});
     }
     if (route.endsWith('/entitlement')) {
+      if (cycle) {customer.projectRef = 'project_' + token.slice(-8); customer.projectState = 'RUNNING';}
       return reply(200, {
         state: defect === 'unsanitized' ? {metadata: 'private-state-value'} : 'PRODUCT_DELIVERED',
         entitlement: defect === 'unsanitized' ? ['private-entitlement-value'] : 'GRANTED',
         amountMinor: 90123, orderRef: defect === 'other-order' ? 'private-other-order' : customer.orderRef,
+        ...(cycle ? {accountRef: customer.accountRef, projectRef: customer.projectRef, projectState: customer.projectState} : {}),
         ...(defect === 'over-budget' ? {padding: 'a'.repeat(16384)} : {})
       });
     }
@@ -404,4 +448,62 @@ test('commercial continuity replay refuses rehashed usage evidence and a mismatc
   report.steps.find(item => item.id === 'restoredBalance').usedUnits = 0;
   const evidenceId = createHash('sha256').update(JSON.stringify({runId, report})).digest('hex');
   assert.equal(await profile.verify({...observation, evidenceId}, context), false);
+});
+
+
+function renewalProfile(t, defect, reviewDefect = defect, options = {}) {
+  return createCommercialSandboxJourney({
+    ...scope, priceMinor: 2500, refundMinor: 500, steps: renewalSteps,
+    prepaid: {grantedUnits: 100, usageUnits: 100}, renewal: {resumeUsageUnits: 25},
+    openFixture: () => listen(t, defect, undefined, true, true),
+    openReviewer: () => listen(t, reviewDefect, undefined, true, true),
+    checkCapacity: () => true, ...options,
+  });
+}
+
+test('subscription cycle fixture pauses at exhaustion, rejects unpaid renewal, renews once and resumes the same project', async t => {
+  const profile = renewalProfile(t);
+  const job = await run(profile);
+  assert.equal(job.state, 'VERIFIED');
+  const {status, report} = job.result.observation;
+  assert.equal(status, 'PASSED');
+  assert.equal(report.paymentMode, 'SANDBOX_NOT_LIVE');
+  assert.deepEqual(report.steps.map(item => item.id), renewalSteps.map(item => item.id));
+  const step = id => report.steps.find(item => item.id === id);
+  assert.deepEqual(['exhaustedUsage', 'failedRenewal', 'paidRenewal', 'duplicateRenewal', 'resumeProject', 'useRenewedCredits'].map(id =>
+    [step(id).status, step(id).balanceUnits, step(id).usedUnits]), [[429,0,100],[402,0,100],[200,100,0],[200,100,0],[200,100,0],[200,75,25]]);
+  assert.equal(step('duplicateRenewal').renewalIdempotent, true);
+  assert.equal(step('resumeProject').projectContinuity, 'MATCHED');
+  assert.equal(step('resumeProject').checkpointContinuity, 'MATCHED');
+  assert.doesNotMatch(JSON.stringify(report), /project_|checkpoint_|invoice_|session_|acct_|sbx_|renewalRequestRef/);
+});
+
+test('subscription cycle refuses overspend, failed-payment credits, duplicate renewal credits, and changed project or checkpoint', async t => {
+  for (const [defect, step, issue] of [
+    ['overrun', 'exhaustedUsage', 'STATUS_MISMATCH'],
+    ['failed-credit', 'failedRenewal', 'BALANCE_MISMATCH'],
+    ['duplicate-credit', 'duplicateRenewal', 'BALANCE_MISMATCH'],
+    ['changed-invoice', 'duplicateRenewal', 'RENEWAL_NOT_CONTINUOUS'],
+    ['new-project', 'resumeProject', 'PROJECT_NOT_CONTINUOUS'],
+    ['lost-checkpoint', 'resumeProject', 'CHECKPOINT_NOT_CONTINUOUS'],
+  ]) {
+    const job = await run(renewalProfile(t, defect));
+    assert.equal(job.state, 'VERIFIED', defect);
+    assert.equal(job.result.observation.status, 'FAILED', defect);
+    const steps = job.result.observation.report.steps;
+    const index = steps.findIndex(item => item.id === step);
+    assert.ok(steps[index].issues.some(item => item.rule === issue), defect);
+    assert.ok(steps.slice(index + 1).every(item => !item.executed), defect);
+  }
+  assert.equal((await run(renewalProfile(t, undefined, 'duplicate-credit'))).state, 'BLOCKED');
+});
+
+test('subscription cycle requires full exhaustion and binds route, renewal allowance and resumed work to the fixture definition', t => {
+  const base = renewalProfile(t);
+  assert.notEqual(base.definitionSha256, renewalProfile(t, undefined, undefined, {renewal: {resumeUsageUnits: 26}}).definitionSha256);
+  for (const renewal of [null, {}, {resumeUsageUnits: 0}, {resumeUsageUnits: 101}]) {
+    assert.throws(() => renewalProfile(t, undefined, undefined, {renewal}), /Invalid commercial/);
+  }
+  assert.throws(() => renewalProfile(t, undefined, undefined, {prepaid: {grantedUnits: 100, usageUnits: 25}}), /Invalid commercial/);
+  assert.throws(() => renewalProfile(t, undefined, undefined, {steps: renewalSteps.map(item => item.id === 'duplicateRenewal' ? {...item, route: '/other'} : item)}), /Invalid commercial/);
 });
