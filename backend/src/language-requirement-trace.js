@@ -527,6 +527,12 @@ function withRustCAbiEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-rust-c-aggregate-abi',implementation:'backend/src/rust-c-abi-layout.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/rust-c-abi-layout.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withFSharpClosedEvidence(language,row){
+  if(language.id!=='fsharp'||!['LANG-05','LANG-06','LANG-08','LANG-21'].includes(row.id))return row;
+  const scope='Actual pinned FSharp Compiler Service ordered submitted multi-file ParseAndCheckProject symbol uses, scalar function signatures and inferred local types, physical source/declaration ranges, cross-file function reference dependency edges, native type/order errors and outside symbol refusal. No submitted FSI execution, arbitrary packages or runtime call proof.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-fsharp-native-closed-semantics',implementation:'backend/src/fsharp-closed-semantics.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fsharp-closed-semantics.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 function withPythonSecurityEvidence(language,row){
   if(language.id!=='python'||row.id!=='LANG-13')return row;
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:'Native pinned CPython compiler and symbol-table attribution of closed standard-library shell invocation and actual builtin eval/exec with direct parameter/local string origin, exact UTF-8 source spans, imported aliases and negative shadow/branch/no-shell controls. No external module or customer execution; no vulnerability absence proof.',evidence:[...row.evidence,{profileId:'submitted-python-native-security-intelligence',implementation:'backend/tools/python-security-intelligence.py',qualification:'PARTIAL',evidence:{fixtures:['backend/test/python_security_intelligence_test.py'],independentQualification:'NOT_QUALIFIED'}}]};
@@ -650,7 +656,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withPythonSecurityEvidence(language,withScriptSecurityEvidence(language,withNativeMemoryAnalyzerEvidence(language,withKotlinClosedIrEvidence(language,withJavaClosedEvidence(language,withDartFutureEvidence(language,withCSharpAsyncEvidence(language,withGoConcurrencyEvidence(language,withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))))))))))))))))))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withFSharpClosedEvidence(language,withPythonSecurityEvidence(language,withScriptSecurityEvidence(language,withNativeMemoryAnalyzerEvidence(language,withKotlinClosedIrEvidence(language,withJavaClosedEvidence(language,withDartFutureEvidence(language,withCSharpAsyncEvidence(language,withGoConcurrencyEvidence(language,withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))))))))))))))))))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

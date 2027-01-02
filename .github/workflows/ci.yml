@@ -264,7 +264,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_DOTNET_BIN="$(realpath "$(command -v dotnet)")"
-          TESTLAB_MANAGED_NATIVE_LANGUAGES=csharp,fsharp node --test backend/test/registered-managed-runtime.test.js backend/test/csharp-closed-semantics.test.js backend/test/csharp-async-intelligence.test.js
+          TESTLAB_MANAGED_NATIVE_LANGUAGES=csharp,fsharp node --test backend/test/registered-managed-runtime.test.js backend/test/csharp-closed-semantics.test.js backend/test/csharp-async-intelligence.test.js backend/test/fsharp-closed-semantics.test.js
   managed-script-runtimes:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

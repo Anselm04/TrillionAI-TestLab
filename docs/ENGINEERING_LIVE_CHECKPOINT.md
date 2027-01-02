@@ -82,12 +82,21 @@ Main now includes actual native javac multi-file analysis. #450 merged
 `c60fff1267fd6dec9557534a914f21c2c0de28c4`, exact tree
 `616bd93ed5122dcda683b58aa5823ec227401e41`; all 33 hosted checks.
 Actual Kotlin compiler IR overload and reference evidence advances Kotlin
-LANG-06 to scoped partial. Main strict trace 823 partial, 116 missing,
-1,411 unassessed. #451 actual C/C++ GCC memory analysis retargeted main,
-exact qualification pending. Current native JS/TS security candidate adds
-actual dynamic-code binding and bounded source origin observations.
-Candidate 829 partial, 116 missing, 1,405 unassessed, 945 assessed, zero
-fully verified.
+LANG-06 to scoped partial. [#451](https://github.com/Anselm04/TrillionAI-TestLab/pull/451)
+merged `edba58bf1d94d5f948a38a541cfc707c52b3f85f`, exact tree
+`b72a95d27200982df5a2ebf787a02bcac40a7d06`; all 33 hosted checks,
+including independent GCC reviewer roles. [#452](https://github.com/Anselm04/TrillionAI-TestLab/pull/452)
+merged `744b9922a4d627c535322f5f5ecfb57d31613171`, exact tree
+`097ba4896f8bbe155d7d2cd966e59f0080751c13`; all 33 hosted checks.
+Main now includes native C/C++ memory analyzer and JS/TS dynamic-code
+observations. Main strict trace 829 partial, 116 missing, 1,405
+unassessed, 945 assessed, zero fully verified.
+[#453](https://github.com/Anselm04/TrillionAI-TestLab/pull/453) actual
+native CPython shell/dynamic-code source observations retargeted main,
+core qualified, VM checks pending. Current F# actual compiler service
+ordered multi-file source semantics advance missing F# LANG-06 to scoped
+partial; candidate 831 partial, 115 missing, 1,404 unassessed, 946
+assessed of 2,350, zero fully verified.
 
 ## Outstanding engineering workstreams
 

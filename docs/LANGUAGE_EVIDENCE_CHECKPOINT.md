@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## F# native ordered multi-file semantics (candidate)
+
+[Actual FSharp Compiler Service](FSHARP_CLOSED_SEMANTICS.md) checks
+explicit ordered submitted scalar files and attributes real compiler
+symbol definitions/references, inferred value types, function signatures
+and source ranges. Cross-file function reference edges, bad argument
+and wrong-order diagnostics, and outside-member refusal are native
+controls. Existing fixed FSI runtime fixtures are not substituted for
+the semantic worker. F# LANG-06 advances from missing to scoped partial. Integrated real
+.NET/FSharp/SDK/GCC/Kotlin/Java/Go/solver regression: 1,378 passed,
+78 gated, zero failed (1,456). Candidate 831 partial, 115 missing, 1,404 unassessed; 946 assessed and
+zero fully verified.
+
 ## Python language-specific security observations (candidate)
 
 [Actual native CPython shell/dynamic-code attribution](PYTHON_SECURITY_INTELLIGENCE.md)
