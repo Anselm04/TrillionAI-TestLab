@@ -127,6 +127,7 @@ export function parsePythonProjectGuestResult(processResult,{challenge,toolchain
   if(stderr.length)throw Error('Unexpected project test stderr');
   const summary=JSON.parse(stdout.toString('utf8'));
   const {passed,testSummary}=canonicalPythonProjectTestSummary(summary,runtimeProject);
+  if(stdout.toString('utf8')!==JSON.stringify(testSummary)+'\n')throw Error('Unexpected project test output framing');
   if(report.workerExitCode!==(passed?0:1))throw Error('Project exit disagrees with test summary');
   const result={projectStatus:passed?'TESTS_PASSED':'TESTS_FAILED',testSummary,projectApprovalSha256:hash(JSON.stringify(runtimeProject)),proof:'NOT_A_PROOF'};
   return {exitCode:passed?0:1,stdout:JSON.stringify(result),stderr:'',...result,cleanupVerified:true,timedOut:false,truncated:false,stdoutBase64:report.stdoutBase64,stderrBase64:report.stderrBase64};

@@ -76,6 +76,7 @@ class ApprovedProjectTest(unittest.TestCase):
                 result = subprocess.run([sys.executable, "-I", "-S", "-B", "-"], input=guest.project_worker_source("tests.test_maths", directory), capture_output=True, timeout=5)
                 self.assertEqual(result.returncode, 1 if faulty else 0, result.stderr)
                 summary = json.loads(result.stdout)
+                self.assertEqual(result.stdout, (json.dumps(summary, separators=(",", ":")) + "\n").encode())
                 self.assertEqual(summary["testsRun"], 2)
                 self.assertEqual(summary["failures"], 1 if faulty else 0)
                 self.assertEqual(summary["errors"], 0)

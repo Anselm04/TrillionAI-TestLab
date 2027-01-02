@@ -789,3 +789,27 @@ The original fixture failure is not called qualified; the corrected hosted
 pipeline also emits bounded synthetic-fixture-only diagnostics for any
 supervisor refusal to identify any remaining issue. No customer bytes are
 logged by the runtime service.
+
+## Protected Python controller evidence recovery and exact output framing
+
+Hosted qualification of the preceding Python project candidate produced a
+specific `Python project test result inconsistency` diagnostic. A local
+red/green regression reproduced it by using the actual fixed Python harness
+output bytes: `print` emits a final LF. Both the host parser and signed project
+receipt now bind the canonical summary including that exact LF, rather than
+comparing to the no-newline synthetic test representation. Extra output and
+malformed framing are still refused. The regression checks the actual local
+Python harness bytes, and the corrected integrated VM candidate must qualify
+before any merge.
+
+The scoped controller runtime now persists verified signed Python project
+bundles privately and atomically, refuses conflicting replacement, and can
+recover the exact original result from both already-recorded role receipts
+without launching another guest. The existing interrupted journal recovery
+path verifies the recovered bundle before publishing the outcome. It extracts
+only the independently signed, bounded worker guest meter as settlement
+evidence; reviewer time remains separate and billing authorization is false.
+The actual separated-account VM qualification now also exercises controller
+bundle storage and recovery to a fresh empty bundle directory, without
+starting a second VM. This is protected operator-scoped evidence/recovery
+infrastructure, not an activated commercial API or production host release.

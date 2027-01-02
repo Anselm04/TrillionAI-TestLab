@@ -67,7 +67,7 @@ function canonicalReport(reg,result,report){
     const {passed,testSummary}=canonicalPythonProjectTestSummary(JSON.parse(stdout.toString('utf8')),reg.fixture);
     const status=passed?'PASSED':'FAILED',behaviorStatus=passed?'TESTS_PASSED':'TESTS_FAILED';
     if(report.status!==status||o.status!==status||o.exitCode!==(passed?0:1)||result.exitCode!==o.exitCode||report.projectStatus!==behaviorStatus||result.projectStatus!==behaviorStatus||
-       JSON.stringify(testSummary)!==JSON.stringify(report.testSummary)||JSON.stringify(testSummary)!==JSON.stringify(result.testSummary)||stdout.toString('utf8')!==JSON.stringify(testSummary))throw Error('Python project test result inconsistency');
+       JSON.stringify(testSummary)!==JSON.stringify(report.testSummary)||JSON.stringify(testSummary)!==JSON.stringify(result.testSummary)||stdout.toString('utf8')!==JSON.stringify(testSummary)+'\n')throw Error('Python project test result inconsistency');
     return {status,behaviorStatus,guestExitCode:o.exitCode,stdoutSha256:hash(stdout),stderrSha256:hash(stderr),testSummary};
   }
   const passed=report.guestExitCode===reg.fixture.expectedExitCode&&stdout.toString('base64')===reg.fixture.expectedStdoutBase64&&stderr.toString('base64')===reg.fixture.expectedStderrBase64;
@@ -81,7 +81,7 @@ function roleBody(reg,context,role,signer,reportId,reportSha256,behavior,guestMi
   let projectFields={};
   if(reg.project){
     const {passed,testSummary}=canonicalPythonProjectTestSummary(behavior.testSummary,reg.fixture);
-    if((behavior.status==='PASSED')!==passed||behavior.behaviorStatus!==(passed?'TESTS_PASSED':'TESTS_FAILED')||behavior.guestExitCode!==(passed?0:1)||behavior.stdoutSha256!==digest(testSummary)||behavior.stderrSha256!==hash(''))throw Error('Signed project result mismatch');
+    if((behavior.status==='PASSED')!==passed||behavior.behaviorStatus!==(passed?'TESTS_PASSED':'TESTS_FAILED')||behavior.guestExitCode!==(passed?0:1)||behavior.stdoutSha256!==hash(JSON.stringify(testSummary)+'\n')||behavior.stderrSha256!==hash(''))throw Error('Signed project result mismatch');
     projectFields={testSummary};
   }else{
     const expected=behavior.guestExitCode===reg.fixture.expectedExitCode&&behavior.stdoutSha256===hash(bytes(reg.fixture.expectedStdoutBase64,384*1024))&&behavior.stderrSha256===hash(bytes(reg.fixture.expectedStderrBase64,16*1024));
@@ -126,11 +126,19 @@ export function createReviewedPythonRuntimeProfile(options={}){
       ...(reg.projectScope?{meter:{unit:'guest-millisecond',workerGuestMilliseconds:left.guestMilliseconds,reviewerGuestMilliseconds:right.guestMilliseconds,maximumGuestMilliseconds,billingAuthorized:false}}:{})};
     return {...scope(reg,context),status:left.behavior.status,report,evidenceId:digest(report)};
   }
-  return Object.freeze({id:reg.profileId,definitionSha256:reg.definitionSha256,kind:reg.project?'python-runtime-project':'python-runtime-fixture',...(reg.projectScope?{scope:reg.projectScope}:{}),async execute(context,signal){
+  return Object.freeze({id:reg.profileId,definitionSha256:reg.definitionSha256,revisionSha256:reg.fixture.revisionSha256,kind:reg.project?'python-runtime-project':'python-runtime-fixture',...(reg.projectScope?{scope:reg.projectScope}:{}),async execute(context,signal){
     scope(reg,context);if(signal?.aborted||await checkCapacity()!==true)throw Error('Python runtime capacity unavailable');
     const worker=await collect(context,signal);authenticated(reg,context,worker,'worker',workerPublicKey);
     if(signal?.aborted||await checkCapacity()!==true)throw Error('Independent runtime capacity unavailable');
     const reviewer=await review(context,signal);signal?.throwIfAborted();return observe(context,worker,reviewer);
+  },async recover(context,signal){
+    // Lookup only. In particular, an interrupted worker or reviewer is never
+    // relaunched to manufacture an apparently successful historic receipt.
+    if(!reg.projectScope||typeof collect.lookup!=='function'||typeof review.lookup!=='function'||signal?.aborted)return null;
+    try{scope(reg,context);const worker=await collect.lookup(context,signal);if(worker?.status!=='RECORDED'||signal?.aborted)return null;
+      const reviewer=await review.lookup(context,signal);if(reviewer?.status!=='RECORDED'||signal?.aborted)return null;
+      return observe(context,worker.result,reviewer.result);
+    }catch{return null;}
   },async verify(observation,context){
     try{return JSON.stringify(observe(context,observation?.report?.worker,observation?.report?.reviewer))===JSON.stringify(observation);}catch{return false;}
   }});

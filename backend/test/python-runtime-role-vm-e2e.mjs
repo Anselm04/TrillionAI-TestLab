@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,randomBytes} from 'node:crypto';
-import {mkdtemp,mkdir,writeFile,readFile,chmod,chown,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,chmod,chown,rm} from 'node:fs/promises';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import {tmpdir} from 'node:os';
@@ -16,6 +16,7 @@ import {createPythonRuntimeRoleClient} from '../src/python-runtime-role-service.
 import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
 import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 import {DurableExecution} from '../src/durable-execution.js';
+import {createPythonProjectControllerRuntime} from '../src/python-project-controller-runtime.js';
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const fingerprint=key=>hash(key.export({type:'spki',format:'der'}));
 const keyBytes=key=>key.export({type:key.type==='private'?'pkcs8':'spki',format:'pem'});
@@ -30,7 +31,9 @@ async function controller(path){
  assert.notEqual(config.worker.token,config.reviewer.token);
  const profile=createReviewedPythonRuntimeProfile({...config.profile,projectRequest,toolchainManifest:config.toolchainManifest,
   workerPublicKey:await loadServiceKey(config.workerPublicKey,{expectedKeyId:config.workerKeyId}),reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey,{expectedKeyId:config.reviewerKeyId}),collect,review,checkCapacity:()=>true});
- const {scope,revisionSha256}=config,registry=createReviewedCapabilityRegistry({scope,revisionSha256,registrations:[{scope,revisionSha256,profile,testId:config.profile.testId,environmentId:config.profile.environmentId,componentId:'python',domain:'functional',requirementIds:['project-tests']}]});
+ const {scope,revisionSha256}=config;
+ const runtime=await createPythonProjectControllerRuntime({scope,profiles:[profile],bundleRoot:config.bundleRoot});
+ const registry=createReviewedCapabilityRegistry({scope,revisionSha256,registrations:[{scope,revisionSha256,profile:runtime.profiles[0],testId:config.profile.testId,environmentId:config.profile.environmentId,componentId:'python',domain:'functional',requirementIds:['project-tests']}]});
  const principal={local:false,tenantId:scope.tenantId,userId:'controller-fixture',projects:[scope.projectId],permissions:['runs:read','runs:submit']};
  const journal=new DurableExecution(config.database,{profiles:registry.profiles,scope});
  try{
@@ -46,6 +49,11 @@ async function controller(path){
   assert.deepEqual(await collect(context),observation.report.worker);
   assert.deepEqual(await review(context),observation.report.reviewer);
   assert.equal(await journal.verifyStoredObservation({runId:job.runId,observation}),true);
+  const bundle=await runtime.readBundle(job.runId),settlement=await runtime.settlementEvidence(observation,job,bundle);
+  assert.equal(settlement.guestMilliseconds,observation.report.worker.body.guestMilliseconds);assert.equal(settlement.billingAuthorized,false);
+  const recoveredRuntime=await createPythonProjectControllerRuntime({scope,profiles:[profile],bundleRoot:config.recoveryBundleRoot});
+  const recovered=await recoveredRuntime.recover(context);assert.deepEqual(recovered.observation,observation);assert.deepEqual(recovered.bundle,bundle);
+  assert.equal(await recoveredRuntime.verifyStored(observation,job,recovered.bundle),true);
   await assert.rejects(createPythonRuntimeRoleClient({port:config.worker.port,token:config.reviewer.token})(context),/unavailable/);
   await assert.rejects(collect({...context,source:'not approved'}),/unavailable/);
   console.log('SEPARATED_PYTHON_PROJECT_ROLES_VERIFIED');
@@ -91,10 +99,11 @@ if(process.argv[2]==='--controller'){
    assert.equal(denied.status,1);assert.match(denied.stdout,/EACCES/);
   }
   const controllerDir=await privateDir(join(root,'controller'),identities.controllerUid);
-  const controllerConfig=await privateFile(join(controllerDir,'config.json'),JSON.stringify({...identities,profile,projectRequest,toolchainManifest,scope,revisionSha256,worker:clientOptions('worker',left.address.port,workerToken),reviewer:clientOptions('reviewer',right.address.port,reviewerToken),workerPublicKey,reviewerPublicKey,workerKeyId:fingerprint(worker.publicKey),reviewerKeyId:fingerprint(reviewer.publicKey),database:join(controllerDir,'execution.sqlite')}),identities.controllerUid);
+  const controllerConfig=await privateFile(join(controllerDir,'config.json'),JSON.stringify({...identities,profile,projectRequest,toolchainManifest,scope,revisionSha256,worker:clientOptions('worker',left.address.port,workerToken),reviewer:clientOptions('reviewer',right.address.port,reviewerToken),workerPublicKey,reviewerPublicKey,workerKeyId:fingerprint(worker.publicKey),reviewerKeyId:fingerprint(reviewer.publicKey),database:join(controllerDir,'execution.sqlite'),bundleRoot:join(controllerDir,'bundles'),recoveryBundleRoot:join(controllerDir,'recovered-bundles')}),identities.controllerUid);
   const child=spawn(process.execPath,[fileURLToPath(import.meta.url),'--controller',controllerConfig],{uid:identities.controllerUid,gid:identities.controllerUid,stdio:['ignore','pipe','pipe']});children.push(child);
   let out='',err='';child.stdout.on('data',b=>out+=b.toString());child.stderr.on('data',b=>err+=b.toString());
   const timer=setTimeout(()=>child.kill('SIGKILL'),360000);const [code]=await once(child,'exit');clearTimeout(timer);
+  if(code!==0){for(const name of ['worker','reviewer']){const dir=join(root,name,'reports');for(const file of (await readdir(dir).catch(()=>[])).slice(-2)){try{const report=JSON.parse(await readFile(join(dir,file),'utf8'));console.error(JSON.stringify({fixtureRole:name,status:report.status,error:report.evidence?.error,guestTail:report.evidence?.serialStdout?.slice(-2500),stderr:report.evidence?.serialStderr?.slice(-1000)}));}catch{}}}}
   assert.equal(code,0,err);assert.match(out,/SEPARATED_PYTHON_PROJECT_ROLES_VERIFIED/);
  }finally{
   await Promise.all(children.filter(child=>child.exitCode===null&&child.signalCode===null).map(async child=>{const finished=once(child,'exit');child.kill('SIGTERM');const timer=setTimeout(()=>child.kill('SIGKILL'),10000);try{await finished;}finally{clearTimeout(timer);}}));

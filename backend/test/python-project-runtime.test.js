@@ -5,6 +5,8 @@ import {createPythonRuntimeEvidenceRole,createReviewedPythonRuntimeProfile} from
 import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
 import {DurableExecution} from '../src/durable-execution.js';
 import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
+import * as controller from '../src/python-project-controller-runtime.js';
+import {recoverReviewedNodeRun} from '../src/node-review-recovery.js';
 import {mkdtemp,writeFile,chmod,readFile,rm,lstat,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -28,7 +30,7 @@ test('approved Python project inventory binds exact files, order and selected te
  assert.throws(()=>runtime.registerPythonProjectFixture(request(),{expectedTests:0}),/fixture/i);
 });
 function guest(plan,summary,overrides={}){
- const report={schemaVersion:3,challenge,revisionSha256,inputVerified:true,toolchainVerified:true,inventoryDigest:plan.inventoryDigest,testModule:plan.testModule,runtimeSha256:toolchainManifest.runtimeSha256,childUid:1000,childGid:1000,cleanupVerified:true,timedOut:false,truncated:false,workerExitCode:0,stdoutBase64:Buffer.from(JSON.stringify(summary)).toString('base64'),stderrBase64:'',...overrides};
+ const report={schemaVersion:3,challenge,revisionSha256,inputVerified:true,toolchainVerified:true,inventoryDigest:plan.inventoryDigest,testModule:plan.testModule,runtimeSha256:toolchainManifest.runtimeSha256,childUid:1000,childGid:1000,cleanupVerified:true,timedOut:false,truncated:false,workerExitCode:0,stdoutBase64:Buffer.from(JSON.stringify(summary)+'\n').toString('base64'),stderrBase64:'',...overrides};
  return {exitCode:0,cleanupVerified:true,stdout:'TESTLAB_PYTHON_PROJECT_RESULT:'+Buffer.from(JSON.stringify(report)).toString('base64')};
 }
 const summary={schemaVersion:1,testModule:'tests.test_maths',testsRun:2,failures:0,errors:0,skipped:0,expectedFailures:0,unexpectedSuccesses:0};
@@ -39,7 +41,7 @@ test('Python multi-file suite requires expected test count, actual result and ve
  assert.equal(pass.exitCode,0);assert.equal(pass.projectStatus,'TESTS_PASSED');assert.equal(pass.testSummary.testsRun,2);assert.equal(pass.proof,'NOT_A_PROOF');
  const failed=runtime.parsePythonProjectGuestResult(guest(plan,{...summary,failures:1},{workerExitCode:1}),context);
  assert.equal(failed.exitCode,1);assert.equal(failed.projectStatus,'TESTS_FAILED');
- for(const [candidate,overrides] of [[{...summary,testsRun:0},{}],[{...summary,testsRun:1},{}],[{...summary,skipped:2},{}],[{...summary,expectedFailures:1},{}],[{...summary,failures:1},{}],[summary,{workerExitCode:1}],[summary,{cleanupVerified:false}],[summary,{testModule:'tests.other'}],[summary,{inventoryDigest:'f'.repeat(64)}],[summary,{childUid:0}],[summary,{timedOut:true}],[summary,{stderrBase64:'eA=='}]]){
+ for(const [candidate,overrides] of [[{...summary,testsRun:0},{}],[{...summary,testsRun:1},{}],[{...summary,skipped:2},{}],[{...summary,expectedFailures:1},{}],[{...summary,failures:1},{}],[summary,{workerExitCode:1}],[summary,{cleanupVerified:false}],[summary,{testModule:'tests.other'}],[summary,{inventoryDigest:'f'.repeat(64)}],[summary,{childUid:0}],[summary,{timedOut:true}],[summary,{stderrBase64:'eA=='}],[summary,{stdoutBase64:Buffer.from(JSON.stringify(summary)).toString('base64')}]]){
   const blocked=runtime.parsePythonProjectGuestResult(guest(plan,candidate,overrides),context);assert.equal(blocked.exitCode,null,JSON.stringify(blocked));
  }
 });
@@ -114,5 +116,29 @@ test('host stages the exact multi-file inventory, selects only approved no-netwo
   const {integrity,...raw}=await readStoredReport(reportRoot,id);return sealReport({...raw,execution:{...raw.execution,guestMilliseconds:180001}});
  }});
  await assert.rejects(excessive(ctx),/meter exceeds enrolled bound/);assert.equal(boots,6);
+
+ // The protected controller has no private role keys; the callbacks record
+ // independently signed receipts exactly as the protected role services do.
+ const receipts=[new Map(),new Map()];
+ function recorded(callback,index){const run=async(ctx,signal)=>{const value=await callback(ctx,signal);receipts[index].set(ctx.runId,value);return value;};run.lookup=async ctx=>receipts[index].has(ctx.runId)?{status:'RECORDED',result:receipts[index].get(ctx.runId)}:{status:'NOT_FOUND'};return run;}
+ const remoteProfile=createReviewedPythonRuntimeProfile({...scopedOptions,workerPublicKey:a.publicKey,reviewerPublicKey:b.publicKey,collect:recorded(scopedRole('worker',a.privateKey),0),review:recorded(scopedRole('reviewer',b.privateKey),1),checkCapacity:()=>true});
+ const controllerRuntime=await controller.createPythonProjectControllerRuntime({scope,profiles:[remoteProfile],bundleRoot:join(root,'controller-bundles')});
+ const interruptedProfile={...controllerRuntime.profiles[0],async execute(ctx,signal){await controllerRuntime.profiles[0].execute(ctx,signal);throw Error('simulated journal interruption after both role receipts');}};
+ const recoverJournal=new DurableExecution(join(root,'controller-run.sqlite'),{profiles:[interruptedProfile],scope});
+ try{
+  const queued=recoverJournal.submit({profileId:remoteProfile.id,revisionSha256});await recoverJournal.runNext({expectedRunId:queued.runId,checkCapacity:()=>true});
+  const blocked=recoverJournal.get(queued.runId);assert.equal(blocked.state,'BLOCKED');assert.equal(boots,8);
+  // New empty bundle root models loss of controller cache; signed role
+  // receipts can be looked up under the exact original run without another VM.
+  const reopened=await controller.createPythonProjectControllerRuntime({scope,profiles:[remoteProfile],bundleRoot:join(root,'reopened-bundles')});
+  const restored=await recoverReviewedNodeRun({job:blocked,journal:recoverJournal,runtime:reopened});assert.ok(restored);assert.equal(restored.job.state,'VERIFIED');assert.equal(boots,8);
+  const evidence=await reopened.settlementEvidence(restored.job.result.observation,restored.job,restored.bundle);
+  assert.equal(evidence.unit,'guest-millisecond');assert.equal(evidence.guestMilliseconds,restored.job.result.observation.report.meter.workerGuestMilliseconds);assert.equal(evidence.billingAuthorized,false);
+  assert.equal(await reopened.verifyStored(restored.job.result.observation,restored.job,restored.bundle),true);
+  const bad=structuredClone(restored.bundle);bad.settlement.guestMilliseconds++;
+  assert.equal(await reopened.verifyStored(restored.job.result.observation,restored.job,bad),false);
+  assert.equal(await reopened.settlementEvidence(restored.job.result.observation,restored.job,bad),null);
+  assert.equal(await reopened.recover({...restored.job,runId:randomUUID()}),null);assert.equal(boots,8);
+ }finally{recoverJournal.close();}
 
 });
