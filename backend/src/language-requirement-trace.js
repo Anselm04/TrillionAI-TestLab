@@ -539,6 +539,14 @@ function withRustCAbiEvidence(language,row){
 
 
 function withIndependentSemanticReviewCoverage(language,row){
+ if(['verilog','systemverilog','vhdl'].includes(language.id)&&['LANG-16','LANG-37'].includes(row.id)){
+ const scope='Actual pinned Icarus/GHDL compile/elaboration and simulation of the same ten-cycle fixed request/completion behavior, independent arrival/completion arithmetic and a deliberately delayed implementation that misses both deadlines. Exact artifact digest within each run and fresh trace reproduction. Simulation only, no physical hardware, firmware, external device or timing closure.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-hdl-cycle-deadline',implementation:'backend/src/fixed-hdl-deadline.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-hdl-deadline.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(['c','cpp'].includes(language.id)&&row.id==='LANG-38'){
+ const scope='Actual pinned compiler driver/frontend/assembler dynamic-loader dependency inventory, resolved library digests and repeated admission before/after fixed target-layout builds. Kernel VDSO is explicitly outside file pins; not complete compiler, OS, vendor, trust-chain or runtime qualification.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-native-compiler-loaded-closure',implementation:'backend/src/native-compiler-loaded-closure.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/native-compiler-loaded-closure.test.js','backend/test/fixed-native-target-layout.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(['c','cpp'].includes(language.id)&&['LANG-21','LANG-24'].includes(row.id)){
  const scope='Actual pinned GNU C/C++ freestanding SysV x86 -m32 and -m64 compiler artifacts expose different pointer, long, long double, struct size/alignment and field offsets in an exact bounded ELF section; independent fresh compiler runs match bytes. Neither object is linked or executed and no physical target or cross-architecture runtime is qualified.';
  row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-target-layout',implementation:'backend/src/fixed-native-target-layout.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-target-layout.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
@@ -601,8 +609,9 @@ function withIndependentSemanticReviewCoverage(language,row){
  }
  if(!fixedSemanticFixtureIds.includes(language.id))return row;
  const entry=fixedSemanticFixture(language.id);
- if(row.id==='LANG-42'&&entry.module==='independent-static-corpus'){
-  const scope='Versioned fixed positive, negative and unresolved control labels compared with exact independently signed native static corpus receipts; counts by control class, explicit absent language scope, fresh verification at aggregation boundary and revocation refusal. Fixed benchmark only, not general semantic accuracy.';
+ if(row.id==='LANG-42'){
+  const scope=entry.module==='independent-static-corpus'?'Versioned fixed positive, negative and unresolved control labels compared with exact independently signed native static corpus receipts; counts by control class, explicit absent language scope, fresh verification at aggregation boundary and revocation refusal. Fixed benchmark only, not general semantic accuracy.':'Exact independently signed, versioned positive native fixture with explicit missing negative and unresolved control classes, fresh verification at aggregation boundary and revocation refusal. Not a multi-control corpus or general semantic accuracy.';
+
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope,evidence:[...row.evidence,{profileId:'registered-static-semantic-calibration',implementation:'backend/src/static-semantic-calibration.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/governed-semantic-fixture-profile.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
  }
  if(row.id==='LANG-05'&&entry.module==='independent-static-corpus'){
@@ -934,6 +943,10 @@ export function languageRequirementTrace({languageId} = {}) {
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',
     requirements: ids.map(id => definitions.get(id)),
     languages, summary: summarizeRequirements(languages),
+    ...(languageId===undefined?{crossCutting:[{
+      requirementId:'LANG-41',status:'PARTIALLY_IMPLEMENTED',scope:'Separate custom declarative dialect onboarding; not a promotion of any existing language matrix cell. Protected dual-signed versioned grammar/specification/license/custody, bounded static records, monotonic versions, revocation and exact source observations. No arbitrary grammars, external code, executable adapters or full proprietary language coverage.',
+      implementation:'backend/src/declarative-dsl-onboarding.js',operatorCommand:'scripts/testlab-declarative-dsl.mjs',fixtures:['backend/test/declarative-dsl-onboarding.test.js'],independentQualification:'NOT_QUALIFIED'
+    }]}:{}),
     productionReady: false,
   });
 }

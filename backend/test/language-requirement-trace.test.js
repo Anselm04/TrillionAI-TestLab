@@ -456,3 +456,11 @@ test('native Python security observations advance only scoped Python vulnerabili
   if(p){assert.equal(row.status,'PARTIALLY_IMPLEMENTED');assert.equal(p.qualification,'PARTIAL');}
  }
 });
+
+test('custom declarative onboarding is separately reported and does not promote known language cells',()=>{
+ const trace=languageRequirementTrace();const onboarding=trace.crossCutting.find(r=>r.requirementId==='LANG-41');
+ assert.equal(onboarding.status,'PARTIALLY_IMPLEMENTED');assert.equal(onboarding.independentQualification,'NOT_QUALIFIED');
+ assert.equal(trace.languages.length,47);assert.equal(trace.summary.total,2350);
+ assert.ok(trace.languages.every(l=>l.requirements.find(r=>r.id==='LANG-41').evidence.every(e=>e.implementation!==onboarding.implementation)));
+ assert.equal(languageRequirementTrace({languageId:'javascript'}).crossCutting,undefined);
+});
