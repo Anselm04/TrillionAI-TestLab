@@ -216,7 +216,8 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends clang libobjc-13-dev
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SWIFT_BIN="$(command -v swiftc)"
-          TESTLAB_SPECIALIZED_LANGUAGES=swift,objective-c node --test backend/test/registered-specialized-runtime.test.js backend/test/objective-c-closed-ast.test.js
+          "$TESTLAB_SWIFT_BIN" --version
+          TESTLAB_SPECIALIZED_LANGUAGES=swift,objective-c node --test backend/test/registered-specialized-runtime.test.js backend/test/objective-c-closed-ast.test.js backend/test/swift-closed-ast.test.js
   specialized-octave:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
