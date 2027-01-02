@@ -243,6 +243,19 @@ traceShared(['c', 'cpp', 'java', 'rust'], 'native-compiler-observation',
     'LANG-04': 'Compiler diagnostics on eligible bounded source only. No native execution.',
     'LANG-31': 'Parser and host compiler observations include agreement and source-bound rejection cases.',
   });
+traceShared(['c', 'cpp'], 'registered-native-object-replay',
+  'backend/src/native-object-replay.js', ['backend/test/systems-language-frontends.test.js', 'backend/test/reproducible-build-evidence.test.js'], {
+    'LANG-26': 'Inspect compiled relocatable ELF objects for fixed C and C++ fixtures. No native artifact execution or arbitrary binary understanding.',
+    'LANG-27': 'Bind the fixed fixture source, compile arguments, dependencies, observed toolchain and object bytes to independently signed local build receipts; reject substituted object and changed input scope. General correspondence remains open.',
+    'LANG-28': 'Two compiler invocations in separate disposable directories reproduce bytes for one fixed fixture per language; distinct fixture signatures do not qualify separate hosts.',
+    'LANG-38': 'Pin and recheck observed compiler driver, frontend and assembler digests and target for fixed fixture builds. Dynamic libraries, full compiler trust and independent host custody remain open.',
+  });
+traceShared(['go'], 'registered-go-build-replay', 'backend/src/reproducible-build-evidence.js',
+  ['backend/test/reproducible-build-evidence.test.js'], {
+    'LANG-27': 'Existing pinned Go fixture binds source/module, arguments, target, compiler/linker and reproduced ELF bytes to signed build receipts. No arbitrary source correspondence.',
+    'LANG-28': 'Existing Go 1.27.5 fixture compares two clean local builds with separate fixture keys. Intended-host independent reproduction remains open.',
+    'LANG-38': 'Existing Go fixture records driver, compile and link digests, module version and target. Full trusted toolchain and dependency custody remain open.',
+  });
 traceShared(['php', 'ruby', 'lua'], 'script-interpreter-observation',
   'backend/src/scripting-language-interpreters.js', ['backend/test/scripting-language-frontends.test.js'], {
     'LANG-04': 'Interpreter syntax checks on the approved bounded subset. No script execution.',

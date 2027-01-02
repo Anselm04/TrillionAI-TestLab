@@ -1,5 +1,36 @@
 # Engineering execution checkpoint
 
+## Registered native object build replay
+
+Reuse the existing signed reproducible-build verifier rather than introducing
+a second custody system. `backend/src/native-object-replay.js` compiles only
+fixed operator-owned C and C++ fixtures to relocatable ELF objects using an
+enrolled compiler driver, frontend and assembler. The exact byte hashes,
+configuration, target and supplied revision bind the resulting artifact scope.
+It refuses unregistered fixtures and arbitrary source/commands, rejects changed
+pins and cancelled or unsuccessful compilation, and reads a bounded object
+without executing it. The tests compare its ELF metadata with actual `readelf`
+and independently sign the two clean local invocations with distinct fixture
+keys; changed source, substituted bytes and stale scope are rejected.
+
+Reproduce using Node and the trusted installed GNU compiler/binutils:
+
+```sh
+TESTLAB_NATIVE_REPRO=1 node --test --test-name-pattern 'native object' backend/test/systems-language-frontends.test.js backend/test/language-requirement-trace.test.js
+node scripts/testlab-language-trace.mjs
+```
+
+Local GCC/G++ 14.2.0 and GNU assembler 2.44 passed the four focused tests.
+The existing hosted systems-language job enables the native fixtures through
+`TESTLAB_SYSTEMS_COMPILERS=1`; consult exact-head CI before merging. Existing
+Go 1.27.5 reproducible-build fixtures are linked in the trace without changing
+their scope. 552 partial cells, 233 missing registered capabilities and 1,565
+unassessed cells remain across 2,350 applicable cells. Zero fully verified.
+No arbitrary customer compilation, native execution, complete compiler trust,
+independent host acceptance or general source-to-binary proof. Next extend
+registered evidence to additional supported toolchains with actual positive and
+negative native fixtures and independent worker/reviewer custody.
+
 ## Reconciled requirement accounting for PR #408
 
 Preserve the local bounded subsets, structured syntactic records and Python
