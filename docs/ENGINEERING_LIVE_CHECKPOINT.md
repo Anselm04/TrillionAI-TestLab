@@ -128,16 +128,21 @@ Main strict trace 842 partial, 104 missing, 1,404 unassessed, 946
 assessed, zero fully verified. [#462](https://github.com/Anselm04/TrillionAI-TestLab/pull/462) native OCaml
 typedtree merged at `82c68f5cdfc1931a56738d5034a38a51a7a4d734`, exact
 qualified tree `813f5bd8c69be3c39c369aa2df23b87676ca8564`, all 33 hosted
-checks. [#463](https://github.com/Anselm04/TrillionAI-TestLab/pull/463)
-native GHC renamer/typechecker advanced LANG-06; 39 focused, 1,406
-integrated passed, 78 gated, zero failed; all 30 core hosted checks
-passed, remaining VM qualification pending. [#464](https://github.com/Anselm04/TrillionAI-TestLab/pull/464) Objective-C
-semantic AST advances LANG-06; 39 focused, 1,409 integrated passed, 78
-gated, zero failed, hosted native Objective-C checks passed. Current
-Erlang native scanner/lint/Core candidate advances LANG-06 only (not
-inferred type checking); 39 focused, 1,412 integrated passed, 78 gated,
-zero failed. Candidate 846 partial, 100 missing, 1,404 unassessed,
-946 assessed, zero fully verified.
+checks. [#463](https://github.com/Anselm04/TrillionAI-TestLab/pull/463) native GHC
+renamer/typechecker merged at `8af233c96cec3a8e655017b5fcd42c70ec7d982e`,
+qualified tree `9047b9ab6876e31de582efce877052145c4948a1`; all 33 passed.
+[#464](https://github.com/Anselm04/TrillionAI-TestLab/pull/464) native
+Objective-C class/selector and bindings merged at
+`f677cbb9cc492866941978508c61b0fa7ee9f679`, qualified tree
+`9f50c7f6d2a79958ce556c545decdd1b046a80b1`; all 33 passed.
+[#465](https://github.com/Anselm04/TrillionAI-TestLab/pull/465) native
+Erlang lint/Core candidate passed 1,412 local, 78 gated, zero failed;
+hosted native functional qualification passed; unrelated Swift version
+query failed in hosted qualification and exact retry is required.
+Current native Elixir quoted/backend AST candidate advances LANG-06,
+not inferred type checking; local 39 focused, 1,415 integrated passed,
+78 gated, zero failed. Candidate 847 partial, 99 missing, 1,404
+unassessed, 946 assessed, zero fully verified.
 
 ## Outstanding engineering workstreams
 
