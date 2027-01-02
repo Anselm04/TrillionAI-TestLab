@@ -661,6 +661,11 @@ test('distinct accounts isolate keys and reproduce registered source observation
     const id='go-closed-integer-interval';
     await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'fixture.go',revisionSha256:digest('go-closed-interval-separated'),source:Buffer.from('package probe\nfunc probe(x int64) int64 { var y int64=x+1; if y<5 { y=y*2 } else { y=y-1 }; return y }')},{reportStatus:'INTERVALS_OBSERVED'});
   }
+  if(process.env.TESTLAB_GO_SYNTAX){
+    const binary=process.env.TESTLAB_GO_SYNTAX,{registerGoSecurityToolchain}=await import('../src/go-security-intelligence.js'),pin=await registerGoSecurityToolchain({workerPath:binary});
+    const id='go-enrolled-security-api-review',options={binary,expectedToolchainSha256:pin.toolchainSha256},source=Buffer.from('package fixture\nimport "os/exec"\nfunc f(x string){exec.Command("sh","-c",x)}');
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'fixture.go',revisionSha256:digest('go-security-api-role'),source},{reportStatus:'OBSERVED'});
+  }
   if(process.env.TESTLAB_PYTHON_SCALAR_BIN){
     const binary=process.env.TESTLAB_PYTHON_SCALAR_BIN,pin=await registerPythonIntervalToolchain({pythonPath:binary}),options={inputs:{x:{min:-2,max:7}},expectedToolchainSha256:pin.toolchainSha256,binary};
     const id='python-closed-integer-interval';
@@ -677,6 +682,11 @@ test('distinct accounts isolate keys and reproduce registered source observation
     const options={inputs:{x:{min:-2,max:7}},expectedInterval:{min:-2,max:8},expectedToolchainSha256:pin.toolchainSha256,binary};
     const id='java-closed-integer-interval',source=Buffer.from('class Fixture {static long f(long x){long y=x+1;if(y<5){y=y*2L;}else{y=y-1;}return y;}}');
     await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.java',revisionSha256:digest('java-closed-interval-separated'),source},{reportStatus:'INTERVAL_BOUND_CONFIRMED'});
+  }
+  if(process.env.TESTLAB_JAVA_BIN){
+    const binary=process.env.TESTLAB_JAVA_BIN,{registerJavaSecurityToolchain}=await import('../src/java-security-intelligence.js'),pin=await registerJavaSecurityToolchain({javaPath:binary});
+    const id='java-native-security-api-review',options={binary,expectedToolchainSha256:pin.toolchainSha256},source=Buffer.from('class Fixture {void f(String input)throws Exception{Runtime.getRuntime().exec(input);}}');
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.java',revisionSha256:digest('java-security-api-role'),source},{reportStatus:'OBSERVED'});
   }
   if(process.env.TESTLAB_DOTNET_BIN){
     const binary=process.env.TESTLAB_DOTNET_BIN,pin=await registerCSharpIntervalToolchain({dotnetPath:binary});
@@ -696,6 +706,20 @@ test('distinct accounts isolate keys and reproduce registered source observation
       await runAdapter(selected.adapter,selected.adapterName,loopOptions,selected.sample,{reportStatus:'LOOP_BOUND_CONFIRMED',traceTestId:'reviewed-loop-ranking',requirementTitle:'Declared monotone integer loop maximum iterations',evidenceKind:'STATIC_REVIEWED_MONOTONE_LOOP_BOUND'});
     }finally{loopIntake.admission.close();}
 
+  }
+  if(process.env.TESTLAB_Z3_LIBRARY){
+    const {signFiniteSpecificationRole}=await import('../src/finite-specification-coverage.js'),{signBoundSourceSpecificationRole}=await import('../src/finite-source-specification.js');
+    const author=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519'),authority={authorPublicKey:author.publicKey,reviewerPublicKey:reviewer.publicKey};
+    const both=(input,signer)=>({authorSignature:signer(input,{role:'author',privateKey:author.privateKey,...authority}),reviewerSignature:signer(input,{role:'reviewer',privateKey:reviewer.privateKey,...authority})});
+    const solver={library:process.env.TESTLAB_Z3_LIBRARY,librarySha256:process.env.TESTLAB_Z3_SHA256,version:process.env.TESTLAB_Z3_VERSION};
+    for(const drift of [false,true]){
+      const source='function f(x:number):number{return x+'+(drift?3:2)+';}',revisionSha256=digest('reviewed-finite-source-'+drift),path='fixture.ts';
+      const specification={revisionSha256,domain:[{name:'x',min:0,max:1}],assumption:{op:'true'},clauses:[{id:'zero',authority:'independent-contract',guard:{op:'eq',left:{var:'x'},right:{value:0}},expect:2},{id:'one',authority:'independent-contract',guard:{op:'eq',left:{var:'x'},right:{value:1}},expect:3}]};
+      const input={language:'typescript',path,source,sourceSha256:digest(source),revisionSha256,expectedToolchainSha256:registeredScriptIntervalToolchainSha256,specification};
+      const options={language:'typescript',expectedToolchainSha256:registeredScriptIntervalToolchainSha256,solver,toolchains:{},sourceApproval:both(input,signBoundSourceSpecificationRole),specificationApproval:both(specification,signFiniteSpecificationRole),specification,authorPublicKeyPem:author.publicKey.export({type:'spki',format:'pem'}),reviewerPublicKeyPem:reviewer.publicKey.export({type:'spki',format:'pem'})};
+      const adapterName='closed-finite-source-specification';
+      await runAdapter(sampleAssuranceAdapter(adapterName,options),adapterName,options,{path,revisionSha256,source:Buffer.from(source)},{observationStatus:drift?'FAILED':'PASSED',reportStatus:drift?'FINITE_SOURCE_SPEC_MISMATCH':'FINITE_SOURCE_SPEC_MATCHED',traceTestId:'reviewed-finite-source-'+drift,requirementTitle:'Exact finite source return specification',evidenceKind:'STATIC_REVIEWED_FINITE_SOURCE_SPECIFICATION'});
+    }
   }
   const typedTypeScript = typeScriptSubmittedTypesSampleAdapter();
   const typeScriptLibrary = 'export function read(value: number): number { return value; }\n';

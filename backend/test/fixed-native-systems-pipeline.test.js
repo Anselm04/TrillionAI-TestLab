@@ -15,6 +15,6 @@ test('actual compiled systems pipeline crosses C, C++, Java and Rust process bou
 test('new native systems runtime evidence is restricted to the four participating languages and three scoped requirements',()=>{
  for(const l of languageRequirementTrace().languages)for(const row of l.requirements){
   const e=row.evidence.find(p=>p.profileId==='registered-fixed-native-systems-pipeline');
-  assert.equal(Boolean(e),['c','cpp','java','rust'].includes(l.id)&&['LANG-16','LANG-34','LANG-49'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
+  assert.equal(Boolean(e),['c','cpp','java','rust'].includes(l.id)&&['LANG-16','LANG-25','LANG-34','LANG-49'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
  }
 });

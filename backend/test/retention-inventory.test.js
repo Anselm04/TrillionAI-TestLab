@@ -234,3 +234,27 @@ test('one multi-schema SQLite file cannot represent separate protected retention
  const sub=new SubmissionAdmission(f.stores.api);sub.close();await chmod(f.stores.api,0o600);
  await assert.rejects(inventoryAccountRetention({...f,stores:{api:f.stores.api,submissions:f.stores.api}}),/Distinct private retention database files/);
 });
+
+test('inactive submission retention reports missing original reservation custody without releasing bytes or leaking foreign IDs',async t=>{
+ const f=await layout(t),api=new ApiResources(f.stores.api);api.close();const admission=new SubmissionAdmission(f.stores.submissions);
+ const entries=[{path:'a.js',type:'file',bytes:5,sha256:sha}],own=admission.reserve({tenantId:f.tenantId,entries}),foreign=admission.reserve({tenantId:'tenant-b',entries});admission.close();
+ await Promise.all([f.stores.api,f.stores.submissions].map(path=>chmod(path,0o600)));
+ const scope={...f,stores:{api:f.stores.api,submissions:f.stores.submissions}};
+ const report=await inventoryAccountRetention(scope);assert.deepEqual(report.stores.submissions.reservationReconciliation,{scope:'RETAINED_SUBMISSION_RESERVATIONS',authorization:false,status:'MATCHED',issues:[]});
+ const damaged=new DatabaseSync(f.stores.submissions);damaged.prepare('UPDATE submissions SET bytes=0 WHERE id=?').run(foreign.id);damaged.close();
+ const drift=await inventoryAccountRetention(scope);assert.deepEqual(drift.stores.submissions.states,[{state:'RESERVED',count:1,bytes:5}]);assert.deepEqual(drift.stores.submissions.reservationReconciliation.issues,['RESERVATION_CUSTODY_MISMATCH']);assert.equal(drift.deletionAuthorized,false);
+ assert.doesNotMatch(JSON.stringify(drift),new RegExp(own.id+'|'+foreign.id+'|tenant-b'));
+});
+test('fully stripped modern submission and HCIE reservation schemas cannot masquerade as legacy unavailable accounting',async t=>{
+ const f=await layout(t),api=new ApiResources(f.stores.api);api.close();
+ const a=new SubmissionAdmission(f.stores.submissions),ent=[{type:'file',path:'a.js',bytes:3,sha256:sha}];a.reserve({tenantId:f.tenantId,entries:ent});a.close();
+ const h=new HcieRunAdmission(f.stores.hcie,{tenant:{runs:2,sourceBytes:10,tasks:2,workers:2},global:{runs:2,sourceBytes:10,tasks:2,workers:2}});
+ h.reserve({runId:'r',tenantId:f.tenantId,coordinatorPath:join(f.root,'run'),revisionSha256:sha,policySha256:sha,maxSourceBytes:3,maxTasks:1,maxActive:1});h.close();
+ for(const [name,sql] of [['submissions','DROP TABLE submission_policy; DROP TABLE submission_reservation_custody'],['hcie','DROP TABLE hcie_run_budget; DROP TABLE hcie_run_storage']]){const db=new DatabaseSync(f.stores[name]);db.exec(sql);db.close();}
+ await Promise.all(Object.values(f.stores).map(path=>chmod(path,0o600)));
+ const report=await inventoryAccountRetention(f);
+ for(const name of ['submissions','hcie'])assert.deepEqual(report.stores[name].reservationReconciliation.issues,['RESERVATION_SCHEMA_OR_POLICY_INVALID']);
+ assert.equal(report.deletionAuthorized,false);
+ assert.throws(()=>new SubmissionAdmission(f.stores.submissions),/policy mismatch/);
+ assert.throws(()=>new HcieRunAdmission(f.stores.hcie,{tenant:{runs:2,sourceBytes:10,tasks:2,workers:2},global:{runs:2,sourceBytes:10,tasks:2,workers:2}}),/policy mismatch/);
+});

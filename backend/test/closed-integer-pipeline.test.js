@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {registerGoIntervalToolchain} from '../src/go-interval-analysis.js';
 import {registerPythonIntervalToolchain,verifyPythonIntegerInterval} from '../src/python-interval-analysis.js';
-import {verifyClosedIntegerPipeline} from '../src/closed-integer-pipeline.js';
+import {verifyClosedIntegerPipeline,integerPipelineProofIdentity,integerComponentProofIdentity} from '../src/closed-integer-pipeline.js';
 const hash=x=>createHash('sha256').update(x).digest('hex'),revisionSha256='a'.repeat(64);
 const solver={library:process.env.TESTLAB_Z3_LIBRARY,librarySha256:process.env.TESTLAB_Z3_SHA256,version:process.env.TESTLAB_Z3_VERSION};
 const go=process.env.TESTLAB_GO_INTERVAL_WORKER??process.env.TESTLAB_GO_SYNTAX,python=process.env.TESTLAB_PYTHON_SCALAR_BIN;
@@ -13,6 +13,11 @@ const ts=component('scale','typescript','scale.ts','function scale(x:number):num
 test('actual pinned Z3 independently checks JS/TS declared pipeline bounds and refuses an underdeclared interface',{skip:!solver.library,timeout:60000},async()=>{
  const input={revisionSha256,components:[root,ts]},r=await verifyClosedIntegerPipeline(input,{solver});
  assert.equal(r.status,'CLOSED_INTEGER_PIPELINE_MODELS_COMPOSED',JSON.stringify(r));assert.deepEqual(r.returnInterval,{min:4,max:10});assert.equal(r.sourceProved,false);assert.equal(r.interfaces.length,1);
+ assert.equal(r.proofIdentitySha256,integerPipelineProofIdentity(r.modelSha256,r.observations,r.interfaces));
+ assert.ok(r.observations.every(o=>o.proofIdentitySha256===integerComponentProofIdentity(revisionSha256,o)));
+ const equivalent=structuredClone(input);equivalent.components[0].source='function root(x){return x+1+1;}';equivalent.components[0].sourceSha256=hash(equivalent.components[0].source);
+ const other=await verifyClosedIntegerPipeline(equivalent,{solver});assert.equal(other.status,'CLOSED_INTEGER_PIPELINE_MODELS_COMPOSED');assert.deepEqual(other.returnInterval,r.returnInterval);assert.notEqual(other.proofIdentitySha256,r.proofIdentitySha256);
+
  const tight=structuredClone(input);tight.components[1].inputs.x.max=4;assert.equal((await verifyClosedIntegerPipeline(tight,{solver})).reason,'INTERFACE_BOUND_UNCONFIRMED');
  const cycle=structuredClone(input);cycle.components[1].from.component='scale';assert.equal((await verifyClosedIntegerPipeline(cycle,{solver})).reason,'UNSUPPORTED_PIPELINE_EDGE');
 });
@@ -33,6 +38,9 @@ test('independently signed pipeline profile binds every source, model query, int
  const adapter=sampleAssuranceAdapter('closed-integer-pipeline',{solver,toolchains:{}}),sample={path:'closed-pipeline.json',revisionSha256,source:Buffer.from(JSON.stringify({revisionSha256,components:[root,ts]}))};
  const {bound,definitionSha256}=sampleDefinition(adapter,sample),report=await adapter.observe(bound);assert.equal(report.status,'PIPELINE_MODELS_COMPOSED',JSON.stringify(report));assert.deepEqual(report.observation.returnInterval,{min:4,max:10});
  assert.deepEqual(adapter.canonicalize(report,bound),report);
+ const wrongProof=structuredClone(report);wrongProof.observation.proofIdentitySha256='f'.repeat(64);assert.equal(adapter.canonicalize(wrongProof,bound),null);
+ const wrongPin=structuredClone(report);wrongPin.observation.observations[0].toolchainSha256='f'.repeat(64);assert.equal(adapter.canonicalize(wrongPin,bound),null);
+
  const changed=structuredClone(report);changed.observation.interfaces[0].produced.max=100;assert.equal(adapter.canonicalize(changed,bound),null);
  const worker=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519'),identities={controllerUid:1001,workerUid:1002,reviewerUid:1003},expected={runId:randomUUID(),profileId:adapter.id,definitionSha256,revisionSha256};
  const attestation=attestSample({adapter,sample:bound,report,expected,workerPrivateKey:worker.privateKey,workerUid:1002});

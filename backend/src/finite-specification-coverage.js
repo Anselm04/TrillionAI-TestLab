@@ -95,6 +95,9 @@ function validApproval(model,approval,author,reviewer){
   return verify(null,p,author,Buffer.from(approval.authorSignature,'base64'))&&verify(null,p,reviewer,Buffer.from(approval.reviewerSignature,'base64'));
  }catch{return false;}
 }
+export function verifyFiniteSpecificationAuthority(input,approval,{authorPublicKey,reviewerPublicKey}={}){
+ try{return validApproval(normalize(input),approval,authorPublicKey,reviewerPublicKey);}catch{return false;}
+}
 function compileQueries(model){
  const symbols=new Map(model.domain.map((r,i)=>[r.name,'x'+i]));
  const op=(name,...xs)=>'('+name+' '+xs.join(' ')+')';
@@ -161,4 +164,18 @@ export function compareFiniteSpecificationObservations(input,observations){
  }
  if(seen.size!==expected.size)return {...report,status:'IMPLEMENTATION_CONFORMANCE_INCONCLUSIVE',reason:'MISSING_ASSIGNMENTS',expected:expected.size,observed:seen.size};
  return {...report,status:mismatches.length?'FINITE_IMPLEMENTATION_MISMATCH':'FINITE_IMPLEMENTATION_OBSERVATIONS_MATCH',expected:expected.size,observed:seen.size,mismatchCount:mismatches.length,firstMismatch:mismatches[0]??null,observationsSha256:digest(observations),sourceConformance:'FINITE_OBSERVATIONS_ONLY'};
+}
+
+
+// Expose only the admitted integer assignment set, not expected clause
+// values. A source-model verifier must derive its own observations.
+export function finiteSpecificationAssignments(input,{maxAssignments=64}={}){
+ const model=normalize(input),report=resultOf(model);
+ if(report.status!=='FINITE_SPECIFICATION_COVERED'||!Number.isSafeInteger(maxAssignments)||maxAssignments<1||maxAssignments>4096||report.observations.assumed>maxAssignments)throw Error('Finite source assignment budget or specification unconfirmed');
+ const assignments=[];
+ const visit=(i,env)=>{
+  if(i<model.domain.length){const {name,min,max}=model.domain[i];for(let n=min;n<=max;n++)visit(i+1,{...env,[name]:n});return;}
+  if(truth(model.assumption,env))assignments.push({...env});
+ };
+ visit(0,{});return {assignments,specificationSha256:report.specificationSha256};
 }

@@ -39,3 +39,9 @@ for(const mode of ['bytes','counts'])test('actual restored SQLite submission '+m
  assert.equal(r.status,'FIXED_SUBMISSION_SPECIFICATION_MATCHED',JSON.stringify(r));assert.equal(r.conformance.mismatchCount,0);assert.equal(r.conformance.expected,r.observations.length);
  assert.ok(r.observations.some(x=>x.value)&&r.observations.some(x=>!x.value));assert.equal(r.reviewed.solver.checks.length,5);assert.equal(r.productionReady,false);
 });
+
+test('actual restored submission custody corruption agrees with separately signed finite Z3 specification',{skip:!config.library,timeout:90000},async()=>{
+ const mode='custody',spec=fixedSubmissionSpecification(revisionSha256,mode),r=await verifyFixedSubmissionSpecification({revisionSha256,mode,config,...auth(spec)});
+ assert.equal(r.status,'FIXED_SUBMISSION_SPECIFICATION_MATCHED',JSON.stringify(r));assert.equal(r.conformance.mismatchCount,0);assert.equal(r.observations.length,9);
+ assert.deepEqual(r.observations.map(x=>x.value),[true,false,false,false,false,false,false,false,false]);assert.equal(r.reviewed.authority,'DISTINCT_SIGNED_KEYS_VERIFIED');assert.equal(r.productionReady,false);
+});

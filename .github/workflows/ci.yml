@@ -52,7 +52,7 @@ jobs:
           node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js backend/test/formal-device-leases.test.js backend/test/formal-execution-credits.test.js backend/test/formal-restored-credit-admission.test.js backend/test/formal-plan-admission.test.js backend/test/formal-session-dispatch.test.js backend/test/formal-recovery-receipt.test.js backend/test/formal-entitlement-dispatch.test.js backend/test/formal-managed-grant-generation.test.js backend/test/formal-cancelled-dispatch.test.js backend/test/formal-proof-composition.test.js backend/test/mathematical-toolchain-gate.test.js backend/test/whole-system-workflow.test.js
           node --test backend/test/formal-semantic-governance.test.js backend/test/formal-semantic-review.test.js backend/test/formal-protobuf-field-flow.test.js backend/test/formal-fixed-dependency-simulation.test.js
           node --test --test-name-pattern="pinned Z3 recurrence" backend/test/fixed-native-translation-validation.test.js
-          node --test backend/test/closed-interval-symbolic.test.js backend/test/finite-specification-coverage.test.js backend/test/formal-sandbox-operational-integrity.test.js backend/test/closed-integer-pipeline.test.js backend/test/closed-integer-loop-progress.test.js
+          node --test backend/test/closed-interval-symbolic.test.js backend/test/finite-specification-coverage.test.js backend/test/finite-source-specification.test.js backend/test/formal-sandbox-operational-integrity.test.js backend/test/closed-integer-pipeline.test.js backend/test/closed-integer-loop-progress.test.js
           node --test --test-name-pattern="checks mixed static/runtime whole-system composition" backend/test/semantic-whole-system.test.js
   systems-language-frontends:
     runs-on: ubuntu-24.04
@@ -77,11 +77,11 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SYSTEMS_COMPILERS=1
           export TESTLAB_JAVA_BIN="$(command -v java)"
-          node --test backend/test/systems-language-frontends.test.js backend/test/native-interface-link.test.js backend/test/native-compiler-binding-evidence.test.js backend/test/java-compiler-bindings.test.js backend/test/java-closed-semantics.test.js backend/test/registered-compiled-runtime.test.js backend/test/rust-mir-type-observation.test.js backend/test/rust-closed-ownership.test.js backend/test/rust-c-abi-layout.test.js backend/test/native-memory-analyzer.test.js backend/test/assembly-closed-relocations.test.js
+          node --test backend/test/systems-language-frontends.test.js backend/test/native-interface-link.test.js backend/test/native-compiler-binding-evidence.test.js backend/test/java-compiler-bindings.test.js backend/test/java-closed-semantics.test.js backend/test/java-security-intelligence.test.js backend/test/registered-compiled-runtime.test.js backend/test/rust-mir-type-observation.test.js backend/test/rust-closed-ownership.test.js backend/test/rust-c-abi-layout.test.js backend/test/native-memory-analyzer.test.js backend/test/assembly-closed-relocations.test.js
           node --test backend/test/governed-semantic-fixture-profile.test.js
           TESTLAB_PYTHON_FFI_BIN=/usr/bin/python3 node --test backend/test/native-cross-runtime-abi.test.js backend/test/native-jni-abi.test.js backend/test/native-cross-runtime-resource.test.js
           TESTLAB_PYTHON_FFI_BIN=/usr/bin/python3 node --test backend/test/governed-native-runtime-fixture.test.js
-          node --test backend/test/fixed-native-translation-validation.test.js backend/test/fixed-native-macro-origin.test.js backend/test/fixed-native-target-layout.test.js backend/test/native-compiler-loaded-closure.test.js backend/test/fixed-native-concurrency.test.js backend/test/fixed-native-coverage-fuzz.test.js
+          node --test backend/test/fixed-native-numerical-contract.test.js backend/test/fixed-native-translation-validation.test.js backend/test/fixed-native-macro-origin.test.js backend/test/fixed-native-target-layout.test.js backend/test/native-compiler-loaded-closure.test.js backend/test/fixed-native-concurrency.test.js backend/test/fixed-native-coverage-fuzz.test.js
           node --test --test-name-pattern="actual java local dependency response policy" backend/test/formal-fixed-dependency-simulation.test.js
           if ! test -e /usr/lib/x86_64-linux-gnu/libz3.so.4; then
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends libz3-4
@@ -97,7 +97,12 @@ jobs:
           print('.'.join(str(part.value) for part in parts))
           PY
           )"
-          node --test backend/test/rust-interval-analysis.test.js
+          node --test backend/test/rust-interval-analysis.test.js backend/test/finite-source-specification.test.js
+          stage=/tmp/testlab-finite-source-${GITHUB_RUN_ID}-rust
+          sudo install -d -m 0755 "$stage"
+          sudo cp -a backend "$stage/backend"
+          sudo chmod -R a+rX "$stage"
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_RUSTC="$TESTLAB_RUSTC" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for rust" test/finite-source-specification.test.js)
           if ! test -x /usr/bin/clang; then
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends clang
@@ -276,7 +281,12 @@ jobs:
           print('.'.join(str(part.value) for part in parts))
           PY
           )"
-          node --test backend/test/swift-interval-analysis.test.js
+          node --test backend/test/swift-interval-analysis.test.js backend/test/finite-source-specification.test.js
+          stage=/tmp/testlab-finite-source-${GITHUB_RUN_ID}-swift
+          sudo install -d -m 0755 "$stage"
+          sudo cp -a backend "$stage/backend"
+          sudo chmod -R a+rX "$stage"
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_SWIFT_BIN="$TESTLAB_SWIFT_BIN" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for swift" test/finite-source-specification.test.js)
   specialized-octave:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -326,7 +336,12 @@ jobs:
           print('.'.join(str(part.value) for part in parts))
           PY
           )"
-          node --test backend/test/dart-interval-analysis.test.js
+          node --test backend/test/dart-interval-analysis.test.js backend/test/finite-source-specification.test.js
+          stage=/tmp/testlab-finite-source-${GITHUB_RUN_ID}-dart
+          sudo install -d -m 0755 "$stage"
+          sudo cp -a backend "$stage/backend"
+          sudo chmod -R a+rX "$stage"
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_DART_BIN="$TESTLAB_DART_BIN" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for dart" test/finite-source-specification.test.js)
   managed-dotnet-runtime:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -705,7 +720,7 @@ jobs:
       - name: Resolve Go imports and compare parser candidates with the executed fixture suite
         run: node backend/test/go-parser-imports-e2e.mjs "$RUNNER_TEMP/testlab-go-syntax" "$(command -v go)"
       - name: Register one immutable Go sample, review it independently and sign the internal decision
-        run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test backend/test/go-sample-assurance.test.js backend/test/go-channel-intelligence.test.js backend/test/go-interval-analysis.test.js backend/test/integer-interval-sample-adapter.test.js
+        run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test backend/test/go-sample-assurance.test.js backend/test/go-channel-intelligence.test.js backend/test/go-security-intelligence.test.js backend/test/go-interval-analysis.test.js backend/test/integer-interval-sample-adapter.test.js
       - name: Independently check the admitted Go interval with pinned Z3
         run: |
           if ! test -e /usr/lib/x86_64-linux-gnu/libz3.so.4; then
@@ -733,7 +748,7 @@ jobs:
           export TESTLAB_DOTNET_BIN="$(realpath "$(command -v dotnet)")"
           node --test backend/test/native-c-interval-analysis.test.js backend/test/java-interval-analysis.test.js backend/test/csharp-interval-analysis.test.js
           node --test --test-name-pattern="actual pinned Z3 independently checks submitted Go" backend/test/go-interval-analysis.test.js
-          node --test backend/test/closed-integer-pipeline.test.js backend/test/closed-integer-loop-progress.test.js
+          node --test backend/test/closed-integer-pipeline.test.js backend/test/closed-integer-loop-progress.test.js backend/test/finite-source-specification.test.js
           export TESTLAB_GO_DEPENDENCY_BIN="$(realpath "$(command -v go)")"
           node --test --test-name-pattern="actual native four-language fixed pipeline|actual trusted four-language integer pipeline" backend/test/fixed-integer-pipeline-runtime.test.js backend/test/governed-native-runtime-fixture.test.js
       - name: Independently review the native Go semantic corpus
@@ -778,6 +793,7 @@ jobs:
           PY
           )"
           sudo env PATH="$PATH" TESTLAB_SEPARATED_SAMPLE_E2E=1 TESTLAB_NATIVE_MEMORY=1 TESTLAB_GO_SYNTAX="$stage/testlab-go-syntax" TESTLAB_PYTHON_SCALAR_BIN="$(realpath "$(command -v python)")" TESTLAB_OBJC_CLANG_BIN=/usr/bin/clang TESTLAB_JAVA_BIN="$(realpath "$(command -v java)")" TESTLAB_DOTNET_BIN="$(realpath "$(command -v dotnet)")" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test test/isolated-sample-assurance.test.js
+          sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_GO_SYNTAX="$stage/testlab-go-syntax" TESTLAB_PYTHON_SCALAR_BIN="$(realpath "$(command -v python)")" TESTLAB_OBJC_CLANG_BIN=/usr/bin/clang TESTLAB_JAVA_BIN="$(realpath "$(command -v java)")" TESTLAB_DOTNET_BIN="$(realpath "$(command -v dotnet)")" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source" test/finite-source-specification.test.js
       - name: Compare two clean Go builds and verify signed artifact bindings
         run: |
           export TESTLAB_REPRO_GO="$(realpath "$(command -v go)")"

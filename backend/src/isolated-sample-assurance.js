@@ -289,18 +289,19 @@ export async function createIsolatedSampleRuntime({
 } = {}) {
   const active = adapterShape(adapter);
   const submittedTypeTrace=active.mode==='submitted-set-types'&&['typescript','javascript-typescript'].includes(active.language);
-  const intervalTrace=active.mode==='closed-integer-interval'&&['javascript','typescript','go','python','c','cpp','java','csharp'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-integer-interval'&&active.passingStatuses.includes('INTERVAL_BOUND_CONFIRMED');
+  const intervalTrace=active.mode==='closed-integer-interval'&&['javascript','typescript','go','python','c','cpp','java','csharp','dart','rust','swift'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-integer-interval'&&active.passingStatuses.includes('INTERVAL_BOUND_CONFIRMED');
   const pipelineTrace=active.mode==='declared-integer-model-composition'&&active.language==='closed-integer-pipeline'&&active.id==='isolated-closed-integer-pipeline-model'&&active.passingStatuses.includes('PIPELINE_MODELS_COMPOSED');
-  const loopTrace=active.mode==='closed-monotone-loop-progress'&&['javascript','typescript','go','python','c','cpp','java','csharp'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-loop-progress'&&active.passingStatuses.includes('LOOP_BOUND_CONFIRMED');
+  const loopTrace=active.mode==='closed-monotone-loop-progress'&&['javascript','typescript','go','python','c','cpp','java','csharp','dart','rust'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-loop-progress'&&active.passingStatuses.includes('LOOP_BOUND_CONFIRMED');
+  const finiteTrace=active.mode==='finite-source-specification'&&['javascript','typescript','go','python','c','cpp','java','csharp','dart','rust','swift'].includes(active.language)&&active.id==='isolated-finite-source-specification:'+active.language&&active.passingStatuses.includes('FINITE_SOURCE_SPEC_MATCHED');
   if (traceTestId !== undefined && (typeof traceTestId !== 'string' ||
-      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(traceTestId) || !(submittedTypeTrace||intervalTrace||pipelineTrace||loopTrace))) {
+      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(traceTestId) || !(submittedTypeTrace||intervalTrace||pipelineTrace||loopTrace||finiteTrace))) {
     throw Error('Invalid trace registration for a submitted-set type, closed integer interval or declared pipeline check');
   }
   const trace = traceTestId === undefined ? null : Object.freeze({
     testId: traceTestId, environmentId: executionEnvironment(active),
   });
-  const traceEligible = report => !trace || (intervalTrace?report?.status==='INTERVAL_BOUND_CONFIRMED':pipelineTrace?report?.status==='PIPELINE_MODELS_COMPOSED':loopTrace?report?.status==='LOOP_BOUND_CONFIRMED':['CHECKED','FAILED'].includes(report?.status));
-  const intervalEvidence=trace&&(intervalTrace||pipelineTrace||loopTrace)?{evidenceKind:intervalTrace?'STATIC_REVIEWED_INTEGER_INTERVAL':pipelineTrace?'STATIC_REVIEWED_INTEGER_PIPELINE_MODELS':'STATIC_REVIEWED_MONOTONE_LOOP_BOUND',executedCustomerSource:false}:null;
+  const traceEligible = report => !trace || (intervalTrace?report?.status==='INTERVAL_BOUND_CONFIRMED':pipelineTrace?report?.status==='PIPELINE_MODELS_COMPOSED':loopTrace?report?.status==='LOOP_BOUND_CONFIRMED':finiteTrace?['FINITE_SOURCE_SPEC_MATCHED','FINITE_SOURCE_SPEC_MISMATCH'].includes(report?.status):['CHECKED','FAILED'].includes(report?.status));
+  const intervalEvidence=trace&&(intervalTrace||pipelineTrace||loopTrace||finiteTrace)?{evidenceKind:intervalTrace?'STATIC_REVIEWED_INTEGER_INTERVAL':pipelineTrace?'STATIC_REVIEWED_INTEGER_PIPELINE_MODELS':loopTrace?'STATIC_REVIEWED_MONOTONE_LOOP_BOUND':'STATIC_REVIEWED_FINITE_SOURCE_SPECIFICATION',executedCustomerSource:false}:null;
   if (!Number.isSafeInteger(roleTimeoutMs) || roleTimeoutMs < 1000 || roleTimeoutMs > 180000) {
     throw Error('Invalid sample role timeout');
   }

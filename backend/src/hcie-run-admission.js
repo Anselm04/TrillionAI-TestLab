@@ -66,7 +66,11 @@ function rowsMatchAccounting(database, storageRequired) {
 export function inspectHcieReservationAccounting(database) {
  const exists=name=>Boolean(database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
  const base={authorization:false,scope:'RETAINED_RESERVATION_ACCOUNTING'};
- if(!exists('hcie_run_budget')&&!exists('hcie_run_storage'))return {...base,status:'NOT_AVAILABLE',storageRequired:null,issues:['LEGACY_ACCOUNTING_NOT_AVAILABLE']};
+ if(!exists('hcie_run_budget')&&!exists('hcie_run_storage')){
+  const columns=new Set(database.prepare('PRAGMA table_info(hcie_runs)').all().map(c=>c.name));
+  if(['run_id','tenant','coordinator_path','binding','source_bytes','tasks','workers'].every(c=>columns.has(c)))return {...base,status:'MISMATCH',storageRequired:null,issues:['RESERVATION_SCHEMA_OR_POLICY_INVALID']};
+  return {...base,status:'NOT_AVAILABLE',storageRequired:null,issues:['LEGACY_ACCOUNTING_NOT_AVAILABLE']};
+ }
  try{
   if(!['hcie_run_budget','hcie_runs','hcie_run_storage'].every(exists))throw Error('Incomplete schema');
   const rows=database.prepare('SELECT id,policy FROM hcie_run_budget LIMIT 2').all();
@@ -125,6 +129,7 @@ export class HcieRunAdmission {
     ...(this.#overrides.size ? {tenantOverrides: Object.fromEntries(this.#overrides)} : {}),
    });
    this.#policy=policy;
+   if(!this.#db.prepare('SELECT policy FROM hcie_run_budget WHERE id=1').get()&&(this.#db.prepare('SELECT 1 FROM hcie_runs LIMIT 1').get()||this.#db.prepare('SELECT 1 FROM hcie_run_storage LIMIT 1').get()))throw Error('Distributed run budget policy mismatch');
    this.#db.prepare('INSERT OR IGNORE INTO hcie_run_budget VALUES(1,?)').run(policy);
    if (this.#db.prepare('SELECT policy FROM hcie_run_budget WHERE id=1').get().policy !== policy) {
     throw Error('Distributed run budget policy mismatch');

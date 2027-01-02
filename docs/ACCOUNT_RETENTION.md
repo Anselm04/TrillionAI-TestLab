@@ -149,3 +149,81 @@ A matched offline inventory describes the observed stored policy only;
 independent current authority and physical custody remain separate.
 Both retention signers bind the exact result, and a changed restoration
 cannot reuse those signatures. Deletion and erasure remain unauthorized.
+
+## Submission reservation integrity
+
+The submission admission transaction now writes a second durable
+reservation custody tuple containing tenant, original revision,
+file/byte count, creation time, state and staging identity. Reserve,
+complete and uncertain transitions update both copies atomically.
+Admission and executable source selection refuse an unconfirmed
+reservation, orphan, torn tuple, invalid state, changed enrolled
+policy or tenant/global budget mismatch. The staged result must
+also carry the exact tenant/revision submission key. A mismatched
+or incomplete ledger does not release held bytes or file counts.
+
+The inactive retention inventory independently checks the same
+custody projection and records only non-authorizing issue codes and
+scope. Fully stripped modern reservation tables cannot masquerade
+as unavailable legacy data; this distinction also applies to HCIE.
+A legacy reservation without its original custody is not recreated
+from mutable counters. It remains held and requires independently
+verified migration or restoration prior to new admission. No
+deployment, automatic data migration or erasure is authorized.
+
+The signed finite Z3 specification includes nine fixed SQLite
+states: intact custody, one-sided counter drift, missing reservation
+or custody, state mismatch, coherent over-budget values, changed
+policy and fully removed policy/custody entries. The actual
+reopened admission accepts only the intact case; all eight refusals
+preserve the observed pre-state. The existing byte/count finite
+admission models are rerun. Coherently replacing both copies with
+an older valid snapshot requires an external current authority;
+local paired records alone do not establish rollback protection.
+
+## Independently retained current reservation checkpoint
+
+The operator can now observe the logical current HCIE and submission
+reservation ledgers from protected inactive copies. The read-only
+checkpoint hashes the exact stored accounting policy and sorted
+reservation rows, including current states, source revisions, counts
+and custody bindings; no raw reservation identifiers or paths enter
+the resulting checkpoint. Both enrolled Ed25519 roles must reproduce
+the same valid ledger projection and sign it independently. The
+checkpoint carries a deployment-specific scope and positive monotonic
+generation. Retain the latest checkpoint digest and generation
+outside the restored stores, under the enrolled independent authority.
+
+Use the protected operator command
+`node scripts/testlab-reservation-checkpoint.mjs CONFIG` to observe or
+sign an inactive checkpoint. The configuration supplies `scopeId`,
+`generation`, `workspaceRoot`, the selected `stores` mapping
+(`submissions` and/or `hcie`), both public PEM keys, and optional
+`attestation: {role, privateKeyPem}`. Keep each role key in its own
+private file. An observation alone is explicitly not current authority.
+Assemble the two matching receipts into the envelope
+`{body, collectorSignature, reviewerSignature}`.
+
+The retention and pending-deletion binding commands accept optional
+`reservationAuthority` with the same scope, both public PEM keys,
+the envelope, independently retained `expectedGeneration` and
+`expectedCheckpointSha256`. The included logical reservation store
+set must match the envelope exactly. A healthy but older authentic
+restoration, coherent within-budget row drift, altered signature,
+wrong scope, omitted store or mismatched latest pin is refused.
+Physical SQLite layout differences do not invalidate equivalent
+logical custody; the authenticated backup binding is still required
+when exact backup bytes are part of the intended review. The signed
+inventory and binding summary carry only the current checkpoint
+digest, scope hash, generation, matched store names and
+non-authorizing status. Neither releases reservation holds nor
+authorizes deletion, erasure or deployment.
+
+Actual focused restoration tests passed 23 checks including two
+independent inactive copies, old authentic snapshot versus current
+authority, coherent drift, vacuum-equivalent rows, wrong authority,
+CLI signing and pending request dual-signature binding. The older
+checkpoint still matches its own older restoration if deliberately
+selected; the external independently retained current pin is
+essential. No live authority enrollment or physical custody is
+claimed.

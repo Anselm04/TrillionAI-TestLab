@@ -510,3 +510,101 @@ then exercises four actual canonical signed-integer interfaces and
 four detected final-mutant mismatches. Three actual focused tests
 passed including independent exact signed replay, whole-system
 projection and revocation. Full native and hosted qualification pending.
+
+### Admission custody and finite corruption qualification (candidate)
+
+The source now stores a second atomic submission reservation custody
+tuple and checks all retained quotas before admission, execution
+selection or stage completion. A stale or missing tuple, state
+change, orphan, incorrect stage key, coherent over-budget rows,
+mutated policy or stripped modern accounting refuses rather than
+freeing reservation capacity. Retention reports the mismatch with
+no foreign identifiers and no erasure authority. Actual native
+staged checks across Dart/Rust/Swift, finite budget and nine-state
+independent Z3 corruption witnesses passed 48 focused tests; after
+the fully stripped modern schema control, 75 admission, retention,
+formal and HCIE regression tests passed, zero gated or failed.
+External current authority is required to detect a coherent older
+authentic restoration. Full integrated qualification pending.
+
+### Actual source-bound finite specification (candidate)
+
+LANG-29 previously had no source-language partial cells, despite the
+existing generic specification checks. The new protected source
+binding combines the independently reviewed finite predicate with the
+same native singleton Z3 model verifier used for integer composition.
+Eleven actual language controls, mutation, gap/contradiction,
+staged source integrity and independent signed replay were exercised.
+The normalizer never executes submitted code; only a declared
+finite integer-return domain is checked. A reviewed mismatch may be
+retained as a whole-system finding; inconclusive evidence is withheld.
+Full local and hosted qualification, including distinct-account review,
+remain pending.
+
+### Proof identity and independent finite-source account gates (candidate)
+
+The mathematical model result now carries a distinct proof identity
+over exact compiler/frontend pin, normalization, solver, query,
+input domain and observed interval. Pipeline and finite-oracle
+sample canonicalization refuse stale or altered proof identities.
+Actual independent native runtime witnesses retain that identity.
+A focused actual regression passed 61 tests, zero gated or failed.
+All eleven enrolled source-model languages now have explicit
+separate OS-account finite-source sample tests in the existing
+public hosted jobs; these are not claimed qualified by same-account
+local runs. The independent finite-source test can record reviewed
+findings without converting inconclusive evidence into a pass.
+The strict matrix advances to 1,226 scoped partial and 1,124
+unassessed; zero fully verified.
+
+### External current reservation custody (candidate)
+
+A separate protected read-only logical checkpoint now independently
+binds both retained HCIE and submission stores, exact policy and
+sorted reservation rows, scope, generation and two enrolled
+signatures. Independently retained latest pin refuses a coherent
+older restoration rather than silently admitting lost capacity.
+The current checkpoint attaches to signed retention and pending
+request binding without granting erasure or release authority.
+23 actual focused restoration/custody tests passed, zero failed.
+No physical authority or live deployment is claimed.
+
+### Go enrolled typed API security review (candidate)
+
+Actual Go type resolution binds restricted catalog API calls and
+distinguishes import aliases, local shadowing, constant arguments,
+dynamic review surfaces and indirect function references. No host
+import resolution, compiler directives or submitted execution.
+Native worker tests and 41 actual focused security/trace/Go
+regression tests passed, zero failed. Exact signed replay retained
+findings as observations, never a vulnerability-free result.
+Hosted independent OS-account control is prepared. LANG-13 is
+partial for the enrolled Go review scope only.
+
+### Actual native Java security review (candidate)
+
+The pinned JDK21 compiler now resolves enrolled security-sensitive
+API identities and distinguishes local shadowing, constant versus
+dynamic arguments, weak/dynamic cryptographic configuration,
+deserialization and indirect references. The trusted parser uses an
+empty external classpath and sourcepath, with annotation processing
+disabled; submitted source is never emitted or executed. 45 actual
+native Go/Java/security and trace tests passed, zero gated or failed.
+Independent signed sample replay and hosted OS-account control are
+prepared. No vulnerability-free or general taint claim.
+
+### Native C/C++ numerical contract extension (candidate)
+
+The existing independently derived binary64 rational oracle now
+compares actual enrolled GNU C and C++ compiled executables as well
+as prior JS, Python, Java and Go fixtures. Exact raw IEEE binary64
+bits check decimal rounding, cancellation, subnormal underflow,
+overflow, signed zero, division by zero and domain behaviour; the
+independent integer oracle checks preservation above 2^53. Flags
+disable fast math and contraction, and compiled artifact digests
+and pinned native compiler/runtime identities are retained.
+Four actual focused native C/C++ direct and independently signed
+reviewer tests passed, zero failures; 36 trace/closure tests passed.
+This is a fixed finite synthetic numerical contract only, not a
+proof of arbitrary arithmetic, units or numerical stability.
+LANG-30/31/36 remain partial for enrolled profiles.

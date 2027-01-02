@@ -1,8 +1,9 @@
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
-import {lstat,mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {lstat,mkdtemp,mkdir,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {registerNativeInterfaceToolchain} from './native-object-replay.js';
 import {registerFixedDependencyToolchain} from './fixed-dependency-simulation.js';
 import {deriveFixedNumericalOracle} from './binary64-rational-oracle.js';
 import {runBoundedProcess} from './bounded-process.js';
@@ -69,14 +70,47 @@ func p(s string)float64 {v,e:=strconv.ParseFloat(s,64);if e!=nil{panic(e)};retur
 func bits(id string,v float64){if math.IsNaN(v){fmt.Printf("%s|NAN|NAN\\n",id)}else{fmt.Printf("%s|BITS|%016x\\n",id,math.Float64bits(v))}}
 func main(){bits("decimal-sum",p("0.1")+p("0.2"));bits("cancellation",(p("10000000000000000")+p("1"))-p("10000000000000000"));bits("sqrt-two",math.Sqrt(p("2")));bits("one-third",p("1")/p("3"));bits("overflow",math.MaxFloat64*p("2"));bits("underflow",math.SmallestNonzeroFloat64/p("2"));bits("negative-zero",p("-0.0")*p("1"));bits("division-zero",p("1")/p("0"));bits("integer-as-double",p("9007199254740992")+p("1"));bits("sqrt-negative",math.Sqrt(p("-1")));n,e:=strconv.ParseInt("9007199254740992",10,64);if e!=nil{panic(e)};fmt.Printf("exact-integer|INTEGER|%d\\n",n+1)}
 `;
-const sources={javascript:{name:'fixture.mjs',source:nodeSource},python:{name:'fixture.py',source:pythonSource},java:{name:'Fixture.java',source:javaSource},go:{name:'fixture.go',source:goSource}};
+// Same independent binary64 oracle, but actually compile and execute
+// fixed C and C++ fixtures with the enrolled native GNU toolchain.
+const cSource=`
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <inttypes.h>
+#include <string.h>
+#include <math.h>
+#include <float.h>
+static double p(const char *s){return strtod(s,0);}
+static void bits(const char *id,double v){
+ if(isnan(v)){printf("%s|NAN|NAN\\n",id);return;}
+ uint64_t raw=0;memcpy(&raw,&v,sizeof raw);printf("%s|BITS|%016" PRIx64 "\\n",id,raw);
+}
+int main(void){
+ bits("decimal-sum",p("0.1")+p("0.2"));
+ bits("cancellation",(p("10000000000000000")+p("1"))-p("10000000000000000"));
+ bits("sqrt-two",sqrt(p("2")));bits("one-third",p("1")/p("3"));
+ bits("overflow",DBL_MAX*p("2"));bits("underflow",p("5e-324")/p("2"));
+ bits("negative-zero",p("-0.0")*p("1"));bits("division-zero",p("1")/p("0"));
+ bits("integer-as-double",p("9007199254740992")+p("1"));bits("sqrt-negative",sqrt(p("-1")));
+ printf("exact-integer|INTEGER|%lld\\n",strtoll("9007199254740992",0,10)+1LL);
+ return 0;
+}
+`;
+const sources={javascript:{name:'fixture.mjs',source:nodeSource},python:{name:'fixture.py',source:pythonSource},java:{name:'Fixture.java',source:javaSource},go:{name:'fixture.go',source:goSource},c:{name:'fixture.c',source:cSource},cpp:{name:'fixture.cpp',source:cSource}};
 export const nativeNumericalLanguages=Object.freeze(Object.keys(sources).sort());
 const goModule='module testlab.local/numerical-contract\n\ngo 1.27.5\n';
 const good=r=>r.status==='COMMAND_SUCCEEDED'&&r.exitCode===0&&r.terminationConfirmed&&!r.outputTruncated;
 async function artifact(path){const before=await lstat(path);if(!before.isFile()||before.size<1||before.size>128*1024*1024)throw Error('Artifact budget');let count=0;const h=createHash('sha256');for await(const b of createReadStream(path)){count+=b.length;if(count>128*1024*1024)throw Error('Artifact budget');h.update(b);}const after=await lstat(path);if(count!==before.size||['dev','ino','size','mtimeMs','ctimeMs'].some(k=>before[k]!==after[k]))throw Error('Artifact changed');return h.digest('hex');}
 export async function registerNativeNumericalToolchain({language,signal}={}){
  if(!Object.hasOwn(sources,language)||signal?.aborted)throw Error('Numerical toolchain not registered');
- const tool=await registerFixedDependencyToolchain({language,signal}),body={language,binary:tool.binary,extra:tool.extra,version:tool.version,sourceSha256:hash(sources[language].source),oracleSha256:hash(JSON.stringify([oracle,derived])),...(language==='go'?{moduleSha256:hash(goModule)}:{})};
+ let tool;
+ if(['c','cpp'].includes(language)){
+  if(process.platform!=='linux'||process.arch!=='x64')throw Error('Native GNU binary64 target required');
+  const native=await registerNativeInterfaceToolchain({signal}),compiler=native.compilers.find(c=>c.language===language);
+  const runtime=[];for(const original of ['/lib/x86_64-linux-gnu/libc.so.6','/lib/x86_64-linux-gnu/libm.so.6','/lib64/ld-linux-x86-64.so.2']){const path=await realpath(original);runtime.push({path,sha256:await artifact(path)});}
+  tool={binary:compiler.components[0],extra:[],version:compiler.version??native.target,native,runtime,configuration:'GNU_X64_BINARY64_O0_NO_FAST_MATH_NO_FMA'};
+ }else tool=await registerFixedDependencyToolchain({language,signal});
+ const body={language,binary:tool.binary,extra:tool.extra,version:tool.version,sourceSha256:hash(sources[language].source),oracleSha256:hash(JSON.stringify([oracle,derived])),...(language==='go'?{moduleSha256:hash(goModule)}:{}),...(['c','cpp'].includes(language)?{native:tool.native,runtime:tool.runtime,configuration:tool.configuration}:{})};
  return {...body,toolchainSha256:hash(JSON.stringify(body))};
 }
 function expected(language,id,kind,value){
@@ -92,7 +126,10 @@ export async function observeNativeNumericalContract(input={}){
  try{
   const path=join(cwd,fixture.name);await writeFile(path,fixture.source,{mode:0o600,flag:'wx'});
   let command=tool.binary.path,args=language==='python'?['-I','-B',path]:[path],artifactPath=null,artifactSha256=null;
-  if(language==='java'){
+  if(['c','cpp'].includes(language)){
+   artifactPath=join(cwd,'fixture');const r=await runBoundedProcess({binary:tool.binary.path,args:[language==='c'?'-std=c11':'-std=c++17','-O0','-g0','-fno-ident','-fno-fast-math','-ffp-contract=off','-Wl,--build-id=none','-o',artifactPath,path,'-lm'],cwd,timeoutMs:30000,signal});if(!good(r))return blocked('NUMERICAL_COMPILE_UNCONFIRMED');
+   command=artifactPath;args=[];
+  }else if(language==='java'){
    const r=await runBoundedProcess({binary:tool.extra[0].path,args:['-d',cwd,path],cwd,timeoutMs:30000,signal});if(!good(r))return blocked('NUMERICAL_COMPILE_UNCONFIRMED');
    artifactPath=join(cwd,'Fixture.class');args=['-classpath',cwd,'Fixture'];
   }else if(language==='go'){
@@ -117,7 +154,7 @@ export async function observeNativeNumericalContract(input={}){
 export function validateNativeNumericalReport(r,language,revisionSha256,toolchainSha256){
  if(!r||!Object.hasOwn(sources,language)||r.language!==language||r.executedCustomerSource!==false||r.externalServiceCalled!==false||r.productionReady!==false||r.deploymentAuthorized!==false||
  r.scope?.fixtureId!=='fixed-numerical-suite'||r.scope.sourceSha256!==hash(sources[language].source)||r.scope.revisionSha256!==revisionSha256||r.scope.toolchainSha256!==toolchainSha256||r.scope.configurationSha256!==hash(JSON.stringify([oracle,derived]))||
- (['java','go'].includes(language)?typeof r.artifactSha256!=='string'||!sha.test(r.artifactSha256):r.artifactSha256!==null)||!Array.isArray(r.records)||r.records.length!==oracle.length)return false;
+ (['java','go','c','cpp'].includes(language)?typeof r.artifactSha256!=='string'||!sha.test(r.artifactSha256):r.artifactSha256!==null)||!Array.isArray(r.records)||r.records.length!==oracle.length)return false;
  for(const [i,row] of r.records.entries()){
   const [id,kind,value,classification]=oracle[i],[expectedKind,expectedValue]=expected(language,id,kind,value);
   if(!row||Object.keys(row).sort().join(',')!=='classification,expectedKind,expectedValue,id,kind,matched,value'||row.id!==id||row.classification!==classification||row.expectedKind!==expectedKind||row.expectedValue!==expectedValue||
