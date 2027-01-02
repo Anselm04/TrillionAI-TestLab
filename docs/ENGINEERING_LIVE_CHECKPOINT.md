@@ -53,20 +53,23 @@ percentage, as engineering truth. The historical
   `a04f06111d56d4941d679112a17214e6abb3593c`, exact tree
   `ed068b01f5612c213b614309943bd7c198ce7707`; all 33 hosted checks.
   Main now contains actual JS/TS async compiler observations and registered
-  independent review. Main strict trace: 818 partial, 117 missing,
-  1,415 unassessed; zero fully verified language-wide cells.
+  independent review.
 
-[#445](https://github.com/Anselm04/TrillionAI-TestLab/pull/445) contains
-actual CPython coroutine intelligence, in qualification against main.
+[#445](https://github.com/Anselm04/TrillionAI-TestLab/pull/445) merged
+`f8621cce8254bf4c890d6d733e5a97e9dfbcc168`, exact tree
+`982ee73a77414c8a161d76910d74c7581d9d0b7a`; all 33 hosted checks.
+Main now also contains actual CPython coroutine intelligence. Main strict
+trace: 819 partial, 117 missing, 1,414 unassessed, zero fully verified.
 [#446](https://github.com/Anselm04/TrillionAI-TestLab/pull/446) corrected
 head `8504473553695184be6422bd711e6a4775a7ef20`, tree
 `5f1fd75c5faf0e45325a08355f4f9b8a50a7a4ad` contains actual native Go
 channel observations; moved pinned backend dependency installation before
 Go adapter qualification after reproducing missing TypeScript package.
-Current C# candidate is additional actual compiler Task evidence,
-1,353 local backend passes, 78 gated, zero failures. Candidate strict
-trace 821 partial, 117 missing, 1,412 unassessed, 938 assessed, zero
-fully verified. No individual fixture or PR completes TestLab.
+[#447](https://github.com/Anselm04/TrillionAI-TestLab/pull/447) is
+actual Roslyn Task intelligence. Current Dart candidate adds actual native
+Future lint and binding observations. 1,356 local backend passes, 78 gated,
+zero failures. Candidate strict trace 822 partial, 117 missing, 1,411
+unassessed, 939 assessed, zero fully verified. No individual fixture or PR completes TestLab.
 
 ## Outstanding engineering workstreams
 

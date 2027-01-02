@@ -248,7 +248,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_DART_BIN="$(dirname "$(realpath "$(command -v flutter)")")/cache/dart-sdk/bin/dart"
-          TESTLAB_MANAGED_NATIVE_LANGUAGES=dart node --test backend/test/registered-managed-runtime.test.js backend/test/dart-closed-semantics.test.js
+          TESTLAB_MANAGED_NATIVE_LANGUAGES=dart node --test backend/test/registered-managed-runtime.test.js backend/test/dart-closed-semantics.test.js backend/test/dart-future-intelligence.test.js
   managed-dotnet-runtime:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
