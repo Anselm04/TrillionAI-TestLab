@@ -1,5 +1,19 @@
 # Language evidence at the integrated source revision
 
+## Native Clojure JVM analyzer scope and type intelligence (candidate)
+
+[Actual Clojure reader and JVM analyzer](CLOJURE_CLOSED_ANALYZER.md)
+verify native stamped shadowing, local references, primitive-long tags
+and arithmetic resolution with exact indexing-reader source coordinates.
+Actual unresolved-var diagnostics and foreign/macro/reader evaluation
+refusal passed. 39 focused trace/closure/strategy/native tests passed;
+integrated real Clojure/PowerShell/R/Elixir/OTP/Clang/GHC/OCaml/
+Terraform/Icarus/GHDL/COBOL/GNAT/Fortran/Zig/F#/SDK/GCC/Kotlin/
+Java/Go/solver regression: 1,424 passed, 78 gated, zero failed (1,502).
+Clojure LANG-05/06 advance from missing to scoped partial: candidate
+852 partial, 94 missing, 1,404 unassessed, 946 assessed, zero
+fully verified.
+
 ## Native PowerShell static scope and type intelligence (candidate)
 
 [Actual native PowerShell compiler analysis](POWERSHELL_CLOSED_ANALYSIS.md)
