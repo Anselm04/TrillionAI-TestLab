@@ -1,5 +1,30 @@
 # Language evidence at the integrated source revision
 
+## Fourth integrated four-track follow-on (candidate)
+
+Actual enrolled rustc metadata mode checks closed submitted no-std source
+for move, borrow and lifetime errors, distinguishing ordinary compiler
+type errors and retaining exact guarded source spans. LANG-10 is partial,
+not a universal ownership or memory/resource proof. The authenticated
+read-only strategy API now exposes the goal-specific strategy without
+execution, credit reservation or authorization. Exact successful hosted
+Dart, C#, Solidity/Vyper and shared strategy fixture job links are recorded.
+
+[Cancelled dispatch](FORMAL_CANCELLED_DISPATCH.md) adds 42 actual SQLite
+worker/reviewer, cancellation and late receipt transitions with independent
+Z3/TLC counterexamples; reviewed late charges settle once without exposing
+a late test PASS. [Formal custody revalidation](WHOLE_SYSTEM_FORMAL_CUSTODY_REVALIDATION.md)
+re-checks protected formal evidence after asynchronous runtime review,
+retains known negative findings and prevents stale positive closure.
+[Reviewed mobile cancellation](REVIEWED_MOBILE_CANCELLATION.md) uses the
+consumed signed offline rack maintenance receipt to confirm only cancellation
+with an exact fenced queue record. Preserves earlier results, does not
+alter current hardware lease, charge or authorize a test pass. Existing
+Flutter workflow must qualify the new status UI; local Flutter unavailable.
+
+Candidate 767 partial, 117 missing, 1,466 unassessed, 884 assessed of 2,350,
+zero fully verified language-wide cells. No live payment or production launch. Integrated local actual Dart, Roslyn, Solidity, Vyper, Z3 and TLC regression: 1,328 passed, 79 environment skips, 0 failures (1,407 tests). Actual Rust ownership and trace controls separately passed all 27 focused cases; Flutter source parsed with the Dart formatter, hosted Flutter widget/build qualification remains required.
+
 ## Third integrated four-track assurance follow-on (candidate)
 
 Actual native Dart analysis-server navigation, hover and error results now

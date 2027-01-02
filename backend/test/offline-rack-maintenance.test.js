@@ -1,17 +1,20 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,sign} from 'node:crypto';
-import {chmod,mkdir,mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
+import {chmod,copyFile,mkdir,mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {RackCoordinator} from '../src/rack-coordinator.js';
 import {MobileJobs} from '../src/mobile-jobs.js';
+import {ApiResources} from '../src/api-resources.js';
+import {inventoryAccountRetention} from '../src/retention-inventory.js';
+import {cancellationReviewed} from '../src/mobile-cancellation-review.js';
 import {rackMaintenancePayload,performOfflineRackMaintenance} from '../src/offline-rack-maintenance.js';
 
 const pem=key=>key.export({type:'spki',format:'pem'});
-async function fixture(t,{cancel=true,failCleanup=false}={}){
+async function fixture(t,{cancel=true,failCleanup=false,managed=false}={}){
  const root=await mkdtemp(join(tmpdir(),'rack-maintenance-'));
  const workspaceRoot=join(root,'workspace');await mkdir(workspaceRoot);
  const rackDatabase=join(root,'rack.sqlite'),jobsDatabase=join(root,'jobs.sqlite');
@@ -19,19 +22,25 @@ async function fixture(t,{cancel=true,failCleanup=false}={}){
  const worker=generateKeyPairSync('ed25519'),workerReviewer=generateKeyPairSync('ed25519');
  let now=Date.now(),opened=[],closed=false;
  const clock=()=>now;
- const jobOptions={clock,profiles:[{id:'smoke',platform:'ios',buildSha256:'a'.repeat(64),flowSha256:'b'.repeat(64)}],
-  workerPublicKey:worker.publicKey,reviewerPublicKey:workerReviewer.publicKey,issueChallenge:async expected=>expected};
+ const owner={tenantId:'private-tenant',userId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',local:false,
+  aal2:true,sessionSha256:'a'.repeat(64),expiresAt:now+600000,projects:['private-project'],permissions:['mobile:read','mobile:submit']};
+ const jobOptions={clock,profiles:[{id:'smoke',platform:'ios',buildSha256:'a'.repeat(64),flowSha256:'b'.repeat(64),
+   ...(managed?{tenantId:owner.tenantId,project:owner.projects[0]}:{})}],
+  workerPublicKey:worker.publicKey,reviewerPublicKey:workerReviewer.publicKey,issueChallenge:async expected=>expected,
+  ...(managed?{managed:{mayDispatch:async()=>true}}:{})};
  const openRack=()=>{const rack=new RackCoordinator(rackDatabase,{clock});opened.push(rack);return rack;};
  const openJobs=()=>{const jobs=new MobileJobs(jobsDatabase,jobOptions);opened.push(jobs);return jobs;};
  const stop=()=>{for(const store of opened.splice(0))store.close();};
  t.after(async()=>{if(!closed)stop();await rm(root,{recursive:true,force:true});closed=true;});
  const rack=openRack(),jobs=openJobs();
  rack.heartbeatHost('mac-host',[{id:'iphone',platform:'ios',ready:true},{id:'spare',platform:'ios',ready:true}]);
- const submitted=jobs.submit('smoke'),job=jobs.claim({host:'mac-host',platform:'ios'});
+ const approval=managed?{profileId:'smoke',definitionSha256:jobs.managedCatalog(owner).profiles[0].definitionSha256,requestId:'a'.repeat(32)}:null;
+ const submitted=managed?jobs.submitManaged(owner,approval):jobs.submit('smoke');
+ const job=managed?await jobs.poll({host:'mac-host',platform:'ios'}):jobs.claim({host:'mac-host',platform:'ios'});
  assert.equal(job.jobId,submitted.jobId);
  const lease=await jobs.allocate(job,rack,new Map([['iphone','ios'],['spare','ios']]));
  assert.equal(lease.deviceId,'iphone');
- if(cancel)assert.equal(jobs.cancel(job.jobId).state,'CANCEL_REQUESTED');
+ if(cancel)assert.equal((managed?jobs.cancelManaged(owner,job.jobId):jobs.cancel(job.jobId)).state,'CANCEL_REQUESTED');
  if(failCleanup)assert.equal(rack.finish({...lease,cleanupVerified:false}),true);
  else rack.heartbeatHost('mac-host',[{id:'spare',platform:'ios',ready:true}]);
  assert.equal(rack.inventory().find(d=>d.id==='iphone').state,'QUARANTINED');
@@ -53,7 +62,7 @@ async function fixture(t,{cancel=true,failCleanup=false}={}){
   return spawnSync(process.execPath,[new URL('../../scripts/testlab-rack-maintenance.mjs',import.meta.url).pathname,path],
    {encoding:'utf8',timeout:5000});
  };
- return {root,options,operator,reviewer,openRack,openJobs,stop,job,lease,signed,advance:ms=>now+=ms,cli};
+ return {root,options,operator,reviewer,openRack,openJobs,stop,job,lease,signed,advance:ms=>now+=ms,cli,owner,approval};
 }
 const issue=(f,changes={})=>performOfflineRackMaintenance({...f.options,action:'ISSUE',...changes});
 const recover=(f,evidence,changes={})=>performOfflineRackMaintenance({...f.options,action:'RECOVER',evidence,...changes});
@@ -175,7 +184,14 @@ test('two independent offline maintenance processes cannot both consume the same
   child.on('error',reject);child.on('close',code=>resolve({code,stdout,stderr}));
  });
  const reports=await Promise.all([run(),run()]);
- assert.deepEqual(reports.map(r=>r.code).sort(),[0,1],JSON.stringify(reports));
+ // SQLite nonblocking lock upgrades can reject both simultaneous callers;
+ // that conservative outcome still requires one successful serialized retry.
+ assert.ok(reports.filter(r=>r.code===0).length<=1,JSON.stringify(reports));
+ if(reports.every(r=>r.code!==0)){
+  assert.ok(reports.every(r=>/coordinator must be stopped|inactive stores/.test(r.stderr)),JSON.stringify(reports));
+  assert.equal((await run()).code,0);
+ }
+ assert.equal((await run()).code,1);
  for(const r of reports.filter(r=>r.code!==0))assert.equal(r.stdout,'');
  const rack=f.openRack(),device=rack.inventory().find(d=>d.id==='iphone');
  assert.equal(device.state,'IDLE');assert.equal(device.available,false);
@@ -201,4 +217,103 @@ test('an orphaned dispatch or contradictory queue token cannot authorize quarant
  }finally{retry.close();}
  await assert.rejects(issue(f),/dispatch ownership unavailable/);
  assert.equal(f.openRack().inventory().find(d=>d.id==='iphone').state,'QUARANTINED');
+});
+
+const confirm=(f,challenge,changes={})=>performOfflineRackMaintenance({...f.options,action:'CONFIRM_CANCELLATION',
+ jobId:f.job.jobId,challengeId:challenge.challengeId,...changes});
+
+test('consumed rack maintenance finalizes only the original customer cancellation; later fence and queue evidence remain isolated',async t=>{
+ const f=await fixture(t,{managed:true,failCleanup:true});
+ const challenge=await issue(f);
+ await assert.rejects(confirm(f,challenge),/Consumed/);
+ assert.equal((await recover(f,f.signed(challenge))).status,'RECOVERY_REVIEWED');
+ const oldRack=await readFile(f.options.rackDatabase);
+ const jobs=f.openJobs();
+ assert.equal(jobs.getManaged(f.owner,f.job.jobId).state,'CANCEL_REQUESTED');
+ f.stop();
+ f.advance(600001); // historical consumed receipt remains valid after challenge expiry
+ const rack=f.openRack();
+ rack.heartbeatHost('mac-host',[{id:'iphone',platform:'ios',ready:true}]);
+ const next=rack.claim({host:'mac-host',platform:'ios',jobId:'later-unrelated-rack-job'});
+ assert.ok(next.fence>f.lease.fence);f.stop();
+ const laterRack=await readFile(f.options.rackDatabase);
+ assert.notDeepEqual(laterRack,oldRack);
+ const confirmed=await confirm(f,challenge);
+ assert.deepEqual(confirmed,{status:'CANCELLED_CONFIRMED',jobId:f.job.jobId,productionReady:false,deploymentAuthorized:false,replayed:false});
+ assert.deepEqual(await readFile(f.options.rackDatabase),laterRack);
+ const stable=await readFile(f.options.jobsDatabase);
+ const repeated=await confirm(f,challenge);
+ assert.equal(repeated.replayed,true);
+ assert.deepEqual(await readFile(f.options.jobsDatabase),stable);
+ const queue=f.openJobs();
+ const owner={...f.owner,expiresAt:Date.now()+900000};
+ const status=queue.getManaged(owner,f.job.jobId);
+ assert.deepEqual(status.result,cancellationReviewed);
+ assert.equal(status.state,'CANCELLED_CONFIRMED');
+ assert.equal(queue.getManaged({...owner,userId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'},f.job.jobId),null);
+ assert.equal(queue.getManaged({...owner,tenantId:'another-tenant'},f.job.jobId),null);
+ assert.doesNotMatch(JSON.stringify(status),/iphone|mac-host|evidenceSha256|receiptSha256|private-tenant|private-project/);
+ assert.equal(queue.finish({...f.job,result:{status:'EVIDENCE_REVIEWED',rackReleased:true}}),false);
+ assert.equal(queue.getManaged(owner,f.job.jobId).state,'CANCELLED_CONFIRMED');
+ const audit=new DatabaseSync(f.options.jobsDatabase);
+ try{audit.prepare('DELETE FROM mobile_cancellation_reviews WHERE job_id=?').run(f.job.jobId);}
+ finally{audit.close();}
+ assert.equal(queue.getManaged(owner,f.job.jobId).state,'BLOCKED');
+});
+
+test('cancellation confirmation rejects substituted job, changed signature, removed or rolled-back fence and transaction failure',async t=>{
+ const f=await fixture(t);
+ const challenge=await issue(f);await recover(f,f.signed(challenge));
+ await assert.rejects(confirm(f,challenge,{jobId:'another-job'}),/dispatch binding unavailable/);
+ await assert.rejects(confirm(f,challenge,{operatorKey:generateKeyPairSync('ed25519').publicKey}),/signature/);
+ const rack=new DatabaseSync(f.options.rackDatabase);
+ let original;
+ try{
+  original=rack.prepare('SELECT operator_signature FROM rack_maintenance WHERE challenge_id=?').get(challenge.challengeId).operator_signature;
+  rack.prepare("UPDATE rack_maintenance SET operator_signature=? WHERE challenge_id=?").run('A'.repeat(86)+'==',challenge.challengeId);
+ }finally{rack.close();}
+ await assert.rejects(confirm(f,challenge),/signature/);
+ const repairedRack=new DatabaseSync(f.options.rackDatabase);
+ try{
+  repairedRack.prepare('UPDATE rack_maintenance SET operator_signature=? WHERE challenge_id=?').run(original,challenge.challengeId);
+  repairedRack.prepare("UPDATE rack_devices SET fence=? WHERE id='iphone'").run(f.lease.fence);
+ }finally{repairedRack.close();}
+ await assert.rejects(confirm(f,challenge),/rolled back/);
+ const restoredRack=new DatabaseSync(f.options.rackDatabase);
+ try{restoredRack.prepare("UPDATE rack_devices SET fence=? WHERE id='iphone'").run(f.lease.fence+1);}
+ finally{restoredRack.close();}
+ const jobs=new DatabaseSync(f.options.jobsDatabase);
+ try{
+  jobs.exec("CREATE TRIGGER fail_confirmation BEFORE UPDATE OF state ON mobile_jobs WHEN NEW.state='CANCELLED_CONFIRMED' BEGIN SELECT RAISE(ABORT,'fixture confirmation failure'); END;");
+ }finally{jobs.close();}
+ await assert.rejects(confirm(f,challenge),/fixture confirmation failure/);
+ const read=new DatabaseSync(f.options.jobsDatabase);
+ try{
+  assert.equal(read.prepare('SELECT state FROM mobile_jobs WHERE id=?').get(f.job.jobId).state,'CANCEL_REQUESTED');
+  assert.equal(read.prepare('SELECT count(*) AS n FROM mobile_cancellation_reviews').get().n,0);
+  read.exec('DROP TRIGGER fail_confirmation');
+ }finally{read.close();}
+ const success=await f.cli({action:'CONFIRM_CANCELLATION',jobId:f.job.jobId,challengeId:challenge.challengeId});
+ assert.equal(success.status,0,success.stderr);
+ assert.equal(JSON.parse(success.stdout).status,'CANCELLED_CONFIRMED');
+});
+
+test('confirmed cancellation remains tenant custody on inactive inventory; missing queue review refuses retention binding',async t=>{
+ const f=await fixture(t,{managed:true});
+ const challenge=await issue(f);await recover(f,f.signed(challenge));await confirm(f,challenge);
+ const apiPath=join(f.root,'api.sqlite'),copyPath=join(f.root,'queue-copy.sqlite');
+ const api=new ApiResources(apiPath);
+ try{api.bind('mobile',f.job.jobId,f.owner.tenantId);}finally{api.close();}
+ await copyFile(f.options.jobsDatabase,copyPath);
+ await chmod(copyPath,0o600);await chmod(apiPath,0o600);
+ const options={tenantId:f.owner.tenantId,subjectId:f.owner.userId,workspaceRoot:f.options.workspaceRoot,stores:{api:apiPath,mobile:copyPath}};
+ const inventory=await inventoryAccountRetention(options);
+ assert.deepEqual(inventory.stores.mobile.subjectJobs,[{state:'CANCELLED_CONFIRMED',count:1}]);
+ assert.equal(inventory.stores.mobile.subjectCustodyHolds,1);
+ assert.equal(inventory.deletionAuthorized,false);
+ assert.doesNotMatch(JSON.stringify(inventory),/iphone|mac-host|private-tenant|private-project/);
+ const db=new DatabaseSync(copyPath);
+ try{db.exec('DELETE FROM mobile_cancellation_reviews');}
+ finally{db.close();}
+ await assert.rejects(inventoryAccountRetention(options),/managed mobile custody|mobile retention inventory unavailable/i);
 });

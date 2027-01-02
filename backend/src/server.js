@@ -5,6 +5,7 @@ import { executeRun, readStoredReport } from './core.js';
 import { compareRunReports } from './report-comparison.js';
 import { catalogCapabilities } from './capability-registry.js';
 import { catalogLanguageCapabilities } from './language-capabilities.js';
+import { planLanguageVerificationStrategy } from './language-verification-strategy.js';
 import { appForgeQualificationTemplate } from './appforge-qualification.js';
 import { createTestkubeClient } from './testkube-client.js';
 import { DurableDeviceLeases } from './durable-device-leases.js';
@@ -279,6 +280,16 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   }
   if (req.url === '/languages' && req.method === 'GET') {
     return send(res,200,catalogLanguageCapabilities());
+  }
+  // Read-only strategy selection for a requested immutable revision. No
+  // source, commands, tool execution, credit hold or customer authorization.
+  if(req.url==='/languages/verification-strategy'&&req.method==='POST'){
+    requirePermission(principal,'runs:read');
+    const input=await readJsonBody(req,{maxBytes:1024});
+    let plan;
+    try{plan=planLanguageVerificationStrategy(input);}
+    catch(error){if(error instanceof TypeError)throw new AccessError(400,'INVALID_LANGUAGE_STRATEGY_REQUEST');throw error;}
+    return send(res,200,plan);
   }
   if (req.url === '/qualification/templates/appforge' && req.method === 'GET') {
     return send(res,200,appForgeQualificationTemplate());

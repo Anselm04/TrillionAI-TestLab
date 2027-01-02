@@ -3,6 +3,7 @@ import {lstat} from 'node:fs/promises';
 import {reconcileInactiveExecutionCredits} from './execution-credit-reconciliation.js';
 import {readInactiveDatabase} from './interrupted-recovery.js';
 import {requireProtectedDatabase} from './protected-config.js';
+import {cancellationReviewed,readMobileCancellationReview} from './mobile-cancellation-review.js';
 
 const tenantPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
 const subjectPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -52,7 +53,7 @@ const mobileUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 const sha256 = /^[0-9a-f]{64}$/;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const matches = (pattern, value) => typeof value === 'string' && pattern.test(value);
-const mobileStates = ['QUEUED', 'RUNNING', 'CANCEL_REQUESTED', 'BLOCKED', 'CANCELLED', 'REVIEWED'];
+const mobileStates = ['QUEUED', 'RUNNING', 'CANCEL_REQUESTED', 'BLOCKED', 'CANCELLED', cancellationReviewed.status, 'REVIEWED'];
 function requireMobile(condition) {
   if (!condition) throw Error('Evidence for managed mobile custody is incomplete or inconsistent');
 }
@@ -107,6 +108,7 @@ function checkMobileJob(row) {
     summary.deploymentAuthorized === false && Object.keys(summary).length === 4);
   if (state === 'REVIEWED') requireMobile(hasReceipt && summary.reason === null);
   else if (state === 'CANCELLED') requireMobile(summary.reason === 'Cancelled before dispatch');
+  else if (state === cancellationReviewed.status) requireMobile(summary.reason === cancellationReviewed.reason);
   else requireMobile(typeof summary.reason === 'string' && summary.reason.length > 0);
   return Infinity;
 }
@@ -121,6 +123,12 @@ function mobileInventory(db, ownership, tenantId, subjectId) {
   for (const table of ['mobile_jobs', 'mobile_dispatch', 'mobile_managed_jobs']) {
     requireMobile(db.prepare('SELECT COUNT(*) AS n FROM ' + table).get().n === ownership.count);
   }
+  // Legacy snapshots need no new table unless they contain a confirmed
+  // cancellation. A confirmed record is retained as tenant custody and
+  // must have an exact corresponding queue review; no deletion authority.
+  const confirmed=db.prepare('SELECT COUNT(*) AS n FROM mobile_jobs WHERE state=?').get(cancellationReviewed.status).n;
+  requireMobile(hasTable(db,'mobile_cancellation_reviews')?
+    db.prepare('SELECT COUNT(*) AS n FROM mobile_cancellation_reviews').get().n===confirmed:confirmed===0);
   requireMobile(!db.prepare(`SELECT 1 FROM mobile_managed_jobs
     GROUP BY tenant,user_id,request_id HAVING COUNT(*) > 1 LIMIT 1`).get());
   const rows = db.prepare(`SELECT j.id AS jobId, j.profile, j.platform, j.created, j.state, j.host, j.token,
@@ -138,6 +146,7 @@ function mobileInventory(db, ownership, tenantId, subjectId) {
   let validUntil = Infinity, subjectCustodyHolds = 0;
   const observed = ownershipDigest(rows, row => {
     validUntil = Math.min(validUntil, checkMobileJob(row));
+    if(row.state===cancellationReviewed.status)requireMobile(readMobileCancellationReview(db,row.jobId)!==null);
     if (row.tenantId === tenantId && row.userId === subjectId) {
       totals.set(row.state, (totals.get(row.state) ?? 0) + 1);
       // An offline queue row cannot prove rack cleanup or signed review.
