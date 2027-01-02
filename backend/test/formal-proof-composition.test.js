@@ -142,13 +142,15 @@ for(const config of [
   const root=await mkdtemp(join(tmpdir(),'testlab-composition-solver-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const links=openSourceLinkedModels(join(root,'links.sqlite'));
-  async function enroll(index,{modelOnly=false}={}){
-   const c=components[index],kind=index?'session':'grant',folder=join(root,kind+(modelOnly?'-model-only':''));
+  const integratedInput={...input,integration:{componentId:'joint-api-mode',projectionSha256:projectionDigest('whole'),roots:['api-resources.js','execution-credits.js']}};
+  const integratedPlan=prepareFormalComposition(integratedInput);
+  async function enroll(index,{modelOnly=false,integrated=false}={}){
+   const c=index===2?{componentId:integratedInput.integration.componentId,model:input.target}:components[index],kind=index===2?'whole':index?'session':'grant',folder=join(root,kind+(modelOnly?'-model-only':'')+(integrated?'-integrated':''));
    await mkdir(folder);const workerRoot=join(folder,'worker'),reviewerRoot=join(folder,'reviewer');
    await Promise.all([mkdir(workerRoot),mkdir(reviewerRoot)]);
    const keys=generateKeyPairSync('ed25519'),reviewKeys=generateKeyPairSync('ed25519');
-   const scope={runId:kind+(modelOnly?'-model-only':'-fixture'),tenantId:source.tenantId,solverSha256:config.librarySha256,
-    assurance:{projectId,componentId:c.componentId,cycleSha256:plan.cycleSha256}};
+   const scope={runId:kind+(modelOnly?'-model-only':'-fixture')+(integrated?'-integrated':''),tenantId:source.tenantId,solverSha256:config.librarySha256,
+    assurance:{projectId,componentId:c.componentId,cycleSha256:integrated?integratedPlan.cycleSha256:plan.cycleSha256}};
    const worker=createFormalEvidenceWorker({database:join(folder,'worker.sqlite'),
     verifier:createRegisteredFormalVerifier(config,modelOnly?undefined:projection(workerRoot,kind)),privateKey:keys.privateKey});
    const reviewer=createFormalEvidenceReviewer({database:join(folder,'reviewer.sqlite'),
@@ -180,6 +182,23 @@ for(const config of [
    assert.equal(assessFormalComposition(input,{...options,enrollments:wrongScope}).reason,'COMPONENT_SCOPE_MISMATCH');
    assert.equal(assessFormalComposition(input,{...options,enrollments:[await enroll(0,{modelOnly:true}),enrollments[1]]}).reason,'COMPONENT_IMPLEMENTATION_WITNESSES_REQUIRED');
    assert.equal(assessFormalComposition({...input,target:targetModel('overclaim')},options).reason,'COMPOSITION_CYCLE_MISMATCH');
+   // The target cycle is distinct and must have its own exact signed
+   // implementation observation, not a relabelled component receipt.
+   assert.notEqual(integratedPlan.cycleSha256,plan.cycleSha256);
+   assert.throws(()=>prepareFormalComposition({...integratedInput,integration:{...integratedInput.integration,roots:['execution-credits.js']}}),/Invalid integration/);
+   const joinedEnrollments=await Promise.all([enroll(0,{integrated:true}),enroll(1,{integrated:true})]);
+   const joinedOptions={links,cycleSha256:integratedPlan.cycleSha256,enrollments:joinedEnrollments};
+   assert.equal(assessFormalComposition(integratedInput,joinedOptions).reason,'INTEGRATION_SCOPE_MISMATCH');
+   const targetEnrollment=await enroll(2,{integrated:true}),targetOptions={...joinedOptions,targetEnrollment};
+   assert.equal(assessFormalComposition(integratedInput,targetOptions).reason,'INTEGRATION_SOURCE_LINK_NOT_CURRENT');
+   links.link(input.target,source);
+   assert.equal(assessFormalComposition(integratedInput,{...joinedOptions,targetEnrollment:await enroll(2,{integrated:true,modelOnly:true})}).reason,'INTEGRATION_IMPLEMENTATION_WITNESSES_REQUIRED');
+   const joined=assessFormalComposition(integratedInput,targetOptions);
+   assert.equal(joined.status,'COMPOSED_DECLARED_MODEL_INVARIANT',JSON.stringify(joined));
+   assert.equal(joined.implementationLinked,'COMPONENT_AND_INTEGRATION_WITNESSES');assert.equal(joined.integration.transitionsChecked,20);
+   assert.equal(joined.integration.manifestSha256,integratedPlan.integration.manifestSha256);
+   assert.equal(joined.sourceProved,false);assert.equal(joined.cacheReuseAuthorized,false);assert.equal(joined.productionReady,false);
+   assert.equal(assessFormalComposition(integratedInput,{...joinedOptions,targetEnrollment:{...targetEnrollment,scope:{...targetEnrollment.scope,runId:joinedEnrollments[0].scope.runId}}}).reason,'INTEGRATION_SCOPE_MISMATCH');
    const whole=join(root,'whole');await mkdir(whole);
    const direct=await createRegisteredFormalVerifier(config,projection(whole,'whole')).evaluate(targetModel());
    assert.equal(direct.status,'PROVEN_WITHIN_STATED_ASSUMPTIONS',JSON.stringify(direct));
@@ -188,11 +207,15 @@ for(const config of [
     const faulty=await createRegisteredFormalVerifier(config).evaluate(targetModel(mutation));
     assert.equal(faulty.status,'DISPROVEN_WITH_COUNTEREXAMPLE',mutation+': '+JSON.stringify(faulty));
    }
+   links.link(targetModel('overclaim'),source);
+   assert.equal(assessFormalComposition(integratedInput,targetOptions).reason,'INTEGRATION_SOURCE_LINK_NOT_CURRENT');
+   assert.equal(assessFormalComposition(input,options).status,'COMPOSED_DECLARED_MODEL_INVARIANT');
    const changed=files.map(file=>file.path==='api-resources.js'?{...file,source:file.source+'\n// altered source snapshot'}:file);
    const changedInventory=changed.map(({path,source})=>({path,sourceSha256:hash(source)}));
    const after={revisionSha256:formalDigest(changedInventory),inventory:changedInventory,scripts:{files:changed}};
    assert.equal(links.invalidateDependencyRevision({source,before:snapshot,after}).status,'OLD_REVISION_INVALIDATED');
    assert.equal(assessFormalComposition(input,options).reason,'COMPONENT_SOURCE_LINK_NOT_CURRENT');
+   assert.equal(assessFormalComposition(integratedInput,targetOptions).reason,'COMPONENT_SOURCE_LINK_NOT_CURRENT');
   }finally{links.close();}
  });
 }

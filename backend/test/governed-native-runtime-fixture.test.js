@@ -151,3 +151,29 @@ test('mixed independently reviewed numeric and native translation components can
   const revoked=await run();assert.equal(revoked.propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');assert.equal(revoked.execution.attempts,0);
  }finally{journal.close();}
 });
+
+test('actual trusted TypeScript generated code and origins independently recompile and retain signed evidence',{timeout:180000},async t=>{
+ const f=await setup(t,'typescript','generated-typescript'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{
+  const run=journal.submit({profileId:p.id,revisionSha256});const result=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(result.state,'VERIFIED',JSON.stringify(result));const o=result.result.observation;
+  assert.equal(o.evidenceKind,'TRUSTED_GENERATED_TYPESCRIPT_FIXTURE');assert.equal(o.executedCustomerSource,false);assert.equal(o.reports[0].result.targets.length,2);
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
+test('generated TypeScript source map attribution does not claim any other language or requirement',()=>{
+ for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-generated-typescript');assert.equal(Boolean(e),l.id==='typescript'&&['LANG-16','LANG-23','LANG-24','LANG-45'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
+});
+
+for(const languageId of ['c','cpp'])test('actual trusted '+languageId+' macro origin independently preprocesses, compiles and executes exact artifacts',{skip:!translationEnabled[languageId],timeout:180000},async t=>{
+ const f=await setup(t,languageId,'native-macro-origin'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{
+  const run=journal.submit({profileId:p.id,revisionSha256});const result=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(result.state,'VERIFIED',JSON.stringify(result));const o=result.result.observation;
+  assert.equal(o.evidenceKind,'TRUSTED_NATIVE_MACRO_FIXTURE');assert.equal(o.executedCustomerSource,false);assert.equal(o.reports[0].result.variants.length,2);
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
+test('native macro attribution is scoped to the two actual preprocessors',()=>{
+ for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-native-macro-origin');assert.equal(Boolean(e),['c','cpp'].includes(l.id)&&['LANG-16','LANG-23'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
+});
