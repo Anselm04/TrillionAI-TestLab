@@ -1,5 +1,6 @@
 import { classifyExecution } from './evidence.js';
 import { createTraceabilityPlan } from './requirement-traceability.js';
+import {normalizeProjectExecutionScope,sameProjectExecutionScope} from './project-execution-scope.js';
 
 // TestLab's observable coverage inventory. Entries are declarations of what
 // verification adapters can execute, never probabilities or product guarantees.
@@ -117,7 +118,8 @@ const registrationId = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const registrationSha = /^[a-f0-9]{64}$/;
 const validRegistration = (value, pattern) => typeof value === 'string' && pattern.test(value);
 
-export function createReviewedCapabilityRegistry({revisionSha256, registrations} = {}) {
+export function createReviewedCapabilityRegistry({revisionSha256, registrations, scope} = {}) {
+  const projectScope = normalizeProjectExecutionScope(scope);
   if (!validRegistration(revisionSha256, registrationSha) || !Array.isArray(registrations) ||
       !registrations.length || registrations.length > 500) throw Error('Invalid reviewed capability registry');
   const domains = new Set(TEST_DOMAINS.map(domain => domain.id));
@@ -130,7 +132,8 @@ export function createReviewedCapabilityRegistry({revisionSha256, registrations}
         !validRegistration(testId, registrationId) || testIds.has(testId) ||
         !validRegistration(environmentId, registrationId) ||
         !validRegistration(componentId, registrationId) || !domains.has(domain) ||
-        entry.revisionSha256 !== revisionSha256 || !Array.isArray(requirementIds) ||
+        entry.revisionSha256 !== revisionSha256 || !sameProjectExecutionScope(projectScope,normalizeProjectExecutionScope(entry.scope)) ||
+        (profile.scope !== undefined && !sameProjectExecutionScope(projectScope,normalizeProjectExecutionScope(profile.scope))) || !Array.isArray(requirementIds) ||
         !requirementIds.length || requirementIds.length > 500 ||
         new Set(requirementIds).size !== requirementIds.length ||
         !Array.from(requirementIds).every(value => validRegistration(value, registrationId))) {
@@ -140,18 +143,20 @@ export function createReviewedCapabilityRegistry({revisionSha256, registrations}
     testIds.add(testId);
     return Object.freeze({
       profile: Object.freeze({...profile, id: profile.id, definitionSha256: profile.definitionSha256,
-        execute: profile.execute, verify: profile.verify}), testId, environmentId, componentId, domain,
+        execute: profile.execute, verify: profile.verify, ...(projectScope ? {scope:projectScope} : {})}), testId, environmentId, componentId, domain,
       requirementIds: Object.freeze([...requirementIds].sort()),
     });
   }).sort((a, b) => a.testId.localeCompare(b.testId));
 
   return Object.freeze({
+    scope: projectScope,
     // Pass these exact trusted callbacks to the existing project-scoped
     // DurableExecution journal. They are never included in public metadata.
     profiles: Object.freeze(enrolled.map(entry => entry.profile)),
     catalog() {
       return {
         schemaVersion: 1, revisionSha256, scope: 'OPERATOR_REGISTERED_REVIEWED_PROFILES',
+        ...(projectScope ? {projectScope: {...projectScope}} : {}),
         productionReady: false, deploymentAuthorized: false,
         domains: TEST_DOMAINS.map(domain => ({
           ...domain, runStatus: 'NOT_EXECUTED',

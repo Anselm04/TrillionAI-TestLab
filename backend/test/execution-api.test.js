@@ -821,3 +821,46 @@ test('a missing credit account or reservation cannot silently release or charge 
   assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
  }finally{db.close();}
 });
+
+test('approved profiles sharing one project require exact selection, distinct approval and metered request binding',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'execution-multi-profile-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const entries=[{...profile,id:'suite-a',tenantId:'tenant-a'},{...profile,id:'suite-b',tenantId:'tenant-a',definitionSha256:'c'.repeat(64)}];
+ const runtime={profiles:entries.map(p=>({...p,execute:async c=>({...c,evidenceId:c.runId,status:'FAILED'}),verify:async()=>true})),verifyStored:async()=>true,readBundle:async id=>({report:{id:'report-'+id,execution:{guestMilliseconds:125}}})};
+ const resources=new ApiResources(join(root,'resources.sqlite'));
+ const journal=new DurableExecution(join(root,'journal.sqlite'),{profiles:runtime.profiles});
+ const config={journal,runtime,resources,profiles:entries,creditMode:true,mayDispatch:async()=>true,checkCapacity:async()=>true,schedule:()=>{}};
+ let api=createExecutionApi(config);
+ const a=creditedPrincipal(),b=creditedPrincipal('tenant-b');
+ try{
+  activateCredits(resources);
+  const catalog=api.catalog(a);assert.deepEqual(catalog.profiles.map(p=>p.profileId),['suite-a','suite-b']);
+  assert.deepEqual(api.catalog(b).profiles,[]);
+  const [left,right]=catalog.profiles;
+  await assert.rejects(api.submit(a,'fixture','ambiguous'),/EXECUTION_PROFILE_REQUIRED/);
+  await assert.rejects(api.submit(a,'fixture','missing-approval',undefined,'suite-a'),/EXECUTION_APPROVAL_REQUIRED/);
+  await assert.rejects(api.submit(a,'fixture','wrong-approval',left.approvalSha256,'suite-b'),/EXECUTION_APPROVAL_CHANGED/);
+  await assert.rejects(api.submit(b,'fixture','foreign',left.approvalSha256,'suite-a'),/ACCESS_DENIED/);
+  assert.equal(journal.historyPage().entries.length,0);
+  const first=await api.submit(a,'fixture','shared-request',left.approvalSha256,'suite-a');
+  assert.equal(first.profileId,'suite-a');
+  assert.equal((await api.submit(a,'fixture','shared-request',left.approvalSha256,'suite-a')).runId,first.runId);
+  await assert.rejects(api.submit(a,'fixture','shared-request',right.approvalSha256,'suite-b'),/EXECUTION_REQUEST_CONFLICT/);
+  assert.throws(()=>resources.findCreditExecution(a.tenantId,{requestId:'shared-request',project:'fixture',revision:profile.revisionSha256,profileId:'suite-b',definitionSha256:right.definitionSha256}),/EXECUTION_REQUEST_CONFLICT/);
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,maximumGuestMilliseconds);
+  await api.pump();assert.equal((await api.get(a,first.runId)).state,'VERIFIED');
+  await api.stop();api=createExecutionApi(config);
+  const second=await api.submit(a,'fixture','second-request',right.approvalSha256,'suite-b');
+  assert.equal(second.profileId,'suite-b');assert.notEqual(first.runId,second.runId);
+  await api.pump();assert.equal((await api.get(a,second.runId)).state,'VERIFIED');
+  assert.equal(resources.executionCreditUsage(a.tenantId).spent,250);
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
+  assert.deepEqual(api.recent(a).jobs.map(j=>j.profileId),['suite-b','suite-a']);
+  const race=await Promise.allSettled([api.submit(a,'fixture','racing-request',left.approvalSha256,'suite-a'),api.submit(a,'fixture','racing-request',right.approvalSha256,'suite-b')]);
+  assert.equal(race.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(race.find(r=>r.status==='rejected').reason.message,/EXECUTION_REQUEST_CONFLICT/);
+  const admitted=race.find(r=>r.status==='fulfilled').value;
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,maximumGuestMilliseconds);
+  api.cancel(a,admitted.runId);
+  assert.equal(resources.executionCreditUsage(a.tenantId).held,0);
+ }finally{await api.stop();journal.close();resources.close();}
+});

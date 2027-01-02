@@ -655,3 +655,43 @@ invalidated after that source changes. This is bounded implementation-linked
 witness evidence, not arbitrary source proof or release qualification. The
 formal solver CI suite runs this integration alongside the existing credit
 projection and mutation tests.
+
+## Project-scoped reviewed multi-profile orchestration
+
+Trusted operator enrollment may bind a reviewed registry and every registered
+profile to a tenant and project. A scoped durable journal persists the same
+binding at first creation, and refuses cross-tenant, cross-project, unscoped
+reopening or silent conversion of an existing unscoped history. The whole-system
+coordinator requires matching registry/journal scope and authenticated project
+read and submit grants before dispatch or reuse. Its cycle digest includes that
+scope, and formal catalog reads use the same authorized principal. Legacy
+trusted unscoped fixture flows remain separate.
+
+Actual independently reviewed HTTP and SQLite fixtures now run through this
+scoped workflow and resume after journal reopen. Wrong tenant/project, missing
+permission, local principal, wrong journal and direct-plan bypass are refused
+before the first fixture execution. Missing requirements remain unresolved;
+whole-system assurance and production readiness remain false. This is an
+operator-enrolled execution boundary, not a public upload endpoint, production
+billing mechanism, live authorization recheck service or qualified hosting.
+
+## Multiple approved reviewed execution profiles
+
+The existing protected Node VM execution catalog can expose distinct
+operator-approved profiles for one project instead of silently choosing one.
+Explicit profile selection requires the exact approval digest, and an ambiguous
+legacy project-only request is refused. A profile with a tenant binding is
+hidden from other tenants and cannot be dispatched against their ownership.
+Metered explicit admissions durably bind request ID to the profile and
+definition in the same SQLite hold transaction, check the binding during
+prepared publication and dispatch, and reject a different profile using the
+same request ID without a second hold. Legacy single-profile requests and
+previous ledger rows remain supported. The Flutter catalog distinguishes
+profiles within a project and keys pending retry IDs by exact selection.
+
+The integration tests exercise wrong tenant, ambiguous project, missing or
+swapped approval, conflicting request replay and simultaneous cross-profile
+requests, exact settlement and restart. The HTTP API passes explicit profile
+selection to the same protected runtime. This remains the fixed reviewed Node
+VM adapter, not a new Python runtime, unauthenticated upload, or live payment
+activation. Frontend changes require the existing pinned Flutter hosted suite.

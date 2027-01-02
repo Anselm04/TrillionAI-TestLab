@@ -49,6 +49,10 @@ export class ExecutionCredits {
         refunded INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL,
         UNIQUE(tenant,request_id)
       );
+      CREATE TABLE IF NOT EXISTS api_credit_profile_bindings(
+        job_id TEXT PRIMARY KEY REFERENCES api_credit_jobs(job_id) ON DELETE CASCADE,
+        profile TEXT NOT NULL, definition TEXT NOT NULL
+      );
       CREATE INDEX IF NOT EXISTS api_credit_jobs_tenant ON api_credit_jobs(tenant);
       CREATE INDEX IF NOT EXISTS api_credit_open_holds ON api_credit_jobs(tenant)
         WHERE state IN ('HELD','RECONCILIATION');`);
@@ -119,14 +123,17 @@ export class ExecutionCredits {
     return true;
   }
 
-  find(tenant, {requestId, project, revision}) {
+  find(tenant, {requestId, project, revision, profileId, definitionSha256}) {
+    const explicit=profileId!==undefined||definitionSha256!==undefined;
+    if(explicit&&(!validId(profileId)||typeof definitionSha256!=='string'||!sha.test(definitionSha256)))throw new AccessError(400,'EXECUTION_REQUEST_ID_REQUIRED');
     if (![tenant, requestId, project].every(validId) || typeof revision !== 'string' || !sha.test(revision)) {
       throw new AccessError(400, 'EXECUTION_REQUEST_ID_REQUIRED');
     }
     const row = this.#db.prepare(
-      'SELECT job_id,project,revision FROM api_credit_jobs WHERE tenant=? AND request_id=?'
+      `SELECT c.job_id,c.project,c.revision,b.profile,b.definition FROM api_credit_jobs c
+      LEFT JOIN api_credit_profile_bindings b ON b.job_id=c.job_id WHERE c.tenant=? AND c.request_id=?`
     ).get(tenant, requestId);
-    if (row && (row.project !== project || row.revision !== revision)) {
+    if (row && (row.project !== project || row.revision !== revision || (explicit&&(row.profile!==profileId||row.definition!==definitionSha256)))) {
       throw new AccessError(409, 'EXECUTION_REQUEST_CONFLICT');
     }
     return row?.job_id ?? null;
@@ -152,6 +159,7 @@ export class ExecutionCredits {
       INSERT INTO api_credit_jobs(job_id,tenant,request_id,project,revision,reserved,state)
       VALUES (?,?,?,?,?,?,'HELD')
     `).run(jobId, tenant, request.requestId, request.project, request.revision, maximumGuestMilliseconds);
+    if(request.profileId!==undefined)this.#db.prepare('INSERT INTO api_credit_profile_bindings VALUES(?,?,?)').run(jobId,request.profileId,request.definitionSha256);
     return null;
   }
 
@@ -160,9 +168,11 @@ export class ExecutionCredits {
   }
   mayStart(tenant, now, request) {
     assertCreditHolds(this.#db,tenant);
-    if(request && !this.#db.prepare(`SELECT 1 FROM api_credit_jobs
-      WHERE job_id=? AND tenant=? AND project=? AND revision=? AND state='HELD'`)
-      .get(request.jobId,tenant,request.project,request.revision)) {
+    if(request && !this.#db.prepare(`SELECT 1 FROM api_credit_jobs c
+      LEFT JOIN api_credit_profile_bindings b ON b.job_id=c.job_id
+      WHERE c.job_id=? AND c.tenant=? AND c.project=? AND c.revision=? AND c.state='HELD'
+      AND (b.job_id IS NULL OR (b.profile=? AND b.definition=?))`)
+      .get(request.jobId,tenant,request.project,request.revision,request.profileId??null,request.definitionSha256??null)) {
       throw new AccessError(503,'EXECUTION_CREDIT_RECONCILIATION_REQUIRED');
     }
     return Boolean(this.#db.prepare(`

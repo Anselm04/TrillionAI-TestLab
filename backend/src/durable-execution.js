@@ -1,6 +1,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID,createHash} from 'node:crypto';
 import {holdSqliteSupervisor} from './sqlite-supervisor.js';
+import {normalizeProjectExecutionScope,sameProjectExecutionScope} from './project-execution-scope.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha=/^[a-f0-9]{64}$/;
 const valid=(x,r)=>typeof x==='string'&&r.test(x);
@@ -8,16 +9,19 @@ const hash=x=>createHash('sha256').update(x).digest('hex');
 // A single trusted coordinator owns this database. Restart recovery is
 // explicit and must occur only after the previous coordinator has stopped.
 export class DurableExecution {
- #db; #path; #profiles; #active=new Map();
- constructor(path,{profiles}={}){
+ #db; #path; #profiles; #scope; #active=new Map();
+ constructor(path,{profiles,scope}={}){
   if(typeof path!=='string'||!path||path===':memory:'||!Array.isArray(profiles)||!profiles.length||profiles.length>500)throw Error('Persistent database and registered profiles required');
+  this.#scope=normalizeProjectExecutionScope(scope);
   this.#profiles=new Map();
   for(const p of profiles){
    if(!valid(p?.id,id)||this.#profiles.has(p.id)||!valid(p.definitionSha256,sha)||typeof p.execute!=='function'||typeof p.verify!=='function')throw Error('Invalid profile');
+   if(!sameProjectExecutionScope(this.#scope,normalizeProjectExecutionScope(p.scope)))throw Error('Execution profile scope mismatch');
    this.#profiles.set(p.id,Object.freeze({...p}));
   }
   this.#path=path;
   this.#db=new DatabaseSync(path);
+  try {
   this.#db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
    CREATE TABLE IF NOT EXISTS execution_runs(
     id TEXT PRIMARY KEY, profile TEXT NOT NULL, definition TEXT NOT NULL,
@@ -31,8 +35,30 @@ export class DurableExecution {
    CREATE TABLE IF NOT EXISTS execution_plan_jobs(
     cycle_id TEXT NOT NULL, test_id TEXT NOT NULL, run_id TEXT NOT NULL UNIQUE,
     PRIMARY KEY(cycle_id,test_id)
+   );
+   CREATE TABLE IF NOT EXISTS execution_scope(
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1), tenant TEXT, project TEXT,
+    CHECK((tenant IS NULL AND project IS NULL) OR (tenant IS NOT NULL AND project IS NOT NULL))
    );`);
+  this.#db.exec('BEGIN IMMEDIATE');
+  const prior=this.#db.prepare('SELECT tenant,project FROM execution_scope WHERE singleton=1').get();
+  if(prior){
+   const recorded=prior.tenant===null?null:normalizeProjectExecutionScope({tenantId:prior.tenant,projectId:prior.project});
+   if(!sameProjectExecutionScope(recorded,this.#scope))throw Error('Execution journal scope mismatch');
+  }else{
+   // Legacy databases with any history may not be silently relabeled. A
+   // fresh scoped journal is physically separated from legacy execution.
+   if(this.#scope&&this.#db.prepare('SELECT EXISTS(SELECT 1 FROM execution_runs UNION ALL SELECT 1 FROM execution_plan_cycles UNION ALL SELECT 1 FROM execution_retests) AS present').get().present)
+    throw Error('Execution journal scope mismatch: existing unscoped history');
+   this.#db.prepare('INSERT INTO execution_scope VALUES(1,?,?)').run(this.#scope?.tenantId??null,this.#scope?.projectId??null);
+  }
+  this.#db.exec('COMMIT');
+  }catch(error){
+   try{this.#db.exec('ROLLBACK');}catch{/* no transaction */}
+   this.#db.close();throw error;
+  }
  }
+ scope(){return this.#scope?{...this.#scope}:null;}
  acquireSupervisor(){
   return holdSqliteSupervisor(this.#path, 'Execution coordinator lock unavailable');
  }

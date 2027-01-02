@@ -1,4 +1,6 @@
 import {createHash} from 'node:crypto';
+import {AccessError, requirePermission} from './api-access.js';
+import {normalizeProjectExecutionScope, sameProjectExecutionScope} from './project-execution-scope.js';
 import {coordinateJournalTests} from './journal-coordinator.js';
 import { technologyIntelligenceRequirements } from './technology-intelligence-evidence.js';
 import { mathematicalAssuranceGaps } from './mathematical-toolchain-gate.js';
@@ -163,8 +165,25 @@ export async function assessWholeSystemFormalEvidence(input, {catalog, principal
 // Trusted operator workflow. The journal is scoped to the admitted project,
 // and the plan and component mappings come from the registered test policy.
 export async function runWholeSystemAssurance(input, {
-  plan, bindings, registry, requirements, journal, cycleId, checkCapacity, signal, maxTests, formalEvidence, nodeRuntime,
+  plan, bindings, registry, requirements, journal, cycleId, checkCapacity, signal, maxTests, formalEvidence, nodeRuntime, principal,
 } = {}) {
+  const projectScope = normalizeProjectExecutionScope(registry?.scope);
+  const journalScope = normalizeProjectExecutionScope(typeof journal?.scope === 'function' ? journal.scope() : null);
+  if (!sameProjectExecutionScope(projectScope,journalScope)) throw Error('Reviewed execution scope mismatch');
+  if (projectScope) {
+    if (principal?.local !== false || principal.tenantId !== projectScope.tenantId ||
+        !Array.isArray(principal.projects) || !principal.projects.includes(projectScope.projectId)) throw new AccessError(403,'ACCESS_DENIED');
+    requirePermission(principal,'runs:read',projectScope.projectId);
+    requirePermission(principal,'runs:submit',projectScope.projectId);
+    if (formalEvidence !== undefined) {
+      // Use the same authenticated principal for all formal catalog lookups.
+      if (formalEvidence.principal !== undefined && (formalEvidence.principal.tenantId !== principal.tenantId || formalEvidence.principal.userId !== principal.userId))
+        throw new AccessError(403,'ACCESS_DENIED');
+      formalEvidence = {...formalEvidence, principal};
+    }
+  } else if (principal !== undefined) {
+    throw Error('Principal requires a project-scoped reviewed registry and journal');
+  }
   // Operator-enrolled profiles can supply the canonical plan and its bindings.
   // Do not permit an alternate caller mapping to override that enrollment.
   if (registry !== undefined) {
@@ -221,6 +240,7 @@ export async function runWholeSystemAssurance(input, {
     : await assessWholeSystemFormalEvidence(submitted, formalEvidence);
   const evidenceByTest = new Map();
   const scopeContextSha256 = createHash('sha256').update(JSON.stringify({
+    ...(projectScope ? {projectScope} : {}),
     properties: trace.properties.map(property => ({
       id: property.id, assumptions: property.assumptions, components: property.components.map(link => link.id),
       formalComponents: formalByProperty.get(property.id),

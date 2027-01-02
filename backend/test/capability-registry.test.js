@@ -133,3 +133,15 @@ test('reviewed registry rejects duplicate and malformed or stale enrollment', ()
     assert.throws(() => createReviewedCapabilityRegistry({revisionSha256: revision, registrations: [good, duplicate]}), /enrollment/);
   }
 });
+
+test('project-scoped reviewed registry rejects unenrolled and cross-project profiles',()=>{
+  const scope={tenantId:'tenant-a',projectId:'project-a'};
+  const good={...registration('http'),scope};
+  const registry=createReviewedCapabilityRegistry({revisionSha256:revision,registrations:[good],scope});
+  assert.deepEqual(registry.scope,scope);
+  assert.deepEqual(registry.profiles[0].scope,scope);
+  assert.deepEqual(registry.catalog().projectScope,scope);
+  for(const bad of [registration('http'),{...good,scope:{...scope,tenantId:'tenant-b'}},{...good,profile:{...good.profile,scope:{...scope,projectId:'project-b'}}}])
+    assert.throws(()=>createReviewedCapabilityRegistry({revisionSha256:revision,registrations:[bad],scope}),/enrollment/);
+  assert.throws(()=>createReviewedCapabilityRegistry({revisionSha256:revision,registrations:[good]}),/enrollment/);
+});
