@@ -213,7 +213,7 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  assert.equal((await request('/capabilities',weak)).status,403);
  assert.equal((await request('/capabilities',weakEnrolled)).status,403);
  const directCapabilityResponse=await request('/capabilities',tokenA);assert.equal(directCapabilityResponse.status,200);
- assert.equal((await directCapabilityResponse.json()).supportsDirectNodeRuns,docker&&!vm&&!separated);
+ assert.equal((await directCapabilityResponse.json()).supportsDirectNodeRuns,isolated&&!separated);
  assert.equal((await request('/capabilities/reviewed',weak)).status,403);
  assert.equal((await request('/capabilities/reviewed','forged')).status,401);
  const requirementResponse=await request('/languages/go/requirements',tokenA);
