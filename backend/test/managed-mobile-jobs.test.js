@@ -419,15 +419,16 @@ test('active mobile quota is tenant-wide, durable and independent of other tenan
  assert.equal(f.state(job),'BLOCKED');
 });
 
-async function connectRack(t,f){
+async function connectRack(t,f,{fresh=true}={}){
  let accepting=true;
  const worker={host,token:'4'.repeat(64),devices:[{id:'device',platform:f.platform}]};
  const service=createRackTransport({rack:f.rack,hosts:[worker],jobs:f.jobs,accepting:()=>accepting});
  const {port}=await service.listen();
  t.after(()=>new Promise(resolve=>service.server.close(resolve)));
  const client=createRackClient({port,...worker});
- return {client,stopAdmission(){accepting=false;},
-  devices:[{...worker.devices[0],ready:true}],
+ const devices=[{...worker.devices[0],ready:true}];
+ if(fresh)await client.heartbeat(devices);
+ return {client,stopAdmission(){accepting=false;},devices,
   claim:job=>client.claim({platform:f.platform,jobId:job.jobId,jobToken:job.token})};
 }
 
@@ -535,4 +536,37 @@ test('every visible profile fits the dashboard catalog limit without silently tr
  for(const managed of [options.managed,undefined]){
   assert.throws(()=>new MobileJobs(file,{...options,managed,profiles:[...profiles,profile]}),/catalog limit/);
  }
+});
+
+test('fresh authenticated host observation gates managed poll and claim after transport restart without losing queue authority',async t=>{
+ const f=await setup(t);
+ const link=await connectRack(t,f,{fresh:false});
+ const queued=f.submit();
+ assert.equal(f.rack.inventory()[0].available,true); // persisted inventory, not current listener evidence
+ assert.equal((await link.client.poll(f.platform)).job,null);
+ assert.equal(f.state(queued),'QUEUED');
+ assert.equal(f.calls.length,0);
+ await assert.rejects(link.client.heartbeat([{id:'device-not-approved',platform:f.platform,ready:true}]));
+ assert.equal((await link.client.poll(f.platform)).job,null);
+ assert.equal(f.state(queued),'QUEUED');
+ await link.client.heartbeat([]);
+ assert.equal((await link.client.poll(f.platform)).job,null);
+ assert.equal(f.calls.length,0);
+ assert.equal(f.state(queued),'QUEUED');
+ await link.client.heartbeat(link.devices);
+ const {job}=await link.client.poll(f.platform);
+ assert.equal(job.jobId,queued.jobId);
+ assert.equal(f.calls.length,1);
+ // An older unapproved candidate can never win the claim or starve this
+ // approved job, even if retained rack inventory again contains that row.
+ f.rack.heartbeatHost(host,[{id:'aaa-removed',platform:f.platform,ready:true},...link.devices]);
+ const result=await runMobileJob({job,rackClient:link.client,execute:async context=>{
+  assert.equal(context.deviceId,'device');
+  return f.execute(context);
+ }});
+ assert.equal(result.status,'EVIDENCE_REVIEWED');
+ assert.equal((await link.client.complete({...job,result})).accepted,true);
+ assert.equal(f.state(queued),'REVIEWED');
+ assert.equal(f.rack.inventory().find(d=>d.id==='aaa-removed').state,'IDLE');
+ assert.equal(f.jobs.getManaged(foreign,queued.jobId),null);
 });

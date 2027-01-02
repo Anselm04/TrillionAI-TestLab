@@ -21,6 +21,7 @@ import {SubmissionAdmission} from '../src/submission-admission.js';
 import {admitAndStageSubmission} from '../src/submission-intake.js';
 import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 import {compareWholeSystemRetest} from '../src/whole-system-retest.js';
+import {wholeSystemScopeContextSha256,wholeSystemFormalCycleSha256} from '../src/whole-system-cycle-scope.js';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const principal = {tenantId: 'fixture-tenant', projects: ['fixture'], permissions: ['runs:read']};
@@ -30,7 +31,7 @@ const ownerQuery = 'SELECT a.id FROM entries e JOIN accounts a ON e.tenant_id = 
 const solver = {library: process.env.TESTLAB_Z3_LIBRARY, librarySha256: process.env.TESTLAB_Z3_SHA256,
   version: process.env.TESTLAB_Z3_VERSION};
 
-async function registerFormal(root, workspaceRoot, submission, corrected, observe) {
+async function registerFormal(root, workspaceRoot, submission, corrected, observe, assurance) {
   const {revisionSha256} = submission;
   const model = {
     version: 1, id: 'owner-insert-projection', revisionSha256, requirements: [requirementId],
@@ -38,7 +39,8 @@ async function registerFormal(root, workspaceRoot, submission, corrected, observ
     actions: [{id: 'insert', when: ['not', 'inserted'], set: {inserted: true, ownerExists: corrected}}],
     invariant: ['implies', 'inserted', 'ownerExists'],
   };
-  const scope = {runId: randomUUID(), tenantId: submission.tenantId, solverSha256: solver.librarySha256};
+  const scope = {runId: randomUUID(), tenantId: submission.tenantId, solverSha256: solver.librarySha256,
+    ...(assurance?{assurance}:{})};
   const workerKey = generateKeyPairSync('ed25519');
   const reviewerKey = generateKeyPairSync('ed25519');
   const projection = {id: 'fixture-sqlite-insert', maxTransitions: 4, observe};
@@ -83,10 +85,10 @@ async function registerFormal(root, workspaceRoot, submission, corrected, observ
     save('reviewer.pem', reviewerKey.publicKey.export({type: 'spki', format: 'pem'})),
   ]);
   const path = await save('catalog.json', JSON.stringify({version: 1,
-    entries: [{scope, project: 'fixture', model, evidenceFile, workerPublicKey, reviewerPublicKey}]}));
+    entries: [{scope, project: assurance?.projectId??'fixture', model, evidenceFile, workerPublicKey, reviewerPublicKey}]}));
   return {
     formalEvidence: {catalog: await openFormalResultsCatalog({path, workspaceRoot}), principal},
-    formalRunId: scope.runId, formalEvidenceSha256: formalDigest(bundle), evidenceFile,
+    formalRunId: scope.runId, formalEvidenceSha256: formalDigest(bundle), evidenceFile,scope,
   };
 }
 
@@ -163,7 +165,7 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
     references: [{checkId: 'owner-reference', table: 'entries', columns: ['tenant_id', 'owner_id'],
       parentTable: 'accounts', parentColumns: ['tenant_id', 'id']}],
     openFixture: () => openSqlite(), openReviewer: () => openSqlite()});
-  const formal = withFormal ? await registerFormal(root, workspaceRoot, submission, corrected, async ({revisionSha256: witnessRevision, trace, action, signal}) => {
+  const observe=async ({revisionSha256: witnessRevision, trace, action, signal}) => {
     assert.equal(witnessRevision, revisionSha256);
     assert.equal(action, 'insert');
     const database = await createDatabase(':memory:', {insert: false});
@@ -188,7 +190,8 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
     } finally {
       database.close();
     }
-  }) : {};
+  };
+  const formal = withFormal ? await registerFormal(root, workspaceRoot, submission, corrected, observe) : {};
   const propertyManifest = {revisionSha256, properties: [
     {id: requirementId, componentIds: ['api', 'storage'], formalComponentIds: withFormal ? ['storage'] : [],
       assumptions: ['One seeded owner and one inserted entry']},
@@ -215,7 +218,7 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
   const {plan, bindings} = registry.plan(requirements);
   assert.equal(registry.catalog().domains.find(domain => domain.id === 'api').registeredProfiles.length, 1);
   assert.equal(registry.catalog().domains.find(domain => domain.id === 'concurrency').registeredProfiles.length, 0);
-  return {http, sqlite, httpCollections, formal, input, bindings, plan, registry, requirements,
+  return {http, sqlite, httpCollections, formal, input, bindings, plan, registry, requirements,submission,observe,
     reopen: () => new DurableExecution(join(root, 'execution.sqlite'), {profiles: registry.profiles, ...(projectScope ? {scope:projectScope} : {})}),
     disagree: () => { disagree = true; }};
 }
@@ -465,4 +468,86 @@ test('read-only scoped cross-component retest binds both revisions to their enro
     assert.equal(afterJournal.historyPage().entries.length,4);
     assert.equal(foreignJournal.historyPage().entries.length,0);
   }finally{beforeJournal.close();afterJournal.close();foreignJournal.close();}
+});
+
+
+test('scoped HTTP/SQLite cycle requires independently signed project, component and exact formal-cycle evidence',
+  {skip:!solver.library},async t=>{
+  const root=await mkdtemp(join(tmpdir(),'testlab-scoped-formal-runtime-'));
+  const workspaceRoot=join(root,'submissions');await mkdir(workspaceRoot,{mode:0o700});
+  const admission=new SubmissionAdmission(join(root,'intake.sqlite'));
+  t.after(async()=>{admission.close();await rm(root,{recursive:true,force:true});});
+  const scope={tenantId:principal.tenantId,projectId:'project-a'};
+  const user={...principal,local:false,userId:'fixture-user',projects:['fixture','project-a','project-b'],permissions:['runs:read','runs:submit']};
+  const fixture=await fixtureCycle(root,workspaceRoot,admission,true,false,scope);
+  const input=structuredClone(fixture.input);
+  input.propertyManifest.properties.find(p=>p.id===requirementId).formalComponentIds=['storage'];
+  const {plan,bindings}=fixture.registry.plan(fixture.requirements);
+  const properties=input.propertyManifest.properties.map(property=>({...property,components:property.componentIds.map(id=>({id}))}));
+  const formalByProperty=new Map(properties.map(property=>[property.id,[...property.formalComponentIds].sort()]));
+  const componentByTest=new Map(bindings.map(binding=>[binding.testId,binding.componentId]));
+  const scopeContextSha256=wholeSystemScopeContextSha256({projectScope:scope,properties,formalByProperty,componentByTest});
+  const cycleId='approved-formal-cycle';
+  const cycleSha256=wholeSystemFormalCycleSha256({cycleId,planSha256:plan.planSha256,scopeContextSha256});
+  const register=assurance=>registerFormal(root,workspaceRoot,fixture.submission,true,fixture.observe,assurance);
+  const journal=fixture.reopen();
+  const propertyOf=report=>report.propertyTrace.properties.find(p=>p.id===requirementId);
+  const run=async(formal,cycle=cycleId)=>{
+   const linked=structuredClone(input);
+   Object.assign(linked.components.find(component=>component.id==='storage'),{
+    formalRunId:formal.formalRunId,formalEvidenceSha256:formal.formalEvidenceSha256,
+   });
+   return runWholeSystemAssurance(linked,{registry:fixture.registry,requirements:fixture.requirements,journal,cycleId:cycle,
+    principal:user,checkCapacity:capacity,formalEvidence:{catalog:formal.formalEvidence.catalog}});
+  };
+  try{
+   const legacy=await register(undefined);
+   const old=await legacy.formalEvidence.catalog.get(user,legacy.formalRunId);
+   assert.equal(old.review,'INDEPENDENTLY_REPRODUCED');
+   assert.equal(old.assurance,undefined);
+   const legacyResult=await run(legacy);
+   assert.equal(propertyOf(legacyResult).reviewedRuntime.status,'PASSED');
+   assert.equal(propertyOf(legacyResult).evidenceStatus,'UNRESOLVED');
+   assert.equal(propertyOf(legacyResult).components[1].status,'FORMAL_RESULT_UNAVAILABLE');
+   assert.equal(legacyResult.propertyTrace.formalCycleSha256,cycleSha256);
+   assert.equal(legacyResult.execution.attempts,2);
+
+   const wrongProject=await register({projectId:'project-b',componentId:'storage',cycleSha256});
+   assert.equal((await wrongProject.formalEvidence.catalog.get(user,wrongProject.formalRunId)).review,'INDEPENDENTLY_REPRODUCED');
+   const crossProject=await run(wrongProject);
+   assert.equal(propertyOf(crossProject).evidenceStatus,'UNRESOLVED');
+   assert.equal(propertyOf(crossProject).components[1].status,'FORMAL_RESULT_UNAVAILABLE');
+   assert.equal(crossProject.execution.attempts,0);
+
+   const wrongComponent=await register({projectId:'project-a',componentId:'api',cycleSha256});
+   assert.equal((await wrongComponent.formalEvidence.catalog.get(user,wrongComponent.formalRunId)).review,'INDEPENDENTLY_REPRODUCED');
+   const componentMismatch=await run(wrongComponent);
+   assert.equal(propertyOf(componentMismatch).evidenceStatus,'UNRESOLVED');
+   assert.equal(componentMismatch.execution.attempts,0);
+
+   const approved=await register({projectId:'project-a',componentId:'storage',cycleSha256});
+   const result=await run(approved), property=propertyOf(result);
+   assert.equal(property.evidenceStatus,'DECLARED_CHECKS_REVIEWED');
+   assert.equal(property.components[1].status,'MODEL_EVIDENCE_REVIEWED');
+   assert.equal(property.components[1].implementation.transitionsChecked,2);
+   assert.equal(result.propertyTrace.formalCycleSha256,cycleSha256);
+   assert.equal(result.execution.attempts,0);
+   assert.equal(result.wholeSystem,'NOT_ASSURED');assert.equal(result.productionReady,false);
+   const otherCycle=await run(approved,'other-cycle');
+   assert.notEqual(otherCycle.propertyTrace.formalCycleSha256,cycleSha256);
+   assert.equal(propertyOf(otherCycle).reviewedRuntime.status,'PASSED');
+   assert.equal(propertyOf(otherCycle).evidenceStatus,'UNRESOLVED');
+   assert.equal(otherCycle.execution.attempts,2);
+
+   // A signed receipt cannot survive a change to its component binding.
+   const prior=await readFile(approved.evidenceFile,'utf8');
+   const forged=JSON.parse(prior);
+   forged.observation.attestation.body.assurance.componentId='api';
+   await writeFile(approved.evidenceFile,JSON.stringify(forged),{mode:0o600});
+   const invalid=await run(approved);
+   assert.equal(propertyOf(invalid).components[1].status,'FORMAL_RESULT_UNAVAILABLE');
+   assert.equal(propertyOf(invalid).evidenceStatus,'UNRESOLVED');
+   assert.equal(invalid.execution.attempts,0);
+   assert.equal(journal.historyPage().entries.length,4);
+  }finally{journal.close();}
 });

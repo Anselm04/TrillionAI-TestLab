@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {AccessError, requirePermission} from './api-access.js';
 import {normalizeProjectExecutionScope, sameProjectExecutionScope} from './project-execution-scope.js';
 import {coordinateJournalTests} from './journal-coordinator.js';
-import {wholeSystemScopeContextSha256} from './whole-system-cycle-scope.js';
+import {wholeSystemScopeContextSha256,wholeSystemFormalCycleSha256,journalPlanScopeDigest} from './whole-system-cycle-scope.js';
 import { technologyIntelligenceRequirements } from './technology-intelligence-evidence.js';
 import { mathematicalAssuranceGaps } from './mathematical-toolchain-gate.js';
 import { createReviewedNodeTraceVerifier, createReviewedPythonProjectTraceVerifier, createTraceabilityPlan, evaluateTraceability } from './requirement-traceability.js';
@@ -112,8 +112,17 @@ export function assessWholeSystem({components, catalogSemanticAnalysis, property
 
 // The operator supplies the protected catalog and authenticated principal.
 // Component input can reference a receipt but cannot supply its verdict.
-export async function assessWholeSystemFormalEvidence(input, {catalog, principal} = {}) {
-  if (typeof catalog?.get !== 'function') throw Error('Registered formal results catalog required');
+export async function assessWholeSystemFormalEvidence(input, {catalog, principal, projectScope:requestedScope, cycleSha256, formalByProperty} = {}) {
+  const projectScope=normalizeProjectExecutionScope(requestedScope);
+  if(projectScope){
+    if(principal?.local!==false||principal.tenantId!==projectScope.tenantId||
+       !Array.isArray(principal.projects)||!principal.projects.includes(projectScope.projectId))
+      throw new AccessError(403,'ACCESS_DENIED');
+    requirePermission(principal,'runs:read',projectScope.projectId);
+    if(typeof catalog?.getForComponent!=='function'||!validDigest(cycleSha256))
+      throw Error('Scoped formal component catalog and exact cycle required');
+  }else if(typeof catalog?.get!=='function'||cycleSha256!==undefined)throw Error('Registered formal results catalog required');
+
   const report = assessWholeSystem(input);
   if (!report.propertyTrace) throw Error('Whole-system property manifest required');
   const trace = traceProperties(input.propertyManifest, input.components, {formal: true});
@@ -124,25 +133,33 @@ export async function assessWholeSystemFormalEvidence(input, {catalog, principal
   for (const property of trace.properties) {
     for (const link of property.components) {
       if (link.status !== 'EVIDENCE_REFERENCE_RECORDED') continue;
+      if(projectScope&&formalByProperty&&!formalByProperty.get(property.id)?.includes(link.id))continue;
       const runId = registrations.get(link.id);
       if (!validId(runId)) {
         link.status = 'MISSING_FORMAL_REGISTRATION';
         continue;
       }
-      if (!results.has(runId)) {
+      const key=projectScope?JSON.stringify([runId,property.id,link.id]):runId;
+      if (!results.has(key)) {
         try {
-          results.set(runId, await catalog.get(authorized, runId));
+          const receipt=projectScope
+            ?await catalog.getForComponent(authorized,runId,{scope:projectScope,componentId:link.id,propertyId:property.id,
+              revisionSha256:trace.revisionSha256,cycleSha256})
+            :await catalog.get(authorized,runId);
+          results.set(key,receipt);
         } catch (error) {
           if (error?.code !== 'FORMAL_EVIDENCE_UNAVAILABLE') throw error;
-          results.set(runId, null);
+          results.set(key, null);
         }
       }
-      const receipt = results.get(runId);
+      const receipt = results.get(key);
       if (!receipt) {
         link.status = 'FORMAL_RESULT_UNAVAILABLE';
       } else if (receipt.runId !== runId || receipt.evidenceSha256 !== link.evidenceSha256 ||
           receipt.revisionSha256 !== trace.revisionSha256 || !Array.isArray(receipt.requirementIds) ||
-          !receipt.requirementIds.includes(property.id)) {
+          !receipt.requirementIds.includes(property.id)||
+          (projectScope&&(receipt.assurance?.projectId!==projectScope.projectId||
+            receipt.assurance?.componentId!==link.id||receipt.assurance?.cycleSha256!==cycleSha256))) {
         link.status = 'FORMAL_BINDING_MISMATCH';
       } else {
         link.formalStatus = receipt.status;
@@ -236,13 +253,18 @@ export async function runWholeSystemAssurance(input, {
   // Resolve formal references before dispatch so authorization errors cannot
   // leave an unexpectedly executed cycle. Runtime verification comes from the
   // journal, including fresh review of reused observations.
-  const report = formalEvidence === undefined
-    ? assessment
-    : await assessWholeSystemFormalEvidence(submitted, formalEvidence);
-  const evidenceByTest = new Map();
   const scopeContextSha256 = wholeSystemScopeContextSha256({
     projectScope,properties:trace.properties,componentByTest,formalByProperty,
   });
+  const cycleSha256=projectScope?wholeSystemFormalCycleSha256({
+    cycleId,planSha256:approvedPlan.planSha256,scopeContextSha256,
+  }):undefined;
+  const report = formalEvidence === undefined
+    ? assessment
+    : await assessWholeSystemFormalEvidence(submitted, {...formalEvidence,
+      ...(projectScope?{projectScope,cycleSha256,formalByProperty}:{}),
+    });
+  const evidenceByTest = new Map();
   const execution = await coordinateJournalTests({
     plan: approvedPlan, bindings: approvedBindings, journal, cycleId, scopeContextSha256,
     checkCapacity, signal, maxTests, nodeRuntime,
@@ -279,7 +301,8 @@ export async function runWholeSystemAssurance(input, {
   }
   return {
     ...report,
-    propertyTrace: {...report.propertyTrace, runtimePlanSha256: approvedPlan.planSha256},
+    propertyTrace: {...report.propertyTrace, runtimePlanSha256: approvedPlan.planSha256,
+      ...(projectScope?{formalCycleSha256:cycleSha256}:{})},
     execution,
     unresolvedRequirements,
   };
@@ -289,7 +312,7 @@ export async function runWholeSystemAssurance(input, {
 // Runtime observations are linked through the operator's approved trace plan
 // and the registered runtime's protected worker and reviewer evidence store.
 export async function assessWholeSystemReviewedRuntime(input, {
-  plan, bindings, runtime, formalEvidence, registry, requirements, principal,
+  plan, bindings, runtime, formalEvidence, registry, requirements, principal, journal, cycleId,
 } = {}) {
   const projectScope = normalizeProjectExecutionScope(runtime?.scope);
   const registryScope = normalizeProjectExecutionScope(registry?.scope);
@@ -359,7 +382,17 @@ export async function assessWholeSystemReviewedRuntime(input, {
         new Set(formalIds).size !== formalIds.length || !Array.from(formalIds).every(id => property.componentIds.includes(id))) {
       throw Error('Formal component is outside the registered property scope');
     }
-    formalByProperty.set(property.id, formalIds);
+    formalByProperty.set(property.id, [...formalIds].sort());
+  }
+  let formalCycleSha256,registeredScopeDigest;
+  if(projectScope&&formalEvidence!==undefined){
+    if(!sameProjectExecutionScope(projectScope,normalizeProjectExecutionScope(typeof journal?.scope==='function'?journal.scope():null))||
+       typeof journal?.findPlanRun!=='function')throw Error('Scoped formal runtime review requires the registered cycle journal');
+    const scopeContextSha256=wholeSystemScopeContextSha256({projectScope,properties:propertyTrace.properties,
+      componentByTest:byTest,formalByProperty});
+    formalCycleSha256=wholeSystemFormalCycleSha256({cycleId,planSha256:approvedPlan.planSha256,scopeContextSha256});
+    registeredScopeDigest=journalPlanScopeDigest(approvedPlan.planSha256,
+      new Map(approvedBindings.map(binding=>[binding.testId,binding.profileId])),scopeContextSha256);
   }
   const verifier = projectScope
     ? createReviewedPythonProjectTraceVerifier({bindings: approvedBindings, runtime, scope:projectScope})
@@ -381,7 +414,8 @@ export async function assessWholeSystemReviewedRuntime(input, {
   }
   // Reject malformed plans and unauthorized scope before any catalog lookup.
   const report = formalEvidence === undefined
-    ? assessment : await assessWholeSystemFormalEvidence(submitted, formalEvidence);
+    ? assessment : await assessWholeSystemFormalEvidence(submitted,{...formalEvidence,
+      ...(projectScope?{projectScope,cycleSha256:formalCycleSha256,formalByProperty}:{})});
   const trace = await evaluateTraceability({
     plan: approvedPlan,
     observations: submitted.runtimeObservations,
@@ -392,7 +426,13 @@ export async function assessWholeSystemReviewedRuntime(input, {
       const component = components.get(componentId);
       const references = runtimeReferences.get(componentId);
       const expected = references ? references.get(test.id) : component.evidenceSha256;
-      return expected === digest && verifier(observation, test, revisionSha256);
+      if(expected!==digest)return false;
+      if(registeredScopeDigest!==undefined){
+        const job=journal.findPlanRun({cycleId,scopeDigest:registeredScopeDigest,testId:test.id});
+        if(job?.integrity!==true||job.state!=='VERIFIED'||job.runId!==observation.evidence?.runId||
+           JSON.stringify(job.result?.observation)!==JSON.stringify(observation.evidence))return false;
+      }
+      return verifier(observation, test, revisionSha256);
     },
   });
   const unresolvedRequirements = [];
@@ -415,7 +455,8 @@ export async function assessWholeSystemReviewedRuntime(input, {
     }
   }
   return {
-    ...report, propertyTrace:{...report.propertyTrace,runtimePlanSha256:trace.planSha256},
+    ...report, propertyTrace:{...report.propertyTrace,runtimePlanSha256:trace.planSha256,
+      ...(formalCycleSha256?{formalCycleSha256}:{})},
     unresolvedRequirements,
   };
 }

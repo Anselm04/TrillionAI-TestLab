@@ -51,3 +51,37 @@ test('rack-only claims are rejected before and after reading a delayed body when
  assert.deepEqual(await stopped.json(),{error:'RACK_STOPPING'});
  assert.equal(rack.inventory()[0].state,'IDLE');
 });
+
+test('new transport requires a fresh authenticated inventory and respects narrowed allowlist before claim',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'rack-epoch-'));
+ const path=join(dir,'rack.db');let now=1000;
+ let rack=new RackCoordinator(path,{clock:()=>now});
+ rack.heartbeatHost('mac',[{id:'aa-removed',platform:'ios',ready:true},{id:'bb-current',platform:'ios',ready:true}]);
+ rack.close();rack=new RackCoordinator(path,{clock:()=>now});
+ const worker={host:'mac',token:'a'.repeat(64),devices:[{id:'bb-current',platform:'ios'}]};
+ const service=createRackTransport({rack,hosts:[worker]});
+ t.after(async()=>{await new Promise(resolve=>service.server.close(resolve));rack.close();await rm(dir,{recursive:true,force:true});});
+ let {port}=await service.listen(),client=createRackClient({port,...worker});
+ // A recent persisted heartbeat predates the current authenticated transport.
+ assert.equal(rack.inventory().find(d=>d.id==='bb-current').available,true);
+ assert.equal((await client.claim({platform:'ios',jobId:'before-inventory'})).lease,null);
+ await assert.rejects(client.heartbeat([{id:'aa-removed',platform:'ios',ready:true}]));
+ assert.equal((await client.claim({platform:'ios',jobId:'unauthorized-inventory'})).lease,null);
+ await client.heartbeat([{id:'bb-current',platform:'ios',ready:false}]);
+ assert.equal((await client.claim({platform:'ios',jobId:'not-ready'})).lease,null);
+ await client.heartbeat([{id:'bb-current',platform:'ios',ready:true}]);
+ const {lease}=await client.claim({platform:'ios',jobId:'current'});
+ assert.equal(lease.deviceId,'bb-current');
+ assert.equal(rack.inventory().find(d=>d.id==='aa-removed').available,false);
+ assert.equal((await client.finish({...lease,cleanupVerified:true})).accepted,true);
+ await new Promise(resolve=>service.server.close(resolve));
+ ({port}=await service.listen());client=createRackClient({port,...worker});
+ assert.equal((await client.claim({platform:'ios',jobId:'opened-again'})).lease,null);
+ await client.heartbeat([{id:'bb-current',platform:'ios',ready:true}]);
+ now+=30000;
+ assert.equal((await client.claim({platform:'ios',jobId:'expired'})).lease,null);
+ await client.heartbeat([{id:'bb-current',platform:'ios',ready:true}]);
+ const next=(await client.claim({platform:'ios',jobId:'fresh'})).lease;
+ assert.equal(next.deviceId,'bb-current');assert.ok(next.fence>lease.fence);
+ assert.equal((await client.finish({...lease,cleanupVerified:true})).accepted,false);
+});

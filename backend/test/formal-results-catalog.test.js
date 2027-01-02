@@ -147,3 +147,60 @@ test('formal result registrations require separate trust roots in private operat
   await assert.rejects(openWith(join(symlinkedKeys, 'reviewer.pub')), /Canonical private directory required/);
   await assert.rejects(openWith(repeatedWorkerKey), /Distinct formal worker and reviewer trust roots required/);
 });
+
+test('scoped formal catalog verifies signed project, component and cycle instead of trusting catalog relabeling',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'testlab-formal-component-catalog-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const workspaceRoot=join(root,'workspace');await mkdir(workspaceRoot,{mode:0o700});
+  const workerKeys=generateKeyPairSync('ed25519'),reviewerKeys=generateKeyPairSync('ed25519');
+  const workerPublicKey=join(root,'worker.pub'),reviewerPublicKey=join(root,'reviewer.pub');
+  const path=join(root,'catalog.json'),evidenceFile=join(root,'scoped.json'),legacyFile=join(root,'legacy.json');
+  await Promise.all([
+    writeFile(workerPublicKey,workerKeys.publicKey.export({type:'spki',format:'pem'}),{mode:0o600}),
+    writeFile(reviewerPublicKey,reviewerKeys.publicKey.export({type:'spki',format:'pem'}),{mode:0o600}),
+  ]);
+  const scoped={...scope,runId:'00000000-0000-4000-9000-000000000002',
+    assurance:{projectId:'fixture',componentId:'storage',cycleSha256:'d'.repeat(64)}};
+  const report={status:'BOUNDED_VERIFICATION_PASSED',modelSha256:formalDigest(normalizeFormalModel(model)),
+    modelId:model.id,revisionSha256:model.revisionSha256,tool:{librarySha256:scope.solverSha256},assumptions:['Registered finite fixture']};
+  const worker=createFormalEvidenceWorker({database:join(root,'worker.sqlite'),verifier:{evaluate:async()=>report},privateKey:workerKeys.privateKey});
+  const reviewer=createFormalEvidenceReviewer({database:join(root,'reviewer.sqlite'),verifier:{verify:async()=>true},
+    privateKey:reviewerKeys.privateKey,workerPublicKey:workerKeys.publicKey});
+  const entry=(enrolled,file,project='fixture')=>({scope:enrolled,model,project,evidenceFile:file,workerPublicKey,reviewerPublicKey});
+  const open=async entries=>{
+    await writeFile(path,JSON.stringify({version:1,entries}),{mode:0o600});
+    return openFormalResultsCatalog({path,workspaceRoot});
+  };
+  try{
+    for(const [enrolled,file] of [[scoped,evidenceFile],[scope,legacyFile]]){
+      const observation=await worker.produce({model,scope:enrolled});
+      const bundle=await reviewer.review({model,scope:enrolled,observation});
+      await writeFile(file,JSON.stringify(bundle),{mode:0o600});
+    }
+    const catalog=await open([entry(scoped,evidenceFile),entry(scope,legacyFile)]);
+    const bothProjects={...user,projects:['fixture','other']};
+    const expected={scope:{tenantId:scope.tenantId,projectId:'fixture'},componentId:'storage',
+      propertyId:'FV-REQ-01',revisionSha256:model.revisionSha256,cycleSha256:scoped.assurance.cycleSha256};
+    assert.equal((await catalog.getForComponent(bothProjects,scoped.runId,expected)).review,'INDEPENDENTLY_REPRODUCED');
+    assert.equal((await catalog.get(bothProjects,scope.runId)).review,'INDEPENDENTLY_REPRODUCED');
+    assert.equal(await catalog.getForComponent(bothProjects,scope.runId,expected),null);
+    for(const changed of [
+      {...expected,scope:{...expected.scope,projectId:'other'}},
+      {...expected,componentId:'different-component'},
+      {...expected,propertyId:'unregistered-property'},
+      {...expected,cycleSha256:'e'.repeat(64)},
+      {...expected,revisionSha256:'f'.repeat(64)},
+    ])assert.equal(await catalog.getForComponent(bothProjects,scoped.runId,changed),null);
+    await assert.rejects(catalog.getForComponent({...bothProjects,projects:['other']},scoped.runId,expected),/ACCESS_DENIED/);
+    await assert.rejects(catalog.getForComponent({...bothProjects,tenantId:'foreign'},scoped.runId,expected),/ACCESS_DENIED/);
+    await assert.rejects(open([entry(scoped,evidenceFile,'other')]),/project differs from signed assurance scope/);
+    const relabeled={...scoped,assurance:{...scoped.assurance,componentId:'different-component'}};
+    const changedCatalog=await open([entry(relabeled,evidenceFile)]);
+    await assert.rejects(changedCatalog.getForComponent(bothProjects,scoped.runId,{...expected,componentId:'different-component'}),
+      /FORMAL_EVIDENCE_UNAVAILABLE/);
+    // Signature context cannot be retrofitted onto a valid legacy receipt.
+    const retrofit=await open([entry({...scope,assurance:scoped.assurance},legacyFile)]);
+    await assert.rejects(retrofit.getForComponent(bothProjects,scope.runId,expected),/FORMAL_EVIDENCE_UNAVAILABLE/);
+    await assert.rejects(worker.produce({model,scope:{...scoped,assurance:{projectId:'fixture'}}}),/Invalid formal assurance scope/);
+  }finally{reviewer.close();worker.close();}
+});

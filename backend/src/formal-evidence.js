@@ -4,6 +4,7 @@ import {NodeReviewJournal} from './node-review-journal.js';
 
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha = /^[a-f0-9]{64}$/;
+const projectId = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
 const definitive = new Set([
   'PROVEN_WITHIN_STATED_ASSUMPTIONS', 'BOUNDED_VERIFICATION_PASSED', 'DISPROVEN_WITH_COUNTEREXAMPLE'
 ]);
@@ -16,15 +17,27 @@ function requireKey(key, type) {
   if (key?.type !== type || key.asymmetricKeyType !== 'ed25519') throw Error('Enrolled Ed25519 key required');
 }
 
+// Optional versioned scope for whole-system enrollment. Legacy stand-alone
+// formal receipts do not gain this authority when a catalog entry is moved.
+export function normalizeFormalAssuranceScope(value){
+ if(value===undefined)return undefined;
+ if(!value||Object.keys(value).length!==3||typeof value.projectId!=='string'||!projectId.test(value.projectId)||
+    typeof value.componentId!=='string'||!id.test(value.componentId)||
+    typeof value.cycleSha256!=='string'||!sha.test(value.cycleSha256))throw Error('Invalid formal assurance scope');
+ return {projectId:value.projectId,componentId:value.componentId,cycleSha256:value.cycleSha256};
+}
+
 function context(model, scope) {
   if (![scope?.runId, scope?.tenantId].every(value => typeof value === 'string' && id.test(value)) ||
       typeof scope.solverSha256 !== 'string' || !sha.test(scope.solverSha256)) {
     throw Error('Formal run, tenant and solver bindings required');
   }
   const registered = normalizeFormalModel(model);
+  const assurance=normalizeFormalAssuranceScope(scope.assurance);
   return {
     runId: scope.runId, tenantId: scope.tenantId, solverSha256: scope.solverSha256, modelId: registered.id,
-    revisionSha256: registered.revisionSha256, modelSha256: formalDigest(registered)
+    revisionSha256: registered.revisionSha256, modelSha256: formalDigest(registered),
+    ...(assurance===undefined?{}:{assurance})
   };
 }
 

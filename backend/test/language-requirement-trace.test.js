@@ -403,3 +403,13 @@ test('C# Roslyn closed submitted source evidence augments relevant cells without
  }
  assert.equal(language.customerRunStatus,'NOT_EXECUTED');
 });
+
+test('Dart compiler analysis evidence covers types, direct bindings, edges and ranges only',()=>{
+ const [language]=languageRequirementTrace({languageId:'dart'}).languages;
+ for(const id of ['LANG-05','LANG-06','LANG-08','LANG-21']){
+  const cell=language.requirements.find(row=>row.id===id);
+  assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
+  assert.equal(cell.evidence.find(e=>e.profileId==='submitted-dart-native-closed-semantics').qualification,'PARTIAL');
+ }
+ assert.equal(language.customerRunStatus,'NOT_EXECUTED');
+});
