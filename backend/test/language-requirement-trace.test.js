@@ -241,7 +241,7 @@ test('shared parser and execution evidence resolve to the implementing component
   }
   assert.deepEqual(implementations('javascript', 'LANG-16'), ['backend/src/core.js', 'backend/src/vm-node-runner.js']);
   assert.deepEqual(implementations('go', 'LANG-21'), ['backend/src/go-semantic-evidence.js']);
-  assert.deepEqual(implementations('python', 'LANG-21'), ['backend/src/python-semantic-replay.js', 'backend/src/python-import-review.js']);
+  assert.deepEqual(implementations('python', 'LANG-21'), ['backend/src/python-semantic-replay.js', 'backend/src/python-import-review.js', 'backend/src/native-cross-runtime-abi.js']);
   assert.deepEqual(implementations('go', 'LANG-05'), ['backend/tools/go-syntax/submitted_types.go']);
   assert.deepEqual(implementations('python', 'LANG-06'),
     ['backend/tools/python-lexical-scopes.py', 'backend/tools/python-same-scope-loads.py', 'backend/src/python-import-review.js']);

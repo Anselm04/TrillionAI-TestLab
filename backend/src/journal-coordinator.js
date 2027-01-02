@@ -79,7 +79,7 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
    // runs. Recheck these even when fresh; keep existing runtime review
    // semantics (and avoid duplicate reviewer executions) for other profiles.
    if(cycleId!==undefined&&(resumedRuns.has(observation.runId)||
-      observation.evidenceKind==='STATIC_NATIVE_SEMANTIC_FIXTURE')&&
+      ['STATIC_NATIVE_SEMANTIC_FIXTURE','TRUSTED_NATIVE_ABI_RESOURCE_FIXTURE'].includes(observation.evidenceKind))&&
       !await journal.verifyStoredObservation({runId:observation.runId,observation,signal}))return false;
    return !signal?.aborted&&await verifyObservation(observation,...args)===true&&!signal?.aborted;
   }

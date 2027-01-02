@@ -19,7 +19,7 @@ const assertLive=signal=>{if(signal?.aborted)throw Error('Semantic fixture cance
 
 // Pin the complete backend source/worker closure, not just the entry point.
 // This conservative pin deliberately requires reenrollment after code changes.
-async function codeBundle(){
+export async function nativeFixtureSourceClosure(){
  const files=[];
  async function walk(relative){
   for(const entry of (await readdir(join(root,relative),{withFileTypes:true})).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)){
@@ -78,7 +78,7 @@ export async function prepareGovernedSemanticFixture(input={}){
  const projectScope=normalizeProjectExecutionScope(scope);
  if(!projectScope)throw Error('Protected project scope required');
  const entry=fixedSemanticFixture(languageId);
- const before=await codeBundle();
+ const before=await nativeFixtureSourceClosure();
  const module=await import('./'+entry.module+'.js');
  const pin=await module[entry.register]({signal,...(entry.registerLanguage?{language:entry.nativeLanguage}:{})});
  if(!validSha(pin.toolchainSha256))throw Error('Native toolchain unconfirmed');
@@ -93,7 +93,7 @@ export async function prepareGovernedSemanticFixture(input={}){
  ];
  const manifest={schemaVersion:1,languageId,profileId:entry.adapterId,generation,state:'ACTIVE',revisionSha256,implementationSha256,configurationSha256,toolchainSha256:pin.toolchainSha256,dependencyManifest,scope:'STATIC_ANALYSIS_ONLY'};
  const manifestPayload=adapterGovernancePayload(manifest);
- if(before!==await codeBundle())throw Error('Backend source changed during enrollment');
+ if(before!==await nativeFixtureSourceClosure())throw Error('Backend source changed during enrollment');
  assertLive(signal);
  const id='semantic-fixture:'+languageId,definitionSha256=hash(manifestPayload);
  return {id,definitionSha256,manifest,scope:projectScope,fixtureSha256,reviewerKeySha256,testId,environmentId};

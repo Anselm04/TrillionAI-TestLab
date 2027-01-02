@@ -232,3 +232,153 @@ export async function observeNativeCrossRuntimeAbi(input={}){
  }catch{return blocked('ABI_OBSERVATION_UNCONFIRMED',executionAttempted);}finally{await rm(cwd,{recursive:true,force:true});}
 }
 async function pinArtifact(path){const s=await lstat(path);if(!s.isFile()||s.nlink!==1||s.size<1||s.size>1024*1024)throw Error('Artifact budget');return hash(await readFile(path));}
+
+// A fixed native handle table models one bounded resource, distinct from
+// actual OS resources or customer memory. Managed-language bodies exercise
+// real cross-runtime acquire/read/release and exceptional cleanup.
+const leaseSource=`static unsigned generation, active, opened, closed, denied;
+unsigned testlab_acquire(void) {
+ if(active){denied++;return 0;} active=1;opened++;return ++generation;
+}
+int testlab_read(unsigned h) {
+ if(!active||h!=generation){denied++;return -1;}return 42;
+}
+int testlab_release(unsigned h) {
+ if(!active||h!=generation){denied++;return -1;}active=0;closed++;return 0;
+}
+unsigned testlab_stats(unsigned i){
+ switch(i){case 0:return active;case 1:return opened;case 2:return closed;case 3:return denied;default:return 0;}
+}
+`;
+const resourceIds=new Set(['cleanup','exception-cleanup','leaked-handle','stale-handle','wrong-oracle']);
+const resourceExports=['testlab_acquire','testlab_read','testlab_release','testlab_stats'];
+function pythonResourceSource(id){
+ const setup=`import ctypes as c
+lib=c.CDLL('./fixture.so')
+acquire=lib.testlab_acquire; acquire.argtypes=[]; acquire.restype=c.c_uint32
+read=lib.testlab_read; read.argtypes=[c.c_uint32]; read.restype=c.c_int32
+release=lib.testlab_release; release.argtypes=[c.c_uint32]; release.restype=c.c_int32
+stats=lib.testlab_stats; stats.argtypes=[c.c_uint32]; stats.restype=c.c_uint32
+values=[]; caught=0
+`;
+ const body=id==='stale-handle'?`a=acquire()
+values.append(read(a)); values.append(release(a))
+b=acquire()
+values.append(read(a)); values.append(release(a)); values.append(read(b)); values.append(release(b))
+`:id==='leaked-handle'?`h=acquire();values.append(read(h))
+`:id==='exception-cleanup'?`h=acquire()
+try:
+    try:
+        values.append(read(h))
+        raise ValueError('fixture')
+    finally: values.append(release(h))
+except ValueError: caught=1
+`:`h=acquire()
+try: values.append(read(h))
+finally: values.append(release(h))
+`;
+ return setup+body+`print('VALUES:'+','.join(map(str,values)))
+print('STATS:'+','.join(str(stats(i)) for i in range(4)))
+print('CAUGHT:'+str(caught))
+`;
+}
+function dartResourceSource(id){
+ const setup=`import 'dart:ffi';
+void main(){
+ final lib=DynamicLibrary.open('./fixture.so');
+ final acquire=lib.lookupFunction<Uint32 Function(),int Function()>('testlab_acquire');
+ final read=lib.lookupFunction<Int32 Function(Uint32),int Function(int)>('testlab_read');
+ final release=lib.lookupFunction<Int32 Function(Uint32),int Function(int)>('testlab_release');
+ final stats=lib.lookupFunction<Uint32 Function(Uint32),int Function(int)>('testlab_stats');
+ final values=<int>[];var caught=0;
+`;
+ const body=id==='stale-handle'?` final a=acquire();values.add(read(a));values.add(release(a));
+ final b=acquire();values.add(read(a));values.add(release(a));values.add(read(b));values.add(release(b));
+`:id==='leaked-handle'?` final h=acquire();values.add(read(h));
+`:id==='exception-cleanup'?` final h=acquire();try{try{values.add(read(h));throw StateError('fixture');}finally{values.add(release(h));}}on StateError{caught=1;}
+`:` final h=acquire();try{values.add(read(h));}finally{values.add(release(h));}
+`;
+ return setup+body+` print('VALUES:\${values.join(",")}');print('STATS:\${List.generate(4,stats).join(",")}');print('CAUGHT:$caught');
+}
+`;
+}
+function csharpResourceSource(id){
+ const setup=`using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+class Program {
+ [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate uint Acquire();
+ [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int Op(uint h);
+ [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate uint Stats(uint i);
+ static void Main(){
+ var lib=NativeLibrary.Load(Path.GetFullPath("fixture.so"));
+ try{
+ var acquire=Marshal.GetDelegateForFunctionPointer<Acquire>(NativeLibrary.GetExport(lib,"testlab_acquire"));
+ var read=Marshal.GetDelegateForFunctionPointer<Op>(NativeLibrary.GetExport(lib,"testlab_read"));
+ var release=Marshal.GetDelegateForFunctionPointer<Op>(NativeLibrary.GetExport(lib,"testlab_release"));
+ var stats=Marshal.GetDelegateForFunctionPointer<Stats>(NativeLibrary.GetExport(lib,"testlab_stats"));
+ var values=new List<int>();int caught=0;
+`;
+ const body=id==='stale-handle'?` var a=acquire();values.Add(read(a));values.Add(release(a));
+ var b=acquire();values.Add(read(a));values.Add(release(a));values.Add(read(b));values.Add(release(b));
+`:id==='leaked-handle'?` var h=acquire();values.Add(read(h));
+`:id==='exception-cleanup'?` var h=acquire();try{try{values.Add(read(h));throw new InvalidOperationException("fixture");}finally{values.Add(release(h));}}catch(InvalidOperationException){caught=1;}
+`:` var h=acquire();try{values.Add(read(h));}finally{values.Add(release(h));}
+`;
+ return setup+body+` Console.WriteLine("VALUES:"+string.Join(",",values));Console.WriteLine("STATS:"+stats(0)+","+stats(1)+","+stats(2)+","+stats(3));Console.WriteLine("CAUGHT:"+caught);
+ }finally{NativeLibrary.Free(lib);}
+ }
+}
+`;
+}
+function resourceOracle(fixtureId){
+ if(fixtureId==='stale-handle')return {values:[42,0,-1,-1,42,0],stats:[0,2,2,2],caught:0};
+ if(fixtureId==='leaked-handle')return {values:[42],stats:[1,1,0,0],caught:0};
+ return {values:[fixtureId==='wrong-oracle'?43:42,0],stats:[0,1,1,0],caught:fixtureId==='exception-cleanup'?1:0};
+}
+function parseResource(output){
+ const rows=output.trim().split('\n');
+ if(rows.length!==3)throw Error('Native resource output shape');
+ const v=/^VALUES:(-?\d+(?:,-?\d+){0,5})$/.exec(rows[0]),s=/^STATS:(\d,\d,\d,\d)$/.exec(rows[1]),c=/^CAUGHT:([01])$/.exec(rows[2]);
+ if(!v||!s||!c)throw Error('Native resource evidence invalid');
+ return {values:v[1].split(',').map(Number),stats:s[1].split(',').map(Number),caught:Number(c[1])};
+}
+export async function observeNativeCrossRuntimeResources(input={}){
+ if(!input||Object.keys(input).some(k=>!keys.has(k))||!languages.has(input.language)||!resourceIds.has(input.fixtureId)||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||typeof input.expectedToolchainSha256!=='string'||!sha.test(input.expectedToolchainSha256))return blocked('UNREGISTERED_INPUT');
+ const {language,fixtureId,revisionSha256,expectedToolchainSha256,signal}=input;let pin;
+ try{pin=await registerNativeCrossRuntimeAbiToolchain({language,signal});}catch{return blocked('TOOLCHAIN_UNAVAILABLE');}
+ if(pin.toolchainSha256!==expectedToolchainSha256)return blocked('TOOLCHAIN_MISMATCH');
+ const consumer=language==='python'?pythonResourceSource(fixtureId):language==='dart'?dartResourceSource(fixtureId):csharpResourceSource(fixtureId);
+ const path=language==='python'?'fixture.py':language==='dart'?'fixture.dart':'Fixture.cs',cwd=await mkdtemp(join(tmpdir(),'testlab-cross-runtime-resource-'));
+ const cc=['-shared','-fPIC','-nostdlib','-fno-stack-protector','-fno-ident','-Wall','-Wextra','-Werror','-Wl,--build-id=none','-Wl,-z,noexecstack','-Wl,--no-undefined','-o','fixture.so','fixture.c'];
+ const runtimeConfig=language==='csharp'?JSON.stringify({runtimeOptions:{tfm:'net8.0',framework:{name:'Microsoft.NETCore.App',version:pin.runtime.version},rollForward:'Disable'}}):null;
+ const managedCompile=language==='csharp'?['exec',pin.runtime.compiler.path,'-nologo','-nostdlib+','-deterministic+','-pathmap:<private>=/testlab/fixture','-target:exe','-out:Fixture.dll',...pin.runtime.references.map(x=>'-r:'+x.path),path]:null;
+ const invoke=language==='python'?['-I','-S',path]:language==='dart'?[path]:['Fixture.dll'];
+ const oracle=resourceOracle(fixtureId),scope={language,fixtureId,revisionSha256,sourceSha256:hash(JSON.stringify([leaseSource,consumer])),toolchainSha256:expectedToolchainSha256,
+  configurationSha256:hash(JSON.stringify({cc,path,runtimeConfig,managedCompile,invoke})),oracleSha256:hash(JSON.stringify(oracle))};
+ let executionAttempted=false;
+ try{
+  await writeFile(join(cwd,'fixture.c'),leaseSource,{mode:0o600,flag:'wx'});await writeFile(join(cwd,path),consumer,{mode:0o600,flag:'wx'});
+  const compiler=pin.native.compilers.find(p=>p.language==='c').components.find(p=>p.role==='driver');
+  if(!good(await run(compiler.path,cc,cwd,signal)))return blocked('NATIVE_COMPILE_UNCONFIRMED');
+  const librarySha256=await pinArtifact(join(cwd,'fixture.so')),exports=await run(pin.nm.path,['-D','--defined-only','fixture.so'],cwd,signal);
+  if(!good(exports)||JSON.stringify(exports.output.trim().split('\n').map(l=>l.trim().split(/\s+/).at(-1)).sort())!==JSON.stringify(resourceExports))return blocked('NATIVE_EXPORT_UNCONFIRMED');
+  let consumerArtifactSha256=null;
+  if(language==='csharp'){
+   await writeFile(join(cwd,'Fixture.runtimeconfig.json'),runtimeConfig,{mode:0o600,flag:'wx'});
+   if(!good(await run(pin.runtime.binary.path,managedCompile.map(x=>x.replace('<private>',cwd)),cwd,signal,60000)))return blocked('MANAGED_COMPILE_UNCONFIRMED');
+   consumerArtifactSha256=await pinArtifact(join(cwd,'Fixture.dll'));
+  }
+  if(signal?.aborted)return blocked('CANCELLED');
+  executionAttempted=true;const result=await run(pin.runtime.binary.path,invoke,cwd,signal,60000);
+  if(!good(result)||hash(await readFile(join(cwd,'fixture.c')))!==hash(leaseSource)||hash(await readFile(join(cwd,path)))!==hash(consumer)||
+     await pinArtifact(join(cwd,'fixture.so'))!==librarySha256||
+     (await registerNativeCrossRuntimeAbiToolchain({language,signal})).toolchainSha256!==expectedToolchainSha256||
+     (consumerArtifactSha256!==null&&(await pinArtifact(join(cwd,'Fixture.dll'))!==consumerArtifactSha256||hash(await readFile(join(cwd,'Fixture.runtimeconfig.json')))!==hash(runtimeConfig))))return blocked('NATIVE_RUNTIME_UNCONFIRMED',true);
+  const observation=parseResource(result.output),matched=hash(JSON.stringify(observation))===scope.oracleSha256;
+  const status=!matched?'RESOURCE_FIXTURE_MISMATCHED':fixtureId==='leaked-handle'?'RESOURCE_LEAK_OBSERVED':fixtureId==='stale-handle'?'RESOURCE_STALE_ACCESS_REJECTED':'RESOURCE_CLEANUP_MATCHED';
+  return {status,scope,oracle,observation,observationSha256:hash(JSON.stringify(observation)),librarySha256,consumerArtifactSha256,executionAttempted:true,executed:true,...flags,
+   limitations:['Fixed synthetic native handle counter; real managed try/finally, exceptional cleanup and stale/double-release rejection in trusted fixtures only','No actual OS resource leak, customer execution, general memory or lifetime safety proof']};
+ }catch{return blocked('RESOURCE_OBSERVATION_UNCONFIRMED',executionAttempted);}finally{await rm(cwd,{recursive:true,force:true});}
+}
