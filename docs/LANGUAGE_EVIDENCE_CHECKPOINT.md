@@ -1,5 +1,34 @@
 # Language evidence at the integrated source revision
 
+## Fifth integrated four-track follow-on (candidate)
+
+Actual C and Rust compiler-generated aggregate layout evidence checks native
+size, alignment, offsets and field widths; fixed bidirectional calls
+exercise the same matched aggregate interface and mismatched layout is
+blocked before launch. No arbitrary FFI guarantee. [Signed language adapter
+governance](LANGUAGE_ADAPTER_GOVERNANCE.md) now has tested bounded custody,
+two distinct signatures, exact declared pins, monotonic generation,
+revocation/rollback refusal and tamper checks across every registered
+language; LANG-43 becomes scoped partial, not physical tool isolation.
+
+[Formal proof composition](FORMAL_PROOF_COMPOSITION.md) discharges actual
+finite projection and invariant-entailment obligations using independently
+signed and current dependency-linked component witnesses and combined
+SQLite target transition observations. Real Z3/TLC reject overclaim and
+initial/transition mismatch; TLC initial-state violation diagnostic fixed.
+[Whole-system dependency review](WHOLE_SYSTEM_DEPENDENCY_REVIEW.md) verifies
+canonical before/after manifests and prioritizes actual reverse and
+declared cross-component dependencies without dropping canonical checks
+or permitting stale cache reuse. [Account retention](ACCOUNT_RETENTION.md)
+now can bind reviewed database inventory to exact authenticated protected
+backup manifest, preventing mixed-store evidence. No actual erasure,
+physical retention acceptance, payment activation or deployment.
+
+Candidate 816 partial, 117 missing, 1,417 unassessed, 933 assessed of 2,350;
+zero fully verified language-wide cells. Continue substantive source
+engineering; qualified fixtures and signed metadata do not close entire
+language requirements. Actual integrated local Dart/.NET/Solidity/Vyper and Z3/TLC regression: 1,339 passed, 80 environment-gated skips, zero failures (1,419 tests). Actual GCC/rustc ABI and trace/governance controls separately passed all 32 focused cases.
+
 ## Fourth integrated four-track follow-on (candidate)
 
 Actual enrolled rustc metadata mode checks closed submitted no-std source

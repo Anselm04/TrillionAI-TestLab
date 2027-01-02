@@ -35,21 +35,30 @@ percentage, as engineering truth. The historical
   Closed C# Roslyn semantics, 44 entitlement dispatch witnesses,
   scoped revision retesting, and signed offline rack maintenance.
 
+- [#441](https://github.com/Anselm04/TrillionAI-TestLab/pull/441) merged
+  `0473d54762e8bfa00c26b0a3a23acdae49f91c41`, exact tree
+  `2902eca55fa348d685c1552985b395263006db8a`, all 33 checks passed.
+  Native Dart submitted analysis, all-language strategy selection, managed
+  grant proof, project/component/cycle scoped evidence and rack admission.
+
 ## In qualification when this candidate was prepared
 
-[#441](https://github.com/Anselm04/TrillionAI-TestLab/pull/441) exact head
-`1f28379cb546f48d20abf4c6c26c71fe2081c3e8`, tree
-`2902eca55fa348d685c1552985b395263006db8a`: integrated submitted Dart
-analysis, language strategy selection, managed grant generation proof,
-signed formal cycle scoping and rack eligibility/fresh readiness.
-Actual integrated local 1,319 passed, 78 gated; hosted 30 core passed
-at the checkpoint. Recheck live VM qualification before merging.
+[#442](https://github.com/Anselm04/TrillionAI-TestLab/pull/442) corrected
+exact head `d25e6b9f8d6903d5ab8715f82fb3ad748cbac566`, tree
+`0087a63b01a36ebd287affd70f809d8b412e4bce`; actual Rust ownership
+compiler checks, advisory strategy API, signed cancellation/late receipt
+proof and final formal evidence custody revalidation, mobile cancellation
+status. Original local actual 1,328 passes, 79 gated. Fixed Docker API
+startup by on-demand strategy import and pinned dependency installation;
+real loopback tests and no-dependency startup reproduction. Host VM,
+Docker and Flutter requalification are separate pending gates.
 
-This candidate extends native Rust ownership, actual read-authorized
-advisory language strategy API, signed cancellation/late receipt
-formal witnesses, formal custody change detection, and reviewed
-mobile cancellation. Check immutable tree and all applicable hosted
-checks. No individual fixture, proof result or PR completes TestLab.
+This candidate adds actual C/Rust aggregate ABI controls, signed adapter
+governance across all registered languages, bounded proof composition,
+scoped reverse-dependency whole-system rechecking and reviewed authenticated
+backup/retention binding. Check exact immutable tree and all applicable
+hosted qualification. No individual fixture, proof result or PR completes
+TestLab.
 
 ## Outstanding engineering workstreams
 

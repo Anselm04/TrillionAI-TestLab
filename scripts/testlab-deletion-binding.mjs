@@ -10,7 +10,9 @@ try {
   const config = await readProtectedConfig(configPath);
   const keys = Object.keys(config).sort().join(',');
   if (!['requestDatabase,stores,subjectId,tenantId,workspaceRoot',
-    'requestDatabase,review,stores,subjectId,tenantId,workspaceRoot'].includes(keys)) {
+    'requestDatabase,review,stores,subjectId,tenantId,workspaceRoot',
+    'backupBinding,requestDatabase,stores,subjectId,tenantId,workspaceRoot',
+    'backupBinding,requestDatabase,review,stores,subjectId,tenantId,workspaceRoot'].includes(keys)) {
     throw Error('Deletion binding configuration required');
   }
   let review;
@@ -39,7 +41,7 @@ try {
       principal: {tenantId: config.tenantId, userId: config.subjectId, permissions: ['account:erasure'], aal2: true},
       workspaceRoot: config.workspaceRoot,
       stores: config.stores,
-      expectedRequestId, review
+      expectedRequestId, review, backupBinding: config.backupBinding
     });
     console.log(JSON.stringify(binding, null, 2));
   } finally {

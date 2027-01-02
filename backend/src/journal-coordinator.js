@@ -7,7 +7,7 @@ const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 // The journal and registry are trusted local supervisor dependencies.
 // Each registered profile must independently verify its execution evidence.
 // This bridge does not accept executable commands from submitted plans.
-export async function coordinateJournalTests({plan,journal,bindings,verifyObservation,checkCapacity,signal,maxTests=30,cycleId,scopeContextSha256,nodeRuntime}={}){
+export async function coordinateJournalTests({plan,journal,bindings,verifyObservation,checkCapacity,signal,maxTests=30,cycleId,scopeContextSha256,nodeRuntime,priorityTestIds}={}){
  const canonical=createTraceabilityPlan(plan);
  if(canonical.planSha256!==plan.planSha256||!Array.isArray(bindings)||bindings.length>500||
  typeof verifyObservation!=='function'||typeof checkCapacity!=='function'||
@@ -22,6 +22,9 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
   if(!t||profiles.has(t.id)||typeof b.profileId!=='string'||!id.test(b.profileId)||b.definitionSha256!==t.definitionSha256||b.environmentId!==t.environmentId)throw Error('Invalid profile binding');
   profiles.set(t.id,b.profileId);
  }
+ if(priorityTestIds!==undefined&&(!Array.isArray(priorityTestIds)||priorityTestIds.length!==canonical.tests.length||
+   new Set(priorityTestIds).size!==priorityTestIds.length||!priorityTestIds.every(id=>canonical.tests.some(test=>test.id===id))))
+   throw Error('Invalid registered test priority');
  const revisionSha256=canonical.revisionSha256;
  const scopeDigest=journalPlanScopeDigest(canonical.planSha256,profiles,scopeContextSha256);
  const resumedRuns=new Set();
@@ -69,6 +72,7 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
   };
  });
  return coordinateSeniorTests({plan:canonical,adapters,checkCapacity:available,maxTests,
+  ...(priorityTestIds===undefined?{}:{proposeOrder:()=>[...priorityTestIds]}),
   verifyObservation:async (observation,...args)=>{
    if(signal?.aborted||(cycleId!==undefined&&!await available()))return false;
    if(cycleId!==undefined&&resumedRuns.has(observation.runId)&&
