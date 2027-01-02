@@ -65,3 +65,42 @@ closed form and identify the mutation. The signed runtime review replays
 both artifact and observation identities; revocation invalidates the
 stored report. None of these checks is general compiler correctness,
 arbitrary Python source execution or production authorization.
+
+## JVM interpreter versus actual level-4 native compilation
+
+Pinned JDK21 compiles the exact repository-owned classfile. The baseline
+runs with the interpreter only; the same classfile is independently
+executed with the JIT in compile-only mode for the declared transform
+method. Native JVM compilation diagnostics must confirm level-4
+compilation of that method, while interpreter output must contain no
+such compile event. Raw timing/compilation identifiers are not
+represented as reproducible machine-code bytes.
+
+The complete 256-input domain matches the independent closed-form
+oracle in both modes. The deliberately changed source creates a different
+classfile and exactly one output mismatch. Exact classfile, native mode,
+result and scope are independently signed and replayed. The same bounded
+Z3 recurrence model is checked for the actual Java signed integer domain
+within safe bounds. This is scoped optimizer behavior, not a general
+JIT correctness or architecture proof.
+
+## V8 interpreter versus actual TurboFan optimization
+
+The fixed JavaScript transform runs in independent Node processes: a
+jitless baseline, a native optimizer process, and a deliberately modified
+control. Native optimizer diagnostics must identify completed TurboFan
+compilation of the exact transform; a deoptimization invalidates the
+optimized observation. Both valid modes match all 256 independent bounded
+integer oracle cases; the changed transform must differ at the declared
+input. The pinned Z3 recurrence separately checks the bounded domain.
+The signed runtime review binds source, toolchain and observed outcomes.
+This does not establish arbitrary JavaScript correctness or permit
+customer code execution.
+
+The V8 native finite-domain values now use an exclusive, read-only,
+bounded trace file distinct from the process diagnostic streams. The
+independent reviewer observed sporadic malformed finite-domain rows
+when diagnostics and runtime values shared the process output collector.
+Separating them retains strict native optimizer diagnostics and exact
+ordered 256-row validation. Six successive independent signed replay
+checks and deliberate changed/truncated trace controls passed locally.

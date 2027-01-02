@@ -242,7 +242,7 @@ test('shared parser and execution evidence resolve to the implementing component
     return languages.find(item => item.id === language).requirements.find(row => row.id === id)
       .evidence.map(profile => profile.implementation);
   }
-  assert.deepEqual(implementations('javascript', 'LANG-16'), ['backend/src/core.js', 'backend/src/vm-node-runner.js', 'backend/src/wasm-host-contract.js','backend/src/fixed-integer-pipeline-runtime.js','backend/src/fixed-native-concurrency.js','backend/src/fixed-native-numerical-contract.js','backend/src/fixed-cross-language-information-flow.js','backend/src/fixed-dependency-simulation.js']);
+  assert.deepEqual(implementations('javascript', 'LANG-16'), ['backend/src/core.js', 'backend/src/vm-node-runner.js', 'backend/src/wasm-host-contract.js','backend/src/fixed-integer-pipeline-runtime.js','backend/src/fixed-native-concurrency.js','backend/src/fixed-v8-jit-translation.js','backend/src/fixed-native-numerical-contract.js','backend/src/fixed-cross-language-information-flow.js','backend/src/fixed-dependency-simulation.js']);
   assert.deepEqual(implementations('go', 'LANG-21'), ['backend/src/go-semantic-evidence.js']);
   assert.deepEqual(implementations('python', 'LANG-21'), ['backend/src/python-semantic-replay.js', 'backend/src/python-import-review.js', 'backend/src/native-cross-runtime-abi.js']);
   assert.deepEqual(implementations('go', 'LANG-05'), ['backend/tools/go-syntax/submitted_types.go','backend/src/independent-static-corpus.js']);
@@ -277,7 +277,8 @@ test('native object and Go build receipts remain scoped to exercised languages a
     assert.equal(rust.status,'PARTIALLY_IMPLEMENTED');
     if(id==='LANG-38')assert.ok(rust.evidence.some(e=>e.profileId==='registered-finite-source-solver-authority'));
     if(id!=='LANG-38')assert.equal(rust.evidence.find(e=>e.profileId==='registered-fixed-rust-object-provenance').evidence.independentQualification,'NOT_QUALIFIED');
-    assert.equal(row('typescript', id).status,id==='LANG-38'?'PARTIALLY_IMPLEMENTED':'UNASSESSED');
+    assert.equal(row('typescript', id).status,'PARTIALLY_IMPLEMENTED');
+    if(id!=='LANG-38')assert.equal(row('typescript',id).evidence.find(e=>e.profileId==='registered-fixed-v8-cache-provenance').evidence.independentQualification,'NOT_QUALIFIED');
     if(id==='LANG-38')assert.ok(row('typescript',id).evidence.some(e=>e.profileId==='registered-finite-source-solver-authority'));
   }
   assert.equal(matrix.summary.verified.numerator, 0);

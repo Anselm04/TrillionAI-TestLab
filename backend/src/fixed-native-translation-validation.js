@@ -67,6 +67,7 @@ function expected(x,y){
 }
 const domain=Array.from({length:256},(_,i)=>{const x=Math.floor(i/16),y=i%16;return {x,y,expected:expected(x,y)};});
 const oracleSha256=hash(JSON.stringify(domain));
+export function fixedNativeTranslationOracle(){return domain.map(row=>({...row}));}
 const sourceDigest=language=>hash(JSON.stringify([source(language,false),source(language,true)]));
 const configuration=language=>language==='python'?{baseline:'CPython compile optimize=0',optimized:'CPython compile optimize=2',artifact:'CHECKED_HASH_PYC',domain:oracleSha256}:language==='go'?{baseline:'-gcflags=-N -l',optimized:'default',moduleSha256:hash(goModule),domain:oracleSha256}:{baseline:'-O0',optimized:'-O2',standard:specs[language].standard,domain:oracleSha256};
 const good=r=>r.status==='COMMAND_SUCCEEDED'&&r.exitCode===0&&r.terminationConfirmed&&!r.outputTruncated;

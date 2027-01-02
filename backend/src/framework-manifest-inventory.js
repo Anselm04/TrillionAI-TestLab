@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {basename} from 'node:path';
-import {parseDocument,isMap,isScalar} from 'yaml';
+import {parseDocument,isMap,isScalar,isSeq} from 'yaml';
 import ts from 'typescript';
 import {PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
@@ -18,10 +18,13 @@ const catalog={
  julia:{languages:['julia'],packages:{DataFrames:'DataFrames.jl',Flux:'Flux.jl',Plots:'Plots.jl',JSON3:'JSON3.jl'}},
  r:{languages:['r'],packages:{ggplot2:'ggplot2',shiny:'Shiny',dplyr:'dplyr',testthat:'testthat'}},
  dotnet:{languages:['csharp','fsharp'],packages:{'Microsoft.AspNetCore.App':'ASP.NET Core','Microsoft.EntityFrameworkCore':'Entity Framework Core',xunit:'xUnit',NUnit:'NUnit'}},
+ vcpkg:{languages:['c','cpp'],packages:{boost:'Boost',fmt:'fmt',openssl:'OpenSSL',sqlite3:'SQLite',zlib:'zlib',catch2:'Catch2',gtest:'GoogleTest',sdl2:'SDL2',qtbase:'Qt','nlohmann-json':'nlohmann/json'}},
+ conan:{languages:['c','cpp'],packages:{boost:'Boost',fmt:'fmt',openssl:'OpenSSL',sqlite3:'SQLite',zlib:'zlib',catch2:'Catch2',gtest:'GoogleTest',sdl:'SDL',qt:'Qt',nlohmann_json:'nlohmann/json'}},
+ cmake:{languages:['c','cpp'],packages:{Boost:'Boost',fmt:'fmt',OpenSSL:'OpenSSL',SQLite3:'SQLite',ZLIB:'zlib',Catch2:'Catch2',GTest:'GoogleTest',SDL2:'SDL2',Qt6:'Qt',nlohmann_json:'nlohmann/json'}},
  maven:{languages:['java','kotlin'],packages:{'org.springframework.boot:spring-boot-starter-web':'Spring Boot','org.junit.jupiter:junit-jupiter':'JUnit','io.ktor:ktor-server-core':'Ktor'}},
 };
 export const frameworkManifestLanguageIds=Object.freeze([...new Set(Object.values(catalog).flatMap(x=>x.languages))].sort());
-const kinds={'package.json':'npm','pubspec.yaml':'pub','requirements.txt':'pip','go.mod':'go','Cargo.toml':'cargo','composer.json':'composer','Gemfile':'ruby','Project.toml':'julia',DESCRIPTION:'r','pom.xml':'maven'};
+const kinds={'package.json':'npm','pubspec.yaml':'pub','requirements.txt':'pip','go.mod':'go','Cargo.toml':'cargo','composer.json':'composer','Gemfile':'ruby','Project.toml':'julia',DESCRIPTION:'r','pom.xml':'maven','vcpkg.json':'vcpkg','conanfile.txt':'conan','CMakeLists.txt':'cmake'};
 const kindOf=path=>kinds[basename(path)]??(/\.csproj$|\.fsproj$/.test(path)?'dotnet':null);
 const safePath=path=>typeof path==='string'&&path.length<256&&!path.startsWith('/')&&!path.includes('\\')&&path.split('/').every(p=>p&&p!=='.'&&p!=='..'&&/^[A-Za-z0-9_.@-]+$/.test(p));
 const own=(x,k)=>Object.hasOwn(x,k);
@@ -36,7 +39,44 @@ function inspect(file,kind){
   const prior=seen.get(name);if(prior&&prior!==version){unresolved.push('CONFLICTING_DECLARATION');return;}if(prior){unresolved.push('DUPLICATE_DECLARATION');return;}
   seen.set(name,version);known.push({packageId:name,framework:packages[name],versionDeclaration:version,section:where,...location});
  }
- if(['npm','composer','pub'].includes(kind)){
+ if(kind==='vcpkg'){
+  JSON.parse(source);
+  const doc=parseDocument(source,{uniqueKeys:true,strict:true,version:'1.2',schema:'json',maxAliasCount:0});
+  if(doc.errors.length||doc.warnings.length||!isMap(doc.contents))throw Error('Invalid native manifest');
+  const deps=doc.contents.get('dependencies',true),baseline=doc.contents.get('builtin-baseline',true);
+  if(baseline!==undefined&&(!isScalar(baseline)||typeof baseline.value!=='string'||! /^[a-f0-9]{40}$/.test(baseline.value)))unresolved.push('VCPKG_BASELINE_UNRESOLVED');
+  if(['features','default-features','overrides','configuration'].some(key=>doc.contents.get(key,true)!==undefined))unresolved.push('VCPKG_FEATURE_OR_OVERRIDE_CONTEXT_UNRESOLVED');
+  if(deps!==undefined){
+   if(!isSeq(deps))unresolved.push('UNSUPPORTED_DEPENDENCY_SECTION');
+   else for(const item of deps.items){
+    if(isScalar(item)&&typeof item.value==='string'&&Array.isArray(item.range))add(item.value,'DECLARED_UNRESOLVED','dependencies',range(source,item.range[0],item.range[1]));
+    else if(isMap(item)){
+     const n=item.get('name',true),v=item.get('version>=',true),conditional=item.items.some(pair=>!isScalar(pair.key)||!['name','version>='].includes(pair.key.value));
+     if(conditional)unresolved.push('VCPKG_CONDITIONAL_OR_FEATURE_DEPENDENCY');
+     if(!isScalar(n)||typeof n.value!=='string'||!Array.isArray(n.range)){unresolved.push('NON_LITERAL_DEPENDENCY');continue;}
+     const version=v===undefined?'DECLARED_UNRESOLVED':isScalar(v)&&typeof v.value==='string'?'>='+v.value:null;
+     add(n.value,version,'dependencies',range(source,n.range[0],n.range[1]));
+    }else unresolved.push('NON_LITERAL_DEPENDENCY');
+   }
+  }
+ }else if(kind==='conan'||kind==='cmake'){
+  let offset=0,section='';
+  for(const raw of source.split('\n')){
+   const line=raw.trim(),where=range(source,offset,offset+raw.length);offset+=raw.length+1;
+   if(!line||line.startsWith('#'))continue;
+   if(kind==='conan'){
+    const s=/^\[([a-z_]+)\]$/.exec(line);if(s){section=s[1];if(!['requires','tool_requires','generators'].includes(section))unresolved.push('CONAN_DYNAMIC_CONTEXT_UNRESOLVED');continue;}
+    if(section==='requires'||section==='tool_requires'){
+     const m=/^([a-z0-9_-]+)\/([A-Za-z0-9.*+~^<>=|,_-]+)$/.exec(line);
+     if(m)add(m[1],m[2],section,where);else unresolved.push('UNSUPPORTED_CONAN_REFERENCE');
+    }else if(section!=='generators')unresolved.push('CONAN_DYNAMIC_CONTEXT_UNRESOLVED');
+   }else{
+    const m=/^find_package\(\s*([A-Za-z0-9_]+)(?:\s+([0-9][A-Za-z0-9._-]*))?(?:\s+(EXACT))?(?:\s+REQUIRED)?\s*\)$/i.exec(line);
+    if(m)add(m[1],m[2]?(m[3]?m[2]:'>='+m[2]):'DECLARED_UNRESOLVED','find_package',where);
+    else if(!/^(?:cmake_minimum_required\(VERSION [0-9.]+\)|project\([A-Za-z0-9_-]+\))$/i.test(line))unresolved.push('CMAKE_BUILD_CONTEXT_NOT_EVALUATED');
+   }
+  }
+ }else if(['npm','composer','pub'].includes(kind)){
   if(kind!=='pub')JSON.parse(source); // JSON syntax must also be strictly valid.
   const doc=parseDocument(source,{uniqueKeys:true,strict:true,version:'1.2',schema:kind==='pub'?'core':'json',maxAliasCount:0});
   if(doc.errors.length||doc.warnings.length||!isMap(doc.contents))throw Error('Invalid or ambiguous manifest');
@@ -161,6 +201,38 @@ function scriptReferences(files,manifests){
  }
  return out.sort((a,b)=>a.path<b.path?-1:1);
 }
+const nativeHeaderPackages={
+ vcpkg:{boost:'boost',fmt:'fmt',openssl:'openssl','sqlite3.h':'sqlite3','zlib.h':'zlib',catch2:'catch2',gtest:'gtest',SDL2:'sdl2',QtCore:'qtbase',nlohmann:'nlohmann-json'},
+ conan:{boost:'boost',fmt:'fmt',openssl:'openssl','sqlite3.h':'sqlite3','zlib.h':'zlib',catch2:'catch2',gtest:'gtest',SDL2:'sdl',QtCore:'qt',nlohmann:'nlohmann_json'},
+ cmake:{boost:'Boost',fmt:'fmt',openssl:'OpenSSL','sqlite3.h':'SQLite3','zlib.h':'ZLIB',catch2:'Catch2',gtest:'GTest',SDL2:'SDL2',QtCore:'Qt6',nlohmann:'nlohmann_json'}
+};
+function nativeReferences(files,manifests){
+ const out=[],contexts=manifests.filter(m=>own(nativeHeaderPackages,m.ecosystem)).map(m=>({...m,root:m.path.slice(0,-basename(m.path).length)}));
+ for(const file of files){
+  if(!/\.(?:c|cc|cpp|cxx|h|hpp)$/.test(file.path))continue;
+  const candidates=contexts.filter(m=>file.path.startsWith(m.root));if(!candidates.length)continue;
+  const max=Math.max(...candidates.map(m=>m.root.length)),near=candidates.filter(m=>m.root.length===max),packageManagers=near.filter(m=>m.ecosystem!=='cmake'),preferred=packageManagers.length?packageManagers:near;
+  if(preferred.length!==1){out.push({path:file.path,sourceSha256:file.sourceSha256,status:'AMBIGUOUS_NATIVE_MANIFEST_CONTEXT',references:[]});continue;}
+  const manifest=preferred[0],map=nativeHeaderPackages[manifest.ecosystem];
+  if(/\\\r?\n|\/\*|\?\?|%:|R"/.test(file.source)){out.push({path:file.path,sourceSha256:file.sourceSha256,status:'SOURCE_NOT_ANALYZED',references:[]});continue;}
+  const references=[];let offset=0,dynamicUnresolved=0;
+  for(const line of file.source.split('\n')){
+   const include=/^\s*#\s*include\s+<([A-Za-z0-9_./-]+)>\s*(?:\/\/.*)?$/.exec(line);
+   if(include){
+    const specifier=include[1],packageId=map[specifier.split('/')[0]];
+    if(own(map,specifier.split('/')[0])){
+     const start=line.indexOf('<'),declaration=manifest.known.find(p=>p.packageId===packageId);
+     references.push({packageId,framework:catalog[manifest.ecosystem].packages[packageId],specifier,kind:'LITERAL_INCLUDE_CANDIDATE',manifestPath:manifest.path,manifestSha256:manifest.sourceSha256,declarationStatus:declaration?(manifest.unresolved.length?'DECLARED_WITH_UNRESOLVED_CONTEXT':'DECLARED_CANDIDATE'):'UNDECLARED_FRAMEWORK_REFERENCE',...range(file.source,offset+start,offset+start+specifier.length+2)});
+    }
+   }else if(/^\s*#/.test(line)&&!/^\s*#\s*include\s+"[A-Za-z0-9_./-]+"\s*(?:\/\/.*)?$/.test(line))dynamicUnresolved++;
+   offset+=line.length+1;
+   if(references.length>128)break;
+  }
+  if(references.length>128)out.push({path:file.path,sourceSha256:file.sourceSha256,status:'SOURCE_REFERENCE_LIMIT',references:[]});
+  else out.push({path:file.path,sourceSha256:file.sourceSha256,status:dynamicUnresolved?'PARTIAL_STATIC_REFERENCES':'STATIC_REFERENCES_OBSERVED',dynamicUnresolved,references});
+ }
+ return out;
+}
 export function inventoryFrameworkManifests(input={}){
  if(!input||Object.keys(input).some(k=>!['revisionSha256','files'].includes(k))||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||!Array.isArray(input.files)||input.files.length<1||input.files.length>32)return blocked('INVALID_MANIFEST_SCOPE');
  let bytes=0;const paths=new Set(),rows=[];
@@ -171,6 +243,6 @@ export function inventoryFrameworkManifests(input={}){
   try{rows.push(inspect(f,kind));}catch{return blocked('MANIFEST_PARSE_UNCONFIRMED');}
  }
  rows.sort((a,b)=>a.path<b.path?-1:1);
- const references=scriptReferences(input.files,rows);
+ const references=[...scriptReferences(input.files,rows),...nativeReferences(input.files,rows)].sort((a,b)=>a.path<b.path?-1:1);
  return {status:!rows.length?'NO_DECLARED_MANIFESTS':rows.some(r=>r.unresolved.length)||references.some(r=>r.status!=='STATIC_REFERENCES_OBSERVED'||r.references.some(x=>x.declarationStatus!=='DECLARED_CANDIDATE'))?'PARTIAL_DECLARED_FRAMEWORKS':'DECLARED_FRAMEWORK_CANDIDATES',revisionSha256:input.revisionSha256,manifestSha256:hash(JSON.stringify(rows.map(r=>[r.path,r.sourceSha256]))),inputInventorySha256:hash(JSON.stringify(input.files.map(f=>[f.path,f.sourceSha256]).sort((a,b)=>a[0]<b[0]?-1:1))),manifests:rows,sourceReferences:references,...flags};
 }

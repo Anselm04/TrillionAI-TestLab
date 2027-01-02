@@ -20,8 +20,8 @@ async function pin(path,max=256*1024*1024){
  const after=await lstat(resolved);if(count!==before.size||['dev','ino','size','ctimeMs','mtimeMs'].some(k=>before[k]!==after[k]))throw Error('Cross image artifact changed');
  return {path:resolved,sha256:h.digest('hex')};
 }
-export async function registerGoCrossImageToolchain({signal}={}){
- const go=await registerFixedDependencyToolchain({language:'go',signal}),r=await runBoundedProcess({binary:go.binary.path,args:['env','GOROOT','GOTOOLDIR'],signal,timeoutMs:10000});
+export async function registerGoCrossImageToolchain({signal,goPath}={}){
+ const go=await registerFixedDependencyToolchain({language:'go',signal,binaryPath:goPath}),r=await runBoundedProcess({binary:go.binary.path,args:['env','GOROOT','GOTOOLDIR'],signal,timeoutMs:10000});
  if(!good(r))throw Error('Cross image toolchain unavailable');
  const [root,dir]=r.output.trim().split('\n');if(dir!==join(root,'pkg','tool','linux_amd64')||await realpath(root)!==root)throw Error('Unregistered Go cross image compiler');
  const components=await Promise.all(['compile','link','asm'].map(t=>pin(join(dir,t))));if(components.some(c=>!c.path.startsWith(root+'/')))throw Error('Cross image compiler escaped SDK');

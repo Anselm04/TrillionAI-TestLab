@@ -4,6 +4,8 @@ import {tmpdir} from 'node:os';
 import {isAbsolute,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runGuestProcess} from './guest-sandbox.js';
+import {validateV8JitTranslationReport} from './fixed-v8-jit-translation.js';
+import {validateJavaJitTranslationReport} from './fixed-java-jit-translation.js';
 import {validateNativeTranslationReport} from './fixed-native-translation-validation.js';
 
 const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
@@ -34,7 +36,7 @@ async function solve(query,config,signal){
 /** Internal fixed formula only; no arbitrary SMT-LIB, user code or solver flags. */
 export async function evaluateFixedNativeTranslationModel({report,language,revisionSha256,toolchainSha256,config,signal}={}){
  const unconfirmed=reason=>({status:'INCONCLUSIVE',reason,productionReady:false,deploymentAuthorized:false});
- if(!validateNativeTranslationReport(report,language,revisionSha256,toolchainSha256))return unconfirmed('NATIVE_DOMAIN_UNCONFIRMED');
+ if(!(language==='javascript'?validateV8JitTranslationReport(report,revisionSha256,toolchainSha256):language==='java'?validateJavaJitTranslationReport(report,revisionSha256,toolchainSha256):validateNativeTranslationReport(report,language,revisionSha256,toolchainSha256)))return unconfirmed('NATIVE_DOMAIN_UNCONFIRMED');
  if(!config||typeof config.library!=='string'||!isAbsolute(config.library)||typeof config.librarySha256!=='string'||!sha.test(config.librarySha256)||typeof config.version!=='string'||!/^4\.\d{1,3}\.\d{1,3}\.\d{1,5}$/.test(config.version))return unconfirmed('PINNED_SOLVER_REQUIRED');
  const queries=[fixedQuery(false),fixedQuery(true)];
  let results;
@@ -42,7 +44,7 @@ export async function evaluateFixedNativeTranslationModel({report,language,revis
  catch{return unconfirmed('SOLVER_UNCONFIRMED');}
  if(results[0]!=='unsat'||results[1]!=='sat')return unconfirmed('SOLVER_AND_DOMAIN_WITNESS_DISAGREE');
  return {status:'PROVEN_WITHIN_STATED_ASSUMPTIONS',scope:'FIXED_FINITE_UINT32_RECURRENCE_ONLY',revisionSha256,language,toolchainSha256,
-  assumptions:['Both inputs are integers in the inclusive range 0..15.',language==='python'?'All fixed CPython intermediate integer values in this domain fit unsigned 32-bit range, so the declared bitvector operations agree with exact integers.':'Arithmetic uses the declared unsigned 32-bit operations.','The registered native reports exhaustively cover the same finite domain. No proof of compiler correctness.'],
+  assumptions:['Both inputs are integers in the inclusive range 0..15.',language==='python'?'All fixed CPython intermediate integer values in this domain fit unsigned 32-bit range, so the declared bitvector operations agree with exact integers.':language==='javascript'?'All fixed V8 Number and bitwise intermediate values in this domain are nonnegative and fit signed 32-bit range, so the declared bitvector operations agree with exact native results.':language==='java'?'All fixed Java signed int intermediate values in this domain are nonnegative and fit signed 32-bit range, so the declared bitvector operations agree with native integer semantics.':'Arithmetic uses the declared unsigned 32-bit operations.','The registered native reports exhaustively cover the same finite domain. No proof of compiler correctness.'],
   nativeReportSha256:hash(JSON.stringify(report)),oracleSha256:report.oracleSha256,querySha256:queries.map(hash),
   solver:{name:'Z3',version:config.version,librarySha256:config.librarySha256,results},counterexample:report.variants[2].firstMismatch,domainCount:256,
   productionReady:false,deploymentAuthorized:false};
