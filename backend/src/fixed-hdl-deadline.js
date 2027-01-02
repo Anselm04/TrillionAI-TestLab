@@ -121,11 +121,11 @@ export async function observeFixedHdlDeadline(input={}){
   }
   if(signal?.aborted||(await registerFixedHdlDeadlineToolchain({language,signal})).toolchainSha256!==expectedToolchainSha256)return blocked('TIMING_EVIDENCE_CHANGED');
   const matched=observed.every(v=>JSON.stringify(v.cycles)===JSON.stringify(expectedCycles(v.id)));
-  return {status:matched?'FIXED_HDL_DEADLINE_MATCHED':'FIXED_HDL_DEADLINE_MISMATCH',language,scope:{revisionSha256,toolchainSha256:expectedToolchainSha256,sourceSha256:tool.sourceSha256,configurationSha256:tool.configurationSha256},variants:observed,...flags};
+  return {status:matched?'FIXED_HDL_DEADLINE_MATCHED':'FIXED_HDL_DEADLINE_MISMATCH',language,scope:{fixtureId:'fixed-hdl-cycle-deadline',revisionSha256,toolchainSha256:expectedToolchainSha256,sourceSha256:tool.sourceSha256,configurationSha256:tool.configurationSha256},variants:observed,...flags};
  }catch{return blocked('TIMING_OBSERVATION_UNCONFIRMED');}finally{await rm(root,{recursive:true,force:true});}
 }
 export function validateHdlDeadlineReport(r,language,revisionSha256,toolchainSha256){
  if(!r||!languages.includes(language)||r.language!==language||r.status!=='FIXED_HDL_DEADLINE_MATCHED'||r.executedCustomerSource!==false||r.physicalHardwareQualified!==false||r.productionReady!==false||r.deploymentAuthorized!==false||
- r.scope?.revisionSha256!==revisionSha256||r.scope?.toolchainSha256!==toolchainSha256||r.scope?.sourceSha256!==sourceDigest(language)||r.scope?.configurationSha256!==configDigest(language)||!Array.isArray(r.variants)||r.variants.length!==2)return false;
+ r.scope?.fixtureId!=='fixed-hdl-cycle-deadline'||r.scope.revisionSha256!==revisionSha256||r.scope?.toolchainSha256!==toolchainSha256||r.scope?.sourceSha256!==sourceDigest(language)||r.scope?.configurationSha256!==configDigest(language)||!Array.isArray(r.variants)||r.variants.length!==2)return false;
  return r.variants.every((v,i)=>v&&v.id===variants[i]&&typeof v.artifactSha256==='string'&&sha.test(v.artifactSha256)&&JSON.stringify(v.cycles)===JSON.stringify(expectedCycles(v.id))&&JSON.stringify(v.latencies)===JSON.stringify([delay(v.id),delay(v.id)])&&v.missedDeadlines===(i===0?0:2));
 }

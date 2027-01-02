@@ -94,7 +94,7 @@ for(const languageId of fixedSemanticFixtureIds)test('governed native fixed '+la
   assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:changed}),false);
   {
    const measured=await calibrateStaticSemanticCorpus({scope,revisionSha256,entries:[{languageId,runId:run.runId}]},{journal});
-   assert.equal(measured.status,'SCOPED_BENCHMARK_MATCHED',JSON.stringify(measured));assert.equal(measured.observedLanguageCount,1);assert.equal(measured.registeredLanguageCount,47);assert.equal(measured.detailedControlLanguageCount,13);assert.equal(measured.positiveOnlyLanguageCount,12);assert.equal(measured.standaloneNegativeLanguageCount,22);assert.equal(measured.expected,measured.matched);assert.ok(measured.expected>=(independentStaticCorpusIds.includes(languageId)?2:1));assert.equal(measured.fullyQualified,false);
+   assert.equal(measured.status,'SCOPED_BENCHMARK_MATCHED',JSON.stringify(measured));assert.equal(measured.observedLanguageCount,1);assert.equal(measured.registeredLanguageCount,47);assert.equal(measured.detailedControlLanguageCount,13);assert.equal(measured.positiveOnlyLanguageCount,0);assert.equal(measured.standaloneNegativeLanguageCount,31);assert.equal(measured.standaloneUnresolvedLanguageCount,3);assert.equal(measured.expected,measured.matched);assert.ok(measured.expected>=(independentStaticCorpusIds.includes(languageId)?2:1));assert.equal(measured.fullyQualified,false);
    if(!independentStaticCorpusIds.includes(languageId)){assert.equal(measured.rows[0].controlScope,'REGISTERED_POSITIVE_FIXTURE_ONLY');assert.deepEqual(measured.rows[0].missingControlKinds,['NEGATIVE','UNRESOLVED']);assert.equal(measured.counters.negative.expected,0);}
   }
  }finally{journal.close();governance.close();}
@@ -196,4 +196,16 @@ test('separate positive and native negative receipts calibrate together and eith
   assert.equal((await calibrateStaticSemanticCorpus(input,{journal})).reason,'CURRENT_SIGNED_NEGATIVE_CONTROL_REQUIRED');
   assert.equal((await calibrateStaticSemanticCorpus({...input,entries:[{languageId:'java',runId:p.runId}]},{journal})).status,'SCOPED_BENCHMARK_MATCHED');
  }finally{journal.close();positive.governance.close();negative.governance.close();}
+});
+
+test('actual R unresolved lexical control remains a separate unresolved class, never a false negative pass',{skip:!enabled.r,timeout:180000},async t=>{
+ const positive=await setup(t,'r'),unknown=await setup(t,'r','negative'),a=positive.profile(),b=unknown.profile({governance:positive.governance}),journal=new DurableExecution(positive.journalPath,{profiles:[a,b],scope});
+ try{
+  positive.governance.apply(signed(positive.enrollment.manifest));positive.governance.apply(signed(unknown.enrollment.manifest));
+  const p=journal.submit({profileId:a.id,revisionSha256}),n=journal.submit({profileId:b.id,revisionSha256});
+  for(const runId of [p.runId,n.runId])assert.equal((await journal.runNext({expectedRunId:runId,checkCapacity:()=>true})).state,'VERIFIED');
+  const result=await calibrateStaticSemanticCorpus({scope,revisionSha256,entries:[{languageId:'r',runId:p.runId,negativeRunId:n.runId}]},{journal});
+  assert.equal(result.status,'SCOPED_BENCHMARK_MATCHED',JSON.stringify(result));assert.deepEqual(result.counters,{positive:{expected:1,matched:1},negative:{expected:0,matched:0},unresolved:{expected:1,matched:1}});
+  assert.equal(result.rows[0].controlScope,'SEPARATE_SIGNED_POSITIVE_AND_UNRESOLVED');assert.deepEqual(result.rows[0].missingControlKinds,['NEGATIVE']);assert.equal(result.fullyQualified,false);
+ }finally{journal.close();positive.governance.close();unknown.governance.close();}
 });

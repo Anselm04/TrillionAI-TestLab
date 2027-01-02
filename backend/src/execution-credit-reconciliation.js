@@ -40,6 +40,12 @@ function inspect(database, tenantId, snapshotSha256) {
   }
 
   const issues = new Set();
+  // An existing credit account can exist only after enforcement was pinned
+  // through the admitted API. Removing that irreversible mode marker is
+  // material restoration drift even when every numeric counter agrees.
+  try{
+    if(database.prepare('SELECT id FROM api_credit_mode WHERE id=1').get()?.id!==1)issues.add('CREDIT_ENFORCEMENT_MODE_MISSING');
+  }catch{issues.add('CREDIT_ENFORCEMENT_MODE_MISSING');}
   // Reconstruct both directions of the active admission relationship. A
   // missing credit row otherwise disappears from the counter sum; changing
   // the held counter to match would incorrectly qualify the snapshot.

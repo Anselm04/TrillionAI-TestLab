@@ -30,7 +30,7 @@ for(const languageId of corpusIds)if(!Object.hasOwn(labels,languageId)){
  labels[languageId]=[['registered-native-positive','POSITIVE',entry.expectedStatus]];
 }
 const corpusSha256=digest(Object.fromEntries(corpusIds.map(id=>[id,{labels:labels[id],fixtureSha256:digest(fixedSemanticFixture(id).fixture),
- ...(fixedNegativeSemanticFixtureIds.includes(id)?{negativeFixtureSha256:digest(fixedNegativeSemanticFixture(id).fixture),negativeExpectedStatus:fixedNegativeSemanticFixture(id).expectedStatus}:{})}])));
+ ...(fixedNegativeSemanticFixtureIds.includes(id)?{negativeFixtureSha256:digest(fixedNegativeSemanticFixture(id).fixture),negativeExpectedStatus:fixedNegativeSemanticFixture(id).expectedStatus,standaloneControlKind:fixedNegativeSemanticFixture(id).controlKind}:{})}])));
 const flags={calibrationScope:'FIXED_SIGNED_STATIC_CONTROLS',fullyQualified:false,productionReady:false,executionAuthorized:false,deploymentAuthorized:false};
 const block=reason=>({status:'BLOCKED',reason,...flags});
 function observed(language,o){
@@ -82,14 +82,14 @@ export async function calibrateStaticSemanticCorpus(input={}, {journal,signal}={
     typeof n.receipt.body.reportSha256!=='string'||!sha.test(n.receipt.body.reportSha256)||
     !await journal.verifyStoredObservation({runId:item.negativeRunId,observation:n,signal}))return block('CURRENT_SIGNED_NEGATIVE_CONTROL_REQUIRED');
    const observedStatus=n.report.status;if(typeof observedStatus!=='string'||!/^[A-Z_:]{1,80}$/.test(observedStatus))return block('CONTROL_OBSERVATION_UNCONFIRMED');
-   const matched=observedStatus===negative.expectedStatus;counters.negative.expected++;if(matched)counters.negative.matched++;
-   controls.push({controlId:'registered-native-negative',kind:'NEGATIVE',expectedStatus:negative.expectedStatus,observedStatus,matched});
+   const matched=observedStatus===negative.expectedStatus,counter=counters[negative.controlKind.toLowerCase()];counter.expected++;if(matched)counter.matched++;
+   controls.push({controlId:negative.controlKind==='UNRESOLVED'?'registered-native-unresolved':'registered-native-negative',kind:negative.controlKind,expectedStatus:negative.expectedStatus,observedStatus,matched});
    negativeReportSha256=n.receipt.body.reportSha256;
   }
   const missingControlKinds=['POSITIVE','NEGATIVE','UNRESOLVED'].filter(kind=>!controls.some(c=>c.kind===kind));
   rows.push({languageId:item.languageId,runId:item.runId,reportSha256:o.receipt.body.reportSha256,
    ...(negativeReportSha256?{negativeRunId:item.negativeRunId,negativeReportSha256}:{}),
-   controlScope:detailed?'DECLARED_MULTI_CONTROL_CORPUS':negativeReportSha256?'SEPARATE_SIGNED_POSITIVE_AND_NEGATIVE':'REGISTERED_POSITIVE_FIXTURE_ONLY',missingControlKinds,controls});
+   controlScope:detailed?'DECLARED_MULTI_CONTROL_CORPUS':negativeReportSha256?(fixedNegativeSemanticFixture(item.languageId).controlKind==='UNRESOLVED'?'SEPARATE_SIGNED_POSITIVE_AND_UNRESOLVED':'SEPARATE_SIGNED_POSITIVE_AND_NEGATIVE'):'REGISTERED_POSITIVE_FIXTURE_ONLY',missingControlKinds,controls});
  }
  // Recheck after aggregation: an earlier receipt may have been revoked
  // while a subsequent benchmark was independently verified.
@@ -102,6 +102,6 @@ export async function calibrateStaticSemanticCorpus(input={}, {journal,signal}={
  }
  const expected=Object.values(counters).reduce((n,c)=>n+c.expected,0),matched=Object.values(counters).reduce((n,c)=>n+c.matched,0);
  return {status:expected===matched?'SCOPED_BENCHMARK_MATCHED':'SCOPED_BENCHMARK_MISMATCH',revisionSha256:input.revisionSha256,projectScopeSha256:digest(scope),corpusSha256,
-  registeredLanguageCount:corpusIds.length,detailedControlLanguageCount:detailedIds.length,standaloneNegativeLanguageCount:fixedNegativeSemanticFixtureIds.length,positiveOnlyLanguageCount:corpusIds.length-detailedIds.length-fixedNegativeSemanticFixtureIds.length,observedLanguageCount:languages.size,missingLanguages:corpusIds.filter(id=>!languages.has(id)),expected,matched,counters,rows:rows.sort((a,b)=>a.languageId<b.languageId?-1:1),...flags};
+  registeredLanguageCount:corpusIds.length,detailedControlLanguageCount:detailedIds.length,standaloneNegativeLanguageCount:fixedNegativeSemanticFixtureIds.filter(id=>fixedNegativeSemanticFixture(id).controlKind==='NEGATIVE').length,standaloneUnresolvedLanguageCount:fixedNegativeSemanticFixtureIds.filter(id=>fixedNegativeSemanticFixture(id).controlKind==='UNRESOLVED').length,positiveOnlyLanguageCount:corpusIds.length-detailedIds.length-fixedNegativeSemanticFixtureIds.length,observedLanguageCount:languages.size,missingLanguages:corpusIds.filter(id=>!languages.has(id)),expected,matched,counters,rows:rows.sort((a,b)=>a.languageId<b.languageId?-1:1),...flags};
  }catch{return block('CALIBRATION_UNAVAILABLE');}
 }

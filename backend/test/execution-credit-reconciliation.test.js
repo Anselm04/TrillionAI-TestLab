@@ -377,3 +377,18 @@ test('credit reconciliation detects active reservation and ownership drift witho
  assert.equal(report.status,'MISMATCH');assert.ok(report.issues.includes('ACTIVE_EXECUTION_CREDIT_BINDING_MISMATCH'));
  assert.doesNotMatch(JSON.stringify(report),/tenant-b|pending/);
 });
+
+test('inactive reconciliation refuses to qualify a previously enforced credit store whose durable mode marker was removed',async t=>{
+ const options=await snapshot(t),db=new DatabaseSync(options.database);
+ try{db.exec('DELETE FROM api_credit_mode');}finally{db.close();}
+ const report=await reconcileInactiveExecutionCredits(options);
+ assert.equal(report.status,'MISMATCH');assert.ok(report.issues.includes('CREDIT_ENFORCEMENT_MODE_MISSING'));
+ assert.equal(report.issues.includes('ACCOUNT_COUNTER_MISMATCH'),false);assert.equal(report.settlementAuthorized,false);
+});
+
+test('inactive reconciliation also refuses a stripped credit enforcement schema',async t=>{
+ const options=await snapshot(t),db=new DatabaseSync(options.database);
+ try{db.exec('DROP TABLE api_credit_mode');}finally{db.close();}
+ const report=await reconcileInactiveExecutionCredits(options);
+ assert.equal(report.status,'MISMATCH');assert.ok(report.issues.includes('CREDIT_ENFORCEMENT_MODE_MISSING'));assert.equal(report.settlementAuthorized,false);
+});

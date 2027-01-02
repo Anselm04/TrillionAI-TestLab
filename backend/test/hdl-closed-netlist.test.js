@@ -40,3 +40,8 @@ test('native Icarus evidence only advances scoped Verilog and SystemVerilog type
   if(p){assert.equal(row.status,'PARTIALLY_IMPLEMENTED');assert.equal(p.qualification,'PARTIAL');}
  }
 });
+
+test('actual Verilog reserved identifier produces source-bound native syntax diagnostics rather than infrastructure refusal',{skip:!enabled},async()=>{
+ const pin=await registerHdlClosedToolchain(),invalid=source('wire').replaceAll('total','module');
+ const r=await observeClosedHdlNetlist(req('verilog',invalid,pin));assert.equal(r.status,'COMPILER_REJECTED',JSON.stringify(r));assert.ok(r.diagnostics.some(d=>d.line===2&&/syntax error|Invalid module item/i.test(d.message)));assert.equal(r.executedCustomerSource,false);
+});

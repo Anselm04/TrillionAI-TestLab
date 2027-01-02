@@ -340,6 +340,11 @@ jobs:
         env:
           TESTLAB_ADDITIONAL_NATIVE_LANGUAGES: ${{ matrix.languages }}
         run: node --test backend/test/registered-additional-runtime.test.js backend/test/fortran-closed-symbols.test.js backend/test/ada-closed-xref.test.js backend/test/cobol-native-symbols.test.js backend/test/vhdl-closed-semantics.test.js backend/test/hdl-closed-netlist.test.js backend/test/fixed-hdl-deadline.test.js backend/test/ocaml-closed-typedtree.test.js backend/test/haskell-closed-renamer.test.js backend/test/erlang-closed-compiler.test.js backend/test/elixir-closed-compiler.test.js backend/test/r-closed-bytecode.test.js
+      - name: Independently review fixed native HDL cycle deadline traces
+        if: matrix.family == 'hardware'
+        env:
+          TESTLAB_ADDITIONAL_NATIVE_LANGUAGES: ${{ matrix.languages }}
+        run: node --test --test-name-pattern="actual trusted .* HDL cycle deadline" backend/test/governed-native-runtime-fixture.test.js
       - name: Independently review fixed native semantic profiles
         env:
           TESTLAB_ADDITIONAL_NATIVE_LANGUAGES: ${{ matrix.languages }}

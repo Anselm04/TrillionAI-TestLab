@@ -69,6 +69,18 @@ export function fixedSemanticFixture(languageId){
 // submitted source. Expected diagnostics come from the existing actual
 // compiler regression controls, not language heuristics.
 const negative={
+ clojure:{path:'fixture.clj',source:entries.clojure.fixture.source.replace('(+ total a)','(+ total missing)'),status:'COMPILER_REJECTED',criterion:'LANG-06'},
+ css:{html:web.fixture.html,css:web.fixture.css.replace('120px','red'),status:'SEMANTIC_DIAGNOSTICS',diagnostic:'invalid-css-property-value'},
+ html:{html:web.fixture.html.replace('for="field"','for="missing"').replace('tabindex="0"','tabindex="bad"'),css:web.fixture.css,status:'SEMANTIC_DIAGNOSTICS',diagnostic:'unresolved-idref',criterion:'LANG-06'},
+ dockerfile:{path:'Dockerfile',source:entries.dockerfile.fixture.source.replace('8080/tcp','65536/tcp').replace('1001:1002','abc:1002').replace('/app','relative').replace('"/data"','"../data"').replace('SIGTERM','99'),status:'STATIC_TYPE_DIAGNOSTICS'},
+ julia:{path:'fixture.jl',source:entries.julia.fixture.source.replace('total + 1','unknownvalue + 1'),status:'UNRESOLVED_GLOBAL_OBSERVED',criterion:'LANG-06',controlKind:'UNRESOLVED'},
+ 'objective-c':{path:'fixture.m',source:entries['objective-c'].fixture.source.replace('a + b','@"bad"'),status:'COMPILER_REJECTED'},
+ powershell:{path:'fixture.ps1',source:entries.powershell.fixture.source.replace('$total + 1','$missing + 1'),status:'UNRESOLVED_VARIABLE_OBSERVED',criterion:'LANG-06',controlKind:'UNRESOLVED'},
+ r:{path:'fixture.R',source:entries.r.fixture.source.replace('total + 1','unknownvalue + 1'),status:'UNBOUND_VARIABLE_OBSERVED',criterion:'LANG-06',controlKind:'UNRESOLVED'},
+ shell:{path:'fixture.sh',source:"#!/bin/bash\ndeclare -a items=(one two)\nitems=hello\nprintf '%s\\n' \"$items\" \"$missing\"\n",status:'STATIC_TYPE_DIAGNOSTICS'},
+ terraform:{path:'main.tf',source:entries.terraform.fixture.source.replace('default = 4','default = "bad"'),status:'COMPILER_REJECTED'},
+ verilog:{path:'fixture.v',source:entries.verilog.fixture.source.replaceAll('total','module'),status:'COMPILER_REJECTED',criterion:'LANG-02'},
+ webassembly:{path:'fixture.wat',source:entries.webassembly.fixture.source.replace('br 0','br 9'),status:'NATIVE_VALIDATION_REJECTED',criterion:'LANG-07'},
  php:{path:'fixture.php',source:'<?php\nfunction probe(int $a): void { return $a + 1; }\n',status:'NATIVE_REJECTED'},
  ruby:{path:'fixture.rb',source:'def fixture(a)\n  whole = 7 8\n  total = whole + a\n  total\nend\n',status:'NATIVE_REJECTED',criterion:'LANG-02'},
  lua:{path:'fixture.lua',source:'local a = \nreturn a\n',status:'NATIVE_REJECTED',criterion:'LANG-02'},
@@ -95,7 +107,7 @@ const negative={
 export const fixedNegativeSemanticFixtureIds=Object.freeze(Object.keys(negative).sort());
 export function fixedNegativeSemanticFixture(languageId){
  if(!Object.hasOwn(negative,languageId))throw Error('Unknown fixed negative semantic fixture');
- const base=fixedSemanticFixture(languageId),{status,diagnostic,criterion='LANG-05',...fixture}=negative[languageId];
+ const base=fixedSemanticFixture(languageId),{status,diagnostic,criterion='LANG-05',controlKind='NEGATIVE',...fixture}=negative[languageId];
  return {...base,adapterId:'registered-native-negative-control',fixture:structuredClone(fixture),positiveStatus:base.expectedStatus,expectedStatus:status,
-  rejection:base.rejection,negative:true,criterion,...(diagnostic?{diagnostic}:{})};
+  rejection:base.rejection,negative:true,criterion,controlKind,...(diagnostic?{diagnostic}:{})};
 }

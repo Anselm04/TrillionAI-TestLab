@@ -57,6 +57,26 @@ function authenticated(envelope,keys){
  }
  return body;
 }
+function canonicalCheckpoint(body){
+ if(!exact(body,'generation,historySha256,languageId,manifestSha256,schemaVersion,scope,state')||body.schemaVersion!==1||
+    !matches(body.languageId,custom)||!Number.isSafeInteger(body.generation)||body.generation<1||!['ACTIVE','REVOKED'].includes(body.state)||
+    !matches(body.historySha256,sha)||!matches(body.manifestSha256,sha))throw Error('Invalid external dialect checkpoint');
+ return {schemaVersion:1,languageId:body.languageId,scope:scopeOf(body.scope),generation:body.generation,state:body.state,manifestSha256:body.manifestSha256,historySha256:body.historySha256};
+}
+export function dslCheckpointPayload(body){return Buffer.from('TestLab external dialect checkpoint v1\0'+JSON.stringify(canonicalCheckpoint(body)));}
+function checkedCheckpoint(envelope,keys){
+ if(!exact(envelope,'body,operatorSignature,reviewerSignature'))throw Error('Invalid dialect checkpoint envelope');
+ const body=canonicalCheckpoint(envelope.body),payload=dslCheckpointPayload(body);
+ for(const [key,sig] of [[keys.operatorPublicKey,envelope.operatorSignature],[keys.reviewerPublicKey,envelope.reviewerSignature]]){
+  if(!matches(sig,/^[A-Za-z0-9+/]{86}==$/)||Buffer.from(sig,'base64').toString('base64')!==sig||!verify(null,payload,key,Buffer.from(sig,'base64')))throw Error('External dialect checkpoint signature invalid');
+ }
+ return body;
+}
+function checkpointOf(out){
+ const last=out.at(-1);if(!last)return null;
+ return canonicalCheckpoint({schemaVersion:1,languageId:last.languageId,scope:last.scope,generation:last.generation,state:last.state,
+ manifestSha256:hash(dslManifestPayload(last)),historySha256:hash(JSON.stringify(out.map(body=>hash(dslManifestPayload(body)))))});
+}
 const identityFields=({generation,state,...rest})=>hash(JSON.stringify(rest));
 const artifactFields=body=>body.grammarSha256;
 function advancesVersion(next,prior){const a=next.split('.').map(Number),b=prior.split('.').map(Number);for(let i=0;i<3;i++){if(a[i]!==b[i])return a[i]>b[i];}return false;}
@@ -147,11 +167,19 @@ export async function openDeclarativeDslRegistry({path,workspaceRoot,operatorPub
    else if(prior&&!advancesVersion(body.version,prior.version))throw Error('Custom dialect version must increase');
    add.run(...keyFor(body.scope,body.languageId),body.generation,body.state,artifact,JSON.stringify(body),digest,envelope.operatorSignature,envelope.reviewerSignature);
    return view(body.state==='ACTIVE'?'REGISTERED':'REVOKED',{manifestSha256:digest});});},
-  analyze(request={}){if(!exact(request,'expectedManifestSha256,languageId,scope,source')||!matches(request.languageId,custom)||!matches(request.expectedManifestSha256,sha))return view('INVALID_REQUEST');
-   let scope;try{scope=scopeOf(request.scope);}catch{return view('INVALID_REQUEST');}
-   return tx(()=>{const {out}=history(scope,request.languageId),active=out.at(-1);if(!active)return view('NOT_ENROLLED');if(active.state==='REVOKED')return view('REVOKED');
+  checkpoint(request={}){
+   if(!exact(request,'languageId,scope')||!matches(request.languageId,custom))return view('INVALID_REQUEST');
+   const scope=scopeOf(request.scope);return tx(()=>{const {out}=history(scope,request.languageId),body=checkpointOf(out);
+    return body?view('LOCAL_CHECKPOINT_OBSERVED',{body}):view('NOT_ENROLLED');});
+  },
+  analyze(request={}){if(!request||!['expectedManifestSha256,languageId,scope,source','checkpoint,expectedManifestSha256,languageId,scope,source'].includes(Object.keys(request).sort().join(','))||!matches(request.languageId,custom)||!matches(request.expectedManifestSha256,sha))return view('INVALID_REQUEST');
+   let scope,checkpoint;try{scope=scopeOf(request.scope);if(Object.hasOwn(request,'checkpoint'))checkpoint=checkedCheckpoint(request.checkpoint,keys);}catch{return view('INVALID_REQUEST');}
+   return tx(()=>{const {out}=history(scope,request.languageId),active=out.at(-1);
+    if(checkpoint&&JSON.stringify(checkpointOf(out))!==JSON.stringify(checkpoint))return view('EXTERNAL_CHECKPOINT_MISMATCH');
+    if(!active)return view('NOT_ENROLLED');if(active.state==='REVOKED')return view('REVOKED');
+    const checkpointStatus=checkpoint?'EXACT_SIGNED_CHECKPOINT_MATCHED':'LOCAL_ONLY_NOT_ROLLBACK_QUALIFIED';
     const manifestSha256=hash(dslManifestPayload(active));if(manifestSha256!==request.expectedManifestSha256)return view('MANIFEST_MISMATCH');
-    try{const records=parseRecords(request.source,active.grammar);return view('DECLARATIVE_RECORDS_VALID',{manifestSha256,sourceSha256:hash(request.source),records});}
+    try{const records=parseRecords(request.source,active.grammar);return view('DECLARATIVE_RECORDS_VALID',{manifestSha256,checkpointStatus,sourceSha256:hash(request.source),records});}
     catch(e){return view('DECLARATIVE_RECORDS_REJECTED',{manifestSha256,reason:['SOURCE_OUTSIDE_FIXED_GRAMMAR','RECORD_BUDGET','UNKNOWN_RECORD','FIELD_REQUIRED','FIELD_MISMATCH','INVALID_STRING','FIELD_VALUE_REQUIRED','INVALID_IDENTIFIER','INVALID_INTEGER','INVALID_BOOLEAN','TRAILING_SOURCE','DUPLICATE_RECORD_IDENTITY','EMPTY_RECORD_SET'].includes(e.message)?e.message:'INVALID_SOURCE'});}
    });
   },close(){db.close();}

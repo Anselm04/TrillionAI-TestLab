@@ -120,8 +120,9 @@ export async function observeClosedHdlNetlist(input={}){
   const r=await runBoundedProcess({binary:tool.driver.path,args,cwd,signal,timeoutMs:15000,outputLimit:65536});
   if(signal?.aborted)return blocked('CANCELLED');
   if(hash(await readFile(join(cwd,path)))!==sourceSha256||(await registerHdlClosedToolchain({signal})).toolchainSha256!==expectedToolchainSha256)return blocked('EVIDENCE_CHANGED');
-  if(r.status==='COMMAND_FAILED'&&r.exitCode===1&&r.terminationConfirmed&&!r.outputTruncated){
-   const diagnostics=r.output.split('\n').map(l=>/^fixture\.(?:sv|v):(\d+): error: (.+)$/.exec(l)).filter(Boolean).map(m=>({path,line:Number(m[1]),message:m[2]}));
+  if(r.status==='COMMAND_FAILED'&&Number.isInteger(r.exitCode)&&r.exitCode>=1&&r.exitCode<=32&&r.terminationConfirmed&&!r.outputTruncated){
+   const diagnostics=r.output.split('\n').map(l=>/^fixture\.(?:sv|v):(\d+): (?:error: (.+)|(syntax error))$/.exec(l)).filter(Boolean).map(m=>({path,line:Number(m[1]),message:m[2]??m[3]}));
+   if(r.exitCode!==1&&!diagnostics.some(d=>/syntax error/i.test(d.message)))return blocked('REJECTION_UNCONFIRMED');
    if(!diagnostics.length||diagnostics.length>32||diagnostics.some(d=>d.line<1||d.line>source.split('\n').length||d.message.length>1024))return blocked('REJECTION_UNCONFIRMED');
    return {status:'COMPILER_REJECTED',scope,diagnostics,...flags};
   }
