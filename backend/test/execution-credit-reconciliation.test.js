@@ -357,3 +357,23 @@ test('v2 detects historical entitlement tampering invisible to final counters an
   assert.equal(reviewed.provider.matchedRenewals, 1);
   assert.equal(reviewed.settlementAuthorized, false);
 });
+
+test('credit reconciliation detects active execution omitted from ledger even with adjusted balances',async t=>{
+ const options=await snapshot(t),db=new DatabaseSync(options.database);
+ try{
+  db.exec("UPDATE api_credit_accounts SET held=held-(SELECT reserved FROM api_credit_jobs WHERE job_id='pending') WHERE tenant='tenant-a'");
+  db.exec("DELETE FROM api_credit_jobs WHERE job_id='pending'");
+ }finally{db.close();}
+ const report=await reconcileInactiveExecutionCredits(options);
+ assert.equal(report.status,'MISMATCH');assert.ok(report.issues.includes('ACTIVE_EXECUTION_CREDIT_BINDING_MISMATCH'));assert.equal(report.issues.includes('ACCOUNT_COUNTER_MISMATCH'),false);
+ assert.equal(report.settlementAuthorized,false);assert.doesNotMatch(JSON.stringify(report),/pending|tenant-b/);
+});
+test('credit reconciliation detects active reservation and ownership drift without leaking other tenants',async t=>{
+ const options=await snapshot(t),db=new DatabaseSync(options.database);
+ try{
+  db.exec("UPDATE api_run_reservations SET tenant='tenant-b' WHERE id=(SELECT reservation_id FROM api_execution_jobs WHERE job_id='pending')");
+ }finally{db.close();}
+ const report=await reconcileInactiveExecutionCredits(options);
+ assert.equal(report.status,'MISMATCH');assert.ok(report.issues.includes('ACTIVE_EXECUTION_CREDIT_BINDING_MISMATCH'));
+ assert.doesNotMatch(JSON.stringify(report),/tenant-b|pending/);
+});

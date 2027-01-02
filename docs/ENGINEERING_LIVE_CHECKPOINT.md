@@ -402,3 +402,20 @@ twenty-transition integration witness for formerly component-only formal
 composition. Full local native regression: 1,608 passed, 78 gated,
 zero failures. Strict 1,118 partial / 1,232 unassessed / zero fully
 qualified. No general source proof or production execution.
+
+### Restored active credit, temporal progress and native target candidate
+
+#494 merged as `378c78b37e4fdd602f7c3571e5cdedc3d7e8de88`, tree
+`323d29acd4ccb4aefbc1668acfa2f4f2195a9e77`; all 33 checks passed.
+#495 merged as `c4e8cf937a964816a15536f63333b1330ea38b7f`, tree
+`0920b2e5b068e4ca7df09223fe18e831d082a4ff`; all 33 checks passed.
+Reproduced omitted active credit and reservation scope drift despite
+matching counters; fixed reverse binding reconciliation, 49 finite
+restored-credit Z3/TLC transition witnesses, 12 actual durable
+progress witnesses with explicit weak fairness and temporal mutations,
+and actual C/C++ freestanding x86 32/64 ELF target layout observations.
+The old trace assertion expected no LANG-35 JavaScript evidence; updated
+to the actual bounded temporal fixture. Exact full local rerun:
+1,615 passed, 78 gated, zero failures. Strict candidate 1,121 partial /
+1,229 unassessed / zero fully verified. No live financial, hardware or
+deployment operation.

@@ -539,6 +539,14 @@ function withRustCAbiEvidence(language,row){
 
 
 function withIndependentSemanticReviewCoverage(language,row){
+ if(['c','cpp'].includes(language.id)&&['LANG-21','LANG-24'].includes(row.id)){
+ const scope='Actual pinned GNU C/C++ freestanding SysV x86 -m32 and -m64 compiler artifacts expose different pointer, long, long double, struct size/alignment and field offsets in an exact bounded ELF section; independent fresh compiler runs match bytes. Neither object is linked or executed and no physical target or cross-architecture runtime is qualified.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-target-layout',implementation:'backend/src/fixed-native-target-layout.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-target-layout.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(language.id==='javascript'&&row.id==='LANG-35'){
+ const scope='Pinned TLC checks eventual completion of the fixed two-job durable execution model under explicit weak fairness, with independent finite monotonic graph lasso checking and 12 actual Node/SQLite admission, pause, completion and disabled transition witnesses. Counterexamples without fairness or when a job is disabled. No general scheduler liveness guarantee.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-durable-progress',implementation:'backend/src/formal-durable-progress.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/formal-durable-progress.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(language.id==='javascript'&&row.id==='LANG-34'){
  const scope='Composed declared finite Boolean API mode models require exact independently signed component evidence and optionally a separately signed target integration witness; actual Node/SQLite interleavings, Z3/TLC fixed points, declared dependency roots and current source links, scope and revocation checks. No completeness of external dependencies, universal source proof or cache reuse.';
  row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-integrated-formal-composition',implementation:'backend/src/formal-proof-composition.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/formal-proof-composition.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
