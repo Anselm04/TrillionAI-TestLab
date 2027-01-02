@@ -192,3 +192,17 @@ test('host interpreters syntax-check an eligible file and do not execute it', {s
   assert.equal(lua.agreement, 'PARSER_AND_INTERPRETER_ACCEPTED');
   assert.equal(lua.executed, false);
 });
+
+test('scalar model distinguishes integer zero from false comparison and language-specific logical operands',()=>{
+ for(const language of ['php','ruby','lua']){
+  for(const [suffix,expected] of [['zero-branch',language==='php'?0:1],['comparison-false',0],['zero-or',language==='php'?1:0]]){
+   const model=executeRegisteredScriptModel(language+'-'+suffix);
+   assert.equal(model.status,'OBSERVED');
+   assert.equal(model.observed,expected);
+   assert.equal(model.matched,true);
+   assert.equal(model.nativeExecution,'NOT_PERFORMED');
+   assert.match(model.sourceSha256,/^[a-f0-9]{64}$/);
+   assert.match(model.invocationSha256,/^[a-f0-9]{64}$/);
+  }
+ }
+});

@@ -4,7 +4,7 @@ import {createHash,generateKeyPairSync,randomUUID} from 'node:crypto';
 import {createPythonRuntimeEvidenceRole,createReviewedPythonRuntimeProfile} from '../src/python-runtime-reviewed-profile.js';
 import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
 import {DurableExecution} from '../src/durable-execution.js';
-import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
+import {runWholeSystemAssurance, assessWholeSystemReviewedRuntime} from '../src/whole-system-assurance.js';
 import * as controller from '../src/python-project-controller-runtime.js';
 import {recoverReviewedNodeRun} from '../src/node-review-recovery.js';
 import {createExecutionApi} from '../src/execution-api.js';
@@ -138,6 +138,70 @@ test('host stages the exact multi-file inventory, selects only approved no-netwo
   const evidence=await reopened.settlementEvidence(restored.job.result.observation,restored.job,restored.bundle);
   assert.equal(evidence.unit,'guest-millisecond');assert.equal(evidence.guestMilliseconds,restored.job.result.observation.report.meter.workerGuestMilliseconds);assert.equal(evidence.billingAuthorized,false);
   assert.equal(await reopened.verifyStored(restored.job.result.observation,restored.job,restored.bundle),true);
+  // Read-only whole-system assessment of the protected, independently signed
+  // Python receipt. The run UUID is deliberately distinct from its digest.
+  const reviewed=restored.job.result.observation;
+  assert.notEqual(reviewed.evidenceId,reviewed.runId);
+  const offlineRegistry=createReviewedCapabilityRegistry({scope,revisionSha256,registrations:[{
+   scope,revisionSha256,profile:reopened.profiles[0],testId:reviewed.testId,environmentId:reviewed.environmentId,
+   componentId:'python',domain:'functional',requirementIds:['python-project'],
+  }]});
+  const offlineRequirements=[{id:'python-project',title:'Approved Python project tests'}];
+  const reader={...principal,permissions:['runs:read']};
+  const linked={...input,components:[{...input.components[0],runtimeEvidence:[{
+   testId:reviewed.testId,evidenceSha256:reviewed.evidenceId,
+  }]}],runtimeObservations:[{
+   testId:reviewed.testId,environmentId:reviewed.environmentId,definitionSha256:reviewed.definitionSha256,
+   revisionSha256,evidenceId:reviewed.evidenceId,status:reviewed.status,evidence:reviewed,
+  }]};
+  const offlineOptions={registry:offlineRegistry,requirements:offlineRequirements,runtime:reopened,principal:reader};
+  const assess=(submitted=linked,overrides={})=>assessWholeSystemReviewedRuntime(submitted,{...offlineOptions,...overrides});
+  const passed=await assess();
+  const property=passed.propertyTrace.properties[0];
+  assert.equal(property.reviewedRuntime.status,'PASSED');
+  assert.deepEqual(property.reviewedRuntime.unresolvedComponents,[]);
+  assert.equal(property.evidenceStatus,'DECLARED_CHECKS_REVIEWED');
+  assert.deepEqual(passed.unresolvedRequirements,[]);
+  assert.equal(passed.wholeSystem,'NOT_ASSURED');assert.equal(passed.productionReady,false);
+  assert.equal(passed.executed,false);assert.equal(boots,8);
+  for(const invalidPrincipal of [undefined,{...reader,local:true},{...reader,tenantId:'foreign'},
+   {...reader,projects:['other-project']},{...reader,permissions:['runs:submit']}]) {
+   await assert.rejects(assess(linked,{principal:invalidPrincipal}),/ACCESS_DENIED/);
+  }
+  await assert.rejects(assess(linked,{formalEvidence:{
+   principal:{...reader,tenantId:'foreign'},catalog:{get(){throw Error('must not look up');}},
+  }}),/ACCESS_DENIED/);
+  await assert.rejects(assess(linked,{registry:undefined}),/scope mismatch/);
+  await assert.rejects(assess(linked,{plan:offlineRegistry.plan(offlineRequirements).plan}),/Ambiguous/);
+  await assert.rejects(assess(linked,{registry:{...offlineRegistry,scope:otherScope}}),/scope mismatch/);
+  const incomplete=structuredClone(linked);
+  incomplete.propertyManifest.properties[0].componentIds.push('unavailable-service');
+  const gap=await assess(incomplete);
+  assert.equal(gap.propertyTrace.properties[0].reviewedRuntime.status,'PASSED');
+  assert.deepEqual(gap.propertyTrace.properties[0].reviewedRuntime.unresolvedComponents,['unavailable-service']);
+  assert.equal(gap.propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
+  assert.deepEqual(gap.unresolvedRequirements,[{id:'python-project',status:'UNRESOLVED'}]);
+  const forged=structuredClone(linked);
+  forged.runtimeObservations[0].evidence.report.worker.body.guestMilliseconds++;
+  forged.runtimeObservations[0].evidence.evidenceId=hash(JSON.stringify(forged.runtimeObservations[0].evidence.report));
+  forged.runtimeObservations[0].evidenceId=forged.runtimeObservations[0].evidence.evidenceId;
+  forged.components[0].runtimeEvidence[0].evidenceSha256=forged.runtimeObservations[0].evidenceId;
+  assert.equal((await assess(forged)).propertyTrace.properties[0].reviewedRuntime.status,'UNVERIFIED');
+  const wrongDigest=structuredClone(linked);
+  wrongDigest.components[0].runtimeEvidence[0].evidenceSha256='f'.repeat(64);
+  assert.equal((await assess(wrongDigest)).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
+  const wrongRevision=structuredClone(linked);
+  wrongRevision.runtimeObservations[0].revisionSha256='f'.repeat(64);
+  assert.equal((await assess(wrongRevision)).propertyTrace.properties[0].reviewedRuntime.tests[0].reason,'CONTEXT_MISMATCH');
+  // A perfectly signed submitted receipt cannot substitute for a missing or
+  // altered protected bundle. Restore it without performing another VM run.
+  const protectedPath=join(root,'reopened-bundles',restored.job.runId+'.json');
+  const originalBundle=await readFile(protectedPath);
+  await writeFile(protectedPath,JSON.stringify({...restored.bundle,settlement:{...restored.bundle.settlement,guestMilliseconds:999}}));
+  assert.equal((await assess()).propertyTrace.properties[0].reviewedRuntime.status,'UNVERIFIED');
+  await writeFile(protectedPath,originalBundle);
+  assert.equal((await assess()).propertyTrace.properties[0].reviewedRuntime.status,'PASSED');
+  assert.equal(boots,8);
   const bad=structuredClone(restored.bundle);bad.settlement.guestMilliseconds++;
   assert.equal(await reopened.verifyStored(restored.job.result.observation,restored.job,bad),false);
   assert.equal(await reopened.settlementEvidence(restored.job.result.observation,restored.job,bad),null);

@@ -1,5 +1,15 @@
 # Language evidence at the integrated source revision
 
+## 2027-01-02 source-reconciled accounting
+
+The exact merged #427 tree recorded 561 partial, 228 missing registered
+capabilities and 1,561 unassessed cells, all 2,350 applicable. The integrated
+four-workstream candidate adds fixed native PHP/Ruby/Lua runtime observations,
+without displacing prior syntax and type evidence. Recompute the candidate
+counts from `node scripts/testlab-language-trace.mjs`; scoped fixture evidence
+is not a fully verified requirement. No customer arbitrary execution or
+independent production-host acceptance is implied.
+
 ## Fixed C/C++ interface linkage
 
 The existing native build profile now enrolls both compiler drivers, frontends,

@@ -352,6 +352,11 @@ const pythonReviewScope = new Map([
 ]);
 
 function withReviewEvidence(language, row) {
+  if (['php','ruby','lua'].includes(language.id) && ['LANG-04','LANG-16','LANG-39','LANG-47'].includes(row.id)) {
+    const scope = 'Fixed trusted native scalar fixtures execute on a locally hash-pinned runtime, including language-specific integer-zero truthiness and a deliberately incorrect result oracle. Customer execution, full runtime telemetry, toolchain dependency custody and independent-host qualification remain open.';
+    return {...row, status:'PARTIALLY_IMPLEMENTED', scope:row.evidence.length ? row.scope+' '+scope : scope,
+      evidence:[...row.evidence,{profileId:'registered-script-native-runtime',implementation:'backend/src/script-native-runtime.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/script-native-runtime.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
   if(language.id==='java'&&['LANG-05','LANG-06'].includes(row.id)){
     const scope='JavacTask attribution for fixed static scalar Java methods records parameter, local, return and overload call types with declaration and invocation spans. Invalid type rejection and clean local replay; no general Java type coverage or independent host qualification.';
     return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
@@ -389,6 +394,21 @@ function withReviewEvidence(language, row) {
   }]};
 }
 
+// These are exact successful fixture jobs, not independent production or
+// language-wide qualification. Retain the original evidence and row status.
+const hostedFixtureRuns = new Map([
+  ['registered-native-compiler-bindings', {revision:'991e1fdb29789aadf85875bb7d2f50b562c55d16',runId:'53254594621',job:'systems-language-frontends',jobId:'164919439592'}],
+  ['sql-declared-joined-select', {revision:'782bebb72cedcb047feddd9ae0b2dc27777020f0',runId:'53255176700',job:'backend-tests',jobId:'164921284200'}],
+  ['graphql-declared-read-only-document', {revision:'0e0e3555bf7ec6b3035eda4338a40a763b10dbd1',runId:'53255967704',job:'backend-tests',jobId:'164923804331'}],
+  ['registered-java-compiler-bindings', {revision:'3d8f53b9bdbf579fb62c98507a7e59087b610ce7',runId:'53256429410',job:'systems-language-frontends',jobId:'164925276058'}],
+]);
+function withHostedFixtureEvidence(row) {
+  return {...row, evidence:row.evidence.map(profile=>{
+    const run=hostedFixtureRuns.get(profile.profileId);
+    return run ? {...profile,qualification:'FIXTURE_QUALIFIED',evidence:{...profile.evidence,workflow:'.github/workflows/ci.yml',...run}} : profile;
+  })};
+}
+
 function summarizeRequirements(languages) {
   const counts = Object.fromEntries([
     'FULLY_IMPLEMENTED_VERIFIED', 'PARTIALLY_IMPLEMENTED', 'NOT_IMPLEMENTED',
@@ -417,7 +437,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withReviewEvidence(language, requirementRow(language, id))),
+    requirements: ids.map(id => withHostedFixtureEvidence(withReviewEvidence(language, requirementRow(language, id)))),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

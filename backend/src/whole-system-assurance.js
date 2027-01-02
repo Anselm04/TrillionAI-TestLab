@@ -4,7 +4,7 @@ import {normalizeProjectExecutionScope, sameProjectExecutionScope} from './proje
 import {coordinateJournalTests} from './journal-coordinator.js';
 import { technologyIntelligenceRequirements } from './technology-intelligence-evidence.js';
 import { mathematicalAssuranceGaps } from './mathematical-toolchain-gate.js';
-import { createReviewedNodeTraceVerifier, createTraceabilityPlan, evaluateTraceability } from './requirement-traceability.js';
+import { createReviewedNodeTraceVerifier, createReviewedPythonProjectTraceVerifier, createTraceabilityPlan, evaluateTraceability } from './requirement-traceability.js';
 
 const componentLimit = 100;
 const validDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -293,22 +293,81 @@ export async function runWholeSystemAssurance(input, {
 // Runtime observations are linked through the operator's approved trace plan
 // and the registered runtime's protected worker and reviewer evidence store.
 export async function assessWholeSystemReviewedRuntime(input, {
-  plan, bindings, runtime, formalEvidence,
+  plan, bindings, runtime, formalEvidence, registry, requirements, principal,
 } = {}) {
+  const projectScope = normalizeProjectExecutionScope(runtime?.scope);
+  const registryScope = normalizeProjectExecutionScope(registry?.scope);
+  if (!sameProjectExecutionScope(projectScope, registryScope)) throw Error('Reviewed runtime scope mismatch');
+  if (projectScope) {
+    if (principal?.local !== false || principal.tenantId !== projectScope.tenantId ||
+        !Array.isArray(principal.projects) || !principal.projects.includes(projectScope.projectId)) {
+      throw new AccessError(403,'ACCESS_DENIED');
+    }
+    // This is a read-only assessment of existing receipts, not dispatch.
+    requirePermission(principal,'runs:read',projectScope.projectId);
+    if (formalEvidence !== undefined) {
+      if (formalEvidence.principal !== undefined &&
+          (formalEvidence.principal.tenantId !== principal.tenantId || formalEvidence.principal.userId !== principal.userId)) {
+        throw new AccessError(403,'ACCESS_DENIED');
+      }
+      formalEvidence = {...formalEvidence, principal};
+    }
+  } else if (principal !== undefined) {
+    throw Error('Principal requires a project-scoped reviewed registry and runtime');
+  }
+  if (registry !== undefined) {
+    if (plan !== undefined || bindings !== undefined || typeof registry?.plan !== 'function') {
+      throw Error('Ambiguous reviewed capability plan');
+    }
+    ({plan, bindings} = registry.plan(requirements));
+    // The registry represents one immutable source revision.
+    bindings = bindings.map(binding => ({...binding, revisionSha256:plan.revisionSha256}));
+  } else if (requirements !== undefined) {
+    throw Error('Reviewed capability registry required');
+  }
   const submitted = structuredClone(input);
-  const approvedPlan = structuredClone(plan);
+  const approvedPlan = createTraceabilityPlan(plan);
   const approvedBindings = structuredClone(bindings);
-  const report = formalEvidence === undefined
-    ? assessWholeSystem(submitted)
-    : await assessWholeSystemFormalEvidence(submitted, formalEvidence);
-  const propertyTrace = report.propertyTrace;
-  if (!propertyTrace || approvedPlan?.revisionSha256 !== propertyTrace.revisionSha256) {
+  const assessment = assessWholeSystem(submitted);
+  const propertyTrace = assessment.propertyTrace;
+  if (!propertyTrace || plan?.planSha256 !== approvedPlan.planSha256 ||
+      approvedPlan.revisionSha256 !== propertyTrace.revisionSha256 ||
+      !Array.isArray(approvedBindings) || approvedBindings.length > 500) {
     throw Error('Reviewed runtime plan must match the property manifest revision');
   }
   const properties = new Map(propertyTrace.properties.map(property => [property.id, property]));
-  const verifier = createReviewedNodeTraceVerifier({bindings: approvedBindings, runtime});
-  const byTest = new Map(approvedBindings.map(binding => [binding.testId, binding.componentId]));
+  const tests = new Map(approvedPlan.tests.map(test => [test.id, test]));
   const components = new Map(submitted.components.map(component => [component.id, component]));
+  if (approvedPlan.requirements.length !== properties.size ||
+      approvedPlan.requirements.some(requirement => !properties.has(requirement.id))) {
+    throw Error('Traceability requirements must match the whole-system property manifest');
+  }
+  const byTest = new Map();
+  for (const binding of approvedBindings) {
+    const test = tests.get(binding?.testId);
+    const component = components.get(binding?.componentId);
+    if (!test || !component || byTest.has(test.id) ||
+        binding.revisionSha256 !== approvedPlan.revisionSha256 ||
+        binding.definitionSha256 !== test.definitionSha256 || binding.environmentId !== test.environmentId ||
+        component.revisionSha256 !== propertyTrace.revisionSha256 ||
+        !test.requirementIds.every(id => properties.get(id).components.some(link => link.id === component.id))) {
+      throw Error('Test binding is outside the registered property scope');
+    }
+    byTest.set(test.id, component.id);
+  }
+  const formalByProperty = new Map();
+  for (const property of submitted.propertyManifest.properties) {
+    const formalIds = property.formalComponentIds ?? property.componentIds.filter(id =>
+      components.get(id)?.formalRunId !== undefined || components.get(id)?.formalEvidenceSha256 !== undefined);
+    if (!Array.isArray(formalIds) || formalIds.length > property.componentIds.length ||
+        new Set(formalIds).size !== formalIds.length || !Array.from(formalIds).every(id => property.componentIds.includes(id))) {
+      throw Error('Formal component is outside the registered property scope');
+    }
+    formalByProperty.set(property.id, formalIds);
+  }
+  const verifier = projectScope
+    ? createReviewedPythonProjectTraceVerifier({bindings: approvedBindings, runtime, scope:projectScope})
+    : createReviewedNodeTraceVerifier({bindings: approvedBindings, runtime});
   const runtimeReferences = new Map();
   for (const component of components.values()) {
     if (!Object.hasOwn(component, 'runtimeEvidence')) continue;
@@ -316,38 +375,51 @@ export async function assessWholeSystemReviewedRuntime(input, {
     if (!Array.isArray(references) || references.length > 500) throw Error('Invalid runtime evidence references');
     const byTestId = new Map();
     for (const reference of references) {
-      if (!validId(reference?.testId) || !validDigest(reference.evidenceSha256) || byTestId.has(reference.testId)) {
+      if (!validId(reference?.testId) || !validDigest(reference.evidenceSha256) || byTestId.has(reference.testId) ||
+          byTest.get(reference.testId) !== component.id) {
         throw Error('Invalid runtime evidence reference');
       }
       byTestId.set(reference.testId, reference.evidenceSha256);
     }
     runtimeReferences.set(component.id, byTestId);
   }
-  if (!Array.isArray(approvedPlan.requirements) || approvedPlan.requirements.some(requirement => !properties.has(requirement?.id))) {
-    throw Error('Reviewed runtime plan references an unknown property');
-  }
+  // Reject malformed plans and unauthorized scope before any catalog lookup.
+  const report = formalEvidence === undefined
+    ? assessment : await assessWholeSystemFormalEvidence(submitted, formalEvidence);
   const trace = await evaluateTraceability({
     plan: approvedPlan,
     observations: submitted.runtimeObservations,
     verifyObservation(observation, test, revisionSha256) {
       const componentId = byTest.get(test.id);
-      const digest = observation.evidence?.reportSha256;
+      const digest = projectScope ? observation.evidence?.evidenceId : observation.evidence?.reportSha256;
       if (!validId(componentId) || !validDigest(digest)) return false;
       const component = components.get(componentId);
-      if (component?.revisionSha256 !== revisionSha256) return false;
       const references = runtimeReferences.get(componentId);
       const expected = references ? references.get(test.id) : component.evidenceSha256;
-      const covered = expected === digest && test.requirementIds.every(id =>
-        properties.get(id)?.components.some(link => link.id === componentId));
-      return covered && verifier(observation, test, revisionSha256);
+      return expected === digest && verifier(observation, test, revisionSha256);
     },
   });
-  for (const requirement of trace.requirements) {
-    properties.get(requirement.id).reviewedRuntime = {
-      status: requirement.status,
-      tests: requirement.checks,
-    };
+  const unresolvedRequirements = [];
+  for (const property of report.propertyTrace.properties) {
+    const requirement = trace.requirements.find(item => item.id === property.id);
+    const runtimeTests = requirement.checks.map(check => ({
+      ...check, componentId:byTest.get(check.testId) ?? null,
+    }));
+    const covered = new Set(runtimeTests.filter(test => test.status === 'PASSED').map(test => test.componentId));
+    const unresolvedComponents = property.components.filter(link => !covered.has(link.id)).map(link => link.id);
+    const formalLinks = property.components.filter(link => formalByProperty.get(property.id).includes(link.id));
+    const formalComplete = formalLinks.every(link => link.status === 'MODEL_EVIDENCE_REVIEWED');
+    const modelCounterexample = formalLinks.some(link => link.status === 'MODEL_COUNTEREXAMPLE');
+    property.reviewedRuntime = {status:requirement.status, tests:runtimeTests, unresolvedComponents};
+    property.evidenceStatus = requirement.status === 'FAILED' || modelCounterexample ? 'REVIEWED_FINDING'
+      : requirement.status === 'PASSED' && unresolvedComponents.length === 0 && formalComplete
+        ? 'DECLARED_CHECKS_REVIEWED' : 'UNRESOLVED';
+    if (property.evidenceStatus !== 'DECLARED_CHECKS_REVIEWED') {
+      unresolvedRequirements.push({id:property.id,status:property.evidenceStatus});
+    }
   }
-  propertyTrace.runtimePlanSha256 = trace.planSha256;
-  return report;
+  return {
+    ...report, propertyTrace:{...report.propertyTrace,runtimePlanSha256:trace.planSha256},
+    unresolvedRequirements,
+  };
 }

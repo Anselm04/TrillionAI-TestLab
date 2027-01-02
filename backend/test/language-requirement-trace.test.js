@@ -305,7 +305,7 @@ test('joined SQL relation evidence augments single-table qualification without c
  for(const id of ['LANG-05','LANG-06']){
   const row=rows.find(r=>r.id===id);
   assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
-  assert.ok(row.evidence.some(e=>e.profileId==='sql-declared-joined-select'&&e.qualification==='PARTIAL'));
+  assert.ok(row.evidence.some(e=>e.profileId==='sql-declared-joined-select'&&e.qualification==='FIXTURE_QUALIFIED'));
  }
  assert.ok(rows.find(r=>r.id==='LANG-05').evidence.some(e=>e.profileId==='sql-declared-single-table'&&e.qualification==='FIXTURE_QUALIFIED'));
 });
@@ -315,7 +315,7 @@ test('GraphQL document variable and fragment evidence augments existing field va
  for(const id of ['LANG-05','LANG-06']){
   const row=rows.find(r=>r.id===id);
   assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
-  assert.ok(row.evidence.some(e=>e.profileId==='graphql-declared-read-only-document'&&e.qualification==='PARTIAL'));
+  assert.ok(row.evidence.some(e=>e.profileId==='graphql-declared-read-only-document'&&e.qualification==='FIXTURE_QUALIFIED'));
  }
  assert.ok(rows.find(r=>r.id==='LANG-05').evidence.some(e=>e.profileId==='graphql-declared-sdl'));
 });
@@ -325,7 +325,29 @@ test('Java compiler attribution supports partial type and symbol evidence alongs
  for(const id of ['LANG-05','LANG-06']){
   const row=rows.find(r=>r.id===id);
   assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
-  assert.ok(row.evidence.some(e=>e.profileId==='registered-java-compiler-bindings'&&e.qualification==='PARTIAL'));
+  assert.ok(row.evidence.some(e=>e.profileId==='registered-java-compiler-bindings'&&e.qualification==='FIXTURE_QUALIFIED'));
  }
  assert.ok(rows.find(r=>r.id==='LANG-06').evidence.some(e=>e.profileId.endsWith('-intra-file-bindings')));
+});
+
+
+test('qualified compiler and query fixtures are tied to exact successful jobs without upgrading row status',()=>{
+ const fixtures=[
+  ['c','registered-native-compiler-bindings','991e1fdb29789aadf85875bb7d2f50b562c55d16','53254594621','systems-language-frontends','164919439592'],
+  ['cpp','registered-native-compiler-bindings','991e1fdb29789aadf85875bb7d2f50b562c55d16','53254594621','systems-language-frontends','164919439592'],
+  ['sql','sql-declared-joined-select','782bebb72cedcb047feddd9ae0b2dc27777020f0','53255176700','backend-tests','164921284200'],
+  ['graphql','graphql-declared-read-only-document','0e0e3555bf7ec6b3035eda4338a40a763b10dbd1','53255967704','backend-tests','164923804331'],
+  ['java','registered-java-compiler-bindings','3d8f53b9bdbf579fb62c98507a7e59087b610ce7','53256429410','systems-language-frontends','164925276058'],
+ ];
+ for(const [languageId,profileId,revision,runId,job,jobId] of fixtures){
+   const rows=languageRequirementTrace({languageId}).languages[0].requirements;
+   for(const id of ['LANG-05','LANG-06']){
+     const row=rows.find(r=>r.id===id), profile=row.evidence.find(p=>p.profileId===profileId);
+     assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
+     assert.equal(profile.qualification,'FIXTURE_QUALIFIED');
+     assert.deepEqual([profile.evidence.revision,profile.evidence.runId,profile.evidence.job,profile.evidence.jobId],[revision,runId,job,jobId]);
+     assert.equal(profile.evidence.workflow,'.github/workflows/ci.yml');
+     assert.equal(profile.evidence.independentQualification,'NOT_QUALIFIED');
+   }
+ }
 });
