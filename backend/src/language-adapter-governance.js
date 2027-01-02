@@ -23,7 +23,7 @@ function normalize(body){
     ['configurationSha256','implementationSha256','revisionSha256','toolchainSha256'].some(k=>typeof body[k]!=='string'||!sha.test(body[k]))||
     !Array.isArray(body.dependencyManifest)||body.dependencyManifest.length<1||body.dependencyManifest.length>32)throw Error('Invalid adapter governance manifest');
  const [language]=languageRequirementTrace({languageId:body.languageId}).languages;
- const allowed=body.scope==='STATIC_ANALYSIS_ONLY'?['LANG-02','LANG-03','LANG-05','LANG-06','LANG-07','LANG-08','LANG-10']:['LANG-04','LANG-16'];
+ const allowed=body.scope==='STATIC_ANALYSIS_ONLY'?['LANG-02','LANG-03','LANG-05','LANG-06','LANG-07','LANG-08','LANG-10','LANG-26','LANG-27']:['LANG-04','LANG-16'];
  if(!language.requirements.some(row=>allowed.includes(row.id)&&row.evidence.some(e=>e.profileId===body.profileId)))throw Error('Unknown adapter for declared scope');
  const names=new Set();
  const dependencyManifest=body.dependencyManifest.map(entry=>{

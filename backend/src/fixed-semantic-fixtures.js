@@ -1,3 +1,5 @@
+import {fixedGoCrossImageSource} from './fixed-go-cross-image.js';
+import {fixedCrossPlatformObjectSource} from './fixed-cross-platform-object.js';
 import {independentStaticCorpusIds,independentStaticCorpusSource} from './independent-static-corpus.js';
 // Fixed repository-owned fixtures only. No caller-supplied source, path, or command.
 const single=(adapterId,module,register,observe,path,source,expectedStatus,rejection)=>({adapterId,module,register,observe,fixture:{path,source},expectedStatus,rejection});
@@ -110,4 +112,14 @@ export function fixedNegativeSemanticFixture(languageId){
  const base=fixedSemanticFixture(languageId),{status,diagnostic,criterion='LANG-05',controlKind='NEGATIVE',...fixture}=negative[languageId];
  return {...base,adapterId:'registered-native-negative-control',fixture:structuredClone(fixture),positiveStatus:base.expectedStatus,expectedStatus:status,
   rejection:base.rejection,negative:true,criterion,controlKind,...(diagnostic?{diagnostic}:{})};
+}
+
+export function fixedCrossPlatformObjectFixture(languageId){
+ if(!['c','cpp'].includes(languageId))throw Error('Unknown cross-platform object fixture');
+ return {adapterId:'registered-cross-platform-object',module:'fixed-cross-platform-object',register:'registerCrossPlatformObjectToolchain',observe:'observeFixedCrossPlatformObject',fixture:fixedCrossPlatformObjectSource(languageId),expectedStatus:'CROSS_PLATFORM_OBJECT_OBSERVED',rejection:[],nativeLanguage:languageId,registerLanguage:true,fixedObject:true};
+}
+
+export function fixedGoCrossImageFixture(languageId){
+ if(languageId!=='go')throw Error('Unknown cross-platform image fixture');
+ return {adapterId:'registered-cross-platform-image',module:'fixed-go-cross-image',register:'registerGoCrossImageToolchain',observe:'observeFixedGoCrossImage',fixture:fixedGoCrossImageSource(),expectedStatus:'FIXED_GO_CROSS_IMAGES_OBSERVED',rejection:[],nativeLanguage:'go',fixedImage:true};
 }

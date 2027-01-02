@@ -239,7 +239,7 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SWIFT_BIN="$(command -v swiftc)"
           "$TESTLAB_SWIFT_BIN" --version
-          TESTLAB_SPECIALIZED_LANGUAGES=swift,objective-c node --test backend/test/registered-specialized-runtime.test.js backend/test/objective-c-closed-ast.test.js backend/test/swift-closed-ast.test.js
+          TESTLAB_SPECIALIZED_LANGUAGES=swift,objective-c node --test backend/test/registered-specialized-runtime.test.js backend/test/objective-c-closed-ast.test.js backend/test/fixed-cross-platform-object.test.js backend/test/swift-closed-ast.test.js
           TESTLAB_SPECIALIZED_LANGUAGES=swift,objective-c node --test backend/test/governed-semantic-fixture-profile.test.js
   specialized-octave:
     runs-on: ubuntu-24.04
@@ -621,7 +621,7 @@ jobs:
 
   go-syntax-parser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -660,6 +660,7 @@ jobs:
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends gcc g++
           fi
           node --test --test-name-pattern="actual trusted Go race detector|actual Go native race detector" backend/test/governed-native-runtime-fixture.test.js backend/test/fixed-go-race-detector.test.js
+          node --test --test-name-pattern="governed native Go cross-platform image|actual pure Go cross-compiled|executable image inspector" backend/test/governed-semantic-fixture-profile.test.js backend/test/fixed-go-cross-image.test.js
       - name: Isolate sample worker and reviewer on distinct accounts
         run: |
           if ! command -v gcc || ! command -v g++; then

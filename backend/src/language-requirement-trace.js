@@ -539,6 +539,15 @@ function withRustCAbiEvidence(language,row){
 
 
 function withIndependentSemanticReviewCoverage(language,row){
+ if(language.id==='go'&&['LANG-24','LANG-26','LANG-27'].includes(row.id)){
+ const scope='Actual pinned pure Go cross compilation of x64 and ARM64 Windows PE32+ and Darwin Mach-O executable images; bounded file and virtual entry mapping including x86-64 thread-state entry, independent exact artifact reproduction, no target execution, signing or physical target qualification.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-cross-platform-image',implementation:'backend/src/fixed-go-cross-image.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-go-cross-image.test.js','backend/test/governed-semantic-fixture-profile.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+
+ if(['c','cpp'].includes(language.id)&&['LANG-24','LANG-26','LANG-27'].includes(row.id)){
+ const scope='Actual pinned Clang cross-target x64 and ARM64 Windows COFF and Apple Mach-O relocatable objects, bounded structural/symbol/relocation parsing, source-defined native functions and expected external call relocation, explicit Windows reproducible timestamp control and exact independent signed artifact replay. No PE executable, linked runtime, physical architecture or general source-to-binary correctness proof.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-cross-platform-object',implementation:'backend/src/fixed-cross-platform-object.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-cross-platform-object.test.js','backend/test/governed-semantic-fixture-profile.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(['javascript','typescript'].includes(language.id)&&row.id==='LANG-17'){
  const scope='Independent pinned Z3 exact mathematical integer compilation of admitted submitted loop-free AST, path-guarded safe intermediate bounds and interval postcondition; narrower false bound gives satisfiable violation. Declared safe-integer inputs only; loops, external calls and unknown solver outcomes remain unresolved; no general source proof.';
  row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-closed-interval-symbolic',implementation:'backend/src/closed-interval-symbolic.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/closed-interval-symbolic.test.js'],independentQualification:'NOT_QUALIFIED'}}]};

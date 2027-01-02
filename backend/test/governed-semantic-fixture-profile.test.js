@@ -209,3 +209,23 @@ test('actual R unresolved lexical control remains a separate unresolved class, n
   assert.equal(result.rows[0].controlScope,'SEPARATE_SIGNED_POSITIVE_AND_UNRESOLVED');assert.deepEqual(result.rows[0].missingControlKinds,['NEGATIVE']);assert.equal(result.fullyQualified,false);
  }finally{journal.close();positive.governance.close();unknown.governance.close();}
 });
+
+for(const languageId of ['c','cpp'])test('governed native cross-platform '+languageId+' object fixtures independently reproduce exact four target artifact bytes',{skip:!enabled['objective-c'],timeout:180000},async t=>{
+ const f=await setup(t,languageId,'cross-platform-object'),p=f.profile(),journal=new DurableExecution(f.journalPath,{profiles:[p],scope});
+ try{
+  f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});
+  assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;assert.equal(o.status,'PASSED');assert.equal(o.executedCustomerSource,false);assert.equal(o.report.executed,false);
+  assert.equal(o.report.targets.length,4);assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();f.governance.close();}
+});
+
+test('governed native Go cross-platform image fixtures independently reproduce exact four target executable bytes',{skip:!env.TESTLAB_GO_DEPENDENCY_BIN,timeout:300000},async t=>{
+ const f=await setup(t,'go','cross-platform-image'),p=f.profile(),journal=new DurableExecution(f.journalPath,{profiles:[p],scope});
+ try{
+  f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});
+  assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;assert.equal(o.status,'PASSED');assert.equal(o.executedCustomerSource,false);assert.equal(o.report.executed,false);
+  assert.equal(o.report.images.length,4);assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();f.governance.close();}
+});
