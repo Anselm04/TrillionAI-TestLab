@@ -45,6 +45,10 @@ const entries={
  {path:'src/Util.fs',source:'module Fixture.Util\nlet twice (x:int) = x + x\nlet twiceLong (x:int64) = x + x\n'},
  {path:'src/Runner.fs',source:'module Fixture.Runner\nlet run (x:int) =\n    let local = Fixture.Util.twice x\n    local\nlet runLong (x:int64) =\n    let local = Fixture.Util.twiceLong x\n    local\n'},
 ]},expectedStatus:'SEMANTICS_OBSERVED',rejection:'COMPILER_REJECTED'},
+  php: {...single('submitted-dynamic-native-static','dynamic-native-static','registerDynamicNativeStaticToolchain','observeDynamicNativeStatic',"fixture.php","<?php\nfunction twice(int $a): int { $sum = $a + 2; return $sum; }\nfunction probe(float $a): float { return $a + 0.5; }\n",'STATIC_NATIVE_OBSERVED','NATIVE_REJECTED'),nativeLanguage:'php',registerLanguage:true},
+  ruby: {...single('submitted-dynamic-native-static','dynamic-native-static','registerDynamicNativeStaticToolchain','observeDynamicNativeStatic',"fixture.rb","def fixture(a)\n  whole = 7\n  decimal = 2.5\n  word = \"abc\"\n  flag = true\n  total = whole + a\n  total\nend\n",'STATIC_NATIVE_OBSERVED','NATIVE_REJECTED'),nativeLanguage:'ruby',registerLanguage:true},
+  lua: {...single('submitted-dynamic-native-static','dynamic-native-static','registerDynamicNativeStaticToolchain','observeDynamicNativeStatic',"fixture.lua","local a = 7\nlocal b = 2.5\nlocal c = \"abc\"\nlocal d = true\nlocal e = a + 1\nreturn e\n",'STATIC_NATIVE_OBSERVED','NATIVE_REJECTED'),nativeLanguage:'lua',registerLanguage:true},
+  matlab: {...single('submitted-dynamic-native-static','dynamic-native-static','registerDynamicNativeStaticToolchain','observeDynamicNativeStatic',"fixture.m","function y = fixture(a,b)\n  total = a + b;\n  y = total + 1;\nendfunction\n",'STATIC_NATIVE_OBSERVED','NATIVE_REJECTED'),nativeLanguage:'matlab',registerLanguage:true},
   html:web,css:web,
 };
 export const fixedSemanticFixtureIds=Object.freeze(Object.keys(entries).sort());

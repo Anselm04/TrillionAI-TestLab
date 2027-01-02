@@ -16,6 +16,10 @@ const scope={tenantId:'qualification',projectId:'fixed-semantic-fixtures'};
 const worker=fileURLToPath(new URL('../tools/review-fixed-semantic-fixture.mjs',import.meta.url));
 const env=process.env;
 const enabled={
+ php:env.TESTLAB_PHP_STATIC_BIN||env.TESTLAB_SCRIPT_INTERPRETERS==='1',
+ ruby:env.TESTLAB_RUBY_STATIC_BIN||env.TESTLAB_SCRIPT_INTERPRETERS==='1',
+ lua:env.TESTLAB_LUAC_STATIC_BIN||env.TESTLAB_SCRIPT_INTERPRETERS==='1',
+ matlab:env.TESTLAB_OCTAVE_STATIC_BIN||env.TESTLAB_SPECIALIZED_LANGUAGES?.split(',').includes('matlab'),
  ada:env.TESTLAB_ADA_FRONTEND||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('ada'),
  fortran:env.TESTLAB_FORTRAN_BIN||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('fortran'),
  cobol:env.TESTLAB_COBOL_BIN||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('cobol'),
@@ -60,7 +64,7 @@ async function setup(t,languageId){
  return {governance,enrollment,profile,review,config,journalPath:join(root,'runs.sqlite'),options};
 }
 test('fixed registry covers the exact traced native profiles and cannot accept arbitrary source',()=>{
- assert.equal(fixedSemanticFixtureIds.length,28);
+ assert.equal(fixedSemanticFixtureIds.length,32);
  for(const languageId of fixedSemanticFixtureIds){
   const f=fixedSemanticFixture(languageId);
   assert.ok(languageRequirementTrace({languageId}).languages[0].requirements.some(row=>row.evidence.some(e=>e.profileId===f.adapterId)));

@@ -115,7 +115,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends php-cli ruby lua5.4
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SCRIPT_INTERPRETERS=1
-          node --test backend/test/scripting-language-frontends.test.js backend/test/script-native-runtime.test.js
+          node --test backend/test/scripting-language-frontends.test.js backend/test/script-native-runtime.test.js backend/test/dynamic-native-static.test.js
+          node --test backend/test/governed-semantic-fixture-profile.test.js
   config-terraform-plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -237,7 +238,8 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends octave
           npm ci --ignore-scripts --prefix backend
-          TESTLAB_SPECIALIZED_LANGUAGES=matlab node --test backend/test/registered-specialized-runtime.test.js
+          TESTLAB_SPECIALIZED_LANGUAGES=matlab node --test backend/test/registered-specialized-runtime.test.js backend/test/dynamic-native-static.test.js
+          TESTLAB_SPECIALIZED_LANGUAGES=matlab node --test backend/test/governed-semantic-fixture-profile.test.js
   managed-dart-runtime:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
