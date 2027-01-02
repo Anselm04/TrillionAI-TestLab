@@ -76,7 +76,7 @@ test('requirement trace adds scoped runtime evidence without full language closu
     for (const id of ['LANG-04','LANG-16','LANG-39','LANG-47']) {
       const row=languages[0].requirements.find(r=>r.id===id);
       assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
-      assert.ok(row.evidence.some(e=>e.profileId==='registered-script-native-runtime'&&e.qualification==='PARTIAL'));
+      assert.ok(row.evidence.some(e=>e.profileId==='registered-script-native-runtime'&&e.qualification==='FIXTURE_QUALIFIED'));
     }
     assert.ok(languages[0].requirements.find(r=>r.id==='LANG-04').evidence.some(e=>e.profileId==='script-interpreter-observation'));
     assert.equal(languages[0].customerRunStatus,'NOT_EXECUTED');
