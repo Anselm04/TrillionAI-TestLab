@@ -159,7 +159,38 @@ test('matches a formal model and separate runtime receipts to the same property 
   const [property] = report.propertyTrace.properties;
   assert.equal(property.components[0].status, 'MODEL_EVIDENCE_REVIEWED');
   assert.equal(property.reviewedRuntime.status, 'PASSED');
+  assert.deepEqual(property.reviewedRuntime.unresolvedComponents, []);
+  assert.equal(property.evidenceStatus, 'DECLARED_CHECKS_REVIEWED');
+  assert.deepEqual(report.unresolvedRequirements, []);
   assert.equal(report.wholeSystem, 'NOT_ASSURED');
+
+  const incomplete = structuredClone(input);
+  incomplete.propertyManifest.properties[0].componentIds.push('unreviewed-service');
+  const gap = await assessWholeSystemReviewedRuntime(incomplete, options);
+  assert.equal(gap.propertyTrace.properties[0].reviewedRuntime.status, 'PASSED');
+  assert.deepEqual(gap.propertyTrace.properties[0].reviewedRuntime.unresolvedComponents, ['unreviewed-service']);
+  assert.deepEqual(gap.unresolvedRequirements, [{id, status: 'UNRESOLVED'}]);
+
+  // A formal obligation cannot be silently satisfied by a runtime pass.
+  const noFormal = await assessWholeSystemReviewedRuntime(input, {...options, formalEvidence:undefined});
+  assert.equal(noFormal.propertyTrace.properties[0].evidenceStatus, 'UNRESOLVED');
+  const counterexample = await assessWholeSystemReviewedRuntime(input, {...options,
+    formalEvidence:{catalog:{get:async()=>({
+      runId:'model-run', evidenceSha256:formalDigest, revisionSha256, requirementIds:[id],
+      review:'INDEPENDENTLY_REPRODUCED',status:'DISPROVEN_WITH_COUNTEREXAMPLE',
+    })}},
+  });
+  assert.equal(counterexample.propertyTrace.properties[0].evidenceStatus, 'REVIEWED_FINDING');
+  assert.deepEqual(counterexample.unresolvedRequirements,[{id,status:'REVIEWED_FINDING'}]);
+
+  // Reject a caller that maps the exact signed receipt to an absent component
+  // or leaves a manifest property out of the canonical plan.
+  await assert.rejects(assessWholeSystemReviewedRuntime(input,{...options,bindings:[
+    {...bindings[0],componentId:'foreign-component'},bindings[1],
+  ]}), /outside the registered property scope/);
+  const missingRequirement = structuredClone(input);
+  missingRequirement.propertyManifest.properties.push({id:'other-property',componentIds:[component.id],assumptions:[]});
+  await assert.rejects(assessWholeSystemReviewedRuntime(missingRequirement,options), /requirements must match/);
 
   const swapped = structuredClone(input);
   swapped.components[0].runtimeEvidence.reverse();

@@ -825,9 +825,24 @@ const fixtures = Object.freeze({
     source: 'function add(left, right)\n  local sum = left + right\n  return sum\nend\n',
     entry: 'add', arguments: [2, 2], expected: 4,
   },
+  'php-zero-branch': {language:'php',path:'fixture.php',source:'<?php\nfunction probe($n) { if ($n) { return 1; } else { return 0; } }\n',entry:'probe',arguments:[0],expected:0},
+  'ruby-zero-branch': {language:'ruby',path:'fixture.rb',source:'def probe(n)\n  if n\n    return 1\n  else\n    return 0\n  end\nend\n',entry:'probe',arguments:[0],expected:1},
+  'lua-zero-branch': {language:'lua',path:'fixture.lua',source:'function probe(n)\n  if n then\n    return 1\n  else\n    return 0\n  end\nend\n',entry:'probe',arguments:[0],expected:1},
+  'php-comparison-false': {language:'php',path:'fixture.php',source:'<?php\nfunction probe($n) { if ($n > 0) { return 1; } else { return 0; } }\n',entry:'probe',arguments:[0],expected:0},
+  'ruby-comparison-false': {language:'ruby',path:'fixture.rb',source:'def probe(n)\n  if n > 0\n    return 1\n  else\n    return 0\n  end\nend\n',entry:'probe',arguments:[0],expected:0},
+  'lua-comparison-false': {language:'lua',path:'fixture.lua',source:'function probe(n)\n  if n > 0 then\n    return 1\n  else\n    return 0\n  end\nend\n',entry:'probe',arguments:[0],expected:0},
+  'php-zero-or': {language:'php',path:'fixture.php',source:'<?php\nfunction probe($n) { if ($n || 9) { return 1; } else { return 0; } }\n',entry:'probe',arguments:[0],expected:1},
+  'ruby-zero-or': {language:'ruby',path:'fixture.rb',source:'def probe(n)\n  return n || 9\nend\n',entry:'probe',arguments:[0],expected:0},
+  'lua-zero-or': {language:'lua',path:'fixture.lua',source:'function probe(n)\n  return n or 9\nend\n',entry:'probe',arguments:[0],expected:0},
+
 });
 
-function evalExpression(expression, env) {
+// In this enrolled scalar model, comparisons produce booleans rather than
+// integer 0/1. Ruby and Lua treat every integer (including 0) as truthy;
+// PHP treats integer 0 as false. Keep operand type distinct throughout.
+function truthy(language, value) { return typeof value === 'boolean' ? value : language === 'php' ? value !== 0 : true; }
+
+function evalExpression(expression, env, language) {
   if (!expression) return {ok: false, reason: 'EXPRESSION'};
   if (expression.kind === 'number') {
     if (expression.value > INT_MAX || expression.value < INT_MIN) return {ok: false, reason: 'OVERFLOW_NOT_MODELED'};
@@ -838,21 +853,34 @@ function evalExpression(expression, env) {
     return {ok: true, value: env[expression.name]};
   }
   if (expression.kind === 'unary') {
-    const argument = evalExpression(expression.argument, env);
+    const argument = evalExpression(expression.argument, env, language);
     if (!argument.ok) return argument;
-    if (expression.op === '!') return {ok: true, value: argument.value === 0 ? 1 : 0};
+    if (expression.op === '!') return {ok: true, value: !truthy(language, argument.value)};
+    if (expression.op === '-' && typeof argument.value !== 'number') return {ok: false, reason: 'TYPE_NOT_MODELED'};
     if (expression.op === '-' && argument.value === INT_MIN) return {ok: false, reason: 'OVERFLOW_NOT_MODELED'};
     if (expression.op === '-') return {ok: true, value: -argument.value};
     return {ok: false, reason: 'OPERATOR'};
   }
   if (expression.kind === 'binary') {
-    const left = evalExpression(expression.left, env);
+    const left = evalExpression(expression.left, env, language);
     if (!left.ok) return left;
-    if ((expression.op === '&&' && left.value === 0) || (expression.op === '||' && left.value !== 0)) {
-      return {ok: true, value: left.value === 0 ? 0 : 1};
+    const leftTruth = truthy(language, left.value);
+    if ((expression.op === '&&' && !leftTruth) || (expression.op === '||' && leftTruth)) {
+      return {ok: true, value: language === 'php' ? leftTruth : left.value};
     }
-    const right = evalExpression(expression.right, env);
+    const right = evalExpression(expression.right, env, language);
     if (!right.ok) return right;
+    if (expression.op === '&&' || expression.op === '||') {
+      return {ok: true, value: language === 'php' ? truthy(language, right.value) : right.value};
+    }
+    if (expression.op === '==' || expression.op === '!=') {
+      // PHP loose equality on this scalar subset compares booleans by
+      // truthiness; Ruby/Lua never equate an integer to a boolean.
+      const equal = language === 'php' && (typeof left.value === 'boolean' || typeof right.value === 'boolean')
+        ? leftTruth === truthy(language, right.value) : left.value === right.value;
+      return {ok: true, value: expression.op === '==' ? equal : !equal};
+    }
+    if (typeof left.value !== 'number' || typeof right.value !== 'number') return {ok: false, reason: 'TYPE_NOT_MODELED'};
     if (expression.op === '+') {
       const value = left.value + right.value;
       if (value > INT_MAX || value < INT_MIN) return {ok: false, reason: 'OVERFLOW_NOT_MODELED'};
@@ -868,20 +896,16 @@ function evalExpression(expression, env) {
       if (value > INT_MAX || value < INT_MIN) return {ok: false, reason: 'OVERFLOW_NOT_MODELED'};
       return {ok: true, value};
     }
-    if (expression.op === '==') return {ok: true, value: left.value === right.value ? 1 : 0};
-    if (expression.op === '!=') return {ok: true, value: left.value !== right.value ? 1 : 0};
-    if (expression.op === '<') return {ok: true, value: left.value < right.value ? 1 : 0};
-    if (expression.op === '>') return {ok: true, value: left.value > right.value ? 1 : 0};
-    if (expression.op === '<=') return {ok: true, value: left.value <= right.value ? 1 : 0};
-    if (expression.op === '>=') return {ok: true, value: left.value >= right.value ? 1 : 0};
-    if (expression.op === '&&') return {ok: true, value: right.value === 0 ? 0 : 1};
-    if (expression.op === '||') return {ok: true, value: 1};
+    if (expression.op === '<') return {ok: true, value: left.value < right.value};
+    if (expression.op === '>') return {ok: true, value: left.value > right.value};
+    if (expression.op === '<=') return {ok: true, value: left.value <= right.value};
+    if (expression.op === '>=') return {ok: true, value: left.value >= right.value};
     return {ok: false, reason: 'OPERATOR'};
   }
   return {ok: false, reason: 'EXPRESSION'};
 }
 
-function runModel(parsed, entry, args) {
+function runModel(parsed, entry, args, language) {
   const fn = parsed.functions.find(item => item.name === entry);
   if (!fn || fn.params.length !== args.length || args.some(value => !Number.isSafeInteger(value) || value > INT_MAX || value < INT_MIN)) {
     return {status: 'BLOCKED', reason: 'ENTRY'};
@@ -899,29 +923,29 @@ function runModel(parsed, entry, args) {
       return null;
     }
     if (statement.kind === 'declaration' || statement.kind === 'assignment') {
-      const value = evalExpression(statement.value, env);
+      const value = evalExpression(statement.value, env, language);
       if (!value.ok) return {status: 'BLOCKED', reason: value.reason};
       env[statement.name] = value.value;
       return null;
     }
     if (statement.kind === 'return') {
-      const value = evalExpression(statement.value, env);
+      const value = evalExpression(statement.value, env, language);
       if (!value.ok) return {status: 'BLOCKED', reason: value.reason};
       return {status: 'OBSERVED', value: value.value, steps};
     }
     if (statement.kind === 'if') {
-      const test = evalExpression(statement.test, env);
+      const test = evalExpression(statement.test, env, language);
       if (!test.ok) return {status: 'BLOCKED', reason: test.reason};
-      const branch = test.value !== 0 ? statement.then : statement.else;
+      const branch = truthy(language, test.value) ? statement.then : statement.else;
       return branch ? one(branch) : null;
     }
     if (statement.kind === 'while') {
       while (true) {
         steps += 1;
         if (steps > 1000) return {status: 'BLOCKED', reason: 'STEP_BUDGET'};
-        const test = evalExpression(statement.test, env);
+        const test = evalExpression(statement.test, env, language);
         if (!test.ok) return {status: 'BLOCKED', reason: test.reason};
-        if (test.value === 0) return null;
+        if (!truthy(language, test.value)) return null;
         const body = one(statement.body);
         if (body?.control === 'BREAK') return null;
         if (body?.control === 'CONTINUE') continue;
@@ -948,9 +972,11 @@ export function executeRegisteredScriptModel(fixtureId) {
       nativeExecution: 'NOT_PERFORMED', executedCustomerSource: false, model: 'BOUNDED_SUBSET_NOT_NATIVE',
     });
   }
-  const result = runModel(report.model, fixture.entry, fixture.arguments);
+  const result = runModel(report.model, fixture.entry, fixture.arguments, fixture.language);
   return honesty({
     fixtureId,
+    sourceSha256: report.sourceSha256,
+    invocationSha256: hash(fixture.entry + '(' + fixture.arguments.join(', ') + ')'),
     status: result.status,
     reason: result.reason ?? null,
     observed: result.status === 'OBSERVED' ? result.value : null,

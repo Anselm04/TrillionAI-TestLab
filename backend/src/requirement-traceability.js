@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {evaluateIndependentEvidence} from './independent-verification.js';
+import {normalizeProjectExecutionScope,sameProjectExecutionScope} from './project-execution-scope.js';
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const sha=/^[a-f0-9]{64}$/;
 const valid=(v,re)=>typeof v==='string'&&re.test(v);
@@ -103,5 +104,34 @@ export function createReviewedNodeTraceVerifier({bindings, runtime} = {}) {
    definitionSha256: binding.definitionSha256,
    revisionSha256: binding.revisionSha256,
   });
+ };
+}
+
+
+// Python's evidence identity is the digest of both signed role envelopes and
+// their reviewed report, not the run UUID (the legacy Node convention).
+// A protected, project-scoped controller must recheck its private bundle.
+export function createReviewedPythonProjectTraceVerifier({bindings,runtime,scope}={}){
+ const projectScope=normalizeProjectExecutionScope(scope);
+ if(!projectScope||!sameProjectExecutionScope(projectScope,normalizeProjectExecutionScope(runtime?.scope))||
+    typeof runtime?.verifyStored!=='function'||typeof runtime?.settlementEvidence!=='function'||
+    !Array.isArray(bindings)||bindings.length>500)throw Error('Invalid reviewed Python project trace configuration');
+ const byTest=new Map(),uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+ for(const b of bindings){
+  if(!valid(b?.testId,id)||byTest.has(b.testId)||!valid(b.profileId,id)||!valid(b.environmentId,id)||
+     !valid(b.revisionSha256,sha)||!valid(b.definitionSha256,sha))throw Error('Invalid reviewed Python project trace binding');
+  byTest.set(b.testId,structuredClone(b));
+ }
+ return async(o,t,revisionSha256)=>{
+  const b=byTest.get(t.id),e=o?.evidence;
+  if(!b||b.revisionSha256!==revisionSha256||b.definitionSha256!==t.definitionSha256||
+     b.environmentId!==t.environmentId||e?.testId!==t.id||e.environmentId!==t.environmentId||
+     e.profileId!==b.profileId||e.definitionSha256!==b.definitionSha256||e.revisionSha256!==revisionSha256||
+     e.status!==o.status||!valid(e.runId,uuid)||!valid(e.evidenceId,sha)||e.evidenceId!==o.evidenceId||
+     !e.report||hash(e.report)!==e.evidenceId)return false;
+  // The controller rechecks signatures, distinct role identities, both
+  // project scopes, exact immutable context and the stored bundle.
+  return runtime.verifyStored(e,{runId:e.runId,profileId:b.profileId,
+   definitionSha256:b.definitionSha256,revisionSha256});
  };
 }

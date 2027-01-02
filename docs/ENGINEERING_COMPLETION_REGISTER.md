@@ -2,6 +2,42 @@
 
 Track engineering completion, local and simulated qualification, and live production acceptance independently. Store the tested revision, fixture or run, and any gaps with each decision. Reopen completed engineering for demonstrated defects or regressions. Production acceptance occurs through the final ecosystem qualification.
 
+## 2027-01-02 integrated checkpoint and four active engineering workstreams
+
+The latest verified main tree at the start of this batch was
+`ddf170308eb813637392578aac30a2590093c85c` (tree
+`ef636fea2e6a2d88fbf0478126f3919153e16ef0`). Source was reconciled against
+the exact merged changes, not historical checkbox counts.
+
+| Engineering milestone | Qualified pull request and source | Scope |
+| --- | --- | --- |
+| Protected Python guest metering, recovery and Flutter | [#423](https://github.com/Anselm04/TrillionAI-TestLab/pull/423), 24 core/VM/platform jobs green | Bounded approved Python project; managed Identity and synthetic credits; not deployed. |
+| C/C++ compiler types and direct bindings | [#424](https://github.com/Anselm04/TrillionAI-TestLab/pull/424), 21 core/VM jobs green | Fixed scalar and overload fixtures, no universal type resolution. |
+| SQL joined schema | [#425](https://github.com/Anselm04/TrillionAI-TestLab/pull/425), 21 core/VM jobs green | Declared inner/left/self joins and independent SQLite preparation, no database execution. |
+| GraphQL document | [#426](https://github.com/Anselm04/TrillionAI-TestLab/pull/426), 21 core/VM jobs green | Local read-only SDL type/fragment binding, no resolver execution. |
+| Java compiler attribution | [#427](https://github.com/Anselm04/TrillionAI-TestLab/pull/427), 21 core/VM jobs green | Fixed static scalar overloads and source spans, no fixture execution. |
+
+On that exact main tree the executable language trace counted 561 partial,
+228 missing registered capabilities and 1,561 unassessed, across 47 x 50 =
+2,350 applicable language cells, zero fully verified. This is not a percentage
+of the product complete. Run `node scripts/testlab-language-trace.mjs` to
+recompute from source, and preserve older qualified evidence.
+
+The owner explicitly activated all four remaining engineering workstreams:
+
+| Workstream | Current candidate implementation | What still must be closed |
+| --- | --- | --- |
+| Universal language understanding and execution | Fixed native PHP/Ruby/Lua scalar execution and wrong-oracle/truthiness controls. Exact hosted jobs are linked for the previously qualified C/C++/SQL/GraphQL/Java scoped fixtures. | Reconcile every LANG-01–50 cell, establish real compiler/interpreter semantics and execution per applicable language, source/binary correspondence and reviewed cross-language evidence. |
+| Implementation-linked mathematical verification | [Finite session dispatch model](FORMAL_SESSION_DISPATCH.md) covers revocation isolation and metered queued dispatch through real API resources, managed grants and SQLite transitions; faulty model controls are rejected. | Broader FV-01–06 implementation conformance, concurrency, invalidation, signed independent proof artifacts and additional critical state machines. No model-only universal proof. |
+| Whole-system independent verification and scale | [Stored runtime evidence](WHOLE_SYSTEM_STORED_RUNTIME_EVIDENCE.md) validates protected Python signed receipts, registered requirements, tenant/project scope and exact bundle evidence. Missing components and formal obligations remain unresolved. | Complete cross-component and distributed coverage, independence, repeatable fault/recovery tests and measured capacity. |
+| Customer, financial, recovery and device qualification | Actual loopback server exercises managed-grant admission, foreign tenant isolation, approval mismatch and revoked-session refusal; hosted separated VM harness drives the metered Python guest journey. | Independently qualify the exact HTTP/guest flow, remaining support/retention/recovery, provider sandbox reconciliation, intended hosts and physical device outcomes. No live payment/deployment. |
+
+Candidate evidence is not a completed milestone until the exact integrated
+tree is tested and merged. Continue the unblocked source engineering while
+physical, provider, operational custody and final ecosystem qualification
+remain in [the deferred acceptance register](DEFERRED_PRODUCTION_ACCEPTANCE_REGISTER.md).
+Do not claim release approval from local fixtures or CI alone.
+
 ## Cross-file Python import evidence
 
 [Qualification record #406](https://github.com/Anselm04/TrillionAI-TestLab/pull/406)

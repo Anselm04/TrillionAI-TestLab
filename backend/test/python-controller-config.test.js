@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {registerPythonProjectFixture} from '../src/vm-python-ast-runner.js';
 import * as controller from '../src/python-controller-config.js';
+import {qualifyPythonCustomerHttp} from './python-customer-http-e2e.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const fingerprint=key=>hash(key.export({type:'spki',format:'der'}));
 const revisionSha256=hash('project-fixture');
@@ -35,6 +36,8 @@ test('protected Python controller loads scoped approved source, independent publ
  await chmod(config.database,0o644);
  await assert.rejects(controller.openProtectedPythonController({config,workspaceRoot,reportRoot,checkCapacity:()=>true}),/Private database file required/);
  await chmod(config.database,0o600);
+ const http=await qualifyPythonCustomerHttp({...config,workspaceRoot,reportRoot},{executeGuest:false});
+ assert.equal(http.status,'HTTP_ADMISSION_VERIFIED');
  for(const invalid of [{...config,controllerUid:uid+99},{...config,reviewer:{...config.reviewer,token:config.worker.token}},{...config,reviewer:{...config.reviewer,port:config.worker.port}},{...config,workerPrivateKey:'/private'},{...config,sourceRoot:workspaceRoot},{...config,bundleRoot:sourceRoot},{...config,profiles:[{...config.profiles[0],scope:{...scope,tenantId:'foreign'}}]},{...config,profiles:[{...config.profiles[0],requestFile:workerPublicKey}]},{...config,profiles:[{...config.profiles[0],runtimeProject:{...runtimeProject,inventoryDigest:'f'.repeat(64)}}]}]){
   await assert.rejects(controller.openProtectedPythonController({config:invalid,workspaceRoot,reportRoot,checkCapacity:()=>true}),/scope|protected|distinct|owner|outside|inventory|configuration|private|source|independent|service accounts/i);
  }

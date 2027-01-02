@@ -19,6 +19,7 @@ import {maximumGuestMilliseconds} from '../src/execution-credits.js';
 import {DurableExecution} from '../src/durable-execution.js';
 import {openProtectedPythonController} from '../src/python-controller-config.js';
 import {prepareManagedGrantDatabase} from '../src/managed-api-grants.js';
+import {qualifyPythonCustomerHttp} from './python-customer-http-e2e.mjs';
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const fingerprint=key=>hash(key.export({type:'spki',format:'der'}));
 const keyBytes=key=>key.export({type:key.type==='private'?'pkcs8':'spki',format:'pem'});
@@ -74,6 +75,8 @@ async function controller(path){
   await assert.rejects(collect({...context,source:'not approved'}),/unavailable/);
   console.log('SEPARATED_PYTHON_PROJECT_ROLES_VERIFIED');
  }finally{await api.stop();journal.close();resources.close();}
+ const http=await qualifyPythonCustomerHttp(config);assert.equal(http.status,'HTTP_GUEST_JOURNEY_VERIFIED');
+ console.log('SEPARATED_PYTHON_HTTP_CUSTOMER_JOURNEY_VERIFIED');
 }
 if(process.argv[2]==='--controller'){
  await controller(process.argv[3]);
@@ -122,7 +125,7 @@ if(process.argv[2]==='--controller'){
   let out='',err='';child.stdout.on('data',b=>out+=b.toString());child.stderr.on('data',b=>err+=b.toString());
   const timer=setTimeout(()=>child.kill('SIGKILL'),360000);const [code]=await once(child,'exit');clearTimeout(timer);
   if(code!==0){for(const name of ['worker','reviewer']){const dir=join(root,name,'reports');for(const file of (await readdir(dir).catch(()=>[])).slice(-2)){try{const report=JSON.parse(await readFile(join(dir,file),'utf8'));console.error(JSON.stringify({fixtureRole:name,status:report.status,error:report.evidence?.error,guestTail:report.evidence?.serialStdout?.slice(-2500),stderr:report.evidence?.serialStderr?.slice(-1000)}));}catch{}}}}
-  assert.equal(code,0,err);assert.match(out,/SEPARATED_PYTHON_PROJECT_ROLES_VERIFIED/);
+  assert.equal(code,0,err);assert.match(out,/SEPARATED_PYTHON_PROJECT_ROLES_VERIFIED/);assert.match(out,/SEPARATED_PYTHON_HTTP_CUSTOMER_JOURNEY_VERIFIED/);
  }finally{
   await Promise.all(children.filter(child=>child.exitCode===null&&child.signalCode===null).map(async child=>{const finished=once(child,'exit');child.kill('SIGTERM');const timer=setTimeout(()=>child.kill('SIGKILL'),10000);try{await finished;}finally{clearTimeout(timer);}}));
   await rm(root,{recursive:true,force:true});
