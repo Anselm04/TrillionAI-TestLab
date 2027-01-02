@@ -327,3 +327,13 @@ test('actual trusted script integer pipeline independently signs PHP/Ruby/Lua tr
   assert.equal((await run()).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
  }finally{journal.close();}
 });
+
+test('actual trusted Go-Python privacy boundary independently reproduces signed classifications and revokes stale custody',{skip:!(env.TESTLAB_GO_PRIVACY_WORKER||env.TESTLAB_GO_SYNTAX)||!env.TESTLAB_GO_DEPENDENCY_BIN||!env.TESTLAB_PYTHON_SCALAR_BIN,timeout:300000},async t=>{
+ const f=await setup(t,'go','go-python-privacy-boundary'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{
+  f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});
+  assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_CROSS_LANGUAGE_FLOW_FIXTURE');assert.equal(o.executedCustomerSource,false);
+  assert.deepEqual(o.reports[0].result.records.map(v=>v.classification),['LEAK','AUTHORIZED','PUBLIC','PUBLIC']);assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
