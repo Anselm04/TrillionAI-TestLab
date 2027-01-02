@@ -1,5 +1,32 @@
 # Language evidence at the integrated source revision
 
+## Third integrated four-track assurance follow-on (candidate)
+
+Actual native Dart analysis-server navigation, hover and error results now
+attribute closed bounded multi-file submitted scalar declarations, direct
+calls, inferred static types, source ranges and relative-import dependency
+edges. No package fetch, external members, customer compile or execution.
+[Automatic verification strategy selection](LANGUAGE_VERIFICATION_STRATEGY.md)
+uses actual language requirement evidence to select eight goal-specific
+strategies across all 47 registered languages; unassessed/missing stages
+remain gaps, historical fixtures require fresh qualification, and no
+execution authorization or proof-cache reuse is granted.
+
+[Managed grant generation](FORMAL_MANAGED_GRANT_GENERATION.md) observes 25
+actual protected-policy/SQLite transitions through metered dispatcher
+behavior; stale/conflicting policy denies, exact restoration and independent
+authorized tenant remain operational. Real Z3 and TLC refute three faulty
+models. [Signed formal cycles](WHOLE_SYSTEM_SIGNED_FORMAL_CYCLES.md) binds
+formal receipts to exact project, component and durable runtime cycle,
+refusing legacy/wrong-scope evidence as scoped proof. [Rack admission
+readiness](RACK_ADMISSION_READINESS.md) repairs allowlist starvation and
+requires fresh authenticated host/device inventory, preserving fences and
+quarantining uncertain state. No live external settlement, deployment,
+physical qualification or arbitrary hostile execution.
+
+Candidate 766 partial, 117 missing, 1,467 unassessed, 883 assessed of 2,350.
+Zero language-wide full verification claims. Actual integrated local Dart and .NET SDK, Solidity/Vyper, Z3 and TLC suite: 1,319 passed, 78 environment skips, zero failures (1,397 tests). See [active engineering checkpoint](ENGINEERING_LIVE_CHECKPOINT.md).
+
 ## Integrated closed submitted source and four-track assurance follow-on
 
 C# now has actual pinned Roslyn semantic attribution for a closed bounded

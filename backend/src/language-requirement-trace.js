@@ -499,6 +499,17 @@ function withCSharpClosedEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-csharp-roslyn-closed-semantic',implementation:'backend/src/csharp-closed-semantics.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/csharp-closed-semantics.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withVerificationStrategyEvidence(language,row){
+  if(row.id!=='LANG-44')return row;
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:'Deterministic goal-specific strategy selection uses each registered language’s actual requirement trace; candidates, historical fixture evidence and uncovered stages are distinct. No tool execution, installation, proof, customer authorization or cache reuse.',evidence:[...row.evidence,{profileId:'registered-verification-strategy',implementation:'backend/src/language-verification-strategy.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/language-verification-strategy.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
+function withDartClosedEvidence(language,row){
+  if(language.id!=='dart'||!['LANG-05','LANG-06','LANG-08','LANG-21'].includes(row.id))return row;
+  const scope='Actual native Dart analysis-server navigation/hover/errors attributes closed submitted scalar relative-import multi-file declarations, types, variable references, direct calls, exact source ranges and import/call dependency edges. No external package resolution, customer build or execution.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-dart-native-closed-semantics',implementation:'backend/src/dart-closed-semantics.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/dart-closed-semantics.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 // These are exact successful fixture jobs, not independent production or
 // language-wide qualification. Retain the original evidence and row status.
 const hostedFixtureRuns = new Map([
@@ -564,7 +575,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

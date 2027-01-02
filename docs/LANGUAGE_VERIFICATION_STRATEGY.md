@@ -1,0 +1,34 @@
+# Registered goal-specific verification strategy (LANG-44)
+
+Select a deterministic strategy for a named registered language, requested
+immutable revision and one of eight verification goals: syntax, semantic,
+execution, formal, security, whole-system, differential or numerical.
+The selection reads actual per-language requirement cells and their scoped
+source evidence; it does not infer a capability from a generic language
+family or from the presence of a compiler.
+
+Every stage distinguishes registered historical fixture evidence,
+unqualified candidate work, an actual uncovered requirement and an
+external blocker. Each candidate requires fresh exact-revision
+verification. A missing/unassessed stage remains an engineering gap.
+Strategy outputs are digest-bound, contain only enrolled profile IDs
+and implementation references, and cannot authorize arbitrary commands,
+tool installation, customer execution, proof-cache reuse or deployment.
+
+Tests exercise every registered language against all eight goals, compare
+actual C# Roslyn type-binder and WebAssembly runtime selections against
+uncovered hardware semantics and formal gaps, and reject arbitrary
+command, invalid revision and unknown language/goal inputs. LANG-44 gains
+partial shared implementation evidence for all 47 tested language IDs,
+not general automatic testing or independent host qualification.
+
+Run:
+
+```sh
+cd backend
+node --test test/language-verification-strategy.test.js
+```
+
+Future work must integrate this advisory strategy with trusted coordinator
+admission and actual scoped tool dispatch/review. Historical observations
+are never treated as current-revision qualification.

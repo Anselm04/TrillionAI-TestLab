@@ -7,6 +7,10 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {runWholeSystemAssurance, assessWholeSystemReviewedRuntime} from '../src/whole-system-assurance.js';
 import * as controller from '../src/python-project-controller-runtime.js';
 import {recoverReviewedNodeRun} from '../src/node-review-recovery.js';
+import {createFormalEvidenceWorker,createFormalEvidenceReviewer} from '../src/formal-evidence.js';
+import {formalDigest,normalizeFormalModel} from '../src/formal-model.js';
+import {openFormalResultsCatalog} from '../src/formal-results-catalog.js';
+import {wholeSystemScopeContextSha256,wholeSystemFormalCycleSha256,journalPlanScopeDigest} from '../src/whole-system-cycle-scope.js';
 import {createExecutionApi} from '../src/execution-api.js';
 import {ApiResources} from '../src/api-resources.js';
 import {maximumGuestMilliseconds} from '../src/execution-credits.js';
@@ -128,8 +132,19 @@ test('host stages the exact multi-file inventory, selects only approved no-netwo
  const controllerRuntime=await controller.createPythonProjectControllerRuntime({scope,profiles:[remoteProfile],bundleRoot:join(root,'controller-bundles')});
  const interruptedProfile={...controllerRuntime.profiles[0],async execute(ctx,signal){await controllerRuntime.profiles[0].execute(ctx,signal);throw Error('simulated journal interruption after both role receipts');}};
  const recoverJournal=new DurableExecution(join(root,'controller-run.sqlite'),{profiles:[interruptedProfile],scope});
+ const enrolledRequirements=[{id:'python-project',title:'Approved Python project tests'}];
+ const enrolledRegistry=createReviewedCapabilityRegistry({scope,revisionSha256,registrations:[{
+  scope,revisionSha256,profile:controllerRuntime.profiles[0],testId:'project-suite',environmentId:'qemu-python-ast-v1',
+  componentId:'python',domain:'functional',requirementIds:['python-project'],
+ }]});
+ const cycleBinding=enrolledRegistry.plan(enrolledRequirements),cycleId='python-offline-formal';
+ const scopeContextSha256=wholeSystemScopeContextSha256({projectScope:scope,properties:input.propertyManifest.properties.map(p=>({
+  ...p,components:p.componentIds.map(id=>({id})),
+ })),componentByTest:new Map([['project-suite','python']]),formalByProperty:new Map([['python-project',['python']]])});
+ const cycleSha256=wholeSystemFormalCycleSha256({cycleId,planSha256:cycleBinding.plan.planSha256,scopeContextSha256});
+ const scopeDigest=journalPlanScopeDigest(cycleBinding.plan.planSha256,new Map([['project-suite',remoteProfile.id]]),scopeContextSha256);
  try{
-  const queued=recoverJournal.submit({profileId:remoteProfile.id,revisionSha256});await recoverJournal.runNext({expectedRunId:queued.runId,checkCapacity:()=>true});
+  const queued=recoverJournal.submit({profileId:remoteProfile.id,revisionSha256,planCycle:{cycleId,scopeDigest,testId:'project-suite'}});await recoverJournal.runNext({expectedRunId:queued.runId,checkCapacity:()=>true});
   const blocked=recoverJournal.get(queued.runId);assert.equal(blocked.state,'BLOCKED');assert.equal(boots,8);
   // New empty bundle root models loss of controller cache; signed role
   // receipts can be looked up under the exact original run without another VM.
@@ -171,6 +186,54 @@ test('host stages the exact multi-file inventory, selects only approved no-netwo
   await assert.rejects(assess(linked,{formalEvidence:{
    principal:{...reader,tenantId:'foreign'},catalog:{get(){throw Error('must not look up');}},
   }}),/ACCESS_DENIED/);
+  // A scoped formal/runtime review must additionally name the exact
+  // enrolled journal cycle; no protected receipt may be read without it.
+  await assert.rejects(assess(linked,{formalEvidence:{
+   catalog:{getForComponent(){throw Error('must not look up');}},
+  }}),/requires the registered cycle journal/);
+  // Exercise the positive offline path with the actual recovered Python
+  // bundle and a separate signed formal catalog fixture (the real Z3
+  // implementation-linked qualification is in whole-system-workflow).
+  const formalScope={runId:randomUUID(),tenantId:scope.tenantId,solverSha256:hash('bounded-fixture'),
+   assurance:{projectId:scope.projectId,componentId:'python',cycleSha256}};
+  const model={version:1,id:'bounded-fixture',revisionSha256,requirements:['python-project'],
+    variables:['approved'],steps:1,initial:'approved',invariant:'approved',
+    actions:[{id:'retain',when:'approved',set:{approved:true}}]};
+  const formalReport={status:'BOUNDED_VERIFICATION_PASSED',modelId:model.id,revisionSha256,
+    modelSha256:formalDigest(normalizeFormalModel(model)),tool:{librarySha256:formalScope.solverSha256},
+    assumptions:['Finite enrolled fixture only']};
+  const leftKey=generateKeyPairSync('ed25519'),rightKey=generateKeyPairSync('ed25519');
+  const formalWorker=createFormalEvidenceWorker({database:join(root,'formal-worker.sqlite'),privateKey:leftKey.privateKey,
+   verifier:{evaluate:async()=>formalReport}});
+  const formalReviewer=createFormalEvidenceReviewer({database:join(root,'formal-reviewer.sqlite'),privateKey:rightKey.privateKey,
+   workerPublicKey:leftKey.publicKey,verifier:{verify:async(_model,report)=>formalDigest(report)===formalDigest(formalReport)}});
+  try{
+   const observation=await formalWorker.produce({model,scope:formalScope});
+   const bundle=await formalReviewer.review({model,scope:formalScope,observation});
+   const evidenceFile=join(root,'offline-formal.json'),catalogPath=join(root,'offline-formal-catalog.json');
+   const workerPublicKey=join(root,'offline-formal-worker.pem'),reviewerPublicKey=join(root,'offline-formal-reviewer.pem');
+   await Promise.all([
+    writeFile(evidenceFile,JSON.stringify(bundle),{mode:0o600}),
+    writeFile(workerPublicKey,leftKey.publicKey.export({type:'spki',format:'pem'}),{mode:0o600}),
+    writeFile(reviewerPublicKey,rightKey.publicKey.export({type:'spki',format:'pem'}),{mode:0o600}),
+   ]);
+   await writeFile(catalogPath,JSON.stringify({version:1,entries:[{scope:formalScope,project:scope.projectId,model,evidenceFile,
+    workerPublicKey,reviewerPublicKey}]}),{mode:0o600});
+   const catalog=await openFormalResultsCatalog({path:catalogPath,workspaceRoot});
+   const enrolled=structuredClone(linked);
+   enrolled.propertyManifest.properties[0].formalComponentIds=['python'];
+   Object.assign(enrolled.components[0],{formalRunId:formalScope.runId,formalEvidenceSha256:formalDigest(bundle)});
+   const options={formalEvidence:{catalog},journal:recoverJournal,cycleId};
+   const combined=(await assess(enrolled,options)).propertyTrace.properties[0];
+   assert.equal(combined.evidenceStatus,'DECLARED_CHECKS_REVIEWED');
+   assert.equal(combined.reviewedRuntime.status,'PASSED');
+   assert.equal(combined.components[0].status,'MODEL_EVIDENCE_REVIEWED');
+   const unrelated=(await assess(enrolled,{...options,cycleId:'unrelated-cycle'})).propertyTrace.properties[0];
+   assert.equal(unrelated.evidenceStatus,'UNRESOLVED');
+   assert.equal(unrelated.reviewedRuntime.status,'UNVERIFIED');
+   assert.equal(unrelated.components[0].status,'FORMAL_RESULT_UNAVAILABLE');
+   assert.equal(boots,8);
+  }finally{formalReviewer.close();formalWorker.close();}
   await assert.rejects(assess(linked,{registry:undefined}),/scope mismatch/);
   await assert.rejects(assess(linked,{plan:offlineRegistry.plan(offlineRequirements).plan}),/Ambiguous/);
   await assert.rejects(assess(linked,{registry:{...offlineRegistry,scope:otherScope}}),/scope mismatch/);

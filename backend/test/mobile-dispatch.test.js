@@ -98,6 +98,8 @@ test('queued cancellation is idempotent, expired workers and changed profiles ca
  assert.equal((await client.heartbeat(devices,expired)).accepted,false);
  assert.equal((await client.complete({...expired,result})).accepted,false);
  assert.equal(jobs.get(expired.jobId).state,'BLOCKED');
+ assert.equal((await client.poll(platform)).job,null);
+ assert.equal((await client.heartbeat(devices)).accepted,true);
  const interrupted=await next();
  const queued=jobs.submit('launch');
  stop();

@@ -27,6 +27,10 @@ export function createRackTransport({rack,hosts,jobs,accepting=()=>true}={}){
   }
   tokens.add(h.token);auth.set(h.host,{digest:hash(h.token),allowed});
  }
+ // Persisted inventory is useful for audit and fencing, not evidence that
+ // this newly opened transport has received a current authenticated host
+ // observation. Each listener begins without admission readiness.
+ const readyHosts=new Set();
  let active=0;
  const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:8192},async(req,res)=>{
   if(req.method!=='POST'||!['/heartbeat','/claim','/finish','/jobs/poll','/jobs/finish'].includes(req.url))return send(res,404,{error:'NOT_FOUND'});
@@ -49,7 +53,7 @@ export function createRackTransport({rack,hosts,jobs,accepting=()=>true}={}){
    const job={host,jobId:b.jobId,platform:b.platform,token:b.jobToken};
    if(req.url==='/jobs/poll'){
     if(!jobs||![...entry.allowed.values()].includes(b.platform))throw Error('Unauthorized platform');
-    const available=()=>rack.inventory().some(d=>d.host===host&&d.platform===b.platform&&d.available&&entry.allowed.get(d.id)===d.platform);
+    const available=()=>readyHosts.has(host)&&rack.hasAvailable({host,platform:b.platform,allowed:entry.allowed});
     const worker={host,platform:b.platform};
     return send(res,200,{job:await jobs.poll(worker,{accepting:canStart,available})});
    }
@@ -60,12 +64,15 @@ export function createRackTransport({rack,hosts,jobs,accepting=()=>true}={}){
    }
    if(req.url==='/heartbeat'){
     if(!Array.isArray(b.devices)||b.devices.some(d=>entry.allowed.get(d?.id)!==d?.platform))throw Error('Unauthorized device');
-    rack.heartbeatHost(host,b.devices);
+    if(rack.heartbeatHost(host,b.devices)!==true)throw Error('Inventory registration failed');
+    readyHosts.delete(host);
     const accepted=b.jobId===undefined||jobs?.heartbeat(job,rack)===true;
+    if(accepted)readyHosts.add(host);
     return send(res,200,{accepted});
    }
    if(req.url==='/claim'){
     if(![...entry.allowed.values()].includes(b.platform))throw Error('Unauthorized platform');
+    if(!readyHosts.has(host))return send(res,200,{lease:null});
     return send(res,200,{lease:jobs?await jobs.allocate(job,rack,entry.allowed,canStart):rack.claim({host,platform:b.platform,jobId:b.jobId,ttlMs:300000,allowed:entry.allowed})});
    }
    if(!entry.allowed.has(b.deviceId))throw Error('Unauthorized device');
@@ -74,6 +81,9 @@ export function createRackTransport({rack,hosts,jobs,accepting=()=>true}={}){
   }catch{if(!res.destroyed)send(res,400,{error:'REQUEST_REJECTED'});}
   finally{active--;}
  });
+ // Also fence a transport object that is deliberately stopped/reopened.
+ server.on('listening',()=>readyHosts.clear());
+ server.on('close',()=>readyHosts.clear());
  server.maxConnections=64;
  return {server,listen(port=0){return new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>{server.off('error',reject);resolve(server.address());});});}};
 }
