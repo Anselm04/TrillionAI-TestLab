@@ -39,14 +39,15 @@ export async function registerElixirClosedToolchain({signal}={}){
 function admit(source){
  const rows=source.split('\n'),starts=[0];for(let i=0;i<rows.length-1;i++)starts.push(starts[i]+rows[i].length+1);
  if(rows.at(-1)==='')rows.pop();if(rows[0]!=='defmodule Fixture do'||rows.at(-1)!=='end'||rows.length<4||rows.length>64||rows.some(x=>x.length>180||!x.trim()))return null;
- const declared=[],refs=[],specs=[],functions=new Map();
+ const declared=[],refs=[],specs=[],literals=[],functions=new Map();
  const range=(line,a,b)=>({path:'fixture.ex',startByte:starts[line]+a,endByte:starts[line]+b});
  const add=(kind,name,line,a,b,owner,extra={})=>{
   if(declared.length>=128||['def','defmodule','do','end','case','fn','if','else','receive','quote','unquote'].includes(name))throw Error('Reserved name');
   const r=range(line,a,b),d={id:'fixture.ex:'+r.startByte+':'+r.endByte,kind,name,owner,range:r,...extra};declared.push(d);return d;
  };
  const varRef=(raw,offset,line,scope,owner)=>{
-  if(/^\d{1,6}$/.test(raw))return;
+  const nativeType=/^\d{1,6}$/.test(raw)?'integer':/^\d{1,6}\.\d{1,4}$/.test(raw)?'float':/^(true|false)$/.test(raw)?'boolean':null;
+  if(nativeType){literals.push({owner,nativeType,text:raw,value:nativeType==='boolean'?raw:Number(raw),range:range(line,offset,offset+raw.length)});return;}
   if(!/^[a-z][a-z0-9]*$/.test(raw))throw Error('Outside variable');
   refs.push({kind:'VALUE',name:raw,owner,targetId:scope.get(raw)?.id??null,range:range(line,offset,offset+raw.length)});
  };
@@ -63,13 +64,13 @@ function admit(source){
  };
  try{
   for(let i=1;i<rows.length-1;){
-   const sig=/^  @spec ([a-z][a-z0-9]*)\((integer\(\)(?:, integer\(\)){0,3})\) :: integer\(\)$/d.exec(rows[i]);
-   const m=/^  def ([a-z][a-z0-9]*)\(([a-z][a-z0-9]*(?:, [a-z][a-z0-9]*){0,3})\)(?:, do: (.+)| do)$/d.exec(rows[i+1]??'');
+   const sig=/^  @spec ([a-z][a-z0-9]*)\(((?:(?:integer|float|boolean)\(\)(?:, (?:integer|float|boolean)\(\)){0,3})?)\) :: (integer|float|boolean)\(\)$/d.exec(rows[i]);
+   const m=/^  def ([a-z][a-z0-9]*)\(((?:[a-z][a-z0-9]*(?:, [a-z][a-z0-9]*){0,3})?)\)(?:, do: (.+)| do)$/d.exec(rows[i+1]??'');
    if(!sig||!m||sig[1]!==m[1]||functions.has(m[1]))return null;
    const params=[...m[2].matchAll(/[a-z][a-z0-9]*/g)],arity=params.length;
-   if(sig[2]!==Array(arity).fill('integer()').join(', '))return null;
-   specs.push({owner:m[1],name:m[1],arity,range:range(i,...sig.indices[1])});
-   const f=add('FUNCTION',m[1],i+1,...m.indices[1],m[1],{arity,declaredSignature:Array(arity+1).fill('integer').join(' -> ')});
+   const types=sig[2]?sig[2].split(', ').map(x=>x.slice(0,-2)):[];if(types.length!==arity)return null;
+   const returnType=sig[3];specs.push({owner:m[1],name:m[1],arity,types,returnType,range:range(i,...sig.indices[1])});
+   const f=add('FUNCTION',m[1],i+1,...m.indices[1],m[1],{arity,declaredSignature:[...types,returnType].join(' -> ')});
    const scope=new Map();for(const p of params){if(scope.has(p[0])||functions.has(p[0])||p[0]===f.name)return null;const a=m.indices[2][0]+p.index;scope.set(p[0],add('PARAMETER',p[0],i+1,a,a+p[0].length,f.name));}
    if(m[3]){expression(m[3],m.indices[3][0],i+1,scope,f.name);i+=2;}
    else{
@@ -81,7 +82,7 @@ function admit(source){
    }
    functions.set(f.name,f);
   }
-  return functions.size?{rows,starts,declared,refs,specs,functions}:null;
+  return functions.size?{rows,starts,declared,refs,specs,literals,functions}:null;
  }catch{return null;}
 }
 function parse(raw,a,source){
@@ -97,7 +98,7 @@ function parse(raw,a,source){
   return {status:'COMPILER_REJECTED',diagnostics:matching.map(x=>({path:'fixture.ex',name:x.name,range:x.range,kind:'UNDEFINED_VARIABLE_OR_LOCAL_CALL'}))};
  }
  if(lines.pop()!=='END'||a.refs.some(x=>!x.targetId))throw Error('Native report shape');
- const parsed=new Set(),compiled=new Set(),native=new Map();
+ const parsed=new Set(),compiled=new Set(),native=new Map(),parsedLiterals=[],compiledLiterals=[],specTypes=new Set();
  const pos=r=>{let line=0;while(line+1<a.starts.length&&a.starts[line+1]<=r.startByte)line++;return {line:line+1,column:r.startByte-a.starts[line]+1};};
  const expected=(tag,owner,name,arity)=>{
   if(tag==='SPEC')return a.specs.filter(x=>x.owner===owner&&x.name===name&&x.arity===arity);
@@ -105,6 +106,10 @@ function parse(raw,a,source){
   return a.refs.filter(x=>x.owner===owner&&x.name===name&&x.kind===(tag==='REF'?'VALUE':'CALL')&&(x.arity??0)===arity);
  };
  for(const line of lines){
+  const t=/^SPEC_TYPES\t([a-z][a-z0-9]*)\t([a-z,]*)\t(integer|float|boolean)$/.exec(line);
+  if(t){const expected=a.specs.find(x=>x.owner===t[1]);if(!expected||specTypes.has(t[1])||expected.types.join(',')!==t[2]||expected.returnType!==t[3])throw Error('Native spec type mismatch');specTypes.add(t[1]);continue;}
+  const literal=/^LITERAL\t(P|B)\t([a-z][a-z0-9]*)\t(integer|float|boolean)\t([0-9.]+|true|false)$/.exec(line);
+  if(literal){const [,layer,owner,nativeType,value]=literal;(layer==='P'?parsedLiterals:compiledLiterals).push({owner,nativeType,value:nativeType==='boolean'?value:Number(value)});continue;}
   const m=/^(P|B)\t(SPEC|FUNCTION|PARAM|LOCAL|REF|CALL)\t([a-z][a-z0-9]*)\t([a-z][a-z0-9]*|_[a-z][a-z0-9]*@\d+)\t([0-4])\t(\d+)\t(\d+)$/.exec(line);
   if(!m)throw Error('Unexpected native event');
   const [,layer,tag,owner,stamp,arity,l,c]=m,n=Number(arity),lineNo=Number(l),column=Number(c);
@@ -121,8 +126,9 @@ function parse(raw,a,source){
    }else if(tag==='REF'&&native.get(owner+':'+stamp)!==d.targetId)throw Error('Backend variable stamp mismatch');
   }
  }
- if(parsed.size!==a.declared.length+a.refs.length+a.specs.length||compiled.size!==a.declared.length+a.refs.length)throw Error('Native report incomplete');
- return {status:'BINDINGS_OBSERVED',observation:{declarations:a.declared,references:a.refs,declaredSpecs:a.specs}};
+ const sorted=xs=>JSON.stringify(xs.map(x=>JSON.stringify(x)).sort());const wanted=a.literals.map(({owner,nativeType,value})=>({owner,nativeType,value}));
+ if(specTypes.size!==a.specs.length||sorted(parsedLiterals)!==sorted(wanted)||sorted(compiledLiterals)!==sorted(wanted)||parsed.size!==a.declared.length+a.refs.length+a.specs.length||compiled.size!==a.declared.length+a.refs.length)throw Error('Native report incomplete');
+ return {status:'BINDINGS_OBSERVED',observation:{declarations:a.declared,references:a.refs,declaredSpecs:a.specs,literalTypes:a.literals}};
 }
 export async function observeClosedElixirCompiler(input={}){
  if(!input||Object.keys(input).some(k=>!keys.has(k))||input.path!=='fixture.ex'||typeof input.source!=='string'||input.source.length<1||input.source.length>4096||!/^([\x0a\x20-\x7e])*$/.test(input.source)||input.sourceSha256!==hash(input.source)||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||typeof input.expectedToolchainSha256!=='string'||!sha.test(input.expectedToolchainSha256))return blocked('INVALID_SOURCE_REQUEST');
@@ -130,7 +136,7 @@ export async function observeClosedElixirCompiler(input={}){
  if(!a)return blocked('SOURCE_ADMISSION_REJECTED');
  let tool;try{tool=await registerElixirClosedToolchain({signal});}catch{return blocked(signal?.aborted?'CANCELLED':'TOOLCHAIN_UNAVAILABLE');}
  if(tool.toolchainSha256!==expectedToolchainSha256)return blocked('TOOLCHAIN_MISMATCH');
- const scope={path,sourceSha256,revisionSha256,toolchainSha256:expectedToolchainSha256,configurationSha256:hash('closed-native-quoted-and-backend-abstract-v1')};
+ const scope={path,sourceSha256,revisionSha256,toolchainSha256:expectedToolchainSha256,configurationSha256:hash('closed-native-quoted-and-backend-abstract-v2')};
  const cwd=await mkdtemp(join(tmpdir(),'testlab-elixir-closed-'));
  try{
   await writeFile(join(cwd,path),source,{mode:0o600,flag:'wx'});

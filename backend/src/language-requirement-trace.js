@@ -582,20 +582,20 @@ function withPowerShellClosedEvidence(language,row){
 }
 
 function withRClosedEvidence(language,row){
-  if(language.id!=='r'||!['LANG-06','LANG-21'].includes(row.id))return row;
-  const scope='Actual native R parser symbol token ranges, codetools lexical global/free-variable observations and native compiled bytecode GETVAR/SETVAR/GETFUN symbol operations establish bounded function-local bindings and calls without invoking function bodies. Native free-variable diagnostics; no arbitrary evaluation, inferred dynamic type proof or general execution. LANG-05 remains missing.';
+  if(language.id!=='r'||!['LANG-05','LANG-06','LANG-21'].includes(row.id))return row;
+  const scope='Actual native R parser symbol token ranges, codetools lexical global/free-variable observations and native compiled bytecode GETVAR/SETVAR/GETFUN symbol operations establish bounded function-local bindings and calls without invoking function bodies. Native parsed integer, double, logical and character literal kinds match exact token spans, with native free-variable diagnostics; no arbitrary evaluation, inferred dynamic variable type proof or general execution.';
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-r-native-bytecode',implementation:'backend/src/r-closed-bytecode.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/r-closed-bytecode.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
 function withElixirClosedEvidence(language,row){
-  if(language.id!=='elixir'||!['LANG-06','LANG-21'].includes(row.id))return row;
-  const scope='Actual enrolled Elixir quoted parser and compiler backend abstract AST bind closed local function parameters, variables and direct calls with scoped backend stamps and native parser source ranges. Legacy backend lines matched to native parser columns; actual undefined variable diagnostics, macro/import refusal and declared spec syntax only. No inferred type checking, arbitrary imports/macros or customer function invocation; LANG-05 remains missing.';
+  if(language.id!=='elixir'||!['LANG-05','LANG-06','LANG-21'].includes(row.id))return row;
+  const scope='Actual enrolled Elixir quoted parser and compiler backend abstract AST bind closed local function parameters, variables and direct calls with scoped backend stamps and native parser source ranges. Legacy backend lines matched to native parser columns; actual undefined variable diagnostics and macro/import refusal. Native quoted and BEAM abstract AST agree on integer, float and boolean literals, matched to exact admitted source spans and actual parsed scalar declaration specs. No general inferred type checking, arbitrary imports/macros or customer function invocation.';
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-elixir-native-compiler',implementation:'backend/src/elixir-closed-compiler.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/elixir-closed-compiler.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
 function withErlangClosedEvidence(language,row){
-  if(language.id!=='erlang'||!['LANG-06','LANG-21'].includes(row.id))return row;
-  const scope='Actual Erlang scanner/parser, lint and native Core compiler establish closed clause variable bindings and source-bound local calls, declared integer spec syntax and native unbound variable diagnostics. No general inferred type checking, arbitrary parse transforms, foreign modules, BEAM execution or universal proof. LANG-05 remains separately unimplemented.';
+  if(language.id!=='erlang'||!['LANG-05','LANG-06','LANG-21'].includes(row.id))return row;
+  const scope='Actual Erlang scanner/parser, lint and native Core compiler establish closed clause variable bindings and source-bound local calls, native parsed scalar spec types, integer/float/boolean-atom source literals and native Core constant kinds, with native unbound variable diagnostics. No general inferred type checking, arbitrary parse transforms, foreign modules, BEAM execution or universal proof.';
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-erlang-native-core',implementation:'backend/src/erlang-closed-compiler.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/erlang-closed-compiler.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 

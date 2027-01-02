@@ -5,9 +5,12 @@ try do
   emit = fn tag, owner, name, arity, meta ->
     IO.puts(Enum.join(["P", tag, owner, name, arity, Keyword.fetch!(meta,:line), Keyword.fetch!(meta,:column)], "\t"))
   end
+  literal = fn layer, owner, type, value -> IO.puts(Enum.join(["LITERAL",layer,owner,type,value],"\t")) end
   expr = fn
     _, {name, meta, nil}, owner, _ when is_atom(name) -> emit.("REF", owner, name, 0, meta)
-    _, value, _, _ when is_integer(value) -> :ok
+    _, value, owner, _ when is_integer(value) -> literal.("P",owner,"integer",value)
+    _, value, owner, _ when is_float(value) -> literal.("P",owner,"float",value)
+    _, value, owner, _ when is_boolean(value) -> literal.("P",owner,"boolean",value)
     r, {op, _, [left,right]}, owner, known when op in [:+,:-] ->
       r.(r,left,owner,known);r.(r,right,owner,known)
     r, {name, meta, args}, owner, known when is_atom(name) and is_list(args) ->
@@ -18,10 +21,12 @@ try do
   end
   IO.puts("BEGIN")
   known = Enum.reduce(Enum.chunk_every(forms,2), %{}, fn
-    [{:@,_,[{:spec,_,[{:"::",_,[{name,sm,types},{:integer,_,[]}]}]}]},
+    [{:@,_,[{:spec,_,[{:"::",_,[{name,sm,types},{return_type,_,[]}]}]}]},
      {:def,_,[{name,dm,params},[do: body]]}], known ->
       true = not Map.has_key?(known,name) and length(params)==length(types)
-      true = Enum.all?(types, fn {:integer,_,[]} -> true; _ -> false end)
+      native_types=Enum.map(types, fn {t,_,[]} when t in [:integer,:float,:boolean] -> t end)
+      true = return_type in [:integer,:float,:boolean]
+      IO.puts(Enum.join(["SPEC_TYPES",name,Enum.join(native_types,","),return_type],"\t"))
       emit.("SPEC",name,name,length(types),sm)
       emit.("FUNCTION",name,name,length(params),dm)
       Enum.each(params, fn {v,meta,nil} -> emit.("PARAM",name,v,0,meta) end)
@@ -43,7 +48,9 @@ try do
   end
   beam_expr = fn
     _, {:var,loc,stamp}, owner -> beam_emit.("REF",owner,stamp,0,loc)
-    _, {:integer,_,_}, _ -> :ok
+    _, {:integer,_,value}, owner -> literal.("B",owner,"integer",value)
+    _, {:float,_,value}, owner -> literal.("B",owner,"float",value)
+    _, {:atom,_,value}, owner when is_boolean(value) -> literal.("B",owner,"boolean",value)
     r, {:op,_,op,left,right}, owner when op in [:+,:-] -> r.(r,left,owner);r.(r,right,owner)
     r, {:call,loc,{:atom,_,name},args}, owner ->
       beam_emit.("CALL",owner,name,length(args),loc)
