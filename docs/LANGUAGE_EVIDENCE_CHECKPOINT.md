@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native R lexical scope and bytecode intelligence (candidate)
+
+[Actual R parser, codetools and bytecode compiler](R_CLOSED_BYTECODE.md)
+verify native source tokens, local bindings, lexical free-variable detection
+and GETVAR/SETVAR/GETFUN symbol counts for closed function closures
+without invoking body code. Actual R 4.3.3 and 4.5.0 controls passed.
+39 focused trace/closure/strategy/native tests passed; integrated actual
+R/Elixir/OTP/Clang/GHC/OCaml/Terraform/Icarus/GHDL/COBOL/GNAT/Fortran/
+Zig/F#/SDK/GCC/Kotlin/Java/Go/solver: 1,418 passed, 78 gated, zero
+failed (1,496). R LANG-06 advances to scoped partial, LANG-05 remains
+missing. Candidate 848 partial, 98 missing, 1,404 unassessed, 946
+assessed, zero fully verified.
+
 ## Native Elixir quoted and backend compiler intelligence (candidate)
 
 [Actual Elixir quoted parser and backend abstract code](ELIXIR_CLOSED_COMPILER.md)

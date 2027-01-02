@@ -139,9 +139,12 @@ Objective-C class/selector and bindings merged at
 Erlang lint/Core candidate passed 1,412 local, 78 gated, zero failed;
 hosted native functional qualification passed; unrelated Swift version
 query failed in hosted qualification and exact retry is required.
-Current native Elixir quoted/backend AST candidate advances LANG-06,
-not inferred type checking; local 39 focused, 1,415 integrated passed,
-78 gated, zero failed. Candidate 847 partial, 99 missing, 1,404
+[#466](https://github.com/Anselm04/TrillionAI-TestLab/pull/466) native Elixir
+quoted/backend AST candidate advances LANG-06, not inferred type checking;
+39 focused, 1,415 local passed, 78 gated, zero failed; all 30 core hosted
+checks passed. Current R parser/codetools/bytecode candidate advances
+LANG-06, not type inference; 39 focused, 1,418 integrated passed, 78
+gated, zero failed. Candidate 848 partial, 98 missing, 1,404
 unassessed, 946 assessed, zero fully verified.
 
 ## Outstanding engineering workstreams
