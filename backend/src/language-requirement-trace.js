@@ -477,6 +477,12 @@ function withPythonScalarTypeEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'python-closed-scalar-annotations',implementation:'backend/tools/python-scalar-types.py',qualification:'PARTIAL',evidence:{fixtures:['backend/test/python_scalar_types_test.py'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withRustMirEvidence(language,row){
+  if(language.id!=='rust'||!['LANG-05','LANG-06'].includes(row.id))return row;
+  const scope='Registered rustc MIR artifact reports ordered numeric parameter/return types and an actual direct-call terminator; changed i32/i64 fixtures and compiler E0308 negative. No customer source, general Rust compiler semantics or execution.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'rust-registered-mir-types',implementation:'backend/src/rust-mir-type-observation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/rust-mir-type-observation.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 // These are exact successful fixture jobs, not independent production or
 // language-wide qualification. Retain the original evidence and row status.
 const hostedFixtureRuns = new Map([
@@ -539,7 +545,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

@@ -1,5 +1,16 @@
 # Language evidence at the integrated source revision
 
+## Rust compiler MIR type observation (candidate)
+
+Use already enrolled rustc compiler and driver digests to compile only fixed
+trusted two-function scalar source to MIR, without a runnable binary. Observe
+ordered numeric parameter/result types and actual direct-call terminator,
+including i32/i64 variants, exact artifact digest, replay, and confirmed
+compiler E0308 rejection. Unknown MIR shape or missing type evidence fails
+closed. Local parser and negative tests pass; actual compiler is CI-gated.
+LANG-05 and existing LANG-06 gain partial evidence, not generalized Rust
+semantic analysis. No submitted source or execution.
+
 ## Closed scalar Python type checks (candidate)
 
 Add CPython AST static checking of annotated assignments and terminal
