@@ -352,6 +352,12 @@ const pythonReviewScope = new Map([
 ]);
 
 function withReviewEvidence(language, row) {
+  if(language.id==='java'&&['LANG-05','LANG-06'].includes(row.id)){
+    const scope='JavacTask attribution for fixed static scalar Java methods records parameter, local, return and overload call types with declaration and invocation spans. Invalid type rejection and clean local replay; no general Java type coverage or independent host qualification.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
+      evidence:[...row.evidence,{profileId:'registered-java-compiler-bindings',implementation:'backend/src/java-compiler-bindings.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/java-compiler-bindings.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+
   if(language.id==='graphql'&&['LANG-05','LANG-06'].includes(row.id)){
     const scope='Opt-in read-only local GraphQL document binds declared variable and input types, field types, fragments and conditional directives against SDL; rejects incompatible references and excessive expansion. No runtime values, resolver calls, external schema or authorization qualification.';
     return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
