@@ -83,7 +83,7 @@ test('missing enrolled engineering remains actionable, while unreconciled scope 
     assert.equal(row(language, id).status, 'NOT_IMPLEMENTED');
     assert.deepEqual(row(language, id).evidence, []);
   }
-  for (const [language, id] of [['sql', 'LANG-10'], ['yaml', 'LANG-37'], ['javascript', 'LANG-35'], ['python', 'LANG-43']]) {
+  for (const [language, id] of [['sql', 'LANG-10'], ['yaml', 'LANG-37'], ['javascript', 'LANG-35'], ['python', 'LANG-42']]) {
     assert.equal(row(language, id).status, 'UNASSESSED');
     assert.deepEqual(row(language, id).evidence, []);
     assert.match(row(language, id).scope, /reconcile|reconciliation/i);

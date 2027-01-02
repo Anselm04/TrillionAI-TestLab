@@ -220,7 +220,10 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
   const {plan, bindings} = registry.plan(requirements);
   assert.equal(registry.catalog().domains.find(domain => domain.id === 'api').registeredProfiles.length, 1);
   assert.equal(registry.catalog().domains.find(domain => domain.id === 'concurrency').registeredProfiles.length, 0);
-  return {http, sqlite, httpCollections, formal, input, bindings, plan, registry, requirements,submission,observe,
+  const dependencySnapshot=projectScope?{scope:projectScope,entries,
+    snapshot:{revisionSha256,inventory:entries.map(({path,sha256})=>({path,sourceSha256:sha256})),
+      scripts:{files:[{path:'service.mjs',source:(await bytes('service.mjs')).toString()}]}}}:undefined;
+  return {http, sqlite, httpCollections, formal, input, bindings, plan, registry, requirements,submission,observe,dependencySnapshot,
     reopen: () => new DurableExecution(join(root, 'execution.sqlite'), {profiles: registry.profiles, ...(projectScope ? {scope:projectScope} : {})}),
     disagree: () => { disagree = true; },
     onHttpReview: callback => {onHttpReview=callback;}};
@@ -589,4 +592,72 @@ test('scoped HTTP/SQLite cycle requires independently signed project, component 
    assert.equal(invalid.execution.attempts,0);
    assert.equal(journal.historyPage().entries.length,4);
   }finally{journal.close();}
+});
+
+
+test('revision-bound dependency review prioritizes changed SQL provider and JavaScript HTTP consumer without reusing or omitting tests',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'testlab-dependency-review-'));
+ const workspaceRoot=join(root,'submissions');await mkdir(workspaceRoot,{mode:0o700});
+ const admission=new SubmissionAdmission(join(root,'intake.sqlite'));
+ t.after(async()=>{admission.close();await rm(root,{recursive:true,force:true});});
+ const scope={tenantId:principal.tenantId,projectId:'dependency-project'};
+ const user={...principal,local:false,userId:'fixture-user',projects:[scope.projectId,'other-project'],permissions:['runs:read','runs:submit']};
+ const original=await fixtureCycle(root,workspaceRoot,admission,false,false,scope);
+ const corrected=await fixtureCycle(root,workspaceRoot,admission,true,false,scope);
+ let journal=original.reopen();
+ const dependencyReview=(before,after)=>({scope,before:before.dependencySnapshot,after:after.dependencySnapshot,
+   componentRoots:[{componentId:'api',paths:['service.mjs']},{componentId:'storage',paths:['insert.sql','schema.sql']}],
+   interfaces:[{consumer:'api',provider:'storage'}]});
+ const run=(fixture,cycleId,enrollment,maxTests)=>runWholeSystemAssurance(fixture.input,{
+   registry:fixture.registry,requirements:fixture.requirements,journal,cycleId,principal:user,checkCapacity:capacity,
+   dependencyReview:enrollment,maxTests,
+ });
+ const propertyOf=report=>report.propertyTrace.properties.find(p=>p.id===requirementId);
+ try{
+   const baseline=await run(original,'dependency-baseline',undefined);
+   assert.equal(propertyOf(baseline).evidenceStatus,'REVIEWED_FINDING');
+   assert.equal(baseline.execution.attempts,2);
+   journal.close();journal=corrected.reopen();
+   const enrolled=dependencyReview(original,corrected);
+   const foreign=structuredClone(enrolled);foreign.before.scope={...foreign.before.scope,projectId:'other-project'};
+   await assert.rejects(run(corrected,'dependency-repair',foreign),/project dependency snapshot/);
+   const relabeled=structuredClone(enrolled);relabeled.after.snapshot.inventory[0].sourceSha256='a'.repeat(64);
+   await assert.rejects(run(corrected,'dependency-repair',relabeled),/inventory mismatch/);
+   const mismatched=structuredClone(enrolled);mismatched.after.snapshot.revisionSha256=original.plan.revisionSha256;
+   await assert.rejects(run(corrected,'dependency-repair',mismatched),/manifest revision mismatch/);
+   const invalid=structuredClone(enrolled);invalid.interfaces[0].provider='unregistered';
+   await assert.rejects(run(corrected,'dependency-repair',invalid),/component interface/);
+   assert.equal(journal.historyPage().entries.length,2);
+   const first=await run(corrected,'dependency-repair',enrolled,1);
+   assert.equal(first.execution.attempts,1);
+   assert.deepEqual(first.dependencyReview.directlyChangedComponents,['storage']);
+   assert.deepEqual(first.dependencyReview.interfaceAffectedComponents,['api']);
+   assert.deepEqual(first.dependencyReview.affectedComponents,['api','storage']);
+   assert.deepEqual(first.dependencyReview.orderedTestIds,['storage','api']);
+   assert.equal(first.dependencyReview.analysisStatus,'PARTIAL'); // SQL declarations are not parsed.
+   assert.equal(first.dependencyReview.cacheReuseAuthorized,false);
+   assert.equal(first.execution.coverage.tests.find(test=>test.testId==='storage').status,'PASSED');
+   assert.equal(first.execution.coverage.tests.find(test=>test.testId==='api').status,'NOT_EXECUTED');
+   assert.equal(propertyOf(first).evidenceStatus,'UNRESOLVED');
+   assert.equal(corrected.httpCollections.length,0);
+   const repaired=await run(corrected,'dependency-repair',enrolled,1);
+   assert.equal(repaired.execution.attempts,1);
+   assert.equal(propertyOf(repaired).evidenceStatus,'DECLARED_CHECKS_REVIEWED');
+   assert.equal(repaired.execution.coverage.tests.length,2);
+   assert.equal(repaired.productionReady,false);
+   assert.equal(corrected.httpCollections.length,1);
+   // Return to the old source in a NEW cycle. Neither old failed observations
+   // nor new successful observations can replace independently reviewed jobs.
+   journal.close();journal=original.reopen();
+   const rollback=await run(original,'dependency-rollback',dependencyReview(corrected,original),1);
+   assert.equal(rollback.execution.attempts,1);
+   assert.equal(rollback.execution.coverage.tests.find(test=>test.testId==='storage').status,'FAILED');
+   assert.equal(rollback.execution.coverage.tests.find(test=>test.testId==='api').status,'NOT_EXECUTED');
+   assert.equal(propertyOf(rollback).evidenceStatus,'REVIEWED_FINDING');
+   const replay=await run(original,'dependency-rollback',dependencyReview(corrected,original),1);
+   assert.equal(replay.execution.attempts,1);
+   assert.equal(replay.execution.coverage.tests.find(test=>test.testId==='api').status,'FAILED');
+   assert.equal(original.httpCollections.length,2);
+   assert.equal(journal.historyPage().entries.length,6);
+ }finally{journal.close();}
 });

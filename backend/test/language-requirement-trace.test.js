@@ -421,3 +421,14 @@ test('actual closed rustc ownership evidence is scoped to LANG-10 without a univ
  assert.equal(cell.evidence.find(e=>e.profileId==='submitted-rust-closed-ownership').qualification,'PARTIAL');
  assert.equal(language.customerRunStatus,'NOT_EXECUTED');
 });
+
+test('C/Rust aggregate ABI evidence is limited to the two native interoperability languages',()=>{
+ const matrix=languageRequirementTrace();
+ for(const language of matrix.languages){
+  for(const id of ['LANG-09','LANG-49']){
+   const row=language.requirements.find(r=>r.id===id),profile=row.evidence.find(e=>e.profileId==='registered-rust-c-aggregate-abi');
+   assert.equal(Boolean(profile),['c','rust'].includes(language.id));
+   if(profile){assert.equal(row.status,'PARTIALLY_IMPLEMENTED');assert.equal(profile.qualification,'PARTIAL');}
+  }
+ }
+});

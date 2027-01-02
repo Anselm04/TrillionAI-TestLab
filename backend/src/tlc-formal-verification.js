@@ -86,7 +86,10 @@ export function createTlcFormalVerifier({library, librarySha256, version, java} 
       if (result.error || result.truncated) return 'TOOL_UNAVAILABLE';
       const lines = result.stdout.split(/\r?\n/);
       if (result.exitCode === 0 && lines.some(line => line.startsWith('Model checking completed. No error has been found.'))) return 'SAFE';
-      if (result.exitCode === 12 && lines.includes('Error: Invariant Inv is violated.')) return 'VIOLATION';
+      // TLC 1.7.4 uses the same violation exit code but emits a distinct
+      // exact diagnostic for a bad initial state (before any transition).
+      if (result.exitCode === 12 && (lines.includes('Error: Invariant Inv is violated.') ||
+          lines.includes('Error: Invariant Inv is violated by the initial state:'))) return 'VIOLATION';
       return 'UNRECOGNIZED_SOLVER_OUTCOME';
     } finally {
       await rm(dir, {recursive: true, force: true});

@@ -516,6 +516,17 @@ function withRustOwnershipEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-rust-closed-ownership',implementation:'backend/src/rust-closed-ownership.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/rust-closed-ownership.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withAdapterGovernanceEvidence(language,row){
+  if(row.id!=='LANG-43')return row;
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:'Protected dual-signed versioned adapter manifest custody for enrolled language profiles, declared toolchain/dependency pins, bounded scope, strict generation and revocation/rollback fencing on durable storage; verified for all registered languages. No direct tool or customer execution authorization, physical isolation or complete dependency trust.',evidence:[...row.evidence,{profileId:'signed-language-adapter-governance',implementation:'backend/src/language-adapter-governance.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/language-adapter-governance.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
+function withRustCAbiEvidence(language,row){
+  if(!['c','rust'].includes(language.id)||!['LANG-09','LANG-49'].includes(row.id))return row;
+  const scope='Actual GCC and rustc ELF metadata compare C/Rust repr(C) aggregate size, alignment, field offsets and widths; fixed bidirectional aggregate-by-value native calls and wrong layout/symbol/oracle controls. No arbitrary customer FFI or universal ABI guarantee.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-rust-c-aggregate-abi',implementation:'backend/src/rust-c-abi-layout.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/rust-c-abi-layout.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 // These are exact successful fixture jobs, not independent production or
 // language-wide qualification. Retain the original evidence and row status.
 const hostedFixtureRuns = new Map([
@@ -585,7 +596,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))))))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))))))))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

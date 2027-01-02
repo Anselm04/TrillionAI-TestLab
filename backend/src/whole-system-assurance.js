@@ -1,3 +1,4 @@
+import {planWholeSystemDependencyReview} from './whole-system-dependency-review.js';
 import {createHash} from 'node:crypto';
 import {AccessError, requirePermission} from './api-access.js';
 import {normalizeProjectExecutionScope, sameProjectExecutionScope} from './project-execution-scope.js';
@@ -211,7 +212,7 @@ async function revalidateFormalEvidence(input, options, initial) {
 // Trusted operator workflow. The journal is scoped to the admitted project,
 // and the plan and component mappings come from the registered test policy.
 export async function runWholeSystemAssurance(input, {
-  plan, bindings, registry, requirements, journal, cycleId, checkCapacity, signal, maxTests, formalEvidence, nodeRuntime, principal,
+  plan, bindings, registry, requirements, journal, cycleId, checkCapacity, signal, maxTests, formalEvidence, nodeRuntime, principal, dependencyReview,
 } = {}) {
   const projectScope = normalizeProjectExecutionScope(registry?.scope);
   const journalScope = normalizeProjectExecutionScope(typeof journal?.scope === 'function' ? journal.scope() : null);
@@ -278,6 +279,9 @@ export async function runWholeSystemAssurance(input, {
     }
     componentByTest.set(test.id, component.id);
   }
+  const dependencyPriority = dependencyReview === undefined ? undefined : planWholeSystemDependencyReview({
+    enrollment:dependencyReview, projectScope,plan:approvedPlan,componentByTest,components,
+  });
   // Resolve formal references before dispatch so authorization errors cannot
   // leave an unexpectedly executed cycle. Runtime verification comes from the
   // journal, including fresh review of reused observations.
@@ -295,7 +299,7 @@ export async function runWholeSystemAssurance(input, {
   const evidenceByTest = new Map();
   const execution = await coordinateJournalTests({
     plan: approvedPlan, bindings: approvedBindings, journal, cycleId, scopeContextSha256,
-    checkCapacity, signal, maxTests, nodeRuntime,
+    checkCapacity, signal, maxTests, nodeRuntime,priorityTestIds:dependencyPriority?.orderedTestIds,
     verifyObservation(observation) {
       evidenceByTest.set(observation.testId, {
         runId: observation.runId,
@@ -334,6 +338,7 @@ export async function runWholeSystemAssurance(input, {
     propertyTrace: {...report.propertyTrace, runtimePlanSha256: approvedPlan.planSha256,
       ...(projectScope?{formalCycleSha256:cycleSha256}:{})},
     execution,
+    ...(dependencyPriority===undefined?{}:{dependencyReview:dependencyPriority}),
     unresolvedRequirements,
   };
 }

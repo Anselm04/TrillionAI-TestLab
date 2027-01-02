@@ -1,7 +1,8 @@
-import {createHash} from 'node:crypto';
+import {createHash,createPublicKey} from 'node:crypto';
 import {lstat} from 'node:fs/promises';
 import {reconcileInactiveExecutionCredits} from './execution-credit-reconciliation.js';
 import {readInactiveDatabase} from './interrupted-recovery.js';
+import {verifyBackupStoreDigests} from './protected-backup.js';
 import {requireProtectedDatabase} from './protected-config.js';
 import {cancellationReviewed,readMobileCancellationReview} from './mobile-cancellation-review.js';
 
@@ -196,7 +197,7 @@ function hcieInventory(database, tenantId) {
   return {...row, disposition: 'RETAIN_TENANT_CUSTODY'};
 }
 
-export async function inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores} = {}) {
+export async function inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores, backupBinding} = {}) {
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId) ||
       typeof subjectId !== 'string' || !subjectPattern.test(subjectId) ||
       !stores || typeof stores !== 'object' || Array.isArray(stores) ||
@@ -254,11 +255,26 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
     requireMobile(after.every((identity, i) => identity === before[i]));
     if (Date.now() >= validUntil) throw Error('Managed mobile retention snapshot has stale active jobs');
   }
+  let backup;
+  if (backupBinding !== undefined) {
+    const {backupPath, expectedManifestSha256, encryptionKeyHex, signerPublicKeyPem, storeNames} = backupBinding ?? {};
+    if (!/^[a-f0-9]{64}$/.test(encryptionKeyHex ?? '') ||
+        typeof signerPublicKeyPem !== 'string' || signerPublicKeyPem.length > 4096 ||
+        !signerPublicKeyPem.startsWith('-----BEGIN PUBLIC KEY-----')) {
+      throw Error('Pinned backup trust configuration required');
+    }
+    const storeDigests = Object.fromEntries(Object.entries(results)
+      .filter(([,value]) => value.status === 'INVENTORIED').map(([name,value])=>[name,value.storeSha256]));
+    backup = await verifyBackupStoreDigests({backupPath,expectedManifestSha256,
+      encryptionKey:Buffer.from(encryptionKeyHex,'hex'),signerPublicKey:createPublicKey(signerPublicKeyPem),
+      storeNames,storeDigests});
+  }
   // Preserve legacy inventory digests when no managed queue is involved.
   const scope = mobile ? {subjectScopeSha256: digest(['testlab-retention-scope-v1', tenantId, subjectId])}
     : {tenantId, subjectId};
   return {
     schemaVersion: 1, scope, mode: 'INACTIVE_RETENTION_INVENTORY', stores: results,
+    ...(backup ? {backup} : {}),
     disposition: 'OPERATOR_REVIEW_REQUIRED', deletionAuthorized: false
   };
 }

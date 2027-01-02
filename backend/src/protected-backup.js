@@ -143,8 +143,7 @@ async function verifyRestoredFile(destination,entry,signal){
  }finally{await fd.close();}
 }
 
-export async function restoreProtectedBackup({backupPath,restoreRoot,encryptionKey,signerPublicKey,expectedManifestSha256,signal,maxBytes=1024*1024*1024,maxDurationMs=300000}={}){
- signal=deadlineSignal(signal,maxDurationMs);
+async function authenticatedBackupIndex({backupPath,encryptionKey,signerPublicKey,expectedManifestSha256,maxBytes=1024*1024*1024}={}){
  validateKeys(encryptionKey,signerPublicKey);
  if(typeof backupPath!=='string'||!isAbsolute(backupPath)||!sha.test(expectedManifestSha256??'')||!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>1024*1024*1024)throw Error('Pinned backup receipt and bounded restore required');
  if(await realpath(backupPath)!==backupPath||!(await lstat(backupPath)).isDirectory())throw Error('Canonical backup required');
@@ -164,6 +163,33 @@ export async function restoreProtectedBackup({backupPath,restoreRoot,encryptionK
  }
  validateHierarchy(names,index.entries);
  if(total!==b.totalBytes)throw Error('Restore accounting mismatch');
+ return {b,index};
+}
+
+// Compare the exact SQLite bytes inspected by a retention collector with
+// the authenticated encrypted index of one independently pinned backup.
+// This authenticates the inventory-to-manifest link, not physical storage,
+// ciphertext availability, or completeness of the operator's source selection.
+export async function verifyBackupStoreDigests({backupPath,encryptionKey,signerPublicKey,expectedManifestSha256,storeDigests,storeNames}={}){
+ const {b,index}=await authenticatedBackupIndex({backupPath,encryptionKey,signerPublicKey,expectedManifestSha256});
+ const keys=Object.keys(storeDigests??{}).sort();
+ if(!keys.length||!storeNames||typeof storeNames!=='object'||Array.isArray(storeNames)||
+    Object.keys(storeNames).sort().join(',')!==keys.join(',')||
+    new Set(keys.map(name=>storeNames[name])).size!==keys.length)throw Error('Exact backup store mapping required');
+ const entries=new Map(index.entries.map(entry=>[entry.path,entry]));
+ for(const name of keys){
+  const entry=entries.get(storeNames[name]);
+  if(!entry||entry.kind!=='sqlite'||entry.sha256!==storeDigests[name])throw Error('Retention store does not match pinned backup');
+ }
+ return {status:'AUTHENTICATED_BACKUP_INDEX_MATCH',manifestSha256:expectedManifestSha256,
+   signerKeyId:b.signerKeyId,backupId:b.backupId,
+   storeMappingSha256:hash(JSON.stringify(keys.map(name=>[name,storeNames[name]]))),
+   matchedStores:keys,backupConsistency:b.consistency,physicalCustodyVerified:false};
+}
+
+export async function restoreProtectedBackup({backupPath,restoreRoot,encryptionKey,signerPublicKey,expectedManifestSha256,signal,maxBytes=1024*1024*1024,maxDurationMs=300000}={}){
+ signal=deadlineSignal(signal,maxDurationMs);
+ const {b,index}=await authenticatedBackupIndex({backupPath,encryptionKey,signerPublicKey,expectedManifestSha256,maxBytes});
  if(await realpath(join(backupPath,'objects'))!==join(backupPath,'objects'))throw Error('Canonical backup objects required');
  if(typeof restoreRoot!=='string'||!isAbsolute(restoreRoot)||inside(backupPath,resolve(restoreRoot))||inside(resolve(restoreRoot),backupPath))throw Error('Separate backup and restore roots required');
  const root=await privateRoot(restoreRoot);await ensureStorage(root,b.totalBytes+b.fileCount*4096);

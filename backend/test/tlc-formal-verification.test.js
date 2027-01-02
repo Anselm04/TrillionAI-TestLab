@@ -40,6 +40,9 @@ test('TLC and independent replay agree on a safe model, a bounded result and a v
   assert.equal(outcome.status, 'DISPROVEN_WITH_COUNTEREXAMPLE', JSON.stringify(outcome));
   assert.equal(outcome.counterexample.at(-1).state.admitted, true);
   assert.equal(outcome.counterexample.at(-1).state.approved, false);
+  const initialViolation = await verifier.evaluate({...model, initial: ['and', 'admitted', ['not','approved']]});
+  assert.equal(initialViolation.status, 'DISPROVEN_WITH_COUNTEREXAMPLE', JSON.stringify(initialViolation));
+  assert.deepEqual(initialViolation.counterexample, [{action:null,state:{admitted:true,approved:false}}]);
   assert.equal((await verifier.evaluate({...model, initial: false})).reason, 'VACUOUS_INITIAL_STATE');
   const absent = createTlcFormalVerifier({...config, library: '/proof/tla2tools.jar'});
   assert.equal((await absent.evaluate(model)).status, 'INCONCLUSIVE');

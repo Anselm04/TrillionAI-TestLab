@@ -78,3 +78,50 @@ or rack leases. A stored `REVIEWED` state has no independent receipt
 verification in this inventory. Verify device cleanup, signatures and
 artifact custody separately. The binding summary preserves the counts,
 tenant custody and verification limit. Deletion and erasure remain disabled.
+
+## Bind the inventory to one independently retained backup
+
+For a new retention collection, an operator can additionally supply the
+same private `backupBinding` object in the inventory, both signer
+configurations, and the deletion-binding command:
+
+```json
+{
+  "backupPath": "/private/encrypted-backups/BACKUP_UUID",
+  "expectedManifestSha256": "SHA256_FROM_INDEPENDENT_OWNER_RECEIPT",
+  "encryptionKeyHex": "64_LOWERCASE_HEX_DIGITS_FROM_ENROLLED_BACKUP_KEY",
+  "signerPublicKeyPem": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n",
+  "storeNames": {
+    "api": "state/api.sqlite",
+    "submissions": "state/submissions.sqlite",
+    "hcie": "state/hcie.sqlite"
+  }
+}
+```
+
+The configuration must remain owner-private, mode 0600, outside submitted
+sources, under the same custody as backup decryption keys. Never put the
+key in a repository, command-line argument, receipt or logs. Use the exact
+logical member names from the approved backup configuration. Every inventoried
+store must appear once in the mapping, and no omitted store may appear in
+it. Include `mobile` when the queue is included.
+
+The collection authenticates the pinned signed manifest, decrypts and
+authenticates its index under the enrolled key, validates index bounds and
+compares the SHA-256 digest actually inventoried from every restored SQLite
+store with the corresponding authenticated index entry. A changed store,
+wrong key, substituted valid backup or mismatched mapping aborts collection.
+The resulting inventory and both review signatures bind the manifest pin,
+signer fingerprint, backup ID, mapping digest and matched store names. The
+binding summary preserves those fields without exposing logical filenames
+or private keys. A review without the backup pin cannot be replayed as a
+backup-bound review or vice versa. Earlier unbound receipts remain
+historical evidence and are not silently promoted.
+
+`AUTHENTICATED_BACKUP_INDEX_MATCH` proves that the inspected database bytes
+match the selected members of that one authenticated backup. It does not verify
+current ciphertext availability or physical custody, the completeness of
+operator-selected sources, cross-database transactional consistency, retention
+periods or erasure obligations. Omitted stores remain explicit. The normal
+protected restore process must still verify ciphertext and contents; actual
+physical custody and deletion authorization remain separate and disabled.
