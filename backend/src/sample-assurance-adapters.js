@@ -10,6 +10,7 @@ import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, crea
 import {derivePythonExceptionSuccessors} from './python-exception-successors.js';
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 import {parseJavaScriptGrammar} from './javascript-grammar.js';
+import {registerNativeMemoryAnalyzer,observeNativeMemoryAnalyzer} from './native-memory-analyzer.js';
 import {observeSubmittedAsyncSemantics} from './typescript-async-semantics.js';
 import {summarizeSubmittedJavaScriptAndTypeScriptProgram} from './typescript-submitted-program.js';
 import {submittedTypeExtension, typeCheckSubmittedJavaScriptAndTypeScript, typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
@@ -87,6 +88,39 @@ function goConcurrencySampleAdapter({binary}={}) {
          result.revisionSha256!==bound.revisionSha256||
          (['OBSERVED','PARTIAL'].includes(result.status)&&result.concurrency?.scope!=='CLOSED_SINGLE_FILE_GO_TYPES'))throw Error('Unbound Go concurrency observation');
       return evidence(bound,result.status,digest(JSON.stringify(result)));
+    }
+  };
+}
+
+function nativeMemorySampleAdapter(language){
+  const statuses=['FINDINGS_OBSERVED','NO_FINDINGS_OBSERVED','COMPILER_REJECTED','PARTIAL','BLOCKED'];
+  const path=language==='c'?'fixture.c':'fixture.cpp';
+  const evidence=(bound,status,toolchainSha256,resultSha256)=>({
+    schemaVersion:1,status,sourcePath:bound.path,revisionSha256:bound.revisionSha256,sourceSha256:bound.sourceSha256,
+    toolchainSha256,resultSha256,scope:'CLOSED_GCC_MEMORY_ANALYZER',executed:false,memorySafetyProved:false,
+  });
+  return {
+    id:'isolated-'+language+'-gcc-memory-analyzer',language,mode:'closed-memory-analyzer',toolchain:'enrolled-gcc-analyzer',
+    passingStatuses:Object.freeze(['NO_FINDINGS_OBSERVED']),
+    bind(sample){
+      if(sample?.path!==path||!(sample.source instanceof Uint8Array)||sample.source.length<1||sample.source.length>8192||
+         !sha256.test(sample.revisionSha256??''))throw Error('Invalid memory sample');
+      const source=Buffer.from(sample.source);
+      if(!Buffer.from(source.toString('utf8')).equals(source))throw Error('Invalid UTF8 memory sample');
+      return {path,revisionSha256:sample.revisionSha256,sourceSha256:digest(source),source};
+    },
+    canonicalize(report,bound){
+      if(!statuses.includes(report?.status)||!sha256.test(report.toolchainSha256??'')||!sha256.test(report.resultSha256??''))return null;
+      const canonical=evidence(bound,report.status,report.toolchainSha256,report.resultSha256);
+      return JSON.stringify(canonical)===JSON.stringify(report)?canonical:null;
+    },
+    async observe(bound){
+      const pin=await registerNativeMemoryAnalyzer({language});
+      const result=await observeNativeMemoryAnalyzer({language,path:bound.path,source:Buffer.from(bound.source).toString('utf8'),
+        sourceSha256:bound.sourceSha256,revisionSha256:bound.revisionSha256,expectedToolchainSha256:pin.toolchainSha256});
+      if(!statuses.includes(result.status)||result.executedCustomerSource!==false||result.memorySafetyProved!==false||
+         (result.status!=='BLOCKED'&&(result.scope?.sourceSha256!==bound.sourceSha256||result.scope?.revisionSha256!==bound.revisionSha256)))throw Error('Unbound memory observation');
+      return evidence(bound,result.status,pin.toolchainSha256,digest(JSON.stringify(result)));
     }
   };
 }
@@ -1472,6 +1506,8 @@ export function pythonStraightSampleAdapter(options = {}) {
 
 export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
+  if (id === 'c-native-memory-analyzer') return nativeMemorySampleAdapter('c');
+  if (id === 'cpp-native-memory-analyzer') return nativeMemorySampleAdapter('cpp');
   if (id === 'go-typed-channel-concurrency') return goConcurrencySampleAdapter(options);
   if (id === 'go-syntactic-control-flow') return goSyntacticFlowSampleAdapter(options);
   if (id === 'go-submitted-bindings') return goSubmittedBindingsSampleAdapter(options);

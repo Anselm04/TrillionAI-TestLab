@@ -686,6 +686,19 @@ test('distinct accounts isolate keys and reproduce registered source observation
       }, {reportStatus, observationStatus: reportStatus === 'ANALYZED' ? 'PASSED' : 'FAILED'});
     }
   }
+  if(process.env.TESTLAB_NATIVE_MEMORY==='1')for(const language of ['c','cpp']){
+    const prefix=language==='c'?'extern void *malloc(unsigned long);\nextern void free(void *);\n':'extern "C" void *malloc(unsigned long);\nextern "C" void free(void *);\n';
+    const alloc=language==='c'?'malloc(sizeof(int))':'static_cast<int *>(malloc(sizeof(int)))';
+    for(const [body,reportStatus] of [
+      ['int ok(){int *p='+alloc+';if(!p)return 0;*p=7;int v=*p;free(p);return v;}','NO_FINDINGS_OBSERVED'],
+      ['int bad(){int *p='+alloc+';if(!p)return 0;free(p);return *p;}','FINDINGS_OBSERVED'],
+    ]){
+      const adapterId=language+'-native-memory-analyzer',text=prefix+body;
+      await runAdapter(sampleAssuranceAdapter(adapterId),adapterId,{},
+        {path:language==='c'?'fixture.c':'fixture.cpp',revisionSha256:digest(text),source:Buffer.from(text)},
+        {reportStatus,observationStatus:reportStatus==='NO_FINDINGS_OBSERVED'?'PASSED':'FAILED'});
+    }
+  }
   const goBinary = process.env.TESTLAB_GO_SYNTAX;
   if (goBinary) {
     await runAdapter(goSyntaxSampleAdapter({binary: goBinary}), 'go-syntax', {binary: goBinary}, sample);
