@@ -666,6 +666,14 @@ test('distinct accounts isolate keys and reproduce registered source observation
     const id='go-enrolled-security-api-review',options={binary,expectedToolchainSha256:pin.toolchainSha256},source=Buffer.from('package fixture\nimport "os/exec"\nfunc f(x string){exec.Command("sh","-c",x)}');
     await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'fixture.go',revisionSha256:digest('go-security-api-role'),source},{reportStatus:'OBSERVED'});
   }
+  if(process.env.TESTLAB_GO_SYNTAX){
+    const binary=process.env.TESTLAB_GO_SYNTAX,{registerGoPrivacyToolchain}=await import('../src/go-privacy-flow.js'),pin=await registerGoPrivacyToolchain({workerPath:binary});
+    const id='go-native-privacy-flow',source=Buffer.from('package fixture\nfunc relay(x string) string {return x + "!"}\nfunc publish(x string) {}\nfunc entry(secret,label string) {local := relay(secret);publish(local);publish(label)}');
+    for(const authorized of [true,false]){
+      const options={binary,expectedToolchainSha256:pin.toolchainSha256,policy:{entryFunction:'entry',sensitiveParameters:[0],sinks:[{function:'publish',authorized}]}};
+      await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'fixture.go',revisionSha256:digest('go-native-privacy-role-'+authorized),source},{reportStatus:authorized?'SCOPED_FLOW_RECORDED':'LEAK_OBSERVED',observationStatus:authorized?'PASSED':'FAILED'});
+    }
+  }
   if(process.env.TESTLAB_PYTHON_SCALAR_BIN){
     const binary=process.env.TESTLAB_PYTHON_SCALAR_BIN,pin=await registerPythonIntervalToolchain({pythonPath:binary}),options={inputs:{x:{min:-2,max:7}},expectedToolchainSha256:pin.toolchainSha256,binary};
     const id='python-closed-integer-interval';
@@ -687,6 +695,14 @@ test('distinct accounts isolate keys and reproduce registered source observation
     const options={inputs:{x:{min:-2,max:7}},expectedInterval:{min:-2,max:8},expectedToolchainSha256:pin.toolchainSha256,binary};
     const id='java-closed-integer-interval',source=Buffer.from('class Fixture {static long f(long x){long y=x+1;if(y<5){y=y*2L;}else{y=y-1;}return y;}}');
     await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.java',revisionSha256:digest('java-closed-interval-separated'),source},{reportStatus:'INTERVAL_BOUND_CONFIRMED'});
+  }
+  if(process.env.TESTLAB_JAVA_BIN){
+    const binary=process.env.TESTLAB_JAVA_BIN,{registerJavaPrivacyToolchain}=await import('../src/java-privacy-flow.js'),pin=await registerJavaPrivacyToolchain({javaPath:binary});
+    const id='java-native-privacy-flow',source=Buffer.from('class Fixture {static String relay(String x){return x+"!";} static void publish(String x){} static void entry(String secret,String label){String local=relay(secret);publish(local);publish(label);}}');
+    for(const authorized of [true,false]){
+      const options={binary,expectedToolchainSha256:pin.toolchainSha256,policy:{entryFunction:'entry',sensitiveParameters:[0],sinks:[{function:'publish',authorized}]}};
+      await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.java',revisionSha256:digest('java-native-privacy-role-'+authorized),source},{reportStatus:authorized?'SCOPED_FLOW_RECORDED':'LEAK_OBSERVED',observationStatus:authorized?'PASSED':'FAILED'});
+    }
   }
   if(process.env.TESTLAB_JAVA_BIN){
     const binary=process.env.TESTLAB_JAVA_BIN,{registerJavaSecurityToolchain}=await import('../src/java-security-intelligence.js'),pin=await registerJavaSecurityToolchain({javaPath:binary});
