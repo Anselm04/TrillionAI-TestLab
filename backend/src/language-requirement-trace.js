@@ -1,3 +1,4 @@
+import {specializedRuntimeLanguages,specializedTypeLanguages} from './registered-specialized-runtime.js';
 import {managedRuntimeLanguages,managedRuntimeTypeLanguages} from './registered-managed-runtime.js';
 import {additionalNativeLanguages,additionalNativeTypeLanguages} from './registered-additional-runtime.js';
 import {catalogLanguageCapabilities} from './language-capabilities.js';
@@ -354,6 +355,11 @@ const pythonReviewScope = new Map([
 ]);
 
 function withReviewEvidence(language, row) {
+  if(specializedRuntimeLanguages.includes(language.id)&&(['LANG-04','LANG-16','LANG-47'].includes(row.id)||row.id==='LANG-05'&&specializedTypeLanguages.includes(language.id))){
+    const scope='Fixed trusted scalar compiler/runtime fixture with alternate result, incorrect oracle and invalid source'+(language.id==='matlab'?' in GNU Octave MATLAB-compatible numerical subset only, not proprietary MATLAB qualification':'; selected static type-error negative controls')+'. No customer host execution, arbitrary dependency, independent production host or universal semantic qualification.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-specialized-runtime',implementation:'backend/src/registered-specialized-runtime.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/registered-specialized-runtime.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+
   if(managedRuntimeLanguages.includes(language.id)&&(['LANG-04','LANG-16','LANG-47'].includes(row.id)||row.id==='LANG-05'&&managedRuntimeTypeLanguages.includes(language.id))){
     const scope='Fixed trusted SDK/managed runtime scalar fixture checks actual compiler/interpreter results, alternate and incorrect oracle, malformed source and selected static type-error controls on registered tools. No arbitrary source, customer execution or independent production host qualification.';
     return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,

@@ -1,5 +1,31 @@
 # Language evidence at the integrated source revision
 
+## Specialized compiler and numerical runtime follow-on (candidate)
+
+Fixed trusted scalar execution profiles added for Zig, Kotlin, Julia, Swift,
+Objective-C (actual GNU Objective-C class-message dispatch) and a MATLAB-
+compatible GNU Octave numeric subset. Zig/Kotlin official distribution
+archives are checksum-pinned per their published releases; Julia SDK version
+is pinned, Swift and Objective-C observe installed compiler and local runtime.
+The exact source, compiler/kernel observation, output oracle and negative
+syntax/type controls are retained. Octave is not a proprietary MATLAB
+qualification. No customer source, remote dependencies, deployment or
+paid runner; actual hosted compiler/runtime qualification is required.
+
+The managed Dart candidate was repaired after hosted evidence showed the
+old DartDev JIT snapshot filename no longer exists in the current SDK.
+Enrollment now pins the observed AOT launcher snapshot and runtime, or the
+legacy JIT layout, rather than bypassing the compiler pin.
+
+Candidate accounting: 692 partial, 139 missing, 1,519 unassessed, all 2,350
+applicable, 0 fully verified. LANG-04 and LANG-16 scopes now have partial
+source implementations for 42/47 IDs, including not-yet-qualified candidate
+profiles; LANG-05 for 23 and LANG-06 for 18. The remaining runtime gaps are
+Terraform, YAML, Dockerfile, Solidity and Vyper. YAML/Dockerfile have prior
+declared schema/context semantics; do not call them fully executable
+application languages. General semantic coverage, customer-safe isolated
+execution, dependencies, proofs and independent qualification remain open.
+
 ## Managed SDK and runtime coverage (candidate)
 
 Register Scala using the existing digest-verified Scala 3.3.8 distribution,
