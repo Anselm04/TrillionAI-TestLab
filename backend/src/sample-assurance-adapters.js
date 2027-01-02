@@ -1,3 +1,6 @@
+import {createFixedNativeCPrivacySampleAdapter} from './fixed-native-c-privacy.js';
+import {createFixedPythonGeneratedSampleAdapter} from './fixed-python-generated-ast.js';
+import {createFixedSystemsObjectSampleAdapter} from './fixed-systems-object-provenance.js';
 import {createCSharpPrivacySampleAdapter} from './csharp-privacy-flow.js';
 import {createJavaPrivacySampleAdapter} from './java-privacy-flow.js';
 import {createGoPrivacySampleAdapter} from './go-privacy-flow.js';
@@ -1561,7 +1564,10 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if(id==='fixed-jvm-language-artifact') return createFixedJvmLanguageArtifactSampleAdapter(options);
   if(id==='fixed-csharp-il-provenance') return createFixedCSharpIlSampleAdapter(options);
   if(id==='fixed-dart-aot-provenance') return createFixedDartAotSampleAdapter(options);
+  for(const language of ['zig','fortran'])if(id==='fixed-'+language+'-object-provenance')return createFixedSystemsObjectSampleAdapter(language,options);
   if(id==='fixed-rust-object-provenance') return createFixedRustObjectSampleAdapter(options);
+  for(const language of ['c','cpp'])if(id==='fixed-'+language+'-privacy')return createFixedNativeCPrivacySampleAdapter(language,options);
+  if(id==='fixed-python-generated-ast') return createFixedPythonGeneratedSampleAdapter(options);
   if(id==='fixed-python-bytecode-provenance') return createFixedPythonBytecodeSampleAdapter(options);
   if(id==='fixed-java-classfile-provenance') return createFixedJavaClassfileSampleAdapter(options);
   if(id==='csharp-native-security-api-review') return createCSharpSecuritySampleAdapter(options);

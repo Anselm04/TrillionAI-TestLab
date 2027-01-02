@@ -1,3 +1,6 @@
+import {registerFixedNativeCPrivacyToolchain,FIXED_NATIVE_C_PRIVACY_SOURCE} from '../src/fixed-native-c-privacy.js';
+import {registerFixedPythonGeneratedToolchain,FIXED_PYTHON_GENERATED_SOURCE} from '../src/fixed-python-generated-ast.js';
+import {registerFixedSystemsObjectToolchain,fixedSystemsObjectFixture} from '../src/fixed-systems-object-provenance.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync} from 'node:crypto';
@@ -14,6 +17,9 @@ import {createTraceabilityPlan} from '../src/requirement-traceability.js';
 import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 const enabled=process.env.TESTLAB_FIXED_ARTIFACT_SEPARATED_E2E==='1',rev='a'.repeat(64);
 const profiles={
+ ...Object.fromEntries(['c','cpp'].map(language=>[language+'-privacy',{binary:process.env.TESTLAB_OBJC_CLANG_BIN,register:binary=>registerFixedNativeCPrivacyToolchain(language,{compilerPath:binary,libraryPath:process.env.TESTLAB_OBJC_CLANG_LIBRARY}),options:(binary,pin)=>({binary,expectedToolchainSha256:pin.toolchainSha256,...(process.env.TESTLAB_OBJC_CLANG_LIBRARY?{libraryPath:process.env.TESTLAB_OBJC_CLANG_LIBRARY}:{})}),id:'fixed-'+language+'-privacy',source:FIXED_NATIVE_C_PRIVACY_SOURCE,path:'fixture.'+language,status:'FIXED_C_PRIVACY_MATCHED',evidenceKind:'STATIC_REVIEWED_FIXED_PRIVACY_CONTROLS'}])),
+ 'python-generated':{binary:process.env.TESTLAB_PYTHON_SCALAR_BIN,register:binary=>registerFixedPythonGeneratedToolchain({pythonPath:binary}),id:'fixed-python-generated-ast',source:FIXED_PYTHON_GENERATED_SOURCE,path:'fixture.py',status:'PYTHON_GENERATED_ORIGIN_MATCHED',evidenceKind:'STATIC_REVIEWED_GENERATED_AST_ORIGIN'},
+ ...Object.fromEntries(['zig','fortran'].map(language=>[language,{binary:process.env[language==='zig'?'TESTLAB_ZIG_BIN':'TESTLAB_FORTRAN_BIN'],register:binary=>registerFixedSystemsObjectToolchain(language,{binary}),id:'fixed-'+language+'-object-provenance',...fixedSystemsObjectFixture(language),status:'SYSTEMS_OBJECT_MATCHED'}])),
  scala:{binary:process.env.TESTLAB_SCALA_DISTRIBUTION&&process.env.TESTLAB_SCALA_JAVA?process.env.TESTLAB_SCALA_DISTRIBUTION:null,register:binary=>registerFixedJvmLanguageArtifactToolchain({language:'scala',scalaDistribution:binary,javaPath:process.env.TESTLAB_SCALA_JAVA}),options:(binary,pin)=>({language:'scala',compilerPath:binary,javaPath:process.env.TESTLAB_SCALA_JAVA,expectedToolchainSha256:pin.toolchainSha256}),id:'fixed-jvm-language-artifact',source:fixedJvmLanguageFixtures.scala.source,path:fixedJvmLanguageFixtures.scala.path,status:'JVM_ARTIFACT_PROVENANCE_MATCHED'},
  kotlin:{binary:process.env.TESTLAB_KOTLIN_BIN&&process.env.TESTLAB_KOTLIN_JAVA?process.env.TESTLAB_KOTLIN_BIN:null,register:binary=>registerFixedJvmLanguageArtifactToolchain({language:'kotlin',kotlinPath:binary,javaPath:process.env.TESTLAB_KOTLIN_JAVA}),options:(binary,pin)=>({language:'kotlin',compilerPath:binary,javaPath:process.env.TESTLAB_KOTLIN_JAVA,expectedToolchainSha256:pin.toolchainSha256}),id:'fixed-jvm-language-artifact',source:fixedJvmLanguageFixtures.kotlin.source,path:fixedJvmLanguageFixtures.kotlin.path,status:'JVM_ARTIFACT_PROVENANCE_MATCHED'},
  rust:{binary:process.env.TESTLAB_RUSTC,register:binary=>registerFixedRustObjectToolchain({rustcPath:binary}),id:'fixed-rust-object-provenance',source:FIXED_RUST_OBJECT_SOURCE,path:'fixture.rs',status:'RUST_OBJECT_PROVENANCE_MATCHED'},
@@ -38,7 +44,7 @@ for(const [language,p] of Object.entries(profiles))test('separate OS roles revie
   const result=await runWholeSystemAssurance({catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[{id:componentId,revisionSha256:rev,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',runStatus:'NOT_EXECUTED'}],propertyManifest:{revisionSha256:rev,properties:[{id:requirementId,componentIds:[componentId],assumptions:[]}]}},{plan,bindings:[{...trace,profileId:adapter.id,definitionSha256,componentId}],cycleId:'fixed-artifact-cycle',journal,checkCapacity:()=>true});
   const property=result.propertyTrace.properties[0];assert.equal(property.evidenceStatus,'DECLARED_CHECKS_REVIEWED',runtime.lastRoleError()?.message??JSON.stringify(result.execution.events));
   assert.equal(result.wholeSystem,'NOT_ASSURED');const evidence=property.reviewedRuntime.tests[0].evidence;
-  assert.equal(evidence.evidenceKind,'STATIC_REVIEWED_FIXED_ARTIFACT_PROVENANCE');assert.equal(evidence.executedCustomerSource,false);
+  assert.equal(evidence.evidenceKind,p.evidenceKind??'STATIC_REVIEWED_FIXED_ARTIFACT_PROVENANCE');assert.equal(evidence.executedCustomerSource,false);
   const bundle=await runtime.readBundle(evidence.runId);assert.equal(bundle.report.status,p.status);assert.equal(bundle.decision.body.identitySeparation,'OS_ACCOUNT');assert.notEqual(bundle.decision.body.workerKeyId,bundle.decision.body.reviewerKeyId);
  }finally{journal.close();}
 });

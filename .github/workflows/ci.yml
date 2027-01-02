@@ -295,7 +295,7 @@ jobs:
           export TESTLAB_ZIG_BIN="$RUNNER_TEMP/testlab-specialized/zig-x86_64-linux-0.15.2/zig"
           export TESTLAB_KOTLIN_BIN="$RUNNER_TEMP/testlab-specialized/kotlinc/bin/kotlinc"
           export TESTLAB_KOTLIN_JAVA="$(realpath "$(command -v java)")"
-          TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/registered-specialized-runtime.test.js backend/test/kotlin-closed-ir.test.js backend/test/zig-closed-ir.test.js backend/test/fixed-jvm-language-artifact.test.js
+          TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/registered-specialized-runtime.test.js backend/test/kotlin-closed-ir.test.js backend/test/zig-closed-ir.test.js backend/test/fixed-jvm-language-artifact.test.js backend/test/fixed-systems-object-provenance.test.js
           TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/governed-semantic-fixture-profile.test.js
           if ! test -e /usr/lib/x86_64-linux-gnu/libz3.so.4; then
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends libz3-4
@@ -325,6 +325,7 @@ jobs:
           sudo cp -a "$(dirname "$TESTLAB_ZIG_BIN")" "$stage/zig-x86_64-linux-0.15.2"
           sudo chmod -R a+rX "$stage/zig-x86_64-linux-0.15.2"
           (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_ZIG_BIN="$stage/zig-x86_64-linux-0.15.2/zig" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for zig" test/finite-source-specification.test.js)
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FIXED_ARTIFACT_SEPARATED_E2E=1 TESTLAB_ZIG_BIN="$stage/zig-x86_64-linux-0.15.2/zig" "$(command -v node)" --test test/fixed-artifact-separated.test.js)
   specialized-julia:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -518,13 +519,14 @@ jobs:
           print('.'.join(str(x.value) for x in v))
           PY
           )"
-          node --test backend/test/native-single-integer-interval.test.js
+          node --test backend/test/native-single-integer-interval.test.js backend/test/fixed-systems-object-provenance.test.js
           node --test --test-name-pattern="actual independently reviewed finite source specification for fortran" backend/test/finite-source-specification.test.js
           stage=/tmp/testlab-finite-source-${GITHUB_RUN_ID}-fortran
           sudo install -d -m 0755 "$stage"
           sudo cp -a backend "$stage/backend"
           sudo chmod -R a+rX "$stage"
           (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_FORTRAN_BIN="$TESTLAB_FORTRAN_BIN" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for fortran" test/finite-source-specification.test.js)
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FIXED_ARTIFACT_SEPARATED_E2E=1 TESTLAB_FORTRAN_BIN="$TESTLAB_FORTRAN_BIN" "$(command -v node)" --test test/fixed-artifact-separated.test.js)
       - name: Independently review fixed native HDL cycle deadline traces
         if: matrix.family == 'hardware'
         env:
@@ -759,8 +761,13 @@ jobs:
           export TESTLAB_PYTHON_SCALAR_BIN="$(realpath "$(command -v python)")"
           node --test --test-name-pattern="governed native fixed python fixture" backend/test/governed-semantic-fixture-profile.test.js
           python -B backend/test/python_information_flow_test.py
-          node --test backend/test/fixed-cross-language-information-flow.test.js backend/test/python-interval-analysis.test.js backend/test/integer-interval-sample-adapter.test.js backend/test/fixed-python-bytecode.test.js
-          node --test --test-name-pattern="actual trusted JS/CPython sensitive packet flow" backend/test/governed-native-runtime-fixture.test.js
+          node --test backend/test/fixed-cross-language-information-flow.test.js backend/test/python-interval-analysis.test.js backend/test/integer-interval-sample-adapter.test.js backend/test/fixed-python-bytecode.test.js backend/test/fixed-python-generated-ast.test.js
+          node --test --test-name-pattern="actual trusted JS/CPython sensitive packet flow|actual trusted python translation|native python translation" backend/test/governed-native-runtime-fixture.test.js backend/test/fixed-native-translation-validation.test.js
+          stage=/tmp/testlab-generated-python-${GITHUB_RUN_ID}
+          sudo install -d -m 0755 "$stage"
+          sudo cp -a backend "$stage/backend"
+          sudo chmod -R a+rX "$stage"
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FIXED_ARTIFACT_SEPARATED_E2E=1 TESTLAB_PYTHON_SCALAR_BIN="$TESTLAB_PYTHON_SCALAR_BIN" "$(command -v node)" --test --test-name-pattern="separate OS roles review fixed artifact provenance for python-generated" test/fixed-artifact-separated.test.js)
       - run: python backend/test/python_same_scope_loads_test.py
       - run: python backend/test/python_straight_line_definitions_test.py
       - run: python backend/test/python_structured_definitions_test.py
@@ -796,11 +803,13 @@ jobs:
         with:
           flutter-version: '3.50.1'
           channel: stable
-      - run: cd frontend && flutter pub get && flutter analyze --no-fatal-infos && flutter test
+      - run: cd frontend && flutter pub get --enforce-lockfile && flutter analyze --no-fatal-infos && flutter test
       - name: Exercise Flutter mobile approvals and cancellation against the loopback API
         run: |
           npm ci --ignore-scripts --prefix backend
           node scripts/test-dashboard-mobile.mjs
+          node scripts/test-language-strategy-contract.mjs > "$RUNNER_TEMP/testlab-language-strategies.json"
+          cd frontend && dart integration/language_strategy_contract_check.dart "$RUNNER_TEMP/testlab-language-strategies.json"
 
 
   go-syntax-parser:
@@ -866,12 +875,13 @@ jobs:
           export TESTLAB_OBJC_CLANG_BIN=/usr/bin/clang
           export TESTLAB_JAVA_BIN="$(realpath "$(command -v java)")"
           export TESTLAB_DOTNET_BIN="$(realpath "$(command -v dotnet)")"
-          node --test backend/test/native-c-interval-analysis.test.js backend/test/java-interval-analysis.test.js backend/test/csharp-interval-analysis.test.js backend/test/csharp-security-intelligence.test.js backend/test/csharp-privacy-flow.test.js
+          node --test backend/test/native-c-interval-analysis.test.js backend/test/fixed-native-c-privacy.test.js backend/test/java-interval-analysis.test.js backend/test/csharp-interval-analysis.test.js backend/test/csharp-security-intelligence.test.js backend/test/csharp-privacy-flow.test.js
           node --test --test-name-pattern="actual pinned Z3 independently checks submitted Go" backend/test/go-interval-analysis.test.js
           node --test backend/test/closed-integer-pipeline.test.js backend/test/closed-integer-loop-progress.test.js backend/test/finite-source-specification.test.js
           export TESTLAB_GO_DEPENDENCY_BIN="$(realpath "$(command -v go)")"
           node --test --test-name-pattern="actual native four-language fixed pipeline|actual trusted four-language integer pipeline" backend/test/fixed-integer-pipeline-runtime.test.js backend/test/governed-native-runtime-fixture.test.js
           node --test backend/test/fixed-go-python-privacy-boundary.test.js backend/test/formal-fixed-go-python-privacy.test.js
+          node --test --test-name-pattern="actual CPython optimized finite-domain artifacts" backend/test/fixed-native-translation-validation.test.js
           node --test --test-name-pattern="actual csharp local dependency response policy" backend/test/formal-fixed-dependency-simulation.test.js
           node --test --test-name-pattern="actual trusted Go-Python privacy boundary" backend/test/governed-native-runtime-fixture.test.js
       - name: Independently review the native Go semantic corpus
@@ -916,6 +926,7 @@ jobs:
           PY
           )"
           sudo env PATH="$PATH" TESTLAB_SEPARATED_SAMPLE_E2E=1 TESTLAB_NATIVE_MEMORY=1 TESTLAB_GO_SYNTAX="$stage/testlab-go-syntax" TESTLAB_PYTHON_SCALAR_BIN="$(realpath "$(command -v python)")" TESTLAB_OBJC_CLANG_BIN=/usr/bin/clang TESTLAB_JAVA_BIN="$(realpath "$(command -v java)")" TESTLAB_DOTNET_BIN="$(realpath "$(command -v dotnet)")" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test test/isolated-sample-assurance.test.js
+          sudo env PATH="$PATH" TESTLAB_FIXED_ARTIFACT_SEPARATED_E2E=1 TESTLAB_OBJC_CLANG_BIN=/usr/bin/clang "$(command -v node)" --test --test-name-pattern="separate OS roles review fixed artifact provenance for (c|cpp)-privacy" test/fixed-artifact-separated.test.js
           sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_GO_SYNTAX="$stage/testlab-go-syntax" TESTLAB_PYTHON_SCALAR_BIN="$(realpath "$(command -v python)")" TESTLAB_OBJC_CLANG_BIN=/usr/bin/clang TESTLAB_JAVA_BIN="$(realpath "$(command -v java)")" TESTLAB_DOTNET_BIN="$(realpath "$(command -v dotnet)")" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source" test/finite-source-specification.test.js
       - name: Compare two clean Go builds and verify signed artifact bindings
         run: |

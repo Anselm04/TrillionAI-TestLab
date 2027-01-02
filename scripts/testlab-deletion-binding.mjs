@@ -8,7 +8,7 @@ try {
   const [configPath, expectedRequestId, ...extra] = process.argv.slice(2);
   if (!configPath || extra.length) throw Error('Usage: node scripts/testlab-deletion-binding.mjs CONFIG [REQUEST_ID]');
   const config = await readProtectedConfig(configPath);
-  const required=['requestDatabase','stores','subjectId','tenantId','workspaceRoot'],optional=['backupBinding','review','reservationAuthority','currentCreditEvidence','sandboxReview'];
+  const required=['requestDatabase','stores','subjectId','tenantId','workspaceRoot'],optional=['backupBinding','review','reservationAuthority','currentCreditEvidence','sandboxReview','submissionCustodyRoot'];
   if(required.some(k=>!Object.hasOwn(config,k))||Object.keys(config).some(k=>!required.includes(k)&&!optional.includes(k)))throw Error('Deletion binding configuration required');
   let review;
   if (config.review !== undefined) {
@@ -36,7 +36,7 @@ try {
       principal: {tenantId: config.tenantId, userId: config.subjectId, permissions: ['account:erasure'], aal2: true},
       workspaceRoot: config.workspaceRoot,
       stores: config.stores,
-      expectedRequestId, review, backupBinding: config.backupBinding, reservationAuthority:config.reservationAuthority,currentCreditEvidence:config.currentCreditEvidence,sandboxReview:config.sandboxReview
+      expectedRequestId, review, backupBinding: config.backupBinding, reservationAuthority:config.reservationAuthority,currentCreditEvidence:config.currentCreditEvidence,sandboxReview:config.sandboxReview,submissionCustodyRoot:config.submissionCustodyRoot
     });
     console.log(JSON.stringify(binding, null, 2));
   } finally {

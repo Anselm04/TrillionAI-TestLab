@@ -43,13 +43,13 @@ function reviewBody(requestId, inventory) {
 
 // Each enrolled signer runs this against its own protected inactive restoration.
 export async function attestAccountRetentionInventory({
-  role, privateKey, requestId, tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview
+  role, privateKey, requestId, tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview, submissionCustodyRoot
 } = {}) {
   if (!['collector', 'reviewer'].includes(role) || privateKey?.type !== 'private' ||
       privateKey.asymmetricKeyType !== 'ed25519' || typeof requestId !== 'string' || !requestPattern.test(requestId)) {
     throw Error('Registered retention signer and request required');
   }
-  const inventory = await inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview});
+  const inventory = await inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview, submissionCustodyRoot});
   requireRetained(inventory);
   const body = reviewBody(requestId, inventory);
   return {body, signature: sign(null, rolePayload(role, body), privateKey).toString('base64')};
@@ -87,6 +87,7 @@ function bindingSummary(inventory) {
     }} : {}),
     ...(inventory.backup ? {backup: inventory.backup} : {}),
     ...(inventory.reservationCheckpoint?{reservationCheckpoint:inventory.reservationCheckpoint}:{}),
+    ...(inventory.stores.submissions.stagedFileCustody?{stagedSubmissionCustody:inventory.stores.submissions.stagedFileCustody}:{}),
     unaccountedHcieRuns: inventory.stores.hcie.unaccountedRuns ?? null,
     ...(inventory.stores.submissions.reservationReconciliation?{submissionReservationReconciliation:inventory.stores.submissions.reservationReconciliation}:{}),
     ...(inventory.stores.hcie.reservationReconciliation?{hcieReservationReconciliation:inventory.stores.hcie.reservationReconciliation}:{}),
@@ -99,7 +100,7 @@ function bindingSummary(inventory) {
 
 // Associates an existing authenticated deletion request with an inactive inventory.
 // It never deletes tenant assets, financial records, evidence or the Identity account.
-export async function bindAccountDeletionInventory({resources, principal, workspaceRoot, stores, expectedRequestId, review, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview} = {}) {
+export async function bindAccountDeletionInventory({resources, principal, workspaceRoot, stores, expectedRequestId, review, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview, submissionCustodyRoot} = {}) {
   if (!resources || typeof resources.getAccountDeletion !== 'function' || typeof resources.recordDeletionInventoryBinding !== 'function') {
     throw Error('Deletion request store required');
   }
@@ -109,7 +110,7 @@ export async function bindAccountDeletionInventory({resources, principal, worksp
     throw Error('The specified deletion request is no longer pending');
   }
   const inventory = await inventoryAccountRetention({
-    tenantId: principal.tenantId, subjectId: principal.userId, workspaceRoot, stores, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview
+    tenantId: principal.tenantId, subjectId: principal.userId, workspaceRoot, stores, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview, submissionCustodyRoot
   });
   requireRetained(inventory);
   const body = reviewBody(request.id, inventory);

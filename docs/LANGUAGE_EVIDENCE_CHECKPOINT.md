@@ -956,3 +956,10 @@ The unfiltered JSON digest at the linked revision was
 `818cf2ba52c4b53c709b3524366f3aad3ceea5755af340c58b97fd69d753b0b9`. A new commit changes
 the embedded source revision even when no classifications change.
 Regenerate the trace when accepting further engineering.
+
+The trace CLI now includes the committed Git tree ID, tracks both
+modified tracked files and untracked checkout content, checks checkout
+identity before and after collection, and explicitly states that no
+qualification is inferred. Untracked new source cannot masquerade as
+a clean committed trace. A clean checkout identity is still not
+independent qualification.

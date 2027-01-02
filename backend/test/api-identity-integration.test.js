@@ -212,8 +212,17 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  assert.equal((await request('/device-farm')).status,403);
  assert.equal((await request('/capabilities',weak)).status,403);
  assert.equal((await request('/capabilities',weakEnrolled)).status,403);
+ const directCapabilityResponse=await request('/capabilities',tokenA);assert.equal(directCapabilityResponse.status,200);
+ assert.equal((await directCapabilityResponse.json()).supportsDirectNodeRuns,isolated&&!separated);
  assert.equal((await request('/capabilities/reviewed',weak)).status,403);
  assert.equal((await request('/capabilities/reviewed','forged')).status,401);
+ const requirementResponse=await request('/languages/go/requirements',tokenA);
+ assert.equal(requirementResponse.status,200);const requirementTrace=await requirementResponse.json();
+ assert.equal(requirementTrace.languages[0].id,'go');assert.equal(requirementTrace.summary.total,50);assert.equal(requirementTrace.productionReady,false);
+ assert.equal(requirementTrace.languages[0].customerRunStatus,'NOT_EXECUTED');
+ assert.equal((await request('/languages/not-a-language/requirements',tokenA)).status,404);
+ assert.equal((await request('/languages/go/requirements','forged')).status,401);
+ assert.equal((await request('/languages/go/requirements',weak)).status,403);
  const strategyInput={languageId:'csharp',goal:'SEMANTIC',revisionSha256:revision};
  const strategyResponse=await request('/languages/verification-strategy',tokenA,strategyInput);
  assert.equal(strategyResponse.status,200);

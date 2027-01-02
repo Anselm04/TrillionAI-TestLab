@@ -34,11 +34,13 @@ export function planLanguageVerificationStrategy(input={}){
  const selected=verificationGoals[goal].map(requirementId=>{
   const row=language.requirements.find(cell=>cell.id===requirementId);
   if(!row)throw Error('Missing registered language requirement');
-  const profiles=row.evidence.map(e=>({
+  const profiles=row.evidence.map(e=>{
+   if(!e.profileId||!e.qualification||!e.implementation)throw Error('Incomplete registered language profile');
+   return {
    profileId:e.profileId,implementation:e.implementation,qualification:e.qualification,
    observationRevision:typeof e.evidence?.revision==='string'?e.evidence.revision:null,
    requiresFreshVerification:true,
-  })).sort((a,b)=>a.profileId<b.profileId?-1:a.profileId>b.profileId?1:0);
+  };}).sort((a,b)=>a.profileId<b.profileId?-1:a.profileId>b.profileId?1:0);
   const disposition=row.status==='EXTERNALLY_BLOCKED'?'EXTERNAL_BLOCKER':
    profiles.length===0?'IMPLEMENT_OR_AUDIT':
    profiles.some(p=>p.qualification!=='FIXTURE_QUALIFIED')?'QUALIFY_CANDIDATE':'REVALIDATE_REGISTERED_PROFILE';

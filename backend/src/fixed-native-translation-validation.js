@@ -5,16 +5,34 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {registerNativeInterfaceToolchain} from './native-object-replay.js';
 import {registerFixedDependencyToolchain} from './fixed-dependency-simulation.js';
+import {registerFixedPythonBytecodeToolchain,inspectFixedPythonPycHeader} from './fixed-python-bytecode.js';
 import {runBoundedProcess} from './bounded-process.js';
 
 const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
 const flags={executedCustomerSource:false,productionReady:false,deploymentAuthorized:false,proof:'NOT_A_COMPILER_CORRECTNESS_PROOF'};
 const blocked=reason=>({status:'BLOCKED',reason,...flags});
-const specs=Object.freeze({c:{name:'fixture.c',standard:'c11'},cpp:{name:'fixture.cpp',standard:'c++17'},go:{name:'fixture.go'}});
+const specs=Object.freeze({c:{name:'fixture.c',standard:'c11'},cpp:{name:'fixture.cpp',standard:'c++17'},go:{name:'fixture.go'},python:{name:'fixture.py'}});
 export const nativeTranslationLanguages=Object.freeze(Object.keys(specs));
 const variants=['baseline','optimized','mutant'];
 const goModule='module testlab.local/translation-validation\n\ngo 1.27.5\n';
 function source(language,mutant){
+ if(language==='python')return `def transform(x,y):
+    """Fixed finite integer transformation."""
+    assert 0 <= x < 16 and 0 <= y < 16
+    v = (x*17+y*13)^((x+y)<<3)
+    if (x+y)%2 == 0:
+        v += x*3
+    else:
+        v += y*5
+    for i in range(4):
+        v = (v+((x+y+i)&15))*3
+    ${mutant?'if x == 7 and y == 11: v += 1':''}
+    return v
+
+for x in range(16):
+    for y in range(16):
+        print(f"{x},{y},{transform(x,y)}")
+`;
  const drift=mutant?'if(x==7 && y==11){v+=1;}':'';
  if(language==='go')return `package main
 import "fmt"
@@ -50,7 +68,7 @@ function expected(x,y){
 const domain=Array.from({length:256},(_,i)=>{const x=Math.floor(i/16),y=i%16;return {x,y,expected:expected(x,y)};});
 const oracleSha256=hash(JSON.stringify(domain));
 const sourceDigest=language=>hash(JSON.stringify([source(language,false),source(language,true)]));
-const configuration=language=>language==='go'?{baseline:'-gcflags=-N -l',optimized:'default',moduleSha256:hash(goModule),domain:oracleSha256}:{baseline:'-O0',optimized:'-O2',standard:specs[language].standard,domain:oracleSha256};
+const configuration=language=>language==='python'?{baseline:'CPython compile optimize=0',optimized:'CPython compile optimize=2',artifact:'CHECKED_HASH_PYC',domain:oracleSha256}:language==='go'?{baseline:'-gcflags=-N -l',optimized:'default',moduleSha256:hash(goModule),domain:oracleSha256}:{baseline:'-O0',optimized:'-O2',standard:specs[language].standard,domain:oracleSha256};
 const good=r=>r.status==='COMMAND_SUCCEEDED'&&r.exitCode===0&&r.terminationConfirmed&&!r.outputTruncated;
 async function digestFile(path){
  const before=await lstat(path);if(!before.isFile()||before.size<1||before.size>128*1024*1024)throw Error('Artifact budget');
@@ -59,7 +77,7 @@ async function digestFile(path){
 }
 export async function registerNativeTranslationToolchain({language,signal}={}){
  if(!Object.hasOwn(specs,language)||signal?.aborted||process.platform!=='linux')throw Error('Translation profile unavailable');
- const native=language==='go'?await registerFixedDependencyToolchain({language,signal}):await registerNativeInterfaceToolchain({signal});
+ const native=language==='python'?await registerFixedPythonBytecodeToolchain({signal}):language==='go'?await registerFixedDependencyToolchain({language,signal}):await registerNativeInterfaceToolchain({signal});
  const body={language,native,sourceSha256:sourceDigest(language),configurationSha256:hash(JSON.stringify(configuration(language)))};
  return {...body,toolchainSha256:hash(JSON.stringify(body))};
 }
@@ -87,19 +105,36 @@ export async function observeNativeTranslationValidation(input={}){
  if(tool.toolchainSha256!==expectedToolchainSha256)return blocked('TOOLCHAIN_MISMATCH');
  const cwd=await mkdtemp(join(tmpdir(),'testlab-translation-'));
  try{
-  const path=join(cwd,specs[language].name),out=join(cwd,'fixture'),records=[];
+  const path=join(cwd,specs[language].name),out=join(cwd,language==='python'?'fixture.pyc':'fixture'),records=[];
   if(language==='go'){await mkdir(join(cwd,'cache'),{mode:0o700});await writeFile(join(cwd,'go.mod'),goModule,{mode:0o600,flag:'wx'});}
   for(const id of variants){
    const fixture=source(language,id==='mutant');await writeFile(path,fixture,{mode:0o600});
    let build;
    if(language==='go'){
     build=await runBoundedProcess({binary:'/usr/bin/env',args:['GO111MODULE=on','GOWORK=off','GOTOOLCHAIN=local','GOENV=off','GOFLAGS=','GOPROXY=off','GOSUMDB=off','GOCACHE='+join(cwd,'cache'),tool.native.binary.path,'build','-trimpath','-buildvcs=false','-ldflags=-buildid=',...(id==='baseline'?['-gcflags=-N -l']:[]),'-o',out,'.'],cwd,signal,timeoutMs:120000});
+   }else if(language==='python'){
+    const optimize=id==='baseline'?'0':'2';
+    const compile='import py_compile,sys; py_compile.compile(sys.argv[1],cfile=sys.argv[2],dfile="fixture.py",doraise=True,optimize=int(sys.argv[3]),invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)';
+    build=await runBoundedProcess({binary:tool.native.base.python.path,args:['-I','-S','-B','-c',compile,path,out,optimize],cwd,signal,timeoutMs:10000});
    }else{
     const compiler=tool.native.compilers.find(c=>c.language===language);
     build=await runBoundedProcess({binary:compiler.components[0].path,args:['-std='+specs[language].standard,id==='baseline'?'-O0':'-O2','-g0','-Wall','-Wextra','-Werror','-fno-ident','-Wl,--build-id=none','-o',out,specs[language].name],cwd,signal,timeoutMs:30000});
    }
    if(!good(build))return blocked('TRANSLATION_BUILD_UNCONFIRMED');
-   const artifactSha256=await digestFile(out),r=await runBoundedProcess({binary:out,args:[],cwd,signal,timeoutMs:10000,outputLimit:16384});
+   const artifactSha256=await digestFile(out);
+   if(language==='python'){
+    const stat=await lstat(out);if(!stat.isFile()||stat.nlink!==1||stat.size>32768)return blocked('TRANSLATION_OBSERVATION_UNCONFIRMED');
+    const header=await readFile(out);
+    // Independently reproduce the native checked-hash source header.
+    const pin=await runBoundedProcess({binary:tool.native.base.python.path,args:['-I','-S','-B','-c','import importlib.util,sys; print(importlib.util.source_hash(open(sys.argv[1],"rb").read()).hex())',path],cwd,signal,timeoutMs:5000,outputLimit:1024});
+    if(!good(pin)||inspectFixedPythonPycHeader(header,tool.native.magic,pin.output.trim()).artifactSha256!==artifactSha256)return blocked('TRANSLATION_OBSERVATION_UNCONFIRMED');
+    // Only decode the exact just-compiled fixed artifact after header checking.
+    // Assert removal and docstring removal distinguish the actual optimizer modes.
+    const check='import dis,marshal,sys,types; c=marshal.loads(open(sys.argv[1],"rb").read()[16:]); f=[v for v in c.co_consts if isinstance(v,types.CodeType) and v.co_name=="transform"]; print(int(len(f)==1 and (any(i.opname=="LOAD_ASSERTION_ERROR" for i in dis.get_instructions(f[0])))==(sys.argv[2]=="0") and (f[0].co_consts[0]=="Fixed finite integer transformation.")==(sys.argv[2]=="0")))';
+    const inspection=await runBoundedProcess({binary:tool.native.base.python.path,args:['-I','-S','-B','-c',check,out,id==='baseline'?'0':'2'],cwd,signal,timeoutMs:5000,outputLimit:1024});
+    if(!good(inspection)||inspection.output.trim()!=='1'||await digestFile(out)!==artifactSha256)return blocked('TRANSLATION_OPTIMIZER_UNCONFIRMED');
+   }
+   const r=await runBoundedProcess({binary:language==='python'?tool.native.base.python.path:out,args:language==='python'?['-I','-S','-B',out]:[],cwd,signal,timeoutMs:10000,outputLimit:16384});
    if(!good(r)||await digestFile(out)!==artifactSha256||hash(await readFile(path))!==hash(fixture))return blocked('TRANSLATION_OBSERVATION_UNCONFIRMED');
    records.push(summarize(id,parse(r.output),artifactSha256));
    await rm(out);

@@ -25,7 +25,15 @@ class _LoopbackClient extends http.BaseClient {
         uri.hasQuery ||
         uri.hasFragment ||
         request.followRedirects ||
-        !(uri.path == '/mobile-jobs' || uri.path.startsWith('/mobile-jobs/'))) {
+        !(uri.path == '/mobile-jobs' ||
+            uri.path.startsWith('/mobile-jobs/') ||
+            (request.method == 'GET' &&
+                const {
+                  '/languages',
+                  '/languages/c/requirements',
+                }.contains(uri.path)) ||
+            (request.method == 'POST' &&
+                uri.path == '/languages/verification-strategy'))) {
       throw StateError('Unexpected dashboard destination');
     }
     if (request is http.Request &&
@@ -156,6 +164,28 @@ void main() {
         'GET /mobile-jobs/$id 200',
         'POST /mobile-jobs/$id/cancel 200',
         'GET /mobile-jobs/$id 200',
+      ]);
+      await tester.scrollUntilVisible(
+        find.text('Load supported languages'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await request('Load supported languages');
+      await request('View language requirement coverage');
+      expect(find.text('Language requirement coverage · c'), findsOneWidget);
+      await tester.enterText(field('Source revision SHA-256'), 'a' * 64);
+      await request('Plan verification');
+      expect(find.textContaining('Selected source revision:'), findsOneWidget);
+      expect(
+        find.text(
+          'No tests executed, no tool availability confirmed and no production readiness established.',
+        ),
+        findsOneWidget,
+      );
+      expect(client.calls.skip(6), [
+        'GET /languages 200',
+        'GET /languages/c/requirements 200',
+        'POST /languages/verification-strategy 200',
       ]);
     },
   );

@@ -259,3 +259,29 @@ review result. An authentic older copy with a superseded external anchor,
 or mismatched snapshot statement, is refused before a binding is recorded.
 The synthetic provider path has no live payment, entitlement, or erasure
 authority.
+
+## Match actual staged submission files to inactive reservation custody
+
+For a bounded inactive intake restoration, the inventory, both independent
+retention signers and deletion-binding command accept the optional private
+`submissionCustodyRoot`, the existing staged-intake root. The protected
+submission database is mandatory and its paired reservation accounting must
+match. The root must be canonical, private and separate from submitted worker
+sources. Use quiesced operator-owned copies with no concurrent writers.
+
+The review opens only the identified tenant's known staged directories.
+It validates each original manifest against the stored revision, tenant,
+file count, byte total and staged identifier. Every enumerated file is
+checked read-only for exact size, digest, private ownership and a single
+link; extra files and directories, missing paths, metadata substitutions
+and symlinks fail closed. Reserved and uncertain admissions remain held,
+not treated as staged. The bounded review covers at most 1,000 selected
+reservations, 20,000 staged files, 512 MiB of staged bytes and 1 MiB per
+manifest; exceeding a limit blocks confirmation rather than truncating it.
+
+The signed inventory and request binding preserve only an aggregate scoped
+digest, counts, byte total and non-authorizing disposition. Independently
+restored copies with the same bytes and reservation ledger match; other
+tenants' payloads are not inspected. This does not verify unknown/unowned
+intake directories, HCIE physical objects, external backup authority,
+production hosts or erasure. No files or reservations are released.

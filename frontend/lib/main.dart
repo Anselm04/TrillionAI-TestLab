@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -10,6 +11,7 @@ import 'mobile_queue.dart';
 import 'execution_usage.dart';
 import 'account_deletion.dart';
 import 'formal_results.dart';
+import 'language_strategy.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -44,6 +46,38 @@ Future<void> main() async {
   } catch (_) {
     runApp(const MaterialApp(home: Scaffold(body: Center(child:
       Text('Account access is not configured. Contact the operator.')))));
+  }
+}
+
+// A bounded response is a transport guard, not evidence validation.
+// Discard a partial body rather than handing malformed JSON to a widget.
+Future<http.Response> boundedApiResponse(Future<http.StreamedResponse> pending,
+    {required Duration budget,int maxBytes=4*1024*1024}) async {
+  final clock=Stopwatch()..start();
+  Duration remaining() {
+    final left=budget-clock.elapsed;
+    if(left<=Duration.zero)throw TimeoutException('API response deadline');
+    return left;
+  }
+  final response=await pending.timeout(remaining());
+  if(response.contentLength!=null&&response.contentLength!>maxBytes){
+    final subscription=response.stream.listen((_){});
+    try {await subscription.cancel().timeout(const Duration(seconds:1));} catch (_) {}
+    throw const FormatException('API response budget');
+  }
+  final iterator=StreamIterator<List<int>>(response.stream);
+  final result=BytesBuilder(copy:false);
+  try {
+    while(await iterator.moveNext().timeout(remaining())){
+      final chunk=iterator.current;
+      if(chunk.length>maxBytes-result.length)throw const FormatException('API response budget');
+      result.add(chunk);
+    }
+    return http.Response.bytes(result.takeBytes(),response.statusCode,
+        headers:response.headers,request:response.request,reasonPhrase:response.reasonPhrase,
+        isRedirect:response.isRedirect,persistentConnection:response.persistentConnection);
+  } finally {
+    try {await iterator.cancel().timeout(const Duration(seconds:1));} catch (_) {}
   }
 }
 
@@ -93,12 +127,13 @@ class FarmSnapshot {
 }
 
 class CapabilitySnapshot {
-  const CapabilitySnapshot(this.domains, {this.supportsSessionRevocation = false, this.supportsAccountDeletionRequests = false, this.supportsFormalResults = false, this.supportsManagedMobileJobs = false});
+  const CapabilitySnapshot(this.domains, {this.supportsSessionRevocation = false, this.supportsAccountDeletionRequests = false, this.supportsFormalResults = false, this.supportsManagedMobileJobs = false, this.supportsDirectNodeRuns});
   final List<Map<String, dynamic>> domains;
   final bool supportsSessionRevocation;
   final bool supportsAccountDeletionRequests;
   final bool supportsFormalResults;
   final bool supportsManagedMobileJobs;
+  final bool? supportsDirectNodeRuns;
   factory CapabilitySnapshot.parse(Object? data) {
     if (data is! Map<String, dynamic> || data['schemaVersion'] != 1 ||
         data['scope'] != 'DECLARED_LOCAL_RUNNER' ||
@@ -121,6 +156,7 @@ class CapabilitySnapshot {
       supportsSessionRevocation: data['supportsSessionRevocation'] == true,
       supportsAccountDeletionRequests: data['supportsAccountDeletionRequests'] == true,
       supportsFormalResults: data['supportsFormalResults'] == true,
+      supportsDirectNodeRuns: data['supportsDirectNodeRuns'] is bool ? data['supportsDirectNodeRuns'] as bool : null,
       supportsManagedMobileJobs: data['schemaVersion'] is int && data['supportsManagedMobileJobs'] == true &&
           (!data.containsKey('deploymentAuthorized') || data['deploymentAuthorized'] == false));
   }
@@ -340,7 +376,8 @@ class _TestLabHomeState extends State<TestLabHome> {
   }
 
   Future<Object?> request(String path, {Map<String, String>? body, int expectedStatus = 200, _MobileAccess? mobile}) async {
-    final uri = apiUri(endpoint.text, path);
+    final originAtRequest=endpoint.text, bearerAtRequest=mobile?.bearer??widget.accessToken?.call()??token.text.trim();
+    final uri = apiUri(originAtRequest, path);
     final access = _mobileAccess;
     final managed = path == '/managed-mobile-jobs' || path.startsWith('/managed-mobile-jobs/');
     final operator = path == '/mobile-jobs' || path.startsWith('/mobile-jobs/');
@@ -357,18 +394,18 @@ class _TestLabHomeState extends State<TestLabHome> {
     }
     final req = http.Request(body == null ? 'GET' : 'POST', uri)
       ..followRedirects = false
-      ..headers['Authorization'] = 'Bearer ${mobile?.bearer ?? widget.accessToken?.call() ?? token.text.trim()}';
+      ..headers['Authorization'] = 'Bearer $bearerAtRequest';
     if (body != null) {
       req.headers['Content-Type'] = 'application/json';
       req.body = jsonEncode(body);
     }
     final http.Response response;
     try {
-      response = await client.send(req).then(http.Response.fromStream)
-          .timeout(Duration(seconds: body == null ? 30 : 180));
+      response = await boundedApiResponse(client.send(req),budget:Duration(seconds:body==null?30:180));
     } finally {
       if (mobile != null && !_sameAccess(mobile)) _forgetMobile(mobile);
     }
+    if(!mounted||endpoint.text!=originAtRequest||(mobile?.bearer??widget.accessToken?.call()??token.text.trim())!=bearerAtRequest)throw StateError('Access scope changed');
     if ((mobile != null && !_sameAccess(mobile)) || response.statusCode == 401 ||
         (path == '/capabilities' && const {403, 404}.contains(response.statusCode)) ||
         (mobile != null && const {403, 404, 409}.contains(response.statusCode))) {
@@ -393,8 +430,10 @@ class _TestLabHomeState extends State<TestLabHome> {
     return jsonDecode(response.body);
   }
 
+  bool get canDirectNodeRun => capabilities?.supportsDirectNodeRuns ?? (widget.accessToken == null);
+
   Future<void> runTests() async {
-    if (running) return;
+    if (running || !canDirectNodeRun) return;
     setState(() { running = true; runReport = null; result = 'Executing tests...'; });
     try {
       final data = await request('/runs', body: {'project': project.text.trim()});
@@ -614,6 +653,8 @@ class _TestLabHomeState extends State<TestLabHome> {
         if (sessionRevocationStatus != null) Text(sessionRevocationStatus!),
         if (capabilities?.supportsAccountDeletionRequests == true) AccountDeletion(request: request),
         const Divider(height: 32),
+        LanguageStrategy(key:ValueKey('language-strategy-$localScope'),request:request,scopeIdentity:()=>endpoint.text+'\u0000'+(widget.accessToken?.call()??token.text.trim())),
+        const Divider(height: 32),
         Text('AppForge qualification planning', style: Theme.of(context).textTheme.headlineSmall),
         OutlinedButton.icon(onPressed: running ? null : inspectQualification, icon: const Icon(Icons.checklist), label: const Text('View AppForge qualification scope')),
         if (qualificationError != null) Text(qualificationError!),
@@ -635,8 +676,12 @@ class _TestLabHomeState extends State<TestLabHome> {
           FormalResults(request: request),
         ],
         const Divider(height: 32),
-        TextField(controller: project, enabled: !running, decoration: const InputDecoration(labelText: 'Workspace project directory')),
-        FilledButton.icon(onPressed: running ? null : runTests, icon: const Icon(Icons.science), label: const Text('Run Node.js test suite')),
+        if (canDirectNodeRun) ...[
+          TextField(controller: project, enabled: !running, decoration: InputDecoration(
+            labelText: widget.accessToken == null ? 'Workspace project directory' : 'Approved project ID')),
+          FilledButton.icon(onPressed: running ? null : runTests, icon: const Icon(Icons.science), label: const Text('Run Node.js test suite')),
+        ] else
+          const Text('Direct Node.js execution is unavailable. Use reviewed execution jobs or refresh capabilities.'),
         const Divider(height: 32),
         Text('Saved test report', style: Theme.of(context).textTheme.headlineSmall),
         TextField(controller: reportId, enabled: !running, decoration: const InputDecoration(labelText: 'Report ID')),

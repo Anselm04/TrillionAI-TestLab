@@ -248,7 +248,9 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
       supportsManagedMobileJobs:mobileAccess(principal)&&jobs.managedCatalog(principal).profiles.length>0,
       usesExecutionCredits:creditMode,supportsSessionRevocation:sessionRevocation,
       supportsAccountDeletionRequests:accountRequests&&!principal.local&&principal.aal2===true&&principal.permissions.includes('account:erasure'),
-      supportsFormalResults:Boolean(formalCatalog)});
+      supportsFormalResults:Boolean(formalCatalog),
+      supportsDirectNodeRuns:!isolatedWorkerMode&&principal.permissions.includes('runs:submit')&&
+        (principal.local||Boolean(process.env.TESTLAB_SNAPSHOT_ROOT)&&[...trustedProjects.keys()].some(project=>principal.projects===null||principal.projects?.includes(project)))});
   }
   if(req.url==='/capabilities/reviewed'&&req.method==='GET'){
    requirePermission(principal,'runs:read');
@@ -279,6 +281,15 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
   }
   if (req.url === '/languages' && req.method === 'GET') {
     return send(res,200,catalogLanguageCapabilities());
+  }
+  const languageTraceMatch=/^\/languages\/([a-z0-9][a-z0-9-]{0,63})\/requirements$/.exec(req.url||'');
+  if(languageTraceMatch&&req.method==='GET'){
+    requirePermission(principal,'runs:read');
+    const {languageRequirementTrace}=await import('./language-requirement-trace.js');
+    let trace;
+    try{trace=languageRequirementTrace({languageId:languageTraceMatch[1]});}
+    catch(error){if(error instanceof TypeError)throw new AccessError(404,'LANGUAGE_NOT_REGISTERED');throw error;}
+    return send(res,200,trace);
   }
   // Read-only strategy selection for a requested immutable revision. No
   // source, commands, tool execution, credit hold or customer authorization.

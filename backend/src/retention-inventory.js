@@ -1,3 +1,4 @@
+import {stagedSubmissionRows,observeStagedSubmissionCustody} from './staged-submission-retention.js';
 import {createHash,createPublicKey} from 'node:crypto';
 import {providerCreditStatementPayload} from './provider-credit-statement.js';
 import {sandboxCurrentCheckpointPayload} from './sandbox-provider-lifecycle.js';
@@ -188,7 +189,7 @@ function hcieInventory(database, tenantId) {
   return {...row, reservationReconciliation:inspectHcieReservationAccounting(database), disposition: 'RETAIN_TENANT_CUSTODY'};
 }
 
-export async function inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview} = {}) {
+export async function inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores, backupBinding, reservationAuthority, currentCreditEvidence, sandboxReview, submissionCustodyRoot} = {}) {
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId) ||
       typeof subjectId !== 'string' || !subjectPattern.test(subjectId) ||
       !stores || typeof stores !== 'object' || Array.isArray(stores) ||
@@ -196,7 +197,8 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
     throw Error('Authorized subject and restored API state are required');
   }
   const sources = {...stores};
-  let ownership, validUntil;
+  let ownership, validUntil, stagedRows;
+  if(submissionCustodyRoot!==undefined&&typeof sources.submissions!=='string')throw Error('Submission custody requires the restored admission store');
   const mobile = Object.hasOwn(sources, 'mobile');
   if (mobile) {
     requireMobile(typeof sources.mobile === 'string' &&
@@ -213,7 +215,7 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
       if (ownership.count && !mobile) throw Error('Evidence requires the restored managed mobile queue');
       return apiInventory(database, tenantId, subjectId);
     },
-    submissions: database => {if(reservationAuthority!==undefined)logicalReservations.submissions=reservationLogicalCheckpoint(database,'submissions');return submissionInventory(database, tenantId);},
+    submissions: database => {if(submissionCustodyRoot!==undefined)stagedRows=stagedSubmissionRows(database,tenantId);if(reservationAuthority!==undefined)logicalReservations.submissions=reservationLogicalCheckpoint(database,'submissions');return submissionInventory(database, tenantId);},
     hcie: database => {if(reservationAuthority!==undefined)logicalReservations.hcie=reservationLogicalCheckpoint(database,'hcie');return hcieInventory(database, tenantId);}
   };
   const results = {};
@@ -285,6 +287,10 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
       storeNames,storeDigests});
   }
   const reservationCheckpoint=reservationAuthority===undefined?undefined:verifyCurrentReservationAuthority(reservationAuthority,logicalReservations);
+  if(submissionCustodyRoot!==undefined){
+    if(results.submissions.reservationReconciliation?.status!=='MATCHED')throw Error('Submission reservation custody not confirmed');
+    results.submissions.stagedFileCustody=await observeStagedSubmissionCustody({root:submissionCustodyRoot,workspaceRoot,tenantId,rows:stagedRows});
+  }
   const after=await observeProtectedRestorationSet(sources,workspaceRoot);
   if(Object.keys(before).some(name=>after[name]!==before[name]))throw Error('Retention database set changed during collection');
   if(mobile&&Date.now()>=validUntil)throw Error('Managed mobile retention snapshot has stale active jobs');

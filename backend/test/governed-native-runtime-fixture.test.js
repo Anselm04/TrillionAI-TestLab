@@ -121,7 +121,7 @@ for(const languageId of Object.keys(numericalEnabled))test('actual trusted '+lan
  }finally{journal.close();}
 });
 
-const translationEnabled={c:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS,cpp:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS,go:env.TESTLAB_GO_DEPENDENCY_BIN};
+const translationEnabled={c:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS,cpp:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS,go:env.TESTLAB_GO_DEPENDENCY_BIN,python:env.TESTLAB_PYTHON_SCALAR_BIN};
 for(const languageId of Object.keys(translationEnabled))test('actual trusted '+languageId+' translation independently replays exact finite-domain artifacts',{skip:!translationEnabled[languageId],timeout:450000},async t=>{
  const f=await setup(t,languageId,'translation-validation'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
@@ -130,8 +130,8 @@ for(const languageId of Object.keys(translationEnabled))test('actual trusted '+l
  }finally{journal.close();}
 });
 
-test('translation evidence is limited to enrolled native compilers and LANG-16/45',()=>{
- for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-native-translation-validation');assert.equal(Boolean(e),['c','cpp','go'].includes(l.id)&&['LANG-16','LANG-45'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
+test('translation evidence is limited to enrolled native compilers and scoped criteria',()=>{
+ for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-native-translation-validation');assert.equal(Boolean(e),['c','cpp','go','python'].includes(l.id)&&(['LANG-16','LANG-45'].includes(row.id)||l.id==='python'&&row.id==='LANG-24'));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
 });
 
 test('mixed independently reviewed numeric and native translation components cannot mask a revoked component',{skip:!translationEnabled.c,timeout:240000},async t=>{
