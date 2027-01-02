@@ -8,7 +8,7 @@ intermediate safe integer bounds and the proposed output interval.
 A narrower false bound is refused by a satisfiable query. This is
 not a proof of arbitrary source, compiler correctness or termination.
 
-A bounded declared pipeline has two to eight components in linear
+A bounded declared pipeline has two to nine components in linear
 order. The first component may have multiple declared integer inputs;
 each subsequent component must take exactly one declared integer
 value from its immediate predecessor. Each component's original
@@ -78,3 +78,90 @@ bound remains inconclusive. Protected staged intake and the existing
 independent-review trace can record the scoped confirmed loop bound,
 not a general source or termination proof. No arbitrary code
 execution, deadlock/fairness or distributed liveness claim follows.
+
+### Native C and C++ submitted semantics
+
+Pinned native Clang now parses and type-checks the actual submitted
+C/C++ closed single-function signed `long long` subset. Preflight
+refuses preprocessing/directives, includes, strings, template and
+other external mechanisms before invoking the parser. The native AST
+must contain one actual function with signed 64-bit parameters,
+compiler-resolved variable declarations/references, only admitted
+integer literal and lossless literal promotions, arithmetic,
+assignment, guarded branches or conditional monotone loops, and a
+final return. Original source byte positions remain tied to the
+native AST; the submitted source or normalized model is never
+executed. Safe-integer abstract bounds deliberately refuse potential
+signed overflow even though the native representation is wider.
+Independent actual pinned Z3 checks loop-free interval bounds and
+the scoped monotone ranking. The protected sample adapters admit
+explicit registered C/C++ toolchains and expected bounds.
+
+The same independently verified declared linear pipeline may now
+include C and C++ (six actual parser-normalized language model
+components). This expands model composition, not the separately
+qualified four-language actual fixed transport fixture. The six-model
+test checks the precise declared handoff and final interval. No
+general C/C++ semantics, native execution or ABI qualification
+follows. LANG-17/33/34/35 remain partial for the admitted scope.
+
+### Native Java submitted semantics
+
+The pinned JDK 21 JavacTask parser and analyzer now admit one actual
+closed static signed `long` method, typed parameters and locals,
+compiler-resolved references, bounded arithmetic, guarded branches,
+monotone loops and a final return. Native type errors and unsupported
+calls or external mechanisms remain unqualified. The isolated trusted
+helper runs the compiler with annotation processing disabled and
+an empty classpath, without generating or executing customer bytecode.
+Original source positions are converted to exact UTF-8 byte ranges.
+The internal normalized form connects to the common abstract
+interpreter and independent pinned Z3 loop-free and monotone ranking
+checks. Protected review binds the declared domain and approved
+return or iteration bound to the Java toolchain. The declared
+linear model composition now admits seven actual language frontends;
+the independently checked final interval is exercised in the
+seven-stage fixture. The actual fixed cross-language runtime transport
+fixture remains four-language and does not establish broader runtime
+interoperability. LANG-17/33/34/35 remain scoped partial evidence.
+
+### Native C# submitted semantics
+
+Pinned Roslyn 8.0.408 now parses and binds the closed submitted C#
+single static signed `long` method using actual symbol/type
+resolution and UTF-8 original positions. Preflight refuses
+directives, external mechanisms, strings, unsafe features and
+unsupported structures; the trusted offline compiler helper analyzes
+without emitting or executing submitted code. Conservative safe
+integer arithmetic, independent pinned Z3 loop-free models and
+bounded monotone ranking use the same scoped evidence interpreter.
+Protected sample registrations bind Roslyn identity, declared inputs
+and expected bounds; unsupported inputs remain unresolved. The
+eight-stage declared integer model composition now independently
+checks the previously admitted seven source frontends plus C#.
+The separately executed native transport remains four-language;
+this extension establishes neither general C# semantics nor general
+runtime interoperability.
+
+
+### Dart analyzer-bound submitted semantics
+
+An enrolled Dart analysis server independently resolves every variable
+declaration, reference and static int type in the restricted ASCII
+single-function integer grammar. A bounded normalizer admits only
+explicit integer parameters and locals, literal arithmetic, assignments,
+guarded branches, monotone loops and a final return. It requires every
+native declaration/reference and exact source byte position to match.
+This is not a general native AST claim. Unresolved references, calls,
+directives, external dependencies, out-of-grammar operations, nested
+declarations and unsafe intermediate arithmetic remain inconclusive.
+No submitted Dart source is emitted or executed.
+
+Pinned Z3 independently checks the normalized interval and scoped
+monotone ranking, and protected sample adapters bind the native
+analyzer, normalizer, declared domain and approved bounds. An actual
+signed replay and JS/Dart composition are tested; the existing eight
+language chain now additionally admits Dart as a ninth declared
+stage. Actual runtime transport remains independently qualified only
+for the distinct fixed four-language case. LANG-17/33/34/35 remain
+partial for this admitted scope.

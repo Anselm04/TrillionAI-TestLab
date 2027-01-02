@@ -217,3 +217,28 @@ test('legacy retention binding preserves unknown subject coverage and unavailabl
   assert.equal(bound.deletionAuthorized, false);
   assert.equal(bound.erasureExecuted, false);
 });
+
+test('both retention signers bind restored HCIE quota mismatch to pending request without erasure authority',async t=>{
+ const f=await layout(t),{HcieRunAdmission}=await import('../src/hcie-run-admission.js'),{attestAccountRetentionInventory}=await import('../src/deletion-inventory-binding.js');
+ const api=new ApiResources(f.stores.api);api.close();
+ f.stores.hcie=join(f.root,'inactive-hcie.sqlite');
+ const budget={runs:4,sourceBytes:100,tasks:4,workers:4,storageBytes:1000};
+ const hcie=new HcieRunAdmission(f.stores.hcie,{tenant:budget,global:budget});
+ hcie.reserve({runId:'retained-run',tenantId:principal.tenantId,coordinatorPath:join(f.root,'run'),revisionSha256:sha,policySha256:sha,maxSourceBytes:5,maxTasks:1,maxActive:1,maxStorageBytes:700});hcie.close();
+ const db=new DatabaseSync(f.stores.hcie);db.exec('UPDATE hcie_run_storage SET bytes=600');db.close();
+ await Promise.all(Object.values(f.stores).map(path=>chmod(path,0o600)));
+ const resources=new ApiResources(f.requestDatabase);t.after(()=>resources.close());
+ const request=resources.requestAccountDeletion(principal,'reservation-drift');
+ const config={tenantId:principal.tenantId,subjectId:principal.userId,workspaceRoot:f.workspaceRoot,requestId:request.id};
+ async function signRole(role){
+  const stores={};for(const [name,path] of Object.entries(f.stores)){stores[name]=join(f.root,role+'-'+name+'.sqlite');await copyFile(path,stores[name]);await chmod(stores[name],0o600);}
+  const keys=generateKeyPairSync('ed25519');
+  return {key:keys.publicKey,receipt:await attestAccountRetentionInventory({...config,stores,role,privateKey:keys.privateKey})};
+ }
+ const collector=await signRole('collector'),reviewer=await signRole('reviewer'),review={collectorKey:collector.key,reviewerKey:reviewer.key,collector:collector.receipt,reviewer:reviewer.receipt};
+ const bound=await bindAccountDeletionInventory({resources,principal,workspaceRoot:f.workspaceRoot,stores:f.stores,review});
+ assert.deepEqual(bound.summary.hcieReservationReconciliation.issues,['RESERVATION_BINDING_MISMATCH']);assert.equal(bound.summary.hcieReservationReconciliation.authorization,false);
+ assert.equal(bound.deletionAuthorized,false);assert.equal(bound.erasureExecuted,false);
+ const changed=new DatabaseSync(f.stores.hcie);changed.exec('UPDATE hcie_run_storage SET bytes=700');changed.close();
+ await assert.rejects(bindAccountDeletionInventory({resources,principal,workspaceRoot:f.workspaceRoot,stores:f.stores,review}),/did not match/);
+});

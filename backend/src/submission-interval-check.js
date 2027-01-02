@@ -3,7 +3,7 @@ import {identifySourceLanguage} from './language-intelligence.js';
 import {sampleAssuranceAdapter} from './sample-assurance-adapters.js';
 import {validateSubmissionManifest} from './submission-manifest.js';
 const maxBytes=1024*1024,hash=x=>createHash('sha256').update(x).digest('hex');
-const suffixes={javascript:'.js',typescript:'.ts',python:'.py',go:'.go'};
+const suffixes={javascript:'.js',typescript:'.ts',python:'.py',go:'.go',c:'.c',cpp:'.cpp',java:'.java',csharp:'.cs',dart:'.dart'};
 // Select a single operator-approved source from the exact immutable staged
 // manifest. Never accept a replacement source or parameter range from a
 // customer file. No host execution and no execution authorization.
@@ -43,7 +43,7 @@ function prepareSingleClosedCheck({admission,tenantId,submissionId,files,compone
 // exact staged inventory. No submitted metadata chooses its own adapter,
 // language, dependency relation or solver.
 export function prepareSubmittedIntegerPipelineCheck({admission,tenantId,submissionId,files,components,approvedAdapters,adapterOptions}={}){
- if(!Array.isArray(components)||components.length<2||components.length>8||!Array.isArray(approvedAdapters)||!adapterOptions)throw Error('Approved staged integer pipeline required');
+ if(!Array.isArray(components)||components.length<2||components.length>9||!Array.isArray(approvedAdapters)||!adapterOptions)throw Error('Approved staged integer pipeline required');
  const {row,byPath}=boundStagedFiles({admission,tenantId,submissionId,files}),revisionSha256=row.revisionSha256;
  if(!approvedAdapters.includes('closed-integer-pipeline'))return {status:'NO_APPROVED_ADAPTER',revisionSha256};
  const paths=new Set(),bound=[];

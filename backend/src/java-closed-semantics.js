@@ -22,9 +22,9 @@ async function pin(path){
  if(size!==before.size||['dev','ino','size','mtimeMs','ctimeMs'].some(k=>before[k]!==after[k]))throw Error('Artifact changed');
  return {path:resolved,sha256:h.digest('hex')};
 }
-export async function registerJavaClosedToolchain({signal}={}){
+export async function registerJavaClosedToolchain({signal,javaPath=process.env.TESTLAB_JAVA_BIN}={}){
  if(process.platform!=='linux'||signal?.aborted)throw Error('Toolchain unavailable');
- const launcher=await pin(process.env.TESTLAB_JAVA_BIN),root=dirname(dirname(launcher.path));
+ const launcher=await pin(javaPath),root=dirname(dirname(launcher.path));
  if(!launcher.path.endsWith('/bin/java'))throw Error('Expected enrolled launcher');
  const components={launcher,modules:await pin(join(root,'lib','modules')),jvm:await pin(join(root,'lib','server','libjvm.so')),javac:await pin(join(root,'bin','javac')),helper:await pin(helper)};
  const version=await runBoundedProcess({binary:launcher.path,args:['--version'],signal,timeoutMs:5000,outputLimit:4000});

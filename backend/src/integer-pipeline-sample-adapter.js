@@ -12,8 +12,8 @@ export function createIntegerPipelineSampleAdapter(options={}){
  if(!exact(options,'solver,toolchains')||!exact(options.solver,'library,librarySha256,version')||!allowedPath(options.solver.library)||!sha.test(options.solver.librarySha256??'')||typeof options.solver.version!=='string'||!/^4\.\d{1,3}\.\d{1,3}\.\d{1,5}$/.test(options.solver.version)||!options.toolchains||typeof options.toolchains!=='object'||Array.isArray(options.toolchains))throw Error('Pinned configured pipeline solver required');
  const solver=structuredClone(options.solver),toolchains={};
  for(const l of Object.keys(options.toolchains).sort()){
-  const v=options.toolchains[l];if(!['go','python'].includes(l)||!exact(v,'binary,toolchainSha256')||!allowedPath(v.binary)||!sha.test(v.toolchainSha256??''))throw Error('Pinned configured pipeline native tool required');
-  toolchains[l]={binary:v.binary,toolchainSha256:v.toolchainSha256};
+  const v=options.toolchains[l];if(!['go','python','c','cpp','java','csharp','dart'].includes(l)||!(exact(v,'binary,toolchainSha256')||['c','cpp'].includes(l)&&exact(v,'binary,library,toolchainSha256')&&allowedPath(v.library))||!allowedPath(v.binary)||!sha.test(v.toolchainSha256??''))throw Error('Pinned configured pipeline native tool required');
+  toolchains[l]={binary:v.binary,toolchainSha256:v.toolchainSha256,...(v.library?{library:v.library}:{})};
  }
  const configurationSha256=digest({solver,toolchains});
  const bind=sample=>{
@@ -32,8 +32,8 @@ export function createIntegerPipelineSampleAdapter(options={}){
   const checks=[];
   for(let i=0;i<components.length;i++){
    const c=components[i],r=report.observations[i];
-   if(!r||r.id!==c.id||r.language!==c.language||r.path!==c.path||r.sourceSha256!==c.sourceSha256||!same(r.inputs,c.inputs)||!interval(r.returnInterval)||!sha.test(r.querySha256??'')||r.solver?.name!=='Z3'||r.solver.version!==solver.version||r.solver.librarySha256!==solver.librarySha256||r.solver.status!=='unsat'||(['go','python'].includes(c.language)?!sha.test(r.normalizationSha256??''):r.normalizationSha256!==undefined))return null;
-   checks.push({id:c.id,language:c.language,path:c.path,sourceSha256:c.sourceSha256,inputs:c.inputs,returnInterval:r.returnInterval,querySha256:r.querySha256,solver:{name:'Z3',version:solver.version,librarySha256:solver.librarySha256,status:'unsat'},...(['go','python'].includes(c.language)?{normalizationSha256:r.normalizationSha256}:{})});
+   if(!r||r.id!==c.id||r.language!==c.language||r.path!==c.path||r.sourceSha256!==c.sourceSha256||!same(r.inputs,c.inputs)||!interval(r.returnInterval)||!sha.test(r.querySha256??'')||r.solver?.name!=='Z3'||r.solver.version!==solver.version||r.solver.librarySha256!==solver.librarySha256||r.solver.status!=='unsat'||(['go','python','c','cpp','java','csharp','dart'].includes(c.language)?!sha.test(r.normalizationSha256??''):r.normalizationSha256!==undefined))return null;
+   checks.push({id:c.id,language:c.language,path:c.path,sourceSha256:c.sourceSha256,inputs:c.inputs,returnInterval:r.returnInterval,querySha256:r.querySha256,solver:{name:'Z3',version:solver.version,librarySha256:solver.librarySha256,status:'unsat'},...(['go','python','c','cpp','java','csharp','dart'].includes(c.language)?{normalizationSha256:r.normalizationSha256}:{})});
   }
   if(!same(report.returnInterval,checks.at(-1).returnInterval))return null;
   const interfaces=[];

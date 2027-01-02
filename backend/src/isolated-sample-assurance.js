@@ -289,9 +289,9 @@ export async function createIsolatedSampleRuntime({
 } = {}) {
   const active = adapterShape(adapter);
   const submittedTypeTrace=active.mode==='submitted-set-types'&&['typescript','javascript-typescript'].includes(active.language);
-  const intervalTrace=active.mode==='closed-integer-interval'&&['javascript','typescript','go','python'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-integer-interval'&&active.passingStatuses.includes('INTERVAL_BOUND_CONFIRMED');
+  const intervalTrace=active.mode==='closed-integer-interval'&&['javascript','typescript','go','python','c','cpp','java','csharp'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-integer-interval'&&active.passingStatuses.includes('INTERVAL_BOUND_CONFIRMED');
   const pipelineTrace=active.mode==='declared-integer-model-composition'&&active.language==='closed-integer-pipeline'&&active.id==='isolated-closed-integer-pipeline-model'&&active.passingStatuses.includes('PIPELINE_MODELS_COMPOSED');
-  const loopTrace=active.mode==='closed-monotone-loop-progress'&&['javascript','typescript','go','python'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-loop-progress'&&active.passingStatuses.includes('LOOP_BOUND_CONFIRMED');
+  const loopTrace=active.mode==='closed-monotone-loop-progress'&&['javascript','typescript','go','python','c','cpp','java','csharp'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-loop-progress'&&active.passingStatuses.includes('LOOP_BOUND_CONFIRMED');
   if (traceTestId !== undefined && (typeof traceTestId !== 'string' ||
       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(traceTestId) || !(submittedTypeTrace||intervalTrace||pipelineTrace||loopTrace))) {
     throw Error('Invalid trace registration for a submitted-set type, closed integer interval or declared pipeline check');

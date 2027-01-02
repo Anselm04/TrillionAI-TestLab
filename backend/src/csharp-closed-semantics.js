@@ -28,9 +28,9 @@ async function pin(path){
 }
 const run=(binary,args,cwd,signal,timeoutMs=60000,outputLimit=128000)=>runBoundedProcess({binary:'/usr/bin/env',
  args:['DOTNET_CLI_TELEMETRY_OPTOUT=1','DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1','DOTNET_NOLOGO=1','DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true','DOTNET_MULTILEVEL_LOOKUP=0','DOTNET_ROOT='+dirname(binary),'DOTNET_CLI_HOME='+cwd,'HOME='+cwd,'NUGET_PACKAGES='+join(cwd,'packages'),binary,...args],cwd,signal,timeoutMs,outputLimit});
-export async function registerCSharpSemanticToolchain({signal}={}){
+export async function registerCSharpSemanticToolchain({signal,dotnetPath=process.env.TESTLAB_DOTNET_BIN}={}){
  if(process.platform!=='linux'||signal?.aborted)throw Error('Toolchain unavailable');
- const binary=await pin(process.env.TESTLAB_DOTNET_BIN),root=dirname(binary.path);
+ const binary=await pin(dotnetPath),root=dirname(binary.path);
  const common=await pin(join(root,'sdk',sdk,'Roslyn','bincore','Microsoft.CodeAnalysis.dll'));
  const csharp=await pin(join(root,'sdk',sdk,'Roslyn','bincore','Microsoft.CodeAnalysis.CSharp.dll'));
  const reference=await pin(join(root,'packs','Microsoft.NETCore.App.Ref',referencePack,'ref','net8.0','System.Runtime.dll'));

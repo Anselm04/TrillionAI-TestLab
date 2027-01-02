@@ -26,9 +26,9 @@ async function pin(path,max=128*1024*1024){
  if(size!==before.size||['dev','ino','size','mtimeMs','ctimeMs'].some(k=>after[k]!==before[k]))throw Error('Artifact changed');
  return {path:resolved,sha256:h.digest('hex')};
 }
-export async function registerDartSemanticToolchain({signal,asyncProfile=false}={}){
+export async function registerDartSemanticToolchain({signal,asyncProfile=false,dartPath=process.env.TESTLAB_DART_BIN}={}){
  if(process.platform!=='linux'||signal?.aborted)throw Error('Toolchain unavailable');
- const binary=await pin(process.env.TESTLAB_DART_BIN),sdk=dirname(dirname(binary.path));
+ const binary=await pin(dartPath),sdk=dirname(dirname(binary.path));
  if(!binary.path.endsWith('/bin/dart'))throw Error('Expected enrolled SDK');
  const snapshotDir=join(sdk,'bin','snapshots'),entries=await readdir(snapshotDir);
  const aot=entries.includes('analysis_server_aot.dart.snapshot');
@@ -149,14 +149,14 @@ function validatedFuture(report,files){
  if(report.status==='FUTURES_OBSERVED'&&(!report.futureCalls.length||report.findings.some(f=>!report.futureCalls.some(c=>c.range.path===f.range.path&&c.range.startByte===f.range.startByte&&c.range.endByte===f.range.endByte&&c.disposition===f.code))))throw Error('Unmatched future observation');
  return report;
 }
-export async function observeClosedDartSemantics(input={}){return observeClosed(input,false);}
+export async function observeClosedDartSemantics(input={},options={}){return observeClosed(input,false,options);}
 export async function observeClosedDartFutureSemantics(input={}){return observeClosed(input,true);}
-async function observeClosed(input,asyncProfile){
+async function observeClosed(input,asyncProfile,{dartPath}={}){
  if(!input||Object.keys(input).some(k=>!keys.has(k))||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||typeof input.expectedToolchainSha256!=='string'||!sha.test(input.expectedToolchainSha256))return blocked('UNREGISTERED_INPUT');
  const {revisionSha256,expectedToolchainSha256,signal}=input,files=admitted(input.files,asyncProfile);
  if(!files)return blocked('SOURCE_ADMISSION_REJECTED');
  if(signal?.aborted)return blocked('CANCELLED');
- let tool;try{tool=await registerDartSemanticToolchain({signal,asyncProfile});}catch{return blocked(signal?.aborted?'CANCELLED':'TOOLCHAIN_UNAVAILABLE');}
+ let tool;try{tool=await registerDartSemanticToolchain({signal,asyncProfile,dartPath});}catch{return blocked(signal?.aborted?'CANCELLED':'TOOLCHAIN_UNAVAILABLE');}
  if(tool.toolchainSha256!==expectedToolchainSha256)return blocked('TOOLCHAIN_MISMATCH');
  const manifest=files.map(f=>({path:f.path,sourceSha256:hash(f.source),bytes:f.source.length})),serialized=JSON.stringify(files);
  const scope={revisionSha256,manifest,manifestSha256:hash(JSON.stringify(manifest)),configurationSha256:hash(JSON.stringify(asyncProfile?{...configuration,profile:"closed-dart-future-lints",analysisOptionsSha256:hash(asyncOptions)}:configuration)),toolchainSha256:expectedToolchainSha256};
@@ -173,7 +173,7 @@ async function observeClosed(input,asyncProfile){
   if(signal?.aborted)return blocked('CANCELLED');
   if(!good(r))return blocked('OBSERVATION_UNCONFIRMED');
   for(const file of files)if(hash(await readFile(join(workspace,file.path)))!==hash(file.source))return blocked('EVIDENCE_CHANGED');
-  if(hash(await readFile(requestPath))!==hash(serialized)||(asyncProfile&&hash(await readFile(join(workspace,'analysis_options.yaml')))!==hash(asyncOptions))||(await registerDartSemanticToolchain({signal,asyncProfile})).toolchainSha256!==expectedToolchainSha256)return blocked('EVIDENCE_CHANGED');
+  if(hash(await readFile(requestPath))!==hash(serialized)||(asyncProfile&&hash(await readFile(join(workspace,'analysis_options.yaml')))!==hash(asyncOptions))||(await registerDartSemanticToolchain({signal,asyncProfile,dartPath})).toolchainSha256!==expectedToolchainSha256)return blocked('EVIDENCE_CHANGED');
   const observation=(asyncProfile?validatedFuture:validated)(JSON.parse(r.output),files);
   if(observation.status==='UNSUPPORTED_SOURCE')return blocked('UNSUPPORTED_SOURCE');
   return {status:observation.status,scope,observation,observationSha256:hash(JSON.stringify(observation)),...flags,

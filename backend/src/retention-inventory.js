@@ -3,6 +3,7 @@ import {lstat} from 'node:fs/promises';
 import {reconcileInactiveExecutionCredits} from './execution-credit-reconciliation.js';
 import {readInactiveDatabase} from './interrupted-recovery.js';
 import {verifyBackupStoreDigests} from './protected-backup.js';
+import {inspectHcieReservationAccounting} from './hcie-run-admission.js';
 import {requireProtectedDatabase} from './protected-config.js';
 import {cancellationReviewed,readMobileCancellationReview} from './mobile-cancellation-review.js';
 
@@ -162,19 +163,21 @@ function mobileInventory(db, ownership, tenantId, subjectId) {
 
 // The API and queue are separate databases. Check both across the whole
 // collection window as well as the per-store checks in readInactiveDatabase.
-async function pairIdentity({api, mobile}) {
-  return Promise.all([api, mobile].map(async path => {
+async function inventoryIdentity(sources,workspaceRoot) {
+  const entries=Object.entries(sources).filter(([,path])=>path!==undefined);
+  const files=new Set(), identities={};
+  for(const [name,path] of entries){
+    await requireProtectedDatabase(path,workspaceRoot);
     for (const suffix of ['-wal', '-shm', '-journal', '.supervisor-lock']) {
-      try {
-        await lstat(path + suffix);
-        throw Error('Use an inactive restored SQLite copy for mobile retention');
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-      }
+      try {await lstat(path + suffix);throw Error('Use an inactive restored SQLite copy for retention');}
+      catch (error) {if (error.code !== 'ENOENT') throw error;}
     }
-    const s = await lstat(path, {bigint: true});
-    return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':');
-  }));
+    const s=await lstat(path,{bigint:true});
+    if(!s.isFile()||s.nlink!==1n||files.has(s.dev+':'+s.ino))throw Error('Distinct private retention database files required');
+    files.add(s.dev+':'+s.ino);
+    identities[name]=['dev','ino','size','mtimeNs','ctimeNs','mode','nlink','uid'].map(k=>s[k]).join(':');
+  }
+  return identities;
 }
 
 function submissionInventory(database, tenantId) {
@@ -194,7 +197,7 @@ function hcieInventory(database, tenantId) {
   `).get(tenantId) : database.prepare(
     'SELECT COUNT(*) AS count, COUNT(*) AS unaccountedRuns, NULL AS accountedStorageBytes FROM hcie_runs WHERE tenant=?'
   ).get(tenantId);
-  return {...row, disposition: 'RETAIN_TENANT_CUSTODY'};
+  return {...row, reservationReconciliation:inspectHcieReservationAccounting(database), disposition: 'RETAIN_TENANT_CUSTODY'};
 }
 
 export async function inventoryAccountRetention({tenantId, subjectId, workspaceRoot, stores, backupBinding} = {}) {
@@ -205,15 +208,14 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
     throw Error('Authorized subject and restored API state are required');
   }
   const sources = {...stores};
-  let ownership, before, validUntil;
+  let ownership, validUntil;
   const mobile = Object.hasOwn(sources, 'mobile');
   if (mobile) {
     requireMobile(typeof sources.mobile === 'string' &&
       !storeNames.some(name => sources.mobile === sources[name]));
-    await requireProtectedDatabase(sources.api, workspaceRoot);
-    await requireProtectedDatabase(sources.mobile, workspaceRoot);
-    before = await pairIdentity(sources);
+
   }
+  const before=await inventoryIdentity(sources,workspaceRoot);
   const queries = {
     api: database => {
       ownership = ownershipDigest(database.prepare(
@@ -252,8 +254,6 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
     api.creditReconciliation = {status: 'NOT_AVAILABLE', heldMilliseconds: null, unresolvedHolds: null, issues: []};
   }
   if (mobile) {
-    const after = await pairIdentity(sources);
-    requireMobile(after.every((identity, i) => identity === before[i]));
     if (Date.now() >= validUntil) throw Error('Managed mobile retention snapshot has stale active jobs');
   }
   let backup;
@@ -270,6 +270,9 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
       encryptionKey:Buffer.from(encryptionKeyHex,'hex'),signerPublicKey:createPublicKey(signerPublicKeyPem),
       storeNames,storeDigests});
   }
+  const after=await inventoryIdentity(sources,workspaceRoot);
+  if(Object.keys(before).some(name=>after[name]!==before[name]))throw Error('Retention database set changed during collection');
+  if(mobile&&Date.now()>=validUntil)throw Error('Managed mobile retention snapshot has stale active jobs');
   // Preserve legacy inventory digests when no managed queue is involved.
   const scope = mobile ? {subjectScopeSha256: digest(['testlab-retention-scope-v1', tenantId, subjectId])}
     : {tenantId, subjectId};

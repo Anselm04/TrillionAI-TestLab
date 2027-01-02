@@ -1543,9 +1543,9 @@ export function pythonStraightSampleAdapter(options = {}) {
 }
 
 export function sampleAssuranceAdapter(id, options = {}) {
-  if (['javascript','typescript','python','go'].some(language=>id===language+'-closed-loop-progress')) return createLoopProgressSampleAdapter(id.replace('-closed-loop-progress',''),options);
+  if (['javascript','typescript','python','go','c','cpp','java','csharp','dart'].some(language=>id===language+'-closed-loop-progress')) return createLoopProgressSampleAdapter(id.replace('-closed-loop-progress',''),options);
   if(id==='closed-integer-pipeline') return createIntegerPipelineSampleAdapter(options);
-  if (['javascript','typescript','python','go'].some(language=>id===language+'-closed-integer-interval')) return createIntegerIntervalSampleAdapter(id.replace('-closed-integer-interval',''),options);
+  if (['javascript','typescript','python','go','c','cpp','java','csharp','dart'].some(language=>id===language+'-closed-integer-interval')) return createIntegerIntervalSampleAdapter(id.replace('-closed-integer-interval',''),options);
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
   if (id === 'c-native-memory-analyzer') return nativeMemorySampleAdapter('c');
   if (id === 'cpp-native-memory-analyzer') return nativeMemorySampleAdapter('cpp');

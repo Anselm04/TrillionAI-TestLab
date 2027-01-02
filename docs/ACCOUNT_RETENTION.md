@@ -125,3 +125,27 @@ operator-selected sources, cross-database transactional consistency, retention
 periods or erasure obligations. Omitted stores remain explicit. The normal
 protected restore process must still verify ciphertext and contents; actual
 physical custody and deletion authorization remain separate and disabled.
+
+## Cross-store retention and HCIE reservation accounting
+
+All included inactive SQLite members must be distinct protected files.
+Their device/inode, size, times, permissions, link count and owner are
+checked across the entire collection and optional backup verification,
+not just during each individual query. The same multi-schema file
+cannot stand in for two separately selected members. A changed set or
+live sidecar aborts the collection; it does not authorize recovery.
+
+The HCIE inventory now retains read-only reservation reconciliation.
+It checks the exact persisted budget policy, run bindings, storage
+reservations and orphan rows, plus tenant and global quota totals.
+This detects hidden corruption even where the subject's own storage
+count remains unchanged. A missing or incomplete modern ledger is
+reported as a mismatch; unavailable legacy accounting remains
+explicit. The review-bound summary retains only issue codes, scope
+and status, not raw foreign tenant or reservation identities.
+Live HCIE admission uses the same checks and refuses coherent
+over-budget rows or a changed enrolled policy without freeing custody.
+A matched offline inventory describes the observed stored policy only;
+independent current authority and physical custody remain separate.
+Both retention signers bind the exact result, and a changed restoration
+cannot reuse those signatures. Deletion and erasure remain unauthorized.

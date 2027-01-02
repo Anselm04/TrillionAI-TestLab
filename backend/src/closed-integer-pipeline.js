@@ -1,3 +1,7 @@
+import {verifyDartIntegerInterval} from './dart-interval-analysis.js';
+import {verifyCSharpIntegerInterval} from './csharp-interval-analysis.js';
+import {verifyJavaIntegerInterval} from './java-interval-analysis.js';
+import {verifyNativeCIntegerInterval} from './native-c-interval-analysis.js';
 import {createHash} from 'node:crypto';
 import {verifyClosedIntegerInterval} from './closed-interval-symbolic.js';
 import {verifyPythonIntegerInterval} from './python-interval-analysis.js';
@@ -8,7 +12,7 @@ const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sor
 const interval=x=>exact(x,'max,min')&&Number.isSafeInteger(x.min)&&Number.isSafeInteger(x.max)&&x.min<=x.max;
 const contains=(outer,inner)=>outer.min<=inner.min&&outer.max>=inner.max;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const suffix={javascript:'js',typescript:'ts',python:'py',go:'go'};
+const suffix={javascript:'js',typescript:'ts',python:'py',go:'go',c:'c',cpp:'cpp',java:'java',csharp:'cs',dart:'dart'};
 const flags={executedCustomerSource:false,sourceProved:false,terminationProved:false,interfaceRuntimeQualified:false,productionReady:false,deploymentAuthorized:false};
 const blocked=(reason,extra={})=>({status:'PIPELINE_INCONCLUSIVE',reason,...extra,...flags});
 // Closed linear integer interface composition. Every interface is an
@@ -16,7 +20,7 @@ const blocked=(reason,extra={})=>({status:'PIPELINE_INCONCLUSIVE',reason,...extr
 // generated glue, foreign function call, dynamic import, or customer
 // execution occurs. General graph/cyclic dependencies remain unsupported.
 export function canonicalClosedIntegerPipeline(input){
- if(!exact(input,'components,revisionSha256')||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||!Array.isArray(input.components)||input.components.length<2||input.components.length>8)throw Error('INVALID_PIPELINE_SCOPE');
+ if(!exact(input,'components,revisionSha256')||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||!Array.isArray(input.components)||input.components.length<2||input.components.length>9)throw Error('INVALID_PIPELINE_SCOPE');
  const ids=new Set();let total=0;
  const components=input.components.map((c,i)=>{
   if(!exact(c,i?'from,id,inputs,language,path,source,sourceSha256':'id,inputs,language,path,source,sourceSha256')||typeof c.id!=='string'||!ident.test(c.id)||ids.has(c.id)||!Object.hasOwn(suffix,c.language)||
@@ -34,7 +38,7 @@ export function canonicalClosedIntegerPipeline(input){
 }
 export async function verifyClosedIntegerPipeline(input,{solver,toolchains={},signal}={}){
  let model;try{model=canonicalClosedIntegerPipeline(input);}catch(e){return blocked(e.message);}
- if(signal?.aborted||!solver||!toolchains||typeof toolchains!=='object'||Array.isArray(toolchains)||Object.keys(toolchains).some(k=>!['go','python'].includes(k)))return blocked('INVALID_PIPELINE_TOOLCHAIN');
+ if(signal?.aborted||!solver||!toolchains||typeof toolchains!=='object'||Array.isArray(toolchains)||Object.keys(toolchains).some(k=>!['go','python','c','cpp','java','csharp','dart'].includes(k)))return blocked('INVALID_PIPELINE_TOOLCHAIN');
  const modelSha256=digest({revisionSha256:model.revisionSha256,components:model.components.map(({source,...c})=>c)});
  const observations=[],interfaces=[];let previous=null;
  for(const c of model.components){
@@ -46,11 +50,15 @@ export async function verifyClosedIntegerPipeline(input,{solver,toolchains={},si
   }
   const request={source:c.source,path:c.path,sourceSha256:c.sourceSha256,revisionSha256:model.revisionSha256,inputs:c.inputs};
   let result,expectedStatus;
-  if(c.language==='go'||c.language==='python'){
-   const pin=toolchains[c.language];if(!exact(pin,'binary,toolchainSha256')||typeof pin.binary!=='string'||!sha.test(pin.toolchainSha256??''))return blocked('PINNED_COMPONENT_TOOLCHAIN_REQUIRED',{modelSha256,observations,interfaces});
+  if(['go','python','c','cpp','java','csharp','dart'].includes(c.language)){
+   const pin=toolchains[c.language];if(!(exact(pin,'binary,toolchainSha256')||['c','cpp'].includes(c.language)&&exact(pin,'binary,library,toolchainSha256'))||typeof pin.binary!=='string'||!sha.test(pin.toolchainSha256??''))return blocked('PINNED_COMPONENT_TOOLCHAIN_REQUIRED',{modelSha256,observations,interfaces});
    const native={...request,expectedToolchainSha256:pin.toolchainSha256,signal};
    if(c.language==='go'){expectedStatus='CLOSED_GO_INTERVAL_MODEL_VERIFIED';result=await verifyGoIntegerInterval(native,solver,{workerPath:pin.binary});}
-   else {expectedStatus='CLOSED_PYTHON_INTERVAL_MODEL_VERIFIED';result=await verifyPythonIntegerInterval(native,solver,{pythonPath:pin.binary});}
+   else if(c.language==='python'){expectedStatus='CLOSED_PYTHON_INTERVAL_MODEL_VERIFIED';result=await verifyPythonIntegerInterval(native,solver,{pythonPath:pin.binary});}
+   else if(c.language==='dart'){expectedStatus='CLOSED_DART_INTERVAL_MODEL_VERIFIED';result=await verifyDartIntegerInterval(native,solver,{dartPath:pin.binary});}
+   else if(c.language==='csharp'){expectedStatus='CLOSED_CSHARP_INTERVAL_MODEL_VERIFIED';result=await verifyCSharpIntegerInterval(native,solver,{dotnetPath:pin.binary});}
+   else if(c.language==='java'){expectedStatus='CLOSED_JAVA_INTERVAL_MODEL_VERIFIED';result=await verifyJavaIntegerInterval(native,solver,{javaPath:pin.binary});}
+   else {expectedStatus='CLOSED_NATIVE_C_INTERVAL_MODEL_VERIFIED';result=await verifyNativeCIntegerInterval({...native,language:c.language},solver,{compilerPath:pin.binary,libraryPath:pin.library});}
   }else{expectedStatus='CLOSED_INTERVAL_MODEL_VERIFIED';result=await verifyClosedIntegerInterval(request,solver,{signal});}
   const s=result?.scope;
   if(result?.status!==expectedStatus||result.sourceProved!==false||result.executedCustomerSource!==false||!interval(result.returnInterval)||!sha.test(result.querySha256??'')||result.solver?.status!=='unsat'||

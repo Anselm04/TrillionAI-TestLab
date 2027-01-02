@@ -1,3 +1,6 @@
+import {registerCSharpIntervalToolchain} from '../src/csharp-interval-analysis.js';
+import {registerJavaIntervalToolchain} from '../src/java-interval-analysis.js';
+import {registerNativeCIntervalToolchain} from '../src/native-c-interval-analysis.js';
 import {prepareSubmittedIntegerIntervalCheck,prepareSubmittedLoopProgressCheck} from '../src/submission-interval-check.js';
 import {registeredScriptIntervalToolchainSha256} from '../src/integer-interval-sample-adapter.js';
 import {registerPythonIntervalToolchain} from '../src/python-interval-analysis.js';
@@ -505,7 +508,7 @@ test('script plan selects only approved analyses for immutable admitted componen
   assert.throws(() => prepareSubmittedScriptCheck({...input, files}), /integrity mismatch/);
 });
 
-test('distinct accounts isolate keys and reproduce registered source observations', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 90000}, async t => {
+test('distinct accounts isolate keys and reproduce registered source observations', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 120000}, async t => {
   assert.equal(process.getuid(), 0);
   const root = await mkdtemp(join(tmpdir(), 'isolated-sample-'));
   t.after(() => rm(root, {recursive: true, force: true}));
@@ -585,10 +588,10 @@ test('distinct accounts isolate keys and reproduce registered source observation
         completed = await journal.runNext({expectedRunId: queued.runId, checkCapacity: async () => true});
       }
       assert.equal(completed.state, 'VERIFIED', runtime.lastRoleError()?.message ?? JSON.stringify(completed));
-      assert.equal(completed.result.observation.status, observationStatus);
+      const bundle = await runtime.readBundle(queued.runId);
+      assert.equal(completed.result.observation.status, observationStatus, JSON.stringify({adapter:adapter.id,reportStatus:bundle.report?.status,reason:bundle.report?.reason}));
       assert.equal(completed.productionReady, false);
       assert.equal(completed.deploymentAuthorized, false);
-      const bundle = await runtime.readBundle(queued.runId);
       assert.equal(bundle.decision.body.decision, 'ACCEPTED');
       assert.equal(bundle.decision.body.identitySeparation, 'OS_ACCOUNT');
       assert.equal(bundle.decision.body.workerUid, identities.workerUid);
@@ -662,6 +665,24 @@ test('distinct accounts isolate keys and reproduce registered source observation
     const binary=process.env.TESTLAB_PYTHON_SCALAR_BIN,pin=await registerPythonIntervalToolchain({pythonPath:binary}),options={inputs:{x:{min:-2,max:7}},expectedToolchainSha256:pin.toolchainSha256,binary};
     const id='python-closed-integer-interval';
     await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'fixture.py',revisionSha256:digest('python-closed-interval-separated'),source:Buffer.from('def probe(x: int) -> int:\n    return x+1\n')},{reportStatus:'INTERVALS_OBSERVED'});
+  }
+  if(process.env.TESTLAB_OBJC_CLANG_BIN)for(const language of ['c','cpp']){
+    const binary=process.env.TESTLAB_OBJC_CLANG_BIN,pin=await registerNativeCIntervalToolchain({language,compilerPath:binary});
+    const options={inputs:{x:{min:-2,max:7}},expectedInterval:{min:-2,max:8},expectedToolchainSha256:pin.toolchainSha256,binary,...(pin.native.library?{library:pin.native.library}:{})};
+    const id=language+'-closed-integer-interval',source=Buffer.from('long long f(long long x){long long y=x+1;if(y<5){y=y*2LL;}else{y=y-1;}return y;}');
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'fixture.'+language,revisionSha256:digest(language+'-closed-interval-separated'),source},{reportStatus:'INTERVAL_BOUND_CONFIRMED'});
+  }
+  if(process.env.TESTLAB_JAVA_BIN){
+    const binary=process.env.TESTLAB_JAVA_BIN,pin=await registerJavaIntervalToolchain({javaPath:binary});
+    const options={inputs:{x:{min:-2,max:7}},expectedInterval:{min:-2,max:8},expectedToolchainSha256:pin.toolchainSha256,binary};
+    const id='java-closed-integer-interval',source=Buffer.from('class Fixture {static long f(long x){long y=x+1;if(y<5){y=y*2L;}else{y=y-1;}return y;}}');
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.java',revisionSha256:digest('java-closed-interval-separated'),source},{reportStatus:'INTERVAL_BOUND_CONFIRMED'});
+  }
+  if(process.env.TESTLAB_DOTNET_BIN){
+    const binary=process.env.TESTLAB_DOTNET_BIN,pin=await registerCSharpIntervalToolchain({dotnetPath:binary});
+    const options={inputs:{x:{min:-2,max:7}},expectedInterval:{min:-2,max:8},expectedToolchainSha256:pin.toolchainSha256,binary};
+    const id='csharp-closed-integer-interval',source=Buffer.from('static class Fixture {static long F(long x){long y=x+1;if(y<5){y=y*2L;}else{y=y-1;}return y;}}');
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.cs',revisionSha256:digest('csharp-closed-interval-separated'),source},{reportStatus:'INTERVAL_BOUND_CONFIRMED'});
   }
   if(process.env.TESTLAB_Z3_LIBRARY){
     const id='closed-integer-pipeline',solver={library:process.env.TESTLAB_Z3_LIBRARY,librarySha256:process.env.TESTLAB_Z3_SHA256,version:process.env.TESTLAB_Z3_VERSION},options={solver,toolchains:{}};
