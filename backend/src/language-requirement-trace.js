@@ -352,6 +352,34 @@ const pythonReviewScope = new Map([
 ]);
 
 function withReviewEvidence(language, row) {
+  if(['html','css'].includes(language.id)&&['LANG-04','LANG-16','LANG-47'].includes(row.id)){
+    const scope='Existing sandboxed Chromium registered fixture independently checks computed HTML declarations, CSS support and keyboard focus with known passing/failing fixtures. No arbitrary site, general browser or production qualification.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
+      evidence:[...row.evidence,{profileId:'registered-chromium-web-fixture',implementation:'backend/src/browser-accessibility-profile.js',qualification:'FIXTURE_QUALIFIED',evidence:{revision:'3d8f53b9bdbf579fb62c98507a7e59087b610ce7',runId:'53256429410',workflow:'.github/workflows/ci.yml',job:'backend-tests',jobId:'164925276201',fixtures:['backend/test/browser-accessibility-profile.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+  if(language.id==='go'&&row.id==='LANG-06'){
+    const scope='Existing Go types worker resolves physical cross-package declaration and use spans for explicitly submitted files, rejects changed or type-invalid input, no general dynamic dispatch or build selection.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
+      evidence:[...row.evidence,{profileId:'go-1.27.5-submitted-bindings',implementation:'backend/tools/go-syntax/submitted_types.go',qualification:'FIXTURE_QUALIFIED',evidence:{revision:'3d8f53b9bdbf579fb62c98507a7e59087b610ce7',runId:'53256429410',workflow:'.github/workflows/ci.yml',job:'go-syntax-parser',jobId:'164925276242',fixtures:['backend/tools/go-syntax/submitted_types_test.go'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+
+  if(['typescript','webassembly','sql','graphql'].includes(language.id)&&['LANG-04','LANG-16','LANG-47'].includes(row.id)){
+    const scope='Registered engine executes fixed trusted fixtures with actual type validation/transpilation, import-free Wasm runtime, disposable SQLite query or local GraphQL resolver as applicable; alternate result, wrong oracle and invalid source controls. No arbitrary source, remote database/resolver or independent host qualification.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
+      evidence:[...row.evidence,{profileId:'registered-engine-runtime',implementation:'backend/src/registered-engine-runtime.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/registered-engine-runtime.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+
+  if(['c','cpp','assembly','rust','java','shell'].includes(language.id)&&['LANG-04','LANG-16','LANG-47'].includes(row.id)){
+    const scope='Fixed trusted scalar runtime fixture checks actual compiler/interpreter output status, both branch outcomes and incorrect oracle, with pinned observed toolchain and clean local replay. No arbitrary source, sandbox, complete dependency custody or independent host qualification.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
+      evidence:[...row.evidence,{profileId:'registered-compiled-runtime',implementation:'backend/src/registered-compiled-runtime.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/registered-compiled-runtime.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+  if(language.id==='go'&&['LANG-04','LANG-16'].includes(row.id)){
+    const scope='Existing pinned Go worker qualification executes its fixed repository discovery tests, benchmark and fuzz seed in go test, compares actual JSON events with static candidates, and rejects drift; not arbitrary project execution.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
+      evidence:[...row.evidence,{profileId:'registered-go-discovery-runtime',implementation:'backend/tools/go-syntax/testdata/discovery/suite_test.go',qualification:'FIXTURE_QUALIFIED',evidence:{revision:'3d8f53b9bdbf579fb62c98507a7e59087b610ce7',runId:'53256429410',workflow:'.github/workflows/ci.yml',job:'go-syntax-parser',jobId:'164925276242',fixtures:['backend/test/go-parser-imports-e2e.mjs'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+
   if (['php','ruby','lua'].includes(language.id) && ['LANG-04','LANG-16','LANG-39','LANG-47'].includes(row.id)) {
     const scope = 'Fixed trusted native scalar fixtures execute on a locally hash-pinned runtime, including language-specific integer-zero truthiness and a deliberately incorrect result oracle. Customer execution, full runtime telemetry, toolchain dependency custody and independent-host qualification remain open.';
     return {...row, status:'PARTIALLY_IMPLEMENTED', scope:row.evidence.length ? row.scope+' '+scope : scope,
