@@ -6,25 +6,27 @@ import {normalizeProjectExecutionScope} from './project-execution-scope.js';
 import {registerNativeCrossRuntimeAbiToolchain,observeNativeCrossRuntimeAbi,observeNativeCrossRuntimeResources} from './native-cross-runtime-abi.js';
 import {registerNativeJniToolchain,observeNativeJniAbi,observeNativeJniResources} from './native-jni-abi.js';
 import {registerProtobufCrossRuntimeToolchain,observeProtobufCrossRuntime} from './protobuf-cross-runtime.js';
+import {registerWasmHostContract,observeWasmHostContract} from './wasm-host-contract.js';
 const sha=/^[a-f0-9]{64}$/,sig=/^[A-Za-z0-9+/]{86}==$/,uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const hash=x=>createHash('sha256').update(x).digest('hex'),digest=x=>hash(JSON.stringify(x));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const validSha=x=>typeof x==='string'&&sha.test(x);
 const keyDigest=key=>hash(key.export({type:'spki',format:'der'}));
 const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===k;
-const flags=language=>({evidenceKind:language==='protobuf'?'TRUSTED_NATIVE_WIRE_FIXTURE':'TRUSTED_NATIVE_ABI_RESOURCE_FIXTURE',executedTrustedFixture:true,executedCustomerSource:false,productionReady:false,deploymentAuthorized:false});
-const languages=new Set(['python','dart','csharp','java','protobuf']);
+const flags=language=>({evidenceKind:language==='webassembly'?'TRUSTED_WASM_HOST_FIXTURE':language==='protobuf'?'TRUSTED_NATIVE_WIRE_FIXTURE':'TRUSTED_NATIVE_ABI_RESOURCE_FIXTURE',executedTrustedFixture:true,executedCustomerSource:false,productionReady:false,deploymentAuthorized:false});
+const languages=new Set(['python','dart','csharp','java','protobuf','webassembly']);
 const ABI=[
  ['compatible','ABI_FIXTURE_MATCHED'],['field-order-drift','ABI_LAYOUT_MISMATCH'],['field-width-drift','ABI_LAYOUT_MISMATCH'],
  ['missing-export','ABI_MISSING_EXPORT'],['wrong-oracle','ABI_FIXTURE_MISMATCHED']];
 const JNI=[['compatible','JNI_FIXTURE_MATCHED'],['signature-drift','JNI_SIGNATURE_REJECTED'],['missing-export','JNI_MISSING_EXPORT'],['wrong-oracle','JNI_FIXTURE_MISMATCHED']];
 const RESOURCE=[['cleanup','RESOURCE_CLEANUP_MATCHED'],['exception-cleanup','RESOURCE_CLEANUP_MATCHED'],['leaked-handle','RESOURCE_LEAK_OBSERVED'],['stale-handle','RESOURCE_STALE_ACCESS_REJECTED'],['wrong-oracle','RESOURCE_FIXTURE_MISMATCHED']];
 const WIRE=[['compatible','CROSS_RUNTIME_WIRE_MATCHED'],['alternate','CROSS_RUNTIME_WIRE_MATCHED'],['schema-drift','CROSS_RUNTIME_WIRE_MISMATCH'],['wrong-oracle','CROSS_RUNTIME_WIRE_MISMATCH'],['invalid-wire','MALFORMED_WIRE_REJECTED']];
-const cases=language=>language==='protobuf'?WIRE.map(([fixtureId,expectedStatus])=>({kind:'wire',fixtureId,expectedStatus})):[...(language==='java'?JNI:ABI).map(([fixtureId,expectedStatus])=>({kind:'abi',fixtureId,expectedStatus})),...RESOURCE.map(([fixtureId,expectedStatus])=>({kind:'resources',fixtureId,expectedStatus}))];
+const WASM=[['compatible','HOST_CONTRACT_MATCHED'],['missing-import','HOST_LINK_REJECTED'],['wrong-import-kind','HOST_LINK_REJECTED'],['wrong-oracle','HOST_CONTRACT_MISMATCH'],['host-exception','HOST_EXCEPTION_PROPAGATED'],['out-of-bounds','HOST_MEMORY_TRAP']];
+const cases=language=>language==='webassembly'?WASM.map(([fixtureId,expectedStatus])=>({kind:'wasm-host',fixtureId,expectedStatus})):language==='protobuf'?WIRE.map(([fixtureId,expectedStatus])=>({kind:'wire',fixtureId,expectedStatus})):[...(language==='java'?JNI:ABI).map(([fixtureId,expectedStatus])=>({kind:'abi',fixtureId,expectedStatus})),...RESOURCE.map(([fixtureId,expectedStatus])=>({kind:'resources',fixtureId,expectedStatus}))];
 const manifestDigest=body=>{const bytes=adapterGovernancePayload(body);return hash(bytes.subarray(bytes.indexOf(0)+1));};
 const assertLive=signal=>{if(signal?.aborted)throw Error('Native runtime fixture cancelled');};
 async function register(language,signal){
- return language==='protobuf'?registerProtobufCrossRuntimeToolchain({signal}):language==='java'?registerNativeJniToolchain({signal}):registerNativeCrossRuntimeAbiToolchain({language,signal});
+ return language==='webassembly'?registerWasmHostContract({signal}):language==='protobuf'?registerProtobufCrossRuntimeToolchain({signal}):language==='java'?registerNativeJniToolchain({signal}):registerNativeCrossRuntimeAbiToolchain({language,signal});
 }
 export async function prepareGovernedNativeRuntimeFixture(input={}){
  if(!input||Object.keys(input).some(k=>!['languageId','revisionSha256','generation','scope','reviewerPublicKey','signal'].includes(k)))throw Error('Invalid runtime fixture enrollment fields');
@@ -34,12 +36,12 @@ export async function prepareGovernedNativeRuntimeFixture(input={}){
  reviewerPublicKey?.type!=='public'||reviewerPublicKey.asymmetricKeyType!=='ed25519')throw Error('Invalid native runtime enrollment');
  const projectScope=normalizeProjectExecutionScope(scope);if(!projectScope)throw Error('Protected project scope required');
  const before=await nativeFixtureSourceClosure(),pin=await register(languageId,signal);
- const implementation=languageId==='protobuf'?'protobuf-cross-runtime.js':languageId==='java'?'native-jni-abi.js':'native-cross-runtime-abi.js';
+ const implementation=languageId==='webassembly'?'wasm-host-contract.js':languageId==='protobuf'?'protobuf-cross-runtime.js':languageId==='java'?'native-jni-abi.js':'native-cross-runtime-abi.js';
  const implementationSha256=hash(await readFile(new URL('./'+implementation,import.meta.url)));
  const fixtureSha256=digest(cases(languageId)),reviewerKeySha256=keyDigest(reviewerPublicKey);
- const testId=(languageId==='protobuf'?'native-wire:':'native-abi-resource:')+languageId,environmentId='fixed-native-runtime:'+languageId;
+ const testId=(languageId==='webassembly'?'wasm-host:':languageId==='protobuf'?'native-wire:':'native-abi-resource:')+languageId,environmentId='fixed-native-runtime:'+languageId;
  const configurationSha256=digest({projectScope,fixtureSha256,reviewerKeySha256,testId,environmentId,evidenceKind:flags(languageId).evidenceKind});
- const manifest={schemaVersion:1,languageId,profileId:languageId==='protobuf'?'registered-protobuf-cross-runtime':languageId==='java'?'registered-native-jni-abi':'registered-cross-runtime-c-aggregate-abi',
+ const manifest={schemaVersion:1,languageId,profileId:languageId==='webassembly'?'registered-wasm-js-host-contract':languageId==='protobuf'?'registered-protobuf-cross-runtime':languageId==='java'?'registered-native-jni-abi':'registered-cross-runtime-c-aggregate-abi',
   generation,state:'ACTIVE',revisionSha256,implementationSha256,configurationSha256,toolchainSha256:pin.toolchainSha256,
   dependencyManifest:[{name:'backend-source-worker-closure',sha256:before},{name:'backend-package-lock',sha256:hash(await readFile(new URL('../package-lock.json',import.meta.url)))},{name:'native-toolchain-identity',sha256:pin.toolchainSha256}],
   scope:'ISOLATED_TRUSTED_FIXTURE_ONLY'};
@@ -63,7 +65,8 @@ async function collect(e,signal){
   assertLive(signal);
   const input={fixtureId:fixture.fixtureId,revisionSha256:e.manifest.revisionSha256,expectedToolchainSha256:e.manifest.toolchainSha256,signal};
   let result;
-  if(language==='protobuf')result=await observeProtobufCrossRuntime(input);
+  if(language==='webassembly')result=await observeWasmHostContract(input);
+  else if(language==='protobuf')result=await observeProtobufCrossRuntime(input);
   else if(language==='java')result=fixture.kind==='abi'?await observeNativeJniAbi(input):await observeNativeJniResources(input);
   else result=fixture.kind==='abi'?await observeNativeCrossRuntimeAbi({...input,language}):await observeNativeCrossRuntimeResources({...input,language});
   reports.push({...fixture,result});
@@ -79,7 +82,7 @@ function validateReport(reports,e){
      result.executedCustomerSource!==false||result.productionReady!==false||result.deploymentAuthorized!==false||
      result.scope?.fixtureId!==fixtureId||result.scope?.revisionSha256!==e.manifest.revisionSha256||
      result.scope?.toolchainSha256!==e.manifest.toolchainSha256||!validSha(result.scope?.sourceSha256)||!validSha(result.scope?.configurationSha256))throw Error('Unconfirmed native control');
-  const permitted=kind==='wire'?['CROSS_RUNTIME_WIRE_MATCHED','CROSS_RUNTIME_WIRE_MISMATCH','MALFORMED_WIRE_REJECTED','MALFORMED_WIRE_ACCEPTED']:kind==='abi'?['ABI_FIXTURE_MATCHED','ABI_FIXTURE_MISMATCHED','ABI_LAYOUT_MISMATCH','ABI_MISSING_EXPORT','JNI_FIXTURE_MATCHED','JNI_FIXTURE_MISMATCHED','JNI_SIGNATURE_REJECTED','JNI_MISSING_EXPORT']:
+  const permitted=kind==='wasm-host'?['HOST_CONTRACT_MATCHED','HOST_LINK_REJECTED','HOST_CONTRACT_MISMATCH','HOST_EXCEPTION_PROPAGATED','HOST_MEMORY_TRAP']:kind==='wire'?['CROSS_RUNTIME_WIRE_MATCHED','CROSS_RUNTIME_WIRE_MISMATCH','MALFORMED_WIRE_REJECTED','MALFORMED_WIRE_ACCEPTED']:kind==='abi'?['ABI_FIXTURE_MATCHED','ABI_FIXTURE_MISMATCHED','ABI_LAYOUT_MISMATCH','ABI_MISSING_EXPORT','JNI_FIXTURE_MATCHED','JNI_FIXTURE_MISMATCHED','JNI_SIGNATURE_REJECTED','JNI_MISSING_EXPORT']:
    ['RESOURCE_CLEANUP_MATCHED','RESOURCE_LEAK_OBSERVED','RESOURCE_STALE_ACCESS_REJECTED','RESOURCE_FIXTURE_MISMATCHED'];
   if(!permitted.includes(result.status))throw Error('Unknown native control status');
  }

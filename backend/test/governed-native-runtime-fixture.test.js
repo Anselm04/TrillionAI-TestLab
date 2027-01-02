@@ -12,7 +12,7 @@ import {prepareGovernedNativeRuntimeFixture,createGovernedNativeRuntimeFixturePr
 import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
 import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 import {languageRequirementTrace} from '../src/language-requirement-trace.js';
-const env=process.env,enabled={protobuf:env.TESTLAB_PROTO_CROSS_NATIVE==='1'||env.TESTLAB_PROTOC_BIN,python:env.TESTLAB_PYTHON_FFI_BIN||env.TESTLAB_SYSTEMS_COMPILERS==='1',dart:env.TESTLAB_DART_BIN,csharp:env.TESTLAB_DOTNET_BIN,java:env.TESTLAB_JAVA_BIN||env.TESTLAB_SYSTEMS_COMPILERS==='1'};
+const env=process.env,enabled={webassembly:true,protobuf:env.TESTLAB_PROTO_CROSS_NATIVE==='1'||env.TESTLAB_PROTOC_BIN,python:env.TESTLAB_PYTHON_FFI_BIN||env.TESTLAB_SYSTEMS_COMPILERS==='1',dart:env.TESTLAB_DART_BIN,csharp:env.TESTLAB_DOTNET_BIN,java:env.TESTLAB_JAVA_BIN||env.TESTLAB_SYSTEMS_COMPILERS==='1'};
 const operator=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519'),revisionSha256='a'.repeat(64),scope={tenantId:'native-review-tenant',projectId:'native-review-project'};
 const signed=body=>({body,operatorSignature:sign(null,adapterGovernancePayload(body),operator.privateKey).toString('base64'),reviewerSignature:sign(null,adapterGovernancePayload(body),reviewer.privateKey).toString('base64')});
 const worker=fileURLToPath(new URL('../tools/review-fixed-native-runtime.mjs',import.meta.url));
@@ -43,7 +43,7 @@ for(const languageId of Object.keys(enabled))test('actual trusted '+languageId+'
   const run=journal.submit({profileId:p.id,revisionSha256});
   const result=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});
   assert.equal(result.state,'VERIFIED',JSON.stringify(result));const o=result.result.observation;
-  assert.equal(o.status,'PASSED');assert.equal(o.reports.length,languageId==='protobuf'?5:languageId==='java'?9:10);assert.equal(o.executedTrustedFixture,true);assert.equal(o.executedCustomerSource,false);
+  assert.equal(o.status,'PASSED');if(languageId==='webassembly')assert.equal(o.evidenceKind,'TRUSTED_WASM_HOST_FIXTURE');assert.equal(o.reports.length,languageId==='webassembly'?6:languageId==='protobuf'?5:languageId==='java'?9:10);assert.equal(o.executedTrustedFixture,true);assert.equal(o.executedCustomerSource,false);
   assert.ok(o.reports.every(x=>x.expectedStatus===x.result.status));
   journal.close();journal=new DurableExecution(f.path,options);
   assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);

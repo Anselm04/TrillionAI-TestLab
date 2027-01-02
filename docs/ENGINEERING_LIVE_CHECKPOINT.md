@@ -247,12 +247,22 @@ receipt and whole-system cycle controls. Actual integrated regression:
 1,520 passed, 78 gated, zero failed. Candidate 885 partial, 74 missing,
 1,391 unassessed; no fully verified requirement cells.
 
-[#484](https://github.com/Anselm04/TrillionAI-TestLab/pull/484) in hosted
-qualification. [Native protobuf cross-runtime wire contracts](PROTOBUF_CROSS_RUNTIME_WIRE.md)
+[#484](https://github.com/Anselm04/TrillionAI-TestLab/pull/484) merged
+`e2fa777a7d4db9062d8fe18a01f457cc65ae6c71`, exact tree
+`28b9e54a4e5a0863377aaf69f7592a2f8697b8b3`; all 33 checks passed. [Native protobuf cross-runtime wire contracts](PROTOBUF_CROSS_RUNTIME_WIRE.md)
 compare independently generated Python and Java with protobufjs exact wire
 and value oracles, signed replay, schema drift and malformed bytes.
 1,523 integrated tests passed, 78 gated, zero failed. Candidate
 887 partial, 74 missing, 1,389 unassessed, zero fully verified.
+
+[#485](https://github.com/Anselm04/TrillionAI-TestLab/pull/485) qualifying.
+[Wasm host contract and mixed evidence composition](WASM_HOST_CONTRACT.md)
+actual typed JS/Wasm callbacks, linear memory readback, growth and trap,
+host error and missing import, wrong oracle; signed independent replay,
+mixed-cycle recovery/revocation. Real 30 SQLite transition witnesses,
+Z3 and TLC check finite model and three faults. Actual integrated
+regression 1,531 passed, 78 gated, zero failed. Candidate 891 partial,
+74 missing, 1,385 unassessed; no fully verified cells.
 
 ## Outstanding engineering workstreams
 
