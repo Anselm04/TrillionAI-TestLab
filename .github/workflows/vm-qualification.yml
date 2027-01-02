@@ -62,6 +62,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci --ignore-scripts --prefix backend
       - name: Install Python VM qualification tools
         run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 genisoimage cpio gzip
       - name: Build pinned CPython 3.12.8 guest and toolchain manifest
@@ -78,7 +79,6 @@ jobs:
           node backend/test/python-project-vm-e2e.mjs
       - name: Isolate Python guest assurance across worker and reviewer accounts
         run: |
-          npm ci --ignore-scripts --prefix backend
           stage=/tmp/testlab-python-sample-${GITHUB_RUN_ID}
           sudo rm -rf "$stage"
           sudo install -d -m 0755 "$stage"
