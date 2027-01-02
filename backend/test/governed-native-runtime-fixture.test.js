@@ -77,7 +77,8 @@ test('runtime resource evidence attaches only to exact scoped language criteria'
 });
 
 const dependencyEnabled={javascript:true,python:true,java:env.TESTLAB_JAVA_BIN,go:env.TESTLAB_GO_DEPENDENCY_BIN};
-for(const languageId of Object.keys(dependencyEnabled))test('actual trusted '+languageId+' local dependency faults independently replay and retain signed evidence',{skip:!dependencyEnabled[languageId],timeout:450000},async t=>{
+const dependencyClients={...dependencyEnabled,csharp:env.TESTLAB_DOTNET_BIN,php:env.TESTLAB_PHP_STATIC_BIN};
+for(const languageId of Object.keys(dependencyClients))test('actual trusted '+languageId+' local dependency faults independently replay and retain signed evidence',{skip:!dependencyClients[languageId],timeout:450000},async t=>{
  const f=await setup(t,languageId,'local-dependency'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{
   const run=journal.submit({profileId:p.id,revisionSha256});const actual=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});
@@ -99,8 +100,8 @@ test('local dependency fixture joins a scoped whole-system property with no cust
  }finally{journal.close();}
 });
 
-test('local dependency environment evidence stays within four participating native languages',()=>{
- for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-dependency-simulation');assert.equal(Boolean(e),['javascript','python','java','go'].includes(l.id)&&['LANG-16','LANG-40'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
+test('local dependency environment evidence stays within six participating native languages',()=>{
+ for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-dependency-simulation');assert.equal(Boolean(e),['javascript','python','java','go','csharp','php'].includes(l.id)&&['LANG-16','LANG-40'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
 });
 
 test('actual trusted JS/CPython sensitive packet flow independently replays and retains signed evidence',{skip:!env.TESTLAB_PYTHON_SCALAR_BIN,timeout:120000},async t=>{

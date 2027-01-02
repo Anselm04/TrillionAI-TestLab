@@ -2,7 +2,7 @@ import {registerRubyIntervalToolchain} from '../src/ruby-interval-analysis.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync} from 'node:crypto';
-import {verifyBoundFiniteSourceSpecification,signBoundSourceSpecificationRole} from '../src/finite-source-specification.js';
+import {verifyBoundFiniteSourceSpecification,signBoundSourceSpecificationRole,finiteSourceSolverIdentitySha256} from '../src/finite-source-specification.js';
 import {signFiniteSpecificationRole} from '../src/finite-specification-coverage.js';
 import {registeredScriptIntervalToolchainSha256} from '../src/integer-interval-sample-adapter.js';
 import {registerPythonIntervalToolchain} from '../src/python-interval-analysis.js';
@@ -47,8 +47,8 @@ const profiles={
  swift:{enabled:env.TESTLAB_SWIFT_BIN,path:'fixture.swift',source:'func f(_ x: Int) -> Int {\n    return x + 2\n}\n',pin:async()=>{const t=await registerSwiftIntervalToolchain();return {binary:t.native.launcher,toolchainSha256:t.toolchainSha256};}}
 };
 for(const [language,p] of Object.entries(profiles))test('actual independently reviewed finite source specification for '+language,{skip:!solver.library||!p.enabled,timeout:180000},async()=>{
- const pin=p.pin?await p.pin():null,input=req(language,p.path,p.source,pin?.toolchainSha256),r=await verifyBoundFiniteSourceSpecification(input,approved(input,pin?{[language]:pin}:{}));
- assert.equal(r.status,'BOUND_FINITE_SOURCE_SPECIFICATION_MATCHED',JSON.stringify(r));assert.deepEqual(r.observations,[{input:{x:0},value:2},{input:{x:1},value:3}]);assert.equal(r.sourceAuthority,'DISTINCT_SIGNED_KEYS_VERIFIED');assert.equal(r.reviewed.authority,'DISTINCT_SIGNED_KEYS_VERIFIED');assert.equal(r.sourceProved,false);assert.equal(r.executedCustomerSource,false);assert.equal(r.modelQueries.length,2);
+ const pin=p.pin?await p.pin():null,input={...req(language,p.path,p.source,pin?.toolchainSha256),expectedSolverIdentitySha256:finiteSourceSolverIdentitySha256(solver)},r=await verifyBoundFiniteSourceSpecification(input,approved(input,pin?{[language]:pin}:{}));
+ assert.equal(r.status,'BOUND_FINITE_SOURCE_SPECIFICATION_MATCHED',JSON.stringify(r));assert.deepEqual(r.observations,[{input:{x:0},value:2},{input:{x:1},value:3}]);assert.equal(r.sourceAuthority,'DISTINCT_SIGNED_KEYS_VERIFIED');assert.equal(r.reviewed.authority,'DISTINCT_SIGNED_KEYS_VERIFIED');assert.equal(r.sourceProved,false);assert.equal(r.executedCustomerSource,false);assert.equal(r.modelQueries.length,2);assert.equal(r.scope.solverIdentitySha256,input.expectedSolverIdentitySha256);
 });
 test('finite source mismatch, contradiction, gap and changed source approval remain explicitly unconfirmed or failed',{skip:!solver.library,timeout:60000},async()=>{
  const input=req('javascript','fixture.js','function f(x){return x+2;}'),original=approved(input),mutated=req('javascript','fixture.js','function f(x){return x+3;}');
@@ -65,7 +65,7 @@ test('staged finite source specification selects the exact approved component wi
  const dir=await mkdtemp(join(tmpdir(),'testlab-finite-source-intake-'));t.after(()=>rm(dir,{recursive:true,force:true}));const intake=join(dir,'intake');await mkdir(intake,{mode:0o700});
  const admission=new SubmissionAdmission(join(dir,'admission.sqlite'));t.after(()=>admission.close());const tenantId='finite-source-tenant',files=[{path:'fixture.js',source:Buffer.from(profiles.javascript.source)}];
  const row=await admitAndStageSubmission({admission,root:intake,tenantId,entries:files.map(f=>({type:'file',path:f.path,bytes:f.source.length,sha256:hash(f.source)})),readChunks:p=>[files.find(f=>f.path===p).source]});
- const args={admission,tenantId,submissionId:row.id,files,componentPath:'fixture.js',approvedAdapters:['closed-finite-source-specification'],expectedToolchainSha256:registeredScriptIntervalToolchainSha256,specification:spec(row.revisionSha256)};
+ const args={admission,tenantId,submissionId:row.id,files,componentPath:'fixture.js',approvedAdapters:['closed-finite-source-specification'],expectedToolchainSha256:registeredScriptIntervalToolchainSha256,expectedSolverIdentitySha256:finiteSourceSolverIdentitySha256(solver),specification:spec(row.revisionSha256)};
  const selected=prepareSubmittedFiniteSourceSpecification(args);assert.equal(selected.status,'SELECTED');assert.equal(selected.authorityRequired,true);assert.equal(selected.executionAuthorized,false);
  assert.equal((await verifyBoundFiniteSourceSpecification(selected.input,approved(selected.input))).status,'BOUND_FINITE_SOURCE_SPECIFICATION_MATCHED');
  assert.equal(prepareSubmittedFiniteSourceSpecification({...args,approvedAdapters:[]}).status,'NO_APPROVED_ADAPTER');
@@ -93,6 +93,7 @@ test('finite source specification trace is partial and only applies to actual su
  const {languageRequirementTrace}=await import('../src/language-requirement-trace.js');
  for(const l of languageRequirementTrace().languages)for(const row of l.requirements){
   const p=row.evidence.find(x=>x.profileId==='registered-bound-finite-source-specification');
+  const authority=row.evidence.find(x=>x.profileId==='registered-finite-source-solver-authority');assert.equal(Boolean(authority),Object.hasOwn(profiles,l.id)&&row.id==='LANG-38');
   assert.equal(Boolean(p),Object.hasOwn(profiles,l.id)&&['LANG-29','LANG-30'].includes(row.id));if(p){assert.equal(row.status,'PARTIALLY_IMPLEMENTED');assert.equal(p.qualification,'PARTIAL');}
  }
 });
@@ -106,8 +107,8 @@ for(const [language,p] of Object.entries(profiles))test('distinct account finite
  const {sampleAssuranceAdapter}=await import('../src/sample-assurance-adapters.js'),{createIsolatedSampleRuntime,sampleKeyId}=await import('../src/isolated-sample-assurance.js'),{DurableExecution}=await import('../src/durable-execution.js');
  const root=await mkdtemp(join(tmpdir(),'testlab-finite-source-roles-'));t.after(()=>rm(root,{recursive:true,force:true}));await chmod(root,0o755);
  const identities={controllerUid:21021,workerUid:21022,reviewerUid:21023},worker=generateKeyPairSync('ed25519'),independent=generateKeyPairSync('ed25519');
- const pins=p.pin?await p.pin():null,input=req(language,p.path,p.source,pins?.toolchainSha256),a=approved(input,pins?{[language]:pins}:{});
- const options={language,expectedToolchainSha256:input.expectedToolchainSha256,solver,toolchains:pins?{[language]:pins}:{},sourceApproval:a.sourceApproval,specificationApproval:a.specificationApproval,specification:input.specification,authorPublicKeyPem:author.publicKey.export({type:'spki',format:'pem'}),reviewerPublicKeyPem:reviewer.publicKey.export({type:'spki',format:'pem'})};
+ const pins=p.pin?await p.pin():null,input={...req(language,p.path,p.source,pins?.toolchainSha256),expectedSolverIdentitySha256:finiteSourceSolverIdentitySha256(solver)},a=approved(input,pins?{[language]:pins}:{});
+ const options={language,expectedSolverIdentitySha256:input.expectedSolverIdentitySha256,expectedToolchainSha256:input.expectedToolchainSha256,solver,toolchains:pins?{[language]:pins}:{},sourceApproval:a.sourceApproval,specificationApproval:a.specificationApproval,specification:input.specification,authorPublicKeyPem:author.publicKey.export({type:'spki',format:'pem'}),reviewerPublicKeyPem:reviewer.publicKey.export({type:'spki',format:'pem'})};
  const adapterName='closed-finite-source-specification',adapter=sampleAssuranceAdapter(adapterName,options),sample={path:input.path,revisionSha256:input.revisionSha256,source:Buffer.from(input.source)};
  const workerDirectory=join(root,'worker'),reviewerDirectory=join(root,'reviewer'),bundleRoot=join(root,'bundle');
  for(const [dir,uid] of [[workerDirectory,identities.workerUid],[reviewerDirectory,identities.reviewerUid]]){await mkdir(dir,{mode:0o700});await chown(dir,uid,uid);}
@@ -128,4 +129,25 @@ for(const [language,p] of Object.entries(profiles))test('distinct account finite
   assert.equal(bundle.decision.body.observationStatus,'FINITE_SOURCE_SPEC_MATCHED');assert.deepEqual(bundle.report.observation.observations,[{input:{x:0},value:2},{input:{x:1},value:3}]);
   assert.equal(await journal.verifyStoredObservation({runId:queued.runId,observation}),true);
  }finally{journal.close();}
+});
+
+test('author and reviewer bind the exact solver version and hash and refuse swapped or downgraded signed authority',{skip:!solver.library,timeout:60000},async()=>{
+ const original=req('javascript','fixture.js',profiles.javascript.source),input={...original,expectedSolverIdentitySha256:finiteSourceSolverIdentitySha256(solver)},a=approved(input);
+ assert.equal((await verifyBoundFiniteSourceSpecification(original,approved(original))).status,'BOUND_FINITE_SOURCE_SPECIFICATION_MATCHED');
+ const r=await verifyBoundFiniteSourceSpecification(input,a);assert.equal(r.status,'BOUND_FINITE_SOURCE_SPECIFICATION_MATCHED',JSON.stringify(r));assert.equal(r.scope.solverIdentitySha256,input.expectedSolverIdentitySha256);
+ assert.equal((await verifyBoundFiniteSourceSpecification(original,a)).reason,'BOUND_SOURCE_AUTHORITY_UNCONFIRMED');
+ assert.equal((await verifyBoundFiniteSourceSpecification(input,approved(original))).reason,'BOUND_SOURCE_AUTHORITY_UNCONFIRMED');
+ const changed={...input,expectedSolverIdentitySha256:'b'.repeat(64)};
+ assert.equal((await verifyBoundFiniteSourceSpecification(changed,a)).reason,'BOUND_SOURCE_AUTHORITY_UNCONFIRMED');
+ assert.equal((await verifyBoundFiniteSourceSpecification(changed,approved(changed))).reason,'PINNED_SOURCE_SOLVER_MISMATCH');
+ for(const altered of [{...solver,librarySha256:'b'.repeat(64)},{...solver,version:'4.99.99.0'}])assert.equal((await verifyBoundFiniteSourceSpecification(input,{...a,solver:altered})).reason,'PINNED_SOURCE_SOLVER_MISMATCH');
+ // Caller-owned configuration mutation must not affect later singleton checks.
+ const mutable={...solver};const pending=verifyBoundFiniteSourceSpecification(input,{...a,solver:mutable});mutable.librarySha256='b'.repeat(64);assert.equal((await pending).status,'BOUND_FINITE_SOURCE_SPECIFICATION_MATCHED');
+ const {sampleAssuranceAdapter}=await import('../src/sample-assurance-adapters.js');
+ const options={language:input.language,expectedSolverIdentitySha256:input.expectedSolverIdentitySha256,expectedToolchainSha256:input.expectedToolchainSha256,solver,toolchains:{},sourceApproval:a.sourceApproval,specificationApproval:a.specificationApproval,specification:input.specification,authorPublicKeyPem:author.publicKey.export({type:'spki',format:'pem'}),reviewerPublicKeyPem:reviewer.publicKey.export({type:'spki',format:'pem'})};
+ const adapter=sampleAssuranceAdapter('closed-finite-source-specification',options),sample={path:input.path,revisionSha256:input.revisionSha256,source:Buffer.from(input.source)},bound=adapter.bind(sample),signed=await adapter.observe(bound);
+ assert.equal(signed.status,'FINITE_SOURCE_SPEC_MATCHED',JSON.stringify(signed));assert.deepEqual(adapter.canonicalize(signed,bound),signed);
+ assert.throws(()=>sampleAssuranceAdapter('closed-finite-source-specification',{...options,solver:{...solver,librarySha256:'b'.repeat(64)}}),/Pinned source solver mismatch/);
+ const {expectedSolverIdentitySha256:removed,...downgraded}=options,legacy=sampleAssuranceAdapter('closed-finite-source-specification',downgraded);
+ assert.equal((await legacy.observe(legacy.bind(sample))).status,'INCONCLUSIVE');
 });

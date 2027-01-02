@@ -274,9 +274,11 @@ test('native object and Go build receipts remain scoped to exercised languages a
   }
   for (const id of ['LANG-26', 'LANG-27', 'LANG-28', 'LANG-38']) {
     const rust=row('rust',id);
-    assert.equal(rust.status,id==='LANG-38'?'UNASSESSED':'PARTIALLY_IMPLEMENTED');
+    assert.equal(rust.status,'PARTIALLY_IMPLEMENTED');
+    if(id==='LANG-38')assert.ok(rust.evidence.some(e=>e.profileId==='registered-finite-source-solver-authority'));
     if(id!=='LANG-38')assert.equal(rust.evidence.find(e=>e.profileId==='registered-fixed-rust-object-provenance').evidence.independentQualification,'NOT_QUALIFIED');
-    assert.equal(row('typescript', id).status, 'UNASSESSED');
+    assert.equal(row('typescript', id).status,id==='LANG-38'?'PARTIALLY_IMPLEMENTED':'UNASSESSED');
+    if(id==='LANG-38')assert.ok(row('typescript',id).evidence.some(e=>e.profileId==='registered-finite-source-solver-authority'));
   }
   assert.equal(matrix.summary.verified.numerator, 0);
   assert.equal(matrix.productionReady, false);

@@ -3,7 +3,7 @@ import {integerComponentProofIdentity} from './closed-integer-pipeline.js';
 import {createHash,createPublicKey} from 'node:crypto';
 import {isAbsolute} from 'node:path';
 import {assessFiniteSpecification,compareFiniteSpecificationObservations,finiteSpecificationAssignments,verifyFiniteSpecificationAuthority} from './finite-specification-coverage.js';
-import {finiteSourceSpecificationLanguages,verifyBoundFiniteSourceSpecification,verifyBoundSourceSpecificationAuthority} from './finite-source-specification.js';
+import {finiteSourceSpecificationLanguages,finiteSourceSolverIdentitySha256,verifyBoundFiniteSourceSpecification,verifyBoundSourceSpecificationAuthority} from './finite-source-specification.js';
 import {registeredScriptIntervalToolchainSha256} from './integer-interval-sample-adapter.js';
 const hash=x=>createHash('sha256').update(x).digest('hex'),digest=x=>hash(JSON.stringify(x)),sha=/^[a-f0-9]{64}$/;
 const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===k;
@@ -16,10 +16,11 @@ function publicKey(pem){
  const key=createPublicKey(pem);if(key.asymmetricKeyType!=='ed25519')throw Error('Ed25519 public authority required');return key;
 }
 export function createFiniteSourceSpecificationSampleAdapter(options={}){
- if(!exact(options,'authorPublicKeyPem,expectedToolchainSha256,language,reviewerPublicKeyPem,solver,sourceApproval,specification,specificationApproval,toolchains')||
+ if(!(exact(options,'authorPublicKeyPem,expectedToolchainSha256,language,reviewerPublicKeyPem,solver,sourceApproval,specification,specificationApproval,toolchains')||exact(options,'authorPublicKeyPem,expectedSolverIdentitySha256,expectedToolchainSha256,language,reviewerPublicKeyPem,solver,sourceApproval,specification,specificationApproval,toolchains')&&typeof options.expectedSolverIdentitySha256==='string'&&sha.test(options.expectedSolverIdentitySha256))||
  !finiteSourceSpecificationLanguages.includes(options.language)||!sha.test(options.expectedToolchainSha256??'')||!exact(options.solver,'library,librarySha256,version')||!allowedPath(options.solver.library)||!sha.test(options.solver.librarySha256??'')||!/^4\.\d{1,3}\.\d{1,3}\.\d{1,5}$/.test(options.solver.version??'')||
  ![options.sourceApproval,options.specificationApproval].every(x=>exact(x,'authorSignature,reviewerSignature')&&Object.values(x).every(signature))||!options.toolchains||typeof options.toolchains!=='object'||Array.isArray(options.toolchains))throw Error('Invalid protected finite source configuration');
- const {language,expectedToolchainSha256}=options,script=['javascript','typescript'].includes(language),specification=structuredClone(options.specification),solver=structuredClone(options.solver),toolchains=structuredClone(options.toolchains),sourceApproval=structuredClone(options.sourceApproval),specificationApproval=structuredClone(options.specificationApproval);
+ const {language,expectedToolchainSha256,expectedSolverIdentitySha256}=options,script=['javascript','typescript'].includes(language),specification=structuredClone(options.specification),solver=structuredClone(options.solver),toolchains=structuredClone(options.toolchains),sourceApproval=structuredClone(options.sourceApproval),specificationApproval=structuredClone(options.specificationApproval);
+ if(expectedSolverIdentitySha256!==undefined&&finiteSourceSolverIdentitySha256(solver)!==expectedSolverIdentitySha256)throw Error('Pinned source solver mismatch');
  const authorPublicKey=publicKey(options.authorPublicKeyPem),reviewerPublicKey=publicKey(options.reviewerPublicKeyPem);
  if(authorPublicKey.equals(reviewerPublicKey))throw Error('Distinct specification authority keys required');
  const specReport=assessFiniteSpecification(specification);
@@ -27,14 +28,14 @@ export function createFiniteSourceSpecificationSampleAdapter(options={}){
  const names=Object.keys(toolchains);
  if(script?names.length!==0||expectedToolchainSha256!==registeredScriptIntervalToolchainSha256:names.length!==1||names[0]!==language||!allowedPath(toolchains[language]?.binary)||toolchains[language]?.toolchainSha256!==expectedToolchainSha256||!((!['kotlin','scala'].includes(language)&&exact(toolchains[language],'binary,toolchainSha256')||['kotlin','scala'].includes(language)&&exact(toolchains[language],'binary,javaBinary,toolchainSha256')&&allowedPath(toolchains[language].javaBinary))||['c','cpp'].includes(language)&&exact(toolchains[language],'binary,library,toolchainSha256')&&allowedPath(toolchains[language].library)))throw Error('Invalid configured native source pin');
  const authority={author:hash(authorPublicKey.export({type:'spki',format:'der'})),reviewer:hash(reviewerPublicKey.export({type:'spki',format:'der'}))};
- const configurationSha256=digest({language,expectedToolchainSha256,specificationSha256:specReport.specificationSha256,solver,toolchains,sourceApproval,specificationApproval,authority});
+ const configurationSha256=digest({language,expectedToolchainSha256,specificationSha256:specReport.specificationSha256,solver,toolchains,sourceApproval,specificationApproval,authority,...(expectedSolverIdentitySha256?{expectedSolverIdentitySha256}:{})});
  const pathPattern=new RegExp('^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.'+suffix[language]+'$');
  const bind=sample=>{
   if(!sample||typeof sample.path!=='string'||sample.path.length>256||!pathPattern.test(sample.path)||sample.revisionSha256!==specification.revisionSha256||!(sample.source instanceof Uint8Array)||sample.source.length<1||sample.source.length>32768)throw Error('Exact finite source sample required');
   const source=Buffer.from(sample.source);if(!Buffer.from(source.toString('utf8')).equals(source))throw Error('Invalid finite source UTF-8');
   return {path:sample.path,revisionSha256:sample.revisionSha256,sourceSha256:hash(source),source};
  };
- const inputOf=bound=>({language,path:bound.path,revisionSha256:bound.revisionSha256,sourceSha256:bound.sourceSha256,source:Buffer.from(bound.source).toString('utf8'),expectedToolchainSha256,specification});
+ const inputOf=bound=>({language,path:bound.path,revisionSha256:bound.revisionSha256,sourceSha256:bound.sourceSha256,source:Buffer.from(bound.source).toString('utf8'),expectedToolchainSha256,specification,...(expectedSolverIdentitySha256?{expectedSolverIdentitySha256}:{})});
  const trusted={authorPublicKey,reviewerPublicKey};
  const evidence=(bound,status,observation,why)=>({schemaVersion:1,status,sourcePath:bound.path,sourceSha256:bound.sourceSha256,revisionSha256:bound.revisionSha256,configurationSha256,scope:'EXACT_REVIEWED_FINITE_SOURCE_RETURN_VALUES',executed:false,sourceProved:false,observation,reason:why});
  function observed(o,bound,status){
