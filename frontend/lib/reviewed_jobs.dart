@@ -63,7 +63,13 @@ class _ReviewedJob {
       throw const FormatException('Invalid execution job');
     }
     final result = data['result'];
+    if (state == 'VERIFIED' && offer != null && offer.isPython != data.containsKey('runtimeEvidence')) {
+      throw const FormatException('Execution evidence does not match the approved runtime');
+    }
     final evidence = state == 'VERIFIED' ? ReviewedEvidence.parse(data) : null;
+    if (evidence != null && offer != null && evidence.summary['project'] != offer.project) {
+      throw const FormatException('Execution evidence project changed');
+    }
     final outcome = evidence?.summary['status'] as String?;
     final reason = data['integrity'] == true && result is Map ? result['reason'] : null;
     return _ReviewedJob(id, state as String, revision as String?, outcome,
@@ -233,6 +239,9 @@ class _ReviewedJobsState extends State<ReviewedJobs> with AutomaticKeepAliveClie
         throw const FormatException('Selected job reference changed');
       }
       final value = _ReviewedJob.parse(data, expected: selected, offer: activeOffer);
+      if (value.evidence != null && activeReference != null && value.evidence!.summary['project'] != activeReference!.project) {
+        throw const FormatException('Selected job project changed');
+      }
       if (mounted && current == generation) display(value);
     } catch (_) {
       if (mounted && current == generation) setState(() {

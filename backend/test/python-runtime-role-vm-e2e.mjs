@@ -6,7 +6,7 @@ import {once} from 'node:events';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {readProtectedConfig} from '../src/protected-config.js';
+import {readProtectedConfig,requireProtectedDatabase} from '../src/protected-config.js';
 import {loadServiceKey} from '../src/service-keys.js';
 import {requireSeparatedServiceIdentity} from '../src/service-identity.js';
 import {registerPythonProjectFixture} from '../src/vm-python-ast-runner.js';
@@ -17,7 +17,8 @@ import {createExecutionApi} from '../src/execution-api.js';
 import {ApiResources} from '../src/api-resources.js';
 import {maximumGuestMilliseconds} from '../src/execution-credits.js';
 import {DurableExecution} from '../src/durable-execution.js';
-import {createPythonProjectControllerRuntime} from '../src/python-project-controller-runtime.js';
+import {openProtectedPythonController} from '../src/python-controller-config.js';
+import {prepareManagedGrantDatabase} from '../src/managed-api-grants.js';
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const fingerprint=key=>hash(key.export({type:'spki',format:'der'}));
 const keyBytes=key=>key.export({type:key.type==='private'?'pkcs8':'spki',format:'pem'});
@@ -26,18 +27,18 @@ const clientOptions=(role,port,controllerToken)=>({role,port,token:controllerTok
 const identities={controllerUid:21003,workerUid:21001,reviewerUid:21002};
 
 async function controller(path){
+ // Match the protected server's creation policy before opening SQLite.
+ process.umask(0o077);
  const config=await readProtectedConfig(path);requireSeparatedServiceIdentity(config,'controller');
- const projectRequest=Buffer.from(JSON.stringify(config.projectRequest));
  const collect=createPythonRuntimeRoleClient(config.worker),review=createPythonRuntimeRoleClient(config.reviewer);
  assert.notEqual(config.worker.token,config.reviewer.token);
- const profile=createReviewedPythonRuntimeProfile({...config.profile,projectRequest,toolchainManifest:config.toolchainManifest,
-  workerPublicKey:await loadServiceKey(config.workerPublicKey,{expectedKeyId:config.workerKeyId}),reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey,{expectedKeyId:config.reviewerKeyId}),collect,review,checkCapacity:()=>true});
- const {scope,revisionSha256}=config;
- const runtime=await createPythonProjectControllerRuntime({scope,profiles:[profile],bundleRoot:config.bundleRoot});
+ const {runtime,profiles}=await openProtectedPythonController({config,workspaceRoot:config.workspaceRoot,reportRoot:config.reportRoot,checkCapacity:()=>true});
+ const {scope,revisionSha256}=config,profile=runtime.profiles[0];
  const principal={local:false,tenantId:scope.tenantId,userId:'controller-fixture',projects:[scope.projectId],permissions:['runs:read','runs:submit'],aal2:true};
  const journal=new DurableExecution(config.database,{profiles:runtime.profiles,scope});
+ await prepareManagedGrantDatabase(config.resourcesDatabase,config.workspaceRoot);
  const resources=new ApiResources(config.resourcesDatabase);
- const api=createExecutionApi({journal,runtime,resources,profiles:[{id:profile.id,project:scope.projectId,tenantId:scope.tenantId,revisionSha256}],creditMode:true,mayDispatch:async(authority,project)=>authority.tenantId===scope.tenantId&&project===scope.projectId,checkCapacity:()=>true,schedule:()=>{}});
+ const api=createExecutionApi({journal,runtime,resources,profiles,creditMode:true,mayDispatch:async(authority,project)=>authority.tenantId===scope.tenantId&&project===scope.projectId,checkCapacity:()=>true,schedule:()=>{}});
  try{
   // Disposable synthetic credits exercise the existing admission and accounting
   // contract without Stripe, production Identity, real charges or deployment.
@@ -64,7 +65,9 @@ async function controller(path){
   assert.equal(await journal.verifyStoredObservation({runId:job.runId,observation}),true);
   const bundle=await runtime.readBundle(job.runId),settlement=await runtime.settlementEvidence(observation,job,bundle);
   assert.equal(settlement.guestMilliseconds,observation.report.worker.body.guestMilliseconds);assert.equal(settlement.billingAuthorized,false);
-  const recoveredRuntime=await createPythonProjectControllerRuntime({scope,profiles:[profile],bundleRoot:config.recoveryBundleRoot});
+  await requireProtectedDatabase(config.database,config.workspaceRoot);
+  await requireProtectedDatabase(config.resourcesDatabase,config.workspaceRoot);
+  const {runtime:recoveredRuntime}=await openProtectedPythonController({config:{...config,bundleRoot:config.recoveryBundleRoot},workspaceRoot:config.workspaceRoot,reportRoot:config.reportRoot,checkCapacity:()=>true});
   const recovered=await recoveredRuntime.recover(context);assert.deepEqual(recovered.observation,observation);assert.deepEqual(recovered.bundle,bundle);
   assert.equal(await recoveredRuntime.verifyStored(observation,job,recovered.bundle),true);
   await assert.rejects(createPythonRuntimeRoleClient({port:config.worker.port,token:config.reviewer.token})(context),/unavailable/);
@@ -112,7 +115,9 @@ if(process.argv[2]==='--controller'){
    assert.equal(denied.status,1);assert.match(denied.stdout,/EACCES/);
   }
   const controllerDir=await privateDir(join(root,'controller'),identities.controllerUid);
-  const controllerConfig=await privateFile(join(controllerDir,'config.json'),JSON.stringify({...identities,profile,projectRequest,toolchainManifest,scope,revisionSha256,worker:clientOptions('worker',left.address.port,workerToken),reviewer:clientOptions('reviewer',right.address.port,reviewerToken),workerPublicKey,reviewerPublicKey,workerKeyId:fingerprint(worker.publicKey),reviewerKeyId:fingerprint(reviewer.publicKey),database:join(controllerDir,'execution.sqlite'),resourcesDatabase:join(controllerDir,'credits.sqlite'),bundleRoot:join(controllerDir,'bundles'),recoveryBundleRoot:join(controllerDir,'recovered-bundles')}),identities.controllerUid);
+  const controllerSource=await privateDir(join(controllerDir,'source'),identities.controllerUid),controllerWorkspace=await privateDir(join(controllerDir,'submitted'),identities.controllerUid),controllerReports=await privateDir(join(controllerDir,'reports'),identities.controllerUid);
+  const controllerRequest=await privateFile(join(controllerSource,'approved.json'),JSON.stringify(projectRequest),identities.controllerUid);
+  const controllerConfig=await privateFile(join(controllerDir,'config.json'),JSON.stringify({...identities,profiles:[{...profile,requestFile:controllerRequest}],sourceRoot:controllerSource,workspaceRoot:controllerWorkspace,reportRoot:controllerReports,toolchainManifest,scope,revisionSha256,worker:clientOptions('worker',left.address.port,workerToken),reviewer:clientOptions('reviewer',right.address.port,reviewerToken),workerPublicKey,reviewerPublicKey,workerKeyId:fingerprint(worker.publicKey),reviewerKeyId:fingerprint(reviewer.publicKey),database:join(controllerDir,'execution.sqlite'),resourcesDatabase:join(controllerDir,'credits.sqlite'),bundleRoot:join(controllerDir,'bundles'),recoveryBundleRoot:join(controllerDir,'recovered-bundles')}),identities.controllerUid);
   const child=spawn(process.execPath,[fileURLToPath(import.meta.url),'--controller',controllerConfig],{uid:identities.controllerUid,gid:identities.controllerUid,stdio:['ignore','pipe','pipe']});children.push(child);
   let out='',err='';child.stdout.on('data',b=>out+=b.toString());child.stderr.on('data',b=>err+=b.toString());
   const timer=setTimeout(()=>child.kill('SIGKILL'),360000);const [code]=await once(child,'exit');clearTimeout(timer);

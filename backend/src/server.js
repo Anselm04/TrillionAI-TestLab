@@ -22,6 +22,7 @@ import {inspectHostCapacity} from './host-resource-gate.js';
 import {executeVmNodeRun,nodeGuestArguments,guestFileDigest} from './vm-node-runner.js';
 import {DurableExecution} from './durable-execution.js';
 import {createNodeProfileRuntime} from './node-profile-runtime.js';
+import {openProtectedPythonController} from './python-controller-config.js';
 import {createExecutionApi} from './execution-api.js';
 import {createNodeReviewClient} from './node-review-transport.js';
 import {createNodeWorkerClient} from './node-worker-transport.js';
@@ -41,11 +42,15 @@ const authMode=process.env.TESTLAB_AUTH_MODE||'local';
 const grantPath=process.env.TESTLAB_ACCESS_GRANTS_FILE;
 const database=process.env.TESTLAB_API_DB ? resolve(process.env.TESTLAB_API_DB) : null;
 const creditMode=process.env.TESTLAB_EXECUTION_CREDITS==='1';
+const nodeExecutionPath=process.env.TESTLAB_NODE_EXECUTION_CONFIG;
+const pythonExecutionPath=process.env.TESTLAB_PYTHON_EXECUTION_CONFIG;
+if(nodeExecutionPath&&pythonExecutionPath)throw Error('Choose one protected reviewed execution runtime');
 if(process.env.TESTLAB_EXECUTION_CREDITS!==undefined && !creditMode)throw Error('Invalid execution credit mode');
-if(creditMode&&(!grantPath||!process.env.TESTLAB_NODE_EXECUTION_CONFIG))throw Error('Execution credits require managed Identity and durable execution');
+if(creditMode&&(!grantPath||!(nodeExecutionPath||pythonExecutionPath)))throw Error('Execution credits require managed Identity and durable execution');
 const sessionRevocation=process.env.TESTLAB_IDENTITY_SESSION_REVOCATION==='1';
 if(process.env.TESTLAB_IDENTITY_SESSION_REVOCATION!==undefined && !sessionRevocation)throw Error('Invalid Identity session revocation mode');
 if(sessionRevocation&&!grantPath)throw Error('Session revocation requires managed Identity grants');
+if(pythonExecutionPath&&(!creditMode||authMode!=='identity'||!grantPath||!sessionRevocation||!database))throw Error('Protected Python execution requires managed Identity, session revocation and execution credits');
 if(authMode==='identity'&&!database)throw Error('Identity mode requires a persistent ownership and admission database');
 if(grantPath && (authMode!=='identity'||process.env.TESTLAB_ACCESS_GRANTS!==undefined)) {
  throw Error('Managed grants require Identity mode and one grant source');
@@ -61,8 +66,8 @@ if(process.env.TESTLAB_MANAGED_MOBILE_JOBS!==undefined&&(!managedMobile||
 }
 // Check both names before SQLite can create, overwrite or unlink either
 // database's sidecars. The journal writes while the API transaction is open.
-const executionConfig=process.env.TESTLAB_NODE_EXECUTION_CONFIG
- ?await readProtectedConfig(process.env.TESTLAB_NODE_EXECUTION_CONFIG):null;
+const executionConfig=nodeExecutionPath||pythonExecutionPath
+ ?await readProtectedConfig(nodeExecutionPath||pythonExecutionPath):null;
 if(process.env.TESTLAB_MOBILE_JOB_DB){
  process.umask(0o077);
  const mobile=[process.env.TESTLAB_MOBILE_JOB_DB,process.env.TESTLAB_RACK_DB];
@@ -78,9 +83,9 @@ if(process.env.TESTLAB_MOBILE_JOB_DB){
  }
 }
 if(executionConfig){
- if(!database)throw Error('Durable node execution requires persistent API resources');
+ if(!database)throw Error('Durable reviewed execution requires persistent API resources');
  const {profiles,database:journal}=executionConfig;
- if(!Array.isArray(profiles)||!profiles.length||typeof journal!=='string'||resolve(journal)!==journal)throw Error('Registered node profiles and journal required');
+ if(!Array.isArray(profiles)||!profiles.length||typeof journal!=='string'||resolve(journal)!==journal)throw Error('Registered reviewed profiles and journal required');
  await requireProtectedDatabase(journal,workspaceRoot);
  const api=join(await realpath(dirname(database)),basename(database));
  const files=path=>[path,path+'-wal',path+'-shm',path+'-journal'];
@@ -170,7 +175,20 @@ if(jobs){
 const testkube = process.env.TESTLAB_TESTKUBE_ORIGIN ? createTestkubeClient({origin:process.env.TESTLAB_TESTKUBE_ORIGIN,approvedTests:(process.env.TESTLAB_TESTKUBE_TESTS||'').split(',').map(x=>x.trim()).filter(Boolean)}) : null;
 let active = false;
 let executionApi=null,executionJournal=null,isolatedWorkerMode=false;
-if(executionConfig){
+if(executionConfig&&pythonExecutionPath){
+ process.umask(0o077);
+ const config=executionConfig;
+ await requireProtectedDatabase(config.database,workspaceRoot);
+ isolatedWorkerMode=true;
+ const checkCapacity=async()=>{
+  if(active)return false;
+  for(const path of [workspaceRoot,reportRoot,config.sourceRoot,config.bundleRoot])if(!(await inspectHostCapacity({path,minFreeMiB:2048,minDiskMiB:3072})).ready)return false;
+  return true;
+ };
+ const {runtime,profiles}=await openProtectedPythonController({config,workspaceRoot,reportRoot,checkCapacity});
+ executionJournal=new DurableExecution(config.database,{profiles:runtime.profiles,scope:runtime.scope});
+ executionApi=createExecutionApi({journal:executionJournal,runtime,resources,profiles,checkCapacity,mayDispatch,creditMode});
+}else if(executionConfig){
  process.umask(0o077);
  const config=executionConfig;
  await requireProtectedDatabase(config.database,workspaceRoot);

@@ -142,6 +142,7 @@ class ReviewedEvidence {
   final Map<String, Object> summary;
 
   factory ReviewedEvidence.parse(Map job) {
+    if (job.containsKey('runtimeEvidence')) return ReviewedEvidence._parsePython(job);
     Never invalid() =>
         throw const FormatException('Inconsistent review evidence');
     Map record(Object? value) => value is Map ? value : invalid();
@@ -268,6 +269,78 @@ class ReviewedEvidence {
       'deploymentAuthorized': false,
     });
   }
+
+  // The API verifies both signatures against enrolled role keys before returning
+  // this typed result. The client independently checks all visible bindings and
+  // exposes only the bounded summary and worker/reviewer meter references.
+  static ReviewedEvidence _parsePython(Map job) {
+    Never invalid() => throw const FormatException('Inconsistent Python review evidence');
+    Map record(Object? value) => value is Map ? value : invalid();
+    String field(Object? value, RegExp pattern) => value is String && pattern.hasMatch(value) ? value : invalid();
+    bool same(Object? a, Object? b) => jsonEncode(a) == jsonEncode(b);
+    final uuid = RegExp(r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$');
+    final signature = RegExp(r'^[A-Za-z0-9+/]{86}==$');
+    final result = record(job['result']);
+    final observation = record(result['observation']);
+    final runtime = record(job['runtimeEvidence']);
+    final report = record(runtime['report']);
+    final settlement = record(runtime['settlement']);
+    final workerEnvelope = record(report['worker']);
+    final reviewerEnvelope = record(report['reviewer']);
+    final worker = record(workerEnvelope['body']);
+    final reviewer = record(reviewerEnvelope['body']);
+    final behavior = record(report['behavior']);
+    final meter = record(report['meter']);
+    final projectScope = record(worker['projectScope']);
+    final project = field(projectScope['projectId'], _identifier);
+    field(projectScope['tenantId'], _identifier);
+    final status = observation['status'];
+    final context = <String, String>{
+      'runId':field(job['runId'],uuid), 'profileId':field(job['profileId'],_identifier),
+      'revisionSha256':field(job['revisionSha256'],_sha), 'definitionSha256':field(job['definitionSha256'],_sha),
+      'testId':field(observation['testId'],_identifier), 'environmentId':'qemu-python-ast-v1',
+    };
+    if (job['integrity'] != true || job['state'] != 'VERIFIED' || job['productionReady'] != false || job['deploymentAuthorized'] != false ||
+        (status != 'PASSED' && status != 'FAILED') || result['recovery'] != null || runtime['kind'] != 'reviewed-python-project' ||
+        !same(observation['report'],report) || observation['environmentId'] != 'qemu-python-ast-v1' ||
+        report['independentReplay'] != 'MATCHED' || report['proof'] != 'NOT_A_PROOF' || report['productionReady'] != false || report['deploymentAuthorized'] != false ||
+        meter['billingAuthorized'] != false || settlement['billingAuthorized'] != false || meter['unit'] != 'guest-millisecond' || settlement['unit'] != 'guest-millisecond' ||
+        worker['signer'] == reviewer['signer'] || worker['reportId'] == reviewer['reportId'] || worker['reportSha256'] == reviewer['reportSha256'] ||
+        !same(projectScope,reviewer['projectScope']) || worker['oracleSha256'] != reviewer['oracleSha256'] ||
+        !same(behavior,worker['behavior']) || !same(behavior,reviewer['behavior']) || behavior['status'] != status) invalid();
+    field(observation['evidenceId'],_sha);
+    for (final part in [observation,worker,reviewer]) {
+      if (context.entries.any((e)=>part[e.key]!=e.value)) invalid();
+    }
+    for (final envelope in [workerEnvelope,reviewerEnvelope]) {
+      field(envelope['signature'],signature);
+      final body=record(envelope['body']);
+      if (body['version'] != 2 || body['purpose'] != 'reviewed-python-runtime') invalid();
+      field(body['signer'],_sha);field(body['reportId'],uuid);field(body['reportSha256'],_sha);field(body['oracleSha256'],_sha);
+    }
+    if (worker['role'] != 'worker' || reviewer['role'] != 'reviewer' || projectScope.length != 2 ||
+        settlement['reportId'] != worker['reportId'] || meter['maximumGuestMilliseconds'] != 180000) invalid();
+    final workerMs=meter['workerGuestMilliseconds'],reviewerMs=meter['reviewerGuestMilliseconds'];
+    if(workerMs is! int||reviewerMs is! int||workerMs<1||reviewerMs<1||workerMs>180000||reviewerMs>180000||
+       workerMs!=worker['guestMilliseconds']||reviewerMs!=reviewer['guestMilliseconds']||workerMs!=settlement['guestMilliseconds']||reviewerMs!=settlement['reviewerGuestMilliseconds']) invalid();
+    final test=record(behavior['testSummary']);
+    if(test['schemaVersion']!=1||test.length!=8||test['skipped']!=0||test['expectedFailures']!=0)invalid();
+    final module=field(test['testModule'],RegExp(r'^(?:[a-z_][a-z0-9_]*\.){0,7}test_[a-z0-9_]+$'));
+    int count(String key){final value=test[key];if(value is! int||value<0||value>1000)invalid();return value;}
+    final tests=count('testsRun'),failures=count('failures'),errors=count('errors'),unexpected=count('unexpectedSuccesses');
+    final failed=failures+errors+unexpected;
+    if(tests<1||failed>tests||(status=='PASSED')!=(failed==0)||behavior['guestExitCode']!=(failed==0?0:1)||behavior['behaviorStatus']!=(failed==0?'TESTS_PASSED':'TESTS_FAILED'))invalid();
+    field(behavior['stdoutSha256'],_sha);field(behavior['stderrSha256'],_sha);
+    return ReviewedEvidence._({
+      'scope':'API_REVIEWED_PYTHON_PROJECT_SUMMARY','runtime':'Python unittest','project':project,...context,'status':status as String,
+      'testModule':module,'cases':{'tests':tests,'suites':1,'pass':tests-failed,'fail':failed,'cancelled':0,'skipped':0,'todo':0},
+      'workerGuestMilliseconds':workerMs,'reviewerGuestMilliseconds':reviewerMs,
+      'reportId':field(worker['reportId'],uuid),'reportSha256':field(worker['reportSha256'],_sha),
+      'independentReportId':field(reviewer['reportId'],uuid),'independentReportSha256':field(reviewer['reportSha256'],_sha),
+      'workerKeyId':field(worker['signer'],_sha),'reviewerKeyId':field(reviewer['signer'],_sha),
+      'productionReady':false,'deploymentAuthorized':false,
+    });
+  }
 }
 
 class EvidencePanel extends StatelessWidget {
@@ -289,6 +362,8 @@ class EvidencePanel extends StatelessWidget {
         "${counts['pass']} passed · ${counts['skipped']} skipped · ${counts['todo']} todo",
       ),
       children: [
+        if (summary['runtime'] == 'Python unittest')
+          Padding(padding: const EdgeInsets.all(12), child: Text('Python module: ${summary['testModule']} · Verified worker time ${summary['workerGuestMilliseconds']} ms · reviewer time ${summary['reviewerGuestMilliseconds']} ms')),
         if (inventory != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
