@@ -245,7 +245,8 @@ export async function inventoryAccountRetention({tenantId, subjectId, workspaceR
     if (credit.snapshotSha256 !== api.storeSha256) throw Error('Retention snapshot changed during credit reconciliation');
     api.creditReconciliation = {
       status: credit.status, heldMilliseconds: credit.observed?.held ?? null,
-      unresolvedHolds: credit.unresolvedHolds ?? null, issues: credit.issues ?? []
+      unresolvedHolds: credit.unresolvedHolds ?? null, issues: credit.issues ?? [],
+      ...(credit.sandboxTransactionEvidence?{sandboxTransactionEvidence:credit.sandboxTransactionEvidence}:{})
     };
   } else {
     api.creditReconciliation = {status: 'NOT_AVAILABLE', heldMilliseconds: null, unresolvedHolds: null, issues: []};

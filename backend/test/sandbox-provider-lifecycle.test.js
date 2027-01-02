@@ -1,14 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,sign,createHash} from 'node:crypto';
+import {generateKeyPairSync,sign,createHash,randomBytes} from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {ApiResources} from '../src/api-resources.js';
 import {openSandboxProviderLifecycle,sandboxProviderLifecyclePayload} from '../src/sandbox-provider-lifecycle.js';
 import {reconcileInactiveExecutionCredits} from '../src/execution-credit-reconciliation.js';
+import {inventoryAccountRetention} from '../src/retention-inventory.js';
+import {createProtectedBackup,restoreProtectedBackup,verifyBackupStoreDigests} from '../src/protected-backup.js';
 import {providerCreditStatementPayload} from '../src/provider-credit-statement.js';
 const collector=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519');
 const scope={sandboxId:'sandbox:fixture',provider:'sandbox:provider',tenantId:'sandbox:tenant'};
@@ -41,7 +43,7 @@ test('actual sandbox credit ledger commits paired renewal, plan and topup atomic
   assert.throws(()=>db.apply(signed({...c,transactionId:'reused'})),/reused/i);
  }finally{db.close();}
  const local=await reconcileInactiveExecutionCredits({database:f.path,workspaceRoot:f.workspaceRoot,tenantId:scope.tenantId});
- assert.equal(local.status,'MATCHED');
+ assert.equal(local.status,'MATCHED');assert.equal(local.sandboxTransactionEvidence.status,'SANDBOX_TRANSACTION_PAIRING_REVIEW_REQUIRED');
  const body={schemaVersion:2,provider:scope.provider,tenantId:scope.tenantId,snapshotSha256:local.snapshotSha256,statementSha256:hash('sandbox-statement'),
   entries:[a,b,c].map(({kind,transactionId,credit,entitlement})=>({kind,transactionId,...(credit?{credit}:{}),...(entitlement?{entitlement}:{})}))};
  const evidence={body,expectedProvider:scope.provider,collectorKey:collector.publicKey,reviewerKey:reviewer.publicKey,
@@ -120,4 +122,57 @@ test('two separate processes delivering the same signed renewal produce exactly 
  assert.deepEqual(results.map(x=>x.status).sort(),['ATOMICALLY_RECORDED','IDEMPOTENT']);
  const reopened=await openSandboxProviderLifecycle(f.options);
  try{assert.equal(reopened.usage().balance,70);assert.equal(reopened.audit().events,2);}finally{reopened.close();}
+});
+test('atomic sandbox reconciliation refuses a credit-only downgrade and missing enrollment even with independently signed exact snapshot statements',async t=>{
+ const f=await setup(t),a=renewal('renewal',1,100);const db=await openSandboxProviderLifecycle(f.options);
+ try{db.apply(signed(a));}finally{db.close();}
+ const input={database:f.path,workspaceRoot:f.workspaceRoot,tenantId:scope.tenantId};
+ const evidence=body=>({body,expectedProvider:scope.provider,collectorKey:collector.publicKey,reviewerKey:reviewer.publicKey,
+  collectorSignature:sign(null,providerCreditStatementPayload(body),collector.privateKey).toString('base64'),reviewerSignature:sign(null,providerCreditStatementPayload(body),reviewer.privateKey).toString('base64')});
+ let local=await reconcileInactiveExecutionCredits(input);
+ const body={schemaVersion:1,provider:scope.provider,tenantId:scope.tenantId,snapshotSha256:local.snapshotSha256,statementSha256:hash('credit-only'),
+  entries:[{transactionId:a.transactionId,eventId:a.credit.eventId,units:a.credit.units}]};
+ const downgraded=await reconcileInactiveExecutionCredits({...input,providerEvidence:evidence(body)});
+ assert.equal(downgraded.status,'MISMATCH');assert.ok(downgraded.issues.includes('SANDBOX_TRANSACTION_PAIRING_MISMATCH'));
+ const raw=new DatabaseSync(f.path);try{raw.exec('DROP TABLE api_provider_sandbox_enrollment');}finally{raw.close();}
+ local=await reconcileInactiveExecutionCredits(input);assert.equal(local.status,'MISMATCH');
+ const full={...body,schemaVersion:2,snapshotSha256:local.snapshotSha256,entries:[{transactionId:a.transactionId,kind:a.kind,credit:a.credit,entitlement:a.entitlement}]};
+ const orphan=await reconcileInactiveExecutionCredits({...input,providerEvidence:evidence(full)});
+ assert.equal(orphan.status,'MISMATCH');assert.ok(orphan.issues.includes('SANDBOX_TRANSACTION_PAIRING_MISMATCH'));
+ const stripped=new DatabaseSync(f.path);try{stripped.exec('DROP TABLE api_provider_sandbox_transactions; DROP TABLE api_provider_sandbox_events');}finally{stripped.close();}
+ const absent=await reconcileInactiveExecutionCredits(input);assert.equal(absent.status,'MISMATCH');
+ const resigned=await reconcileInactiveExecutionCredits({...input,providerEvidence:evidence({...full,snapshotSha256:absent.snapshotSha256})});
+ assert.equal(resigned.status,'MISMATCH');assert.ok(resigned.issues.includes('SANDBOX_TRANSACTION_PAIRING_MISMATCH'));
+});
+
+test('independent encrypted sandbox restores preserve the atomic provider journal and refuse signed evidence for altered snapshots',async t=>{
+ const f=await setup(t),a=renewal('renewal',1,100),topup={...base,transactionId:'topup',kind:'TOPUP',credit:credit('topup-credit',25)};
+ const db=await openSandboxProviderLifecycle(f.options);try{db.apply(signed(a));db.apply(signed(topup));}finally{db.close();}
+ const backupSigner=generateKeyPairSync('ed25519'),encryptionKey=randomBytes(32),name='state/sandbox.sqlite';
+ const backup=await createProtectedBackup({databases:[{name,path:f.path}],backupRoot:join(f.root,'backups'),encryptionKey,signingKey:backupSigner.privateKey,maxBytes:2*1024*1024,maxFileBytes:1024*1024});
+ const settings={backupPath:backup.path,restoreRoot:join(f.root,'restores'),encryptionKey,signerPublicKey:backupSigner.publicKey,expectedManifestSha256:backup.manifestSha256};
+ const restored=await Promise.all([restoreProtectedBackup(settings),restoreProtectedBackup(settings)]);
+ const paths=restored.map(r=>join(r.path,name));assert.notEqual(paths[0],paths[1]);
+ const input=database=>({database,workspaceRoot:f.workspaceRoot,tenantId:scope.tenantId});
+ const inventories=await Promise.all(paths.map(p=>reconcileInactiveExecutionCredits(input(p))));
+ assert.deepEqual(inventories[0],inventories[1]);assert.equal(inventories[0].status,'MATCHED');assert.equal(inventories[0].sandboxTransactionEvidence.status,'SANDBOX_TRANSACTION_PAIRING_REVIEW_REQUIRED');
+ const retention=await inventoryAccountRetention({tenantId:scope.tenantId,subjectId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',workspaceRoot:f.workspaceRoot,stores:{api:paths[0]}});
+ assert.equal(retention.stores.api.creditReconciliation.sandboxTransactionEvidence.status,'SANDBOX_TRANSACTION_PAIRING_REVIEW_REQUIRED');assert.equal(retention.deletionAuthorized,false);
+ const binding=storeSha256=>verifyBackupStoreDigests({...settings,storeNames:{api:name},storeDigests:{api:storeSha256}});
+ assert.equal((await binding(inventories[0].snapshotSha256)).status,'AUTHENTICATED_BACKUP_INDEX_MATCH');
+ const body={schemaVersion:2,tenantId:scope.tenantId,provider:scope.provider,snapshotSha256:inventories[0].snapshotSha256,statementSha256:hash('restored-independent-statement'),entries:[a,topup].map(({transactionId,kind,credit,entitlement})=>({transactionId,kind,credit,...(entitlement?{entitlement}:{})}))};
+ const evidence=b=>({body:b,expectedProvider:scope.provider,collectorKey:collector.publicKey,reviewerKey:reviewer.publicKey,collectorSignature:sign(null,providerCreditStatementPayload(b),collector.privateKey).toString('base64'),reviewerSignature:sign(null,providerCreditStatementPayload(b),reviewer.privateKey).toString('base64')});
+ for(const path of paths){
+  const before=hash(await readFile(path)),result=await reconcileInactiveExecutionCredits({...input(path),providerEvidence:evidence(body)});
+  assert.equal(result.status,'MATCHED');assert.equal(result.provider.transactionPairing,'MATCHED_ATOMIC_SANDBOX_JOURNAL');
+  assert.equal(result.provider.sandboxTransactionEvidence.settlementAuthorized,false);assert.equal(hash(await readFile(path)),before);
+ }
+ // Change only the retained transaction pairing, not the credit counters.
+ const raw=new DatabaseSync(paths[1]);try{raw.prepare("UPDATE api_provider_sandbox_events SET transaction_id=? WHERE event_id=?").run('topup',a.credit.eventId);}finally{raw.close();}
+ const drift=await reconcileInactiveExecutionCredits(input(paths[1]));assert.equal(drift.status,'MATCHED');
+ await assert.rejects(binding(drift.snapshotSha256),/does not match pinned backup/);
+ await assert.rejects(reconcileInactiveExecutionCredits({...input(paths[1]),providerEvidence:evidence(body)}),/scope does not match/);
+ const rematched=await reconcileInactiveExecutionCredits({...input(paths[1]),providerEvidence:evidence({...body,snapshotSha256:drift.snapshotSha256})});
+ assert.equal(rematched.status,'MISMATCH');assert.ok(rematched.issues.includes('SANDBOX_TRANSACTION_PAIRING_MISMATCH'));
+ assert.equal((await reconcileInactiveExecutionCredits({...input(paths[0]),providerEvidence:evidence(body)})).status,'MATCHED');
 });

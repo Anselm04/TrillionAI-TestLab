@@ -172,9 +172,16 @@ export async function openSandboxProviderLifecycle({path,workspaceRoot,sandboxId
 // provider statement comparison. It never writes, and never returns raw
 // transaction records. Legacy ledgers have no enrolled sandbox marker.
 export function inspectSandboxLifecyclePairing(db,{tenantId,providerEvidence}={}){
- if(!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='api_provider_sandbox_enrollment'").get())return undefined;
- if(providerEvidence?.body?.schemaVersion!==2)return undefined;
+ // A partial sandbox schema is not a legacy ledger. Signed credit-only
+ // statements cannot omit entitlement and transaction pairing on this store.
+ const tables=db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('api_provider_sandbox_enrollment','api_provider_sandbox_transactions','api_provider_sandbox_events')").all();
  const mismatch=()=>({status:'SANDBOX_TRANSACTION_PAIRING_MISMATCH',...flags});
+ // Synthetic sandbox prefixes are reserved for this enrolled format.
+ // Even total stripping of its tables cannot downgrade it to legacy.
+ if(tables.length===0)return sandboxId(tenantId)||sandboxId(providerEvidence?.expectedProvider)?mismatch():undefined;
+ if(tables.length!==3)return mismatch();
+ if(providerEvidence===undefined)return {status:'SANDBOX_TRANSACTION_PAIRING_REVIEW_REQUIRED',...flags};
+ if(providerEvidence?.body?.schemaVersion!==2)return mismatch();
  try{
   const scope=JSON.parse(db.prepare('SELECT value FROM api_provider_sandbox_enrollment WHERE id=1').get().value);
   const {collectorKey,reviewerKey,body:statement}=providerEvidence;
