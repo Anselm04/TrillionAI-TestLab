@@ -52,7 +52,7 @@ jobs:
           node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js backend/test/formal-device-leases.test.js backend/test/formal-execution-credits.test.js backend/test/formal-restored-credit-admission.test.js backend/test/formal-plan-admission.test.js backend/test/formal-session-dispatch.test.js backend/test/formal-recovery-receipt.test.js backend/test/formal-entitlement-dispatch.test.js backend/test/formal-managed-grant-generation.test.js backend/test/formal-cancelled-dispatch.test.js backend/test/formal-proof-composition.test.js backend/test/mathematical-toolchain-gate.test.js backend/test/whole-system-workflow.test.js
           node --test backend/test/formal-semantic-governance.test.js backend/test/formal-semantic-review.test.js backend/test/formal-protobuf-field-flow.test.js backend/test/formal-fixed-dependency-simulation.test.js
           node --test --test-name-pattern="pinned Z3 recurrence" backend/test/fixed-native-translation-validation.test.js
-          node --test backend/test/closed-interval-symbolic.test.js
+          node --test backend/test/closed-interval-symbolic.test.js backend/test/finite-specification-coverage.test.js backend/test/formal-sandbox-operational-integrity.test.js
           node --test --test-name-pattern="checks mixed static/runtime whole-system composition" backend/test/semantic-whole-system.test.js
   systems-language-frontends:
     runs-on: ubuntu-24.04
@@ -644,7 +644,25 @@ jobs:
       - name: Resolve Go imports and compare parser candidates with the executed fixture suite
         run: node backend/test/go-parser-imports-e2e.mjs "$RUNNER_TEMP/testlab-go-syntax" "$(command -v go)"
       - name: Register one immutable Go sample, review it independently and sign the internal decision
-        run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test backend/test/go-sample-assurance.test.js backend/test/go-channel-intelligence.test.js
+        run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test backend/test/go-sample-assurance.test.js backend/test/go-channel-intelligence.test.js backend/test/go-interval-analysis.test.js
+      - name: Independently check the admitted Go interval with pinned Z3
+        run: |
+          if ! test -e /usr/lib/x86_64-linux-gnu/libz3.so.4; then
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends libz3-4
+          fi
+          export TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax"
+          export TESTLAB_Z3_LIBRARY="$(realpath /usr/lib/x86_64-linux-gnu/libz3.so.4)"
+          export TESTLAB_Z3_SHA256="$(sha256sum "$TESTLAB_Z3_LIBRARY" | cut -d ' ' -f 1)"
+          export TESTLAB_Z3_VERSION="$(python3 - "$TESTLAB_Z3_LIBRARY" <<'PY'
+          import ctypes
+          import sys
+          library = ctypes.CDLL(sys.argv[1])
+          parts = [ctypes.c_uint() for _ in range(4)]
+          library.Z3_get_version(*[ctypes.byref(part) for part in parts])
+          print('.'.join(str(part.value) for part in parts))
+          PY
+          )"
+          node --test --test-name-pattern="actual pinned Z3 independently checks submitted Go" backend/test/go-interval-analysis.test.js
       - name: Independently review the native Go semantic corpus
         run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test --test-name-pattern="governed native fixed go fixture" backend/test/governed-semantic-fixture-profile.test.js
       - name: Independently verify fixed native Go dependency simulation

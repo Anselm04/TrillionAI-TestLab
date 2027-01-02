@@ -1,13 +1,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,sign,createHash,randomBytes} from 'node:crypto';
-import {spawn} from 'node:child_process';
-import {mkdir,mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
+import {spawn,spawnSync} from 'node:child_process';
+import {mkdir,mkdtemp,rm,writeFile,readFile,copyFile,chmod} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {ApiResources} from '../src/api-resources.js';
-import {openSandboxProviderLifecycle,sandboxProviderLifecyclePayload} from '../src/sandbox-provider-lifecycle.js';
+import {openSandboxProviderLifecycle,sandboxProviderLifecyclePayload,sandboxCurrentCheckpointPayload} from '../src/sandbox-provider-lifecycle.js';
 import {reconcileInactiveExecutionCredits} from '../src/execution-credit-reconciliation.js';
 import {inventoryAccountRetention} from '../src/retention-inventory.js';
 import {createProtectedBackup,restoreProtectedBackup,verifyBackupStoreDigests} from '../src/protected-backup.js';
@@ -193,4 +193,94 @@ test('inactive sandbox restoration detects structural corruption before provider
  try{syntactic.prepare('UPDATE api_provider_sandbox_transactions SET collector_signature=? WHERE transaction_id=?').run(Buffer.alloc(64).toString('base64'),a.transactionId);}finally{syntactic.close();}
  const reviewRequired=await reconcileInactiveExecutionCredits(input);
  assert.equal(reviewRequired.status,'MATCHED');assert.equal(reviewRequired.sandboxTransactionEvidence.status,'SANDBOX_TRANSACTION_PAIRING_REVIEW_REQUIRED');assert.equal(reviewRequired.sandboxTransactionEvidence.settlementAuthorized,false);
+});
+
+test('dedicated sandbox rejects ordinary API open without changing journal mode, even with partially stripped enrollment',async t=>{
+ const f=await setup(t),s=await openSandboxProviderLifecycle(f.options);try{s.apply(signed(renewal('protect',1,100)));}finally{s.close();}
+ const before=hash(await readFile(f.path));assert.throws(()=>new ApiResources(f.path),/dedicated provider sandbox/i);assert.equal(hash(await readFile(f.path)),before);
+ const raw=new DatabaseSync(f.path);try{raw.exec('DROP TABLE api_provider_sandbox_enrollment; DROP TABLE api_provider_sandbox_transactions; DROP TABLE api_provider_sandbox_events');}finally{raw.close();}
+ const stripped=hash(await readFile(f.path));assert.throws(()=>new ApiResources(f.path),/dedicated provider sandbox/i);assert.equal(hash(await readFile(f.path)),stripped);
+ const check=new DatabaseSync(f.path,{readOnly:true});try{assert.equal(check.prepare('PRAGMA journal_mode').get().journal_mode,'delete');}finally{check.close();}
+});
+
+for(const [name,mutate] of [
+ ['prior unrelated transaction link',db=>db.prepare("UPDATE api_provider_sandbox_events SET transaction_id='wrong' WHERE event_id='credit-1'").run()],
+ ['forged balance',db=>db.prepare("UPDATE api_credit_accounts SET balance=balance+1").run()],
+ ['forged entitlement',db=>db.prepare("UPDATE api_credit_accounts SET generation=1 WHERE generation=2").run()],
+ ['missing irreversible mode',db=>db.exec('DELETE FROM api_credit_mode')],
+ ['unbound refund event',db=>db.prepare('INSERT INTO api_credit_events VALUES(?,?,?)').run('unbound-refund',scope.tenantId,JSON.stringify({kind:'REFUND',jobId:'missing',units:1}))],
+ ['ordinary ownership',db=>db.prepare('INSERT INTO api_ownership VALUES(?,?,?)').run('run','ordinary',scope.tenantId)]
+])test('sandbox online audit, usage and new transaction refuse '+name+' while preserving exact corrupted state',async t=>{
+ const f=await setup(t),s=await openSandboxProviderLifecycle(f.options);try{
+  s.apply(signed(renewal('one',1,100)));s.apply(signed(renewal('two',2,20)));
+  const raw=new DatabaseSync(f.path);try{mutate(raw);}finally{raw.close();}
+  const before=hash(await readFile(f.path));
+  const extra={...base,transactionId:'new-topup',kind:'TOPUP',credit:credit('new-credit',10)};
+  assert.throws(()=>s.usage());assert.throws(()=>s.audit());assert.throws(()=>s.apply(signed(extra)));
+  assert.equal(hash(await readFile(f.path)),before);
+  const verify=new DatabaseSync(f.path,{readOnly:true});try{assert.equal(verify.prepare("SELECT count(*) count FROM api_provider_sandbox_transactions WHERE transaction_id='new-topup'").get().count,0);}finally{verify.close();}
+ }finally{s.close();}
+});
+
+test('ordinary API rejects synthetic provider tenant credit events before writing',async t=>{
+ const f=await setup(t),normal=join(f.root,'ordinary.sqlite'),db=new ApiResources(normal);
+ try{
+  db.configureExecutionCredits(true);
+  assert.throws(()=>db.applyExecutionCreditEvent({id:'fake',tenant:scope.tenantId,kind:'ENTITLEMENT',generation:1,expires:100,spendLimit:100,simultaneous:1}),/reserved disposable/i);
+  assert.throws(()=>db.executionCreditUsage(scope.tenantId),/reserved disposable/i);
+ }finally{db.close();}
+ const raw=new DatabaseSync(normal,{readOnly:true});try{assert.equal(raw.prepare('SELECT count(*) count FROM api_credit_accounts').get().count,0);}finally{raw.close();}
+});
+
+test('new empty sandbox file retains application identity even after all journal tables are stripped',async t=>{
+ const f=await setup(t),s=await openSandboxProviderLifecycle(f.options);s.close();
+ const raw=new DatabaseSync(f.path);try{assert.equal(raw.prepare('PRAGMA application_id').get().application_id,0x544c5350);raw.exec('DROP TABLE api_provider_sandbox_enrollment; DROP TABLE api_provider_sandbox_transactions; DROP TABLE api_provider_sandbox_events');}finally{raw.close();}
+ assert.throws(()=>new ApiResources(f.path),/dedicated provider sandbox/i);
+});
+
+test('separately retained current sandbox checkpoint refuses an older authentic restoration and gates new transaction against exact pre-state',async t=>{
+ const f=await setup(t),first=renewal('first',1,100),second={...base,transactionId:'second',kind:'TOPUP',credit:credit('extra-2',20)},third={...base,transactionId:'third',kind:'TOPUP',credit:credit('extra-3',30)};
+ const checkpoint=body=>({body,collectorSignature:sign(null,sandboxCurrentCheckpointPayload(body),collector.privateKey).toString('base64'),reviewerSignature:sign(null,sandboxCurrentCheckpointPayload(body),reviewer.privateKey).toString('base64')});
+ let s=await openSandboxProviderLifecycle(f.options),old,current;
+ const oldPath=join(f.root,'older.sqlite');
+ try{
+  s.apply(signed(first));old=checkpoint(s.checkpoint().body);s.close();
+  await copyFile(f.path,oldPath);await chmod(oldPath,0o600);
+  s=await openSandboxProviderLifecycle(f.options);
+  const next=s.apply(signed(second),{checkpoint:old});assert.equal(next.preStateRollbackQualification,'EXACT_EXTERNAL_CURRENT_CHECKPOINT_MATCHED');assert.equal(next.postStateRollbackQualification,'LOCAL_ONLY_NOT_ROLLBACK_QUALIFIED');
+  current=checkpoint(next.observedNextCheckpoint);assert.equal(current.body.transactionCount,2);
+  assert.equal(s.audit({checkpoint:current}).rollbackQualification,'EXACT_EXTERNAL_CURRENT_CHECKPOINT_MATCHED');
+  assert.equal(s.usage(Date.now(),{checkpoint:current}).balance,120);
+  assert.throws(()=>s.apply(signed(third),{checkpoint:old}),/checkpoint mismatch/i);
+  const changed=structuredClone(current);changed.body.historySha256='b'.repeat(64);assert.throws(()=>s.audit({checkpoint:changed}),/signature/i);
+ }finally{s.close();}
+ const older=await openSandboxProviderLifecycle({...f.options,path:oldPath});
+ try{
+  assert.equal(older.audit().status,'ATOMIC_JOURNAL_MATCHED'); // locally authentic, but not current
+  assert.equal(older.audit({checkpoint:old}).rollbackQualification,'EXACT_EXTERNAL_CURRENT_CHECKPOINT_MATCHED');
+  const bytes=hash(await readFile(oldPath));
+  assert.throws(()=>older.audit({checkpoint:current}),/checkpoint mismatch/i);
+  assert.throws(()=>older.usage(Date.now(),{checkpoint:current}),/checkpoint mismatch/i);
+  assert.throws(()=>older.apply(signed(third),{checkpoint:current}),/checkpoint mismatch/i);
+  assert.equal(hash(await readFile(oldPath)),bytes);
+ }finally{older.close();}
+ const reviewed=async(path,events,anchor)=>{
+  const input={database:path,workspaceRoot:f.workspaceRoot,tenantId:scope.tenantId},local=await reconcileInactiveExecutionCredits(input);
+  const body={schemaVersion:2,provider:scope.provider,tenantId:scope.tenantId,snapshotSha256:local.snapshotSha256,statementSha256:hash('synthetic-reviewed-statement'),entries:events.map(({kind,transactionId,credit,entitlement})=>({kind,transactionId,...(credit?{credit}:{}),...(entitlement?{entitlement}:{})}))};
+  const providerEvidence={body,expectedProvider:scope.provider,collectorKey:collector.publicKey,reviewerKey:reviewer.publicKey,collectorSignature:sign(null,providerCreditStatementPayload(body),collector.privateKey).toString('base64'),reviewerSignature:sign(null,providerCreditStatementPayload(body),reviewer.privateKey).toString('base64')};
+  return reconcileInactiveExecutionCredits({...input,providerEvidence,sandboxCheckpoint:anchor});
+ };
+ const latest=await reviewed(f.path,[first,second],current);assert.equal(latest.status,'MATCHED');assert.equal(latest.provider.sandboxTransactionEvidence.rollbackQualification,'EXACT_EXTERNAL_CURRENT_CHECKPOINT_MATCHED');
+ const stale=await reviewed(oldPath,[first],current);assert.equal(stale.provider.status,'MATCHED_REVIEWED_NORMALIZED_STATEMENT');assert.equal(stale.status,'MISMATCH');assert.ok(stale.issues.includes('SANDBOX_TRANSACTION_PAIRING_MISMATCH'));
+ const staleAnchor=await reviewed(oldPath,[first],old);assert.equal(staleAnchor.status,'MATCHED'); // an older authentic externally supplied anchor cannot prove global freshness
+ const unreviewed=await reconcileInactiveExecutionCredits({database:oldPath,workspaceRoot:f.workspaceRoot,tenantId:scope.tenantId,sandboxCheckpoint:current});assert.equal(unreviewed.status,'MISMATCH');
+ const local=await reconcileInactiveExecutionCredits({database:oldPath,workspaceRoot:f.workspaceRoot,tenantId:scope.tenantId});
+ const body={schemaVersion:2,provider:scope.provider,tenantId:scope.tenantId,snapshotSha256:local.snapshotSha256,statementSha256:hash('cli-stale-sandbox'),entries:[{kind:first.kind,transactionId:first.transactionId,credit:first.credit,entitlement:first.entitlement}]};
+ const providerEvidence={body,expectedProvider:scope.provider,collectorPublicKeyPem:collector.publicKey.export({type:'spki',format:'pem'}),reviewerPublicKeyPem:reviewer.publicKey.export({type:'spki',format:'pem'}),collectorSignature:sign(null,providerCreditStatementPayload(body),collector.privateKey).toString('base64'),reviewerSignature:sign(null,providerCreditStatementPayload(body),reviewer.privateKey).toString('base64')};
+ const cfg=join(f.root,'checkpoint-review.json'),cli=new URL('../../scripts/testlab-credit-reconciliation.mjs',import.meta.url);
+ for(const [anchor,code] of [[current,1],[old,0]]){
+  await writeFile(cfg,JSON.stringify({database:oldPath,workspaceRoot:f.workspaceRoot,tenantId:scope.tenantId,providerEvidence,sandboxCheckpoint:anchor}),{mode:0o600});
+  const run=spawnSync(process.execPath,[cli.pathname,cfg],{encoding:'utf8',timeout:10000});assert.equal(run.status,code,run.stderr);assert.equal(JSON.parse(run.stdout).status,code?'MISMATCH':'MATCHED');
+ }
+
 });

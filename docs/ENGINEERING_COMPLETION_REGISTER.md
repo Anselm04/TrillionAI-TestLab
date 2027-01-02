@@ -1,5 +1,39 @@
 # TestLab engineering completion register
 
+## 2027-01-03 NZDT verified continuation checkpoint
+
+The latest independently qualified merged tree when this candidate was
+prepared is [main after #500](https://github.com/Anselm04/TrillionAI-TestLab/commit/251ac24a500f15ac6196dc1c396d14cf128d0ebc)
+(tree `1c5fef045f6dd35fecf3383614da80d1f7b4db82`). The actual native
+regression had 1,687 passing, 78 gated, zero failures. All 30 core
+and three independent VM jobs passed at the exact qualified head.
+[Core](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53309900619)
+and [VM](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53309900481).
+
+| Merged batch | Evidence and limitation |
+| --- | --- |
+| [#498](https://github.com/Anselm04/TrillionAI-TestLab/pull/498), 1,649 local / 33 hosted | Separate independently signed native rejection benchmarks. Octave mirror timeout retried on the identical head. |
+| [#499](https://github.com/Anselm04/TrillionAI-TestLab/pull/499), 1,670 local / 33 hosted | All 47 registered languages have positive plus additional signed control, including separately labelled unresolved cases. Exact HDL traces, restored credit authority and external DSL checkpoint. |
+| [#500](https://github.com/Anselm04/TrillionAI-TestLab/pull/500), 1,687 local / 33 hosted | Four native concurrency pairs, real Go race diagnostics, submitted closed JS/TS/Python integer analysis and independent Z3 bounded interval check. |
+
+The exact #500 language trace reports **1,163 partial, 1,187 unassessed,
+zero fully verified of 2,350 applicable cells**. These are not percentages
+of product readiness. Neither source-only evidence nor synthetic fixture
+success establishes general language semantics or public upload safety.
+
+Subsequent candidates separately cover
+[cross-platform native binary intelligence](CROSS_PLATFORM_OBJECT_INTELLIGENCE.md),
+[coverage-guided native mutation](FIXED_NATIVE_COVERAGE_FUZZ.md)
+and [finite specification authority and implementation witnesses](FINITE_SPECIFICATION_AUTHORITY.md).
+Their qualification must be checked against the exact integrated head.
+Remaining source work includes expanded submitted-code semantics and
+execution, source-linked proof and broader cross-component scenarios,
+commercial reconciliation/recovery and measured scale; external
+host, device, live provider and operational custody acceptance remains
+separate. Continue source engineering without prematurely closing
+either the language matrix or the remaining product acceptance gates.
+
+
 Track engineering completion, local and simulated qualification, and live production acceptance independently. Store the tested revision, fixture or run, and any gaps with each decision. Reopen completed engineering for demonstrated defects or regressions. Production acceptance occurs through the final ecosystem qualification.
 
 ## 2027-01-02 integrated checkpoint and four active engineering workstreams
