@@ -1,5 +1,26 @@
 # TestLab engineering completion register
 
+## 2027-01-03 NZDT exact checkpoint after #517
+
+Main [387bf70](https://github.com/Anselm04/TrillionAI-TestLab/commit/387bf70753ea269b29c6c59cd66cf546667fb150)
+matches qualified tree `3eeea215a0d4dc9aaa5b50c73ebbc880c5ab9b77`.
+[#517](https://github.com/Anselm04/TrillionAI-TestLab/pull/517) passed 1,952
+local native tests, 110 gated, zero failures, all [30 standard checks](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53343541029)
+and [three VM checks](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53343541129).
+[#518](https://github.com/Anselm04/TrillionAI-TestLab/pull/518) passed 1,979
+local native tests, 110 gated, zero failures; hosted qualification is pending.
+Following candidates include actual Go/Java generated-code and native compiler
+provenance, JVM and V8 optimization, Java/V8 mutation and cache evidence,
+and Node/TypeScript runtime lifecycle, virtual deadlines, numerical,
+local dependency faults and emitted-artifact coverage-guided fuzzing.
+The latest candidate source matrix has 1,371 partial and 979 unassessed
+of 2,350 cells, zero fully verified. C, C++, JavaScript, TypeScript, Go,
+Java and Python have partial evidence for each criterion; that is neither
+general language coverage nor a completed product. Candidate tests and
+hosted checks remain to be completed at this checkpoint. Physical and
+provider acceptance, independent operational custody and ecosystem
+acceptance remain separate.
+
 ## 2027-01-03 NZDT exact qualified main after #515 and #516
 
 Main [6f4595a](https://github.com/Anselm04/TrillionAI-TestLab/commit/6f4595ad4a55c27910eedddc6752036e113c5b47) matches qualified combined tree `97e1b750041434c994318774d7272f066e8099ff`. The exact ancestor of [#515](https://github.com/Anselm04/TrillionAI-TestLab/pull/515) is incorporated by [#516](https://github.com/Anselm04/TrillionAI-TestLab/pull/516). The combined stack passed [30 core checks](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53342015329), [three VM checks](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53342015240) and [three platform checks including iOS simulator](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53342015287). 1,926 native local tests passed, 105 gated, zero failures before the dashboard test-only correction, and the affected actual Identity API test passed on the corrected tree. Flutter 82 widget tests, release web and extended actual Node/Flutter loopback passed. The older intermediate simulator queue was not used as qualification.

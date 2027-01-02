@@ -24,3 +24,18 @@ missing-release trace with actual cleanup, and signed independent replay.
 The native resource-lifecycle observation supplies partial resource
 analysis (LANG-10) as well as runtime testing and trace verification;
 it does not establish general memory ownership.
+
+The Node profile executes a repository-owned CommonJS fixture. The
+TypeScript version has a closed, explicitly declared file API contract,
+is checked with the pinned TypeScript compiler and emitted to CommonJS
+before native syntax checking and execution. Both use actual Node file
+descriptors: a post-close native fstat must return EBADF, and the missing
+release-event control still closes its descriptor. The independently
+validated trace and exact emitted artifact digest are required; this is
+not general Node API type-library or arbitrary submitted-code coverage.
+
+Dart's actual AOT runtime uses RandomAccessFile and confirms the closed
+handle refuses native file operations; the .NET managed executable
+uses FileStream and verifies ObjectDisposedException and CanRead=false.
+Both exercise all seven fixed lifecycle controls with independently
+reviewed exact compiled artifact and trace identities.

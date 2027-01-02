@@ -52,9 +52,11 @@ jobs:
           node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js backend/test/formal-device-leases.test.js backend/test/formal-execution-credits.test.js backend/test/formal-restored-credit-admission.test.js backend/test/formal-plan-admission.test.js backend/test/formal-session-dispatch.test.js backend/test/formal-recovery-receipt.test.js backend/test/formal-entitlement-dispatch.test.js backend/test/formal-managed-grant-generation.test.js backend/test/formal-cancelled-dispatch.test.js backend/test/formal-proof-composition.test.js backend/test/mathematical-toolchain-gate.test.js backend/test/whole-system-workflow.test.js
           TESTLAB_C_BINDINGS_NATIVE=1 node --test backend/test/formal-semantic-governance.test.js backend/test/formal-semantic-review.test.js backend/test/formal-protobuf-field-flow.test.js backend/test/formal-fixed-dependency-simulation.test.js
           node --test --test-name-pattern="pinned Z3 recurrence" backend/test/fixed-native-translation-validation.test.js backend/test/fixed-v8-jit-translation.test.js
+          node --test --test-name-pattern="actual (javascript|typescript) virtual native deadline" backend/test/formal-fixed-native-deadline.test.js
           TESTLAB_C_BINDINGS_NATIVE=1 node --test backend/test/formal-fixed-native-concurrency.test.js
           node --test backend/test/closed-interval-symbolic.test.js backend/test/finite-specification-coverage.test.js backend/test/finite-source-specification.test.js backend/test/formal-sandbox-operational-integrity.test.js backend/test/closed-integer-pipeline.test.js backend/test/closed-integer-loop-progress.test.js
           node --test --test-name-pattern="checks mixed static/runtime whole-system composition" backend/test/semantic-whole-system.test.js
+          node --test --test-name-pattern="restored execution custody detects" backend/test/retention-inventory.test.js
   systems-language-frontends:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -432,6 +434,7 @@ jobs:
           PY
           )"
           node --test backend/test/dart-interval-analysis.test.js backend/test/finite-source-specification.test.js
+          node --test --test-name-pattern="actual (native )?dart (numeric operations|resource trace monitor|virtual tick deadline|virtual native deadline)" backend/test/fixed-native-numerical-contract.test.js backend/test/fixed-native-runtime-protocol.test.js backend/test/fixed-native-deadline.test.js backend/test/formal-fixed-native-deadline.test.js
           stage=/tmp/testlab-finite-source-${GITHUB_RUN_ID}-dart
           sudo install -d -m 0755 "$stage"
           sudo cp -a backend "$stage/backend"
@@ -456,6 +459,7 @@ jobs:
           TESTLAB_MANAGED_NATIVE_LANGUAGES=csharp,fsharp node --test backend/test/registered-managed-runtime.test.js backend/test/csharp-closed-semantics.test.js backend/test/csharp-async-intelligence.test.js backend/test/fixed-csharp-il-provenance.test.js backend/test/fsharp-closed-semantics.test.js
           TESTLAB_MANAGED_NATIVE_LANGUAGES=csharp,fsharp node --test backend/test/governed-semantic-fixture-profile.test.js backend/test/native-cross-runtime-abi.test.js backend/test/native-cross-runtime-resource.test.js
           TESTLAB_MANAGED_NATIVE_LANGUAGES=csharp,fsharp node --test backend/test/governed-native-runtime-fixture.test.js
+          node --test --test-name-pattern="actual (native )?csharp (numeric operations|resource trace monitor|virtual tick deadline)|actual Roslyn executable" backend/test/fixed-native-numerical-contract.test.js backend/test/fixed-native-runtime-protocol.test.js backend/test/fixed-native-deadline.test.js backend/test/fixed-managed-runtime-artifact.test.js
   managed-script-runtimes:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -567,6 +571,7 @@ jobs:
           if ! test -x /usr/bin/clang; then sudo apt-get install -y --no-install-recommends clang; fi
           TESTLAB_OBJC_CLANG_BIN=/usr/bin/clang node --test backend/test/formal-fixed-native-deadline.test.js
           node --test --test-name-pattern="checks mixed static/runtime whole-system composition" backend/test/semantic-whole-system.test.js
+          node --test --test-name-pattern="restored execution custody detects" backend/test/retention-inventory.test.js
   cbmc-bounded-fixture:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -889,8 +894,9 @@ jobs:
           node --test --test-name-pattern="actual CPython optimized finite-domain artifacts" backend/test/fixed-native-translation-validation.test.js
           node --test --test-name-pattern="actual JVM JIT finite-domain artifacts" backend/test/fixed-java-jit-translation.test.js
           node --test --test-name-pattern="actual csharp local dependency response policy" backend/test/formal-fixed-dependency-simulation.test.js
+          node --test --test-name-pattern="actual csharp virtual native deadline" backend/test/formal-fixed-native-deadline.test.js
           node --test --test-name-pattern="actual trusted Go-Python privacy boundary" backend/test/governed-native-runtime-fixture.test.js
-          node --test --test-name-pattern="actual trusted (c|cpp|python|go|java) native virtual deadline trace" backend/test/governed-native-runtime-fixture.test.js
+          node --test --test-name-pattern="actual trusted (c|cpp|python|go|java|javascript|typescript|csharp) native virtual deadline trace" backend/test/governed-native-runtime-fixture.test.js
       - name: Independently review the native Go semantic corpus
         run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test --test-name-pattern="governed native fixed go fixture" backend/test/governed-semantic-fixture-profile.test.js
       - name: Independently verify fixed native Go dependency simulation
@@ -901,7 +907,7 @@ jobs:
           node --test --test-name-pattern="actual trusted go numeric oracle" backend/test/governed-native-runtime-fixture.test.js
           node --test --test-name-pattern="actual trusted go translation|native go translation" backend/test/governed-native-runtime-fixture.test.js backend/test/fixed-native-translation-validation.test.js
           node --test --test-name-pattern="actual trusted go concurrency|actual go concurrent" backend/test/governed-native-runtime-fixture.test.js backend/test/fixed-native-concurrency.test.js
-          node --test --test-name-pattern="actual trusted go native runtime protocol trace|actual go resource trace monitor" backend/test/governed-native-runtime-fixture.test.js backend/test/fixed-native-runtime-protocol.test.js
+          node --test --test-name-pattern="actual trusted (go|javascript|typescript) native runtime protocol trace|actual (go|javascript|typescript) resource trace monitor" backend/test/governed-native-runtime-fixture.test.js backend/test/fixed-native-runtime-protocol.test.js
           node --test --test-name-pattern="actual go native coverage-guided|actual trusted go native coverage-guided" backend/test/fixed-native-coverage-fuzz.test.js backend/test/governed-native-runtime-fixture.test.js
           if ! command -v gcc || ! command -v g++; then
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
