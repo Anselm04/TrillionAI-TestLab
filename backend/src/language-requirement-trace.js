@@ -539,6 +539,10 @@ function withIndependentSemanticReviewCoverage(language,row){
  if(row.id==='LANG-05'&&entry.module==='independent-static-corpus'){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.scope+' Fixed independent native static corpus verifies exact typed reference observations and known faulty source without execution.',evidence:[...row.evidence,{profileId:entry.adapterId,implementation:'backend/src/independent-static-corpus.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/governed-semantic-fixture-profile.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
  }
+ if(row.id==='LANG-19'){
+  const scope='Versioned fixed adapter/reviewer registry accepts all 47 registered identities via one immutable fixture interface, exact toolchain and source closure, dual-signed protected enrollment, durable reviewer receipt and revocation fence. No arbitrary plugin or unrestricted language onboarding.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'governed-fixed-adapter-registration',implementation:'backend/src/governed-semantic-fixture-profile.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/governed-semantic-fixture-profile.test.js'],nativeImplementation:'backend/src/'+entry.module+'.js',independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(row.id!=='LANG-20')return row;
  const scope='Fixed native static semantic observation bound to exact source, toolchain and project; separately launched reviewer process with distinct enrolled Ed25519 key independently reproduces the report, durable receipt rejects altered identity. Same-host fixed evidence only; broader submitted semantics, separate physical reviewer and tool conformance are not qualified.';
  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'governed-fixed-semantic-review',implementation:'backend/src/governed-semantic-fixture-profile.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/governed-semantic-fixture-profile.test.js'],nativeImplementation:'backend/src/'+entry.module+'.js',independentQualification:'FIXED_SEPARATE_PROCESS_ONLY'}}]};
@@ -551,6 +555,14 @@ function withWasmHostContractEvidence(language,row){
 }
 
 function withProtobufCrossRuntimeEvidence(language,row){
+ if(language.id==='protobuf'&&row.id==='LANG-17'){
+ const scope='Real implementation-linked fixed Account wire model, native Z3 and TLC checks 24 reachable actual field decoder transitions and deliberately faulty duplicate/truncation/oracle policies. Finite declared fixture assumptions only; no arbitrary schema correctness or universal proof.';
+ return {...row,status:'PARTIALLY_IMPLEMENTED',scope,evidence:[...row.evidence,{profileId:'registered-protobuf-formal-field-flow',implementation:'backend/src/formal-protobuf-field-flow.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/formal-protobuf-field-flow.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(language.id==='protobuf'&&row.id==='LANG-07'){
+ const scope='Fixed Account schema data-flow traces actual scalar and repeated field tags, length and payload byte spans across native protoc Java/Python and protobufjs producers, independently checks raw values and exact field-flow oracle; rejects duplicate, malformed and unknown wire fields. Declarative data-flow only, no general executable control-flow or full wire grammar.';
+ return {...row,status:'PARTIALLY_IMPLEMENTED',scope,evidence:[...row.evidence,{profileId:'registered-protobuf-fixed-wire-dataflow',implementation:'backend/src/protobuf-wire-dataflow.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/protobuf-wire-dataflow.test.js','backend/test/protobuf-cross-runtime.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(!['protobuf','javascript','python','java'].includes(language.id)||!(['LANG-09','LANG-49'].includes(row.id)||(language.id==='protobuf'&&row.id==='LANG-16')))return row;
  const scope='Actual protoc-generated Python and Java implementations cross-encode/decode fixed proto3 wire with protobufjs, exact independent byte/value oracle, signed-int versus zigzag schema drift, wrong oracle and malformed bytes. No arbitrary services, all schema evolution or production protocol guarantee.';
  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-protobuf-cross-runtime',implementation:'backend/src/protobuf-cross-runtime.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/protobuf-cross-runtime.test.js'],independentQualification:'NOT_QUALIFIED'}}]};

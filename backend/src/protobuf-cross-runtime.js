@@ -4,6 +4,7 @@ import {lstat,mkdtemp,readFile,readdir,realpath,rm,writeFile} from 'node:fs/prom
 import {tmpdir} from 'node:os';
 import {dirname,isAbsolute,join} from 'node:path';
 import {createRequire} from 'node:module';
+import {observeFixedProtobufFieldFlow} from './protobuf-wire-dataflow.js';
 import {runBoundedProcess} from './bounded-process.js';
 const require=createRequire(import.meta.url),protobuf=require('protobufjs');
 const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
@@ -145,7 +146,7 @@ export async function observeProtobufCrossRuntime(input={}){
   if(fixtureId==='invalid-wire'){
    let nodeRejected=false;try{decode(wire);}catch{nodeRejected=true;}
    if(!await unchanged())return blocked('EVIDENCE_CHANGED');
-   const observation={nodeRejected,pythonRejected:p1.output.trim()==='MALFORMED_REJECTED',javaRejected:j.output.trim()==='MALFORMED_REJECTED'};
+   const observation={nodeRejected,pythonRejected:p1.output.trim()==='MALFORMED_REJECTED',javaRejected:j.output.trim()==='MALFORMED_REJECTED',fieldFlowRejected:observeFixedProtobufFieldFlow(wire).status==='FIELD_FLOW_REJECTED'};
    return {status:Object.values(observation).every(Boolean)?'MALFORMED_WIRE_REJECTED':'MALFORMED_WIRE_ACCEPTED',scope,generated,observation,executed:true,...flags};
   }
   const pythonWire=await readFile(join(cwd,'python.wire')),javaWire=await readFile(join(cwd,'java.wire'));
@@ -153,10 +154,12 @@ export async function observeProtobufCrossRuntime(input={}){
   if(!good(p2)||!await unchanged()||hash(pythonWire)!==hash(await readFile(join(cwd,'python.wire'))))return blocked('EVIDENCE_CHANGED');
   const python=readOutput(p2.output,['NODE','ORACLE','JAVA']),first=readOutput(p1.output,['NODE','ORACLE']),java=readOutput(j.output,['NODE','ORACLE','PYTHON']);
   if(python.NODE!==first.NODE||python.ORACLE!==first.ORACLE)return blocked('PYTHON_REPLAY_MISMATCH');
-  const observed={node:decode(wire),nodeFromPython:decode(pythonWire),nodeFromJava:decode(javaWire),python,java};
+  const fieldFlows={node:observeFixedProtobufFieldFlow(wire),python:observeFixedProtobufFieldFlow(pythonWire),java:observeFixedProtobufFieldFlow(javaWire),oracle:observeFixedProtobufFieldFlow(Buffer.from(f.wire,'hex'))};
+  if(Object.values(fieldFlows).some(v=>v.status!=='FIELD_FLOW_OBSERVED'))return blocked('FIELD_FLOW_UNCONFIRMED');
+  const observed={node:decode(wire),nodeFromPython:decode(pythonWire),nodeFromJava:decode(javaWire),python,java,fieldFlows};
   const expected=textValue(f.value),matched=[wire,pythonWire,javaWire].every(b=>b.toString('hex')===f.wire)&&
    [observed.node,observed.nodeFromPython,observed.nodeFromJava].every(v=>JSON.stringify(v)===JSON.stringify(f.value))&&
-   [...Object.values(python),...Object.values(java)].every(v=>v===expected);
+   [...Object.values(python),...Object.values(java)].every(v=>v===expected)&&[fieldFlows.node,fieldFlows.python,fieldFlows.java].every(flow=>JSON.stringify(flow)===JSON.stringify(fieldFlows.oracle));
   return {status:matched?'CROSS_RUNTIME_WIRE_MATCHED':'CROSS_RUNTIME_WIRE_MISMATCH',scope,generated,observation:observed,
    wires:{node:hash(wire),python:hash(pythonWire),java:hash(javaWire),oracle:hash(Buffer.from(f.wire,'hex'))},executed:true,...flags,
    limitations:['Fixed native protoc-generated Python/Java implementations and protobufjs cross-encoding/decoding; known independent byte/value oracle','No arbitrary submitted service, all schema evolution, unknown-field policy, network call or production guarantee']};

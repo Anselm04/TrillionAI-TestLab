@@ -23,3 +23,27 @@ compatibility or a claim that schema evolution, unknown fields,
 networking, all runtimes or production infrastructure are qualified.
 
 Integrated regression with actual enrolled toolchains: 1,523 passed, 78 gated, zero failed.
+
+## Fixed data-flow and implementation-linked verification
+
+Each actual producer (Node protobufjs, native generated Python and
+Java) now records exact field tag, length prefix and payload boundaries
+and the independently specified raw-value oracle, including repeated
+fields. The decoder rejects unknown or mismatched tags, duplicate
+singular fields, noncanonical varints, malformed UTF-8, truncated
+lengths and incomplete fixed messages. The generated native schema
+drift shows the changed raw delta value in its exact wire payload.
+This is bounded declarative payload data-flow, not arbitrary schema
+control-flow, and does not execute submitted code.
+
+A finite registered Boolean model links the known field-flow cases
+to 24 actual reachable decoder transition witnesses. Z3 and TLC check
+the invariant and three deliberately incorrect policy variants. The
+scope is the fixed fixture state space, not all possible input bytes.
+
+The source audit also reconciles LANG-19 with the existing 47 enrolled
+fixed native semantic adapters and their common registration and
+signed-review boundary. No unrestricted plugin installation or
+universal completion is claimed.
+
+Integrated qualification: 1,552 passed, 78 gated, zero failures.

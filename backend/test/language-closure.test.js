@@ -81,10 +81,9 @@ test('missing enrolled engineering remains actionable, while unreconciled scope 
     .requirements.find(item => item.id === id);
   assert.equal(row('python','LANG-20').status,'PARTIALLY_IMPLEMENTED');
   assert.ok(row('python','LANG-20').evidence.some(e=>e.profileId==='governed-fixed-semantic-review'));
-  for (const [language, id] of [['protobuf', 'LANG-07']]) {
-    assert.equal(row(language, id).status, 'NOT_IMPLEMENTED');
-    assert.deepEqual(row(language, id).evidence, []);
-  }
+  assert.equal(row('protobuf','LANG-07').status,'PARTIALLY_IMPLEMENTED');
+  assert.ok(row('protobuf','LANG-07').evidence.some(e=>e.profileId==='registered-protobuf-fixed-wire-dataflow'));
+  assert.equal(matrix.summary.counts.NOT_IMPLEMENTED,0);
   for (const [language, id] of [['sql', 'LANG-10'], ['yaml', 'LANG-37'], ['javascript', 'LANG-35'], ['python', 'LANG-42']]) {
     assert.equal(row(language, id).status, 'UNASSESSED');
     assert.deepEqual(row(language, id).evidence, []);
