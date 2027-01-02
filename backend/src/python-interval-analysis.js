@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {isAbsolute,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runBoundedProcess} from './bounded-process.js';
-import {analyzeClosedIntegerIntervals} from './closed-interval-analysis.js';
+import {analyzeNormalizedIntegerEvidence} from './normalized-integer-interval-evidence.js';
 const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
 const worker=fileURLToPath(new URL('../tools/python-interval-frontend.py',import.meta.url));
 const flags={executedCustomerSource:false,productionReady:false,deploymentAuthorized:false,terminationProved:false,proof:'ABSTRACT_OVERAPPROXIMATION_ONLY'};
@@ -38,21 +38,7 @@ export async function analyzePythonIntegerIntervals(input={}){
   const n=JSON.parse(r.output);if(n.status==='BLOCKED')return block(n.reason);
   if(n.status!=='NORMALIZED'||n.sourceSha256!==sourceSha256||n.revisionSha256!==revisionSha256||typeof n.normalized!=='string'||Buffer.byteLength(n.normalized)>32768||
    !n.parameterMap||typeof n.parameterMap!=='object'||Array.isArray(n.parameterMap)||!n.symbolMap||typeof n.symbolMap!=='object'||Array.isArray(n.symbolMap)||!Array.isArray(n.ranges)||n.ranges.length>512)return block('PYTHON_INTERVAL_REPORT_INVALID');
-  const keys=Object.keys(n.parameterMap);if(keys.length!==Object.keys(input.inputs).length||keys.some(k=>!Object.hasOwn(input.inputs,k)))return block('INPUT_SCOPE_MISMATCH');
-  const seen=new Set();for(const r of n.ranges){const v=r.sourceStatementRange;if(!Number.isSafeInteger(r.generatedLine)||r.generatedLine<0||r.generatedLine>=n.normalized.split('\n').length||seen.has(r.generatedLine)||v?.path!==path||!Number.isSafeInteger(v.startByte)||!Number.isSafeInteger(v.endByte)||v.startByte<0||v.endByte<=v.startByte||v.endByte>Buffer.byteLength(source))return block('PYTHON_INTERVAL_RANGE_INVALID');seen.add(r.generatedLine);}
   if(signal?.aborted||(await registerPythonIntervalToolchain({signal})).toolchainSha256!==expectedToolchainSha256)return block('PYTHON_INTERVAL_TOOLCHAIN_CHANGED');
-  const transformed=Object.fromEntries(keys.map(k=>[n.parameterMap[k],input.inputs[k]]));
-  const inverse=new Map(Object.entries(n.symbolMap).map(([original,generated])=>[generated,original]));
-  if(inverse.size!==Object.keys(n.symbolMap).length||inverse.size>256||[...inverse].some(([generated,original])=>!/^v[0-9]{1,3}$/.test(generated)||!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(original))||keys.some(k=>n.symbolMap[k]!==n.parameterMap[k]))return block('PYTHON_INTERVAL_SYMBOL_MAP_INVALID');
-  if(new Set(Object.values(n.parameterMap)).size!==keys.length||Object.values(n.parameterMap).some(v=>!/^v[0-9]{1,3}$/.test(v)))return block('PYTHON_INTERVAL_PARAMETER_MAP_INVALID');
-  const generatedSourceSha256=hash(n.normalized);
-  const result=analyzeClosedIntegerIntervals({source:n.normalized,sourceSha256:generatedSourceSha256,revisionSha256,path:'generated.js',inputs:transformed});
-  const bytes=Buffer.from(n.normalized),rangeMap=new Map(n.ranges.map(r=>[r.generatedLine,r.sourceStatementRange])),mappedRange=range=>{
-   if(!range)return null;const line=bytes.subarray(0,range.startByte).toString('utf8').split('\n').length-1;return rangeMap.get(line)??null;
-  };
-  if(result.status!=='INTERVALS_OBSERVED')return {status:result.status,reason:result.reason,sourceStatementRange:mappedRange(result.range),...flags};
-  const trace=result.trace.map(({range,...entry})=>({...entry,...(entry.name?{name:inverse.get(entry.name)}:{}),sourceStatementRange:mappedRange(range)}));
-  if(trace.some(t=>!t.sourceStatementRange||t.kind==='ASSIGN'&&!t.name))return block('PYTHON_INTERVAL_ORIGIN_UNCONFIRMED');
-  return {status:result.status,scope:{path,sourceSha256,revisionSha256,toolchainSha256:expectedToolchainSha256,generatedSourceSha256,inputIntervals:structuredClone(input.inputs),sourceAttribution:'EXACT_PYTHON_STATEMENT_RANGE',inputDomain:'DECLARED_SAFE_INTEGER_VALUES'},returnInterval:result.returnInterval,trace,...flags};
+  return analyzeNormalizedIntegerEvidence(n,input,'PYTHON');
  }catch{return block('PYTHON_INTERVAL_OBSERVATION_UNCONFIRMED');}finally{await rm(cwd,{recursive:true,force:true});}
 }

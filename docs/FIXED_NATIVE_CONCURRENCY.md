@@ -63,3 +63,28 @@ narrowed false interval. Unknown, timeout, a satisfiable violation,
 loop syntax and unsupported source remain inconclusive. This is an
 independent mathematical check for the admitted loop-free model, not
 general source correctness or termination. Scoped LANG-17 for JS/TS.
+
+### Submitted Go integer abstract semantics
+
+The Go 1.27.5 parser and native type checker admit a bounded, closed
+single-function int64 subset of actual submitted Go source: known
+variables, integer arithmetic, assignment, simple branch and conditional
+loop, final return. The normalizer resolves actual type-checked symbols,
+refuses nested declarations, imports, type coercion, calls, unknown
+names, unsigned and unsupported syntax, and maps each generated
+statement to original byte positions (including UTF-8 comments).
+The shared abstract interpreter checks declared safe-integer ranges,
+joins and widening; this deliberately refuses possible JavaScript-safe
+integer overflow even if the Go int64 range could hold it. The Go
+source is never executed. A separate compiled fixed Go reference
+enumerates the known finite branch case; this is not unrestricted
+submitted-code execution, a termination proof or general Go semantics.
+LANG-33 remains partial and only this admitted subset is recorded.
+
+For the admitted loop-free Go normalization, a second pinned Z3
+mathematical model verifies exactly the safe intermediate arithmetic
+and proposed output interval, bound to the original source and
+normalization digest. A deliberately too-narrow bound produces a
+satisfiable violation and is refused. No arbitrary Go source proof,
+loop verification or execution authorization follows; LANG-17 is
+recorded as partial only.

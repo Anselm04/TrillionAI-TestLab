@@ -152,10 +152,10 @@ function inspect(database, tenantId, snapshotSha256) {
     issues: [...issues].sort()};
 }
 
-export async function reconcileInactiveExecutionCredits({database, workspaceRoot, tenantId, providerEvidence} = {}) {
+export async function reconcileInactiveExecutionCredits({database, workspaceRoot, tenantId, providerEvidence, sandboxCheckpoint} = {}) {
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId)) throw Error('Valid tenant required');
   const {credits, entitlements, sandboxPairing, ...report} = await readInactiveDatabase(database, workspaceRoot,
-    (snapshot, sha256) => ({...inspect(snapshot, tenantId, sha256),sandboxPairing:inspectSandboxLifecyclePairing(snapshot,{tenantId,providerEvidence})}), {temporarySnapshot: true});
+    (snapshot, sha256) => ({...inspect(snapshot, tenantId, sha256),sandboxPairing:inspectSandboxLifecyclePairing(snapshot,{tenantId,providerEvidence,sandboxCheckpoint})}), {temporarySnapshot: true});
   if (providerEvidence === undefined || !credits) {
     if(sandboxPairing!==undefined){
       report.sandboxTransactionEvidence=sandboxPairing;

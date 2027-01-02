@@ -28,3 +28,28 @@ separate. Focused accounting, sandbox and retention suites: 26 passed,
 zero failed.
 
 Actual integrated regression: 1,533 passed, 78 gated, zero failed.
+
+## Externally retained current checkpoint
+
+Local structural and transaction review alone can match an authentic
+older restored DB. To detect that case, retain the latest observed
+sandbox checkpoint independently of the restored database and have the
+enrolled collector and reviewer sign its exact domain-separated body.
+It binds the synthetic sandbox/provider/tenant, both enrolled key
+digests, transaction count, and ordered signed transaction history
+digest. The checkpoint can be supplied to the offline sandbox audit
+and usage methods and as an exact pre-state condition on apply. A
+successful apply returns a new *observed*, not independently signed,
+next checkpoint. Refresh the independently retained authority after
+the operation before claiming current-state matching again.
+
+The inactive protected reconciliation command accepts the signed
+envelope as the optional top-level `sandboxCheckpoint` field alongside
+the reviewed v2 provider statement. It checks the actual same inactive
+snapshot against both artifacts and refuses mismatched or missing
+authority. A valid older statement, re-signed for the older exact
+snapshot, cannot override a newer retained checkpoint. Tests also
+prove that the older checkpoint itself still matches the older copy:
+only an independently maintained current checkpoint establishes the
+intended freshness boundary. No external provider call, monetary
+settlement, live activation or production readiness is asserted.

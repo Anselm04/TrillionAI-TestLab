@@ -9,6 +9,14 @@ const sha=/^[a-f0-9]{64}$/;
 const intentDigest=scope=>createHash('sha256').update('testlab-metered-admission-v1\0'+JSON.stringify(scope)).digest('hex');
 const resourceKinds=new Set(['run','mobile','execution']);
 const validResourceScope=(kind,resourceId,tenant)=>resourceKinds.has(kind)&&[resourceId,tenant].every(value=>typeof value==='string'&&id.test(value));
+const sandboxTables=['api_provider_sandbox_enrollment','api_provider_sandbox_transactions','api_provider_sandbox_events'];
+const sandboxOrigin=tenant=>typeof tenant==='string'&&tenant.startsWith('sandbox:');
+function assertOrdinaryProviderStore(db,checkRestoredTenant=false){
+ const has=name=>Boolean(db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name));
+ if(db.prepare('PRAGMA application_id').get().application_id===0x544c5350||sandboxTables.some(has)||(checkRestoredTenant&&['api_credit_accounts','api_credit_events','api_credit_jobs'].some(table=>has(table)&&db.prepare("SELECT 1 FROM "+table+" WHERE substr(tenant,1,8)='sandbox:' LIMIT 1").get())))throw Error('Dedicated provider sandbox cannot be opened as an API ledger');
+}
+function assertOrdinaryTenant(tenant){if(sandboxOrigin(tenant))throw Error('Reserved disposable provider sandbox tenant');}
+
 function preparedScope(db,jobId,profileId,definitionSha256){
   const row=db.prepare(`
    SELECT j.job_id AS runId,j.reservation_id AS reservationId,j.expires AS expiresAt,j.created,
@@ -54,6 +62,10 @@ export class ApiResources {
  constructor(path){
   if(typeof path!=='string'||!isAbsolute(path))throw Error('Absolute persistent API database required');
   this.#db=new DatabaseSync(path);
+  // Dedicated offline provider sandboxes must never be opened as ordinary
+  // API ledgers. Check the schema before changing journal mode or creating
+  // tables. The reserved synthetic prefix also catches stripped markers.
+  try{assertOrdinaryProviderStore(this.#db,true);}catch(e){this.#db.close();throw e;}
   this.#db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
    CREATE TABLE IF NOT EXISTS api_ownership(kind TEXT NOT NULL,id TEXT NOT NULL,tenant TEXT NOT NULL,PRIMARY KEY(kind,id));
    CREATE INDEX IF NOT EXISTS api_owned_by_tenant ON api_ownership(tenant,kind);
@@ -116,16 +128,18 @@ export class ApiResources {
  }
  applyExecutionCreditEvent(event) {
   if(!this.#creditMode)throw Error('Execution credits are disabled');
+  assertOrdinaryTenant(event?.tenant);
   return this.#transaction(()=>this.#credits.apply(event));
  }
  executionCreditUsage(tenant,now=Date.now(),before) {
-  return this.#credits.usage(tenant,now,before);
+  assertOrdinaryProviderStore(this.#db);assertOrdinaryTenant(tenant);return this.#credits.usage(tenant,now,before);
  }
  findCreditExecution(tenant,request) { return this.#credits.find(tenant,request); }
  hasExecutionEntitlement(tenant,now,request) { return this.#credits.mayStart(tenant,now,request); }
  #transaction(operation) {
   this.#db.exec('BEGIN IMMEDIATE');
   try {
+   assertOrdinaryProviderStore(this.#db);
    const value=operation();
    this.#db.exec('COMMIT');
    return value;
