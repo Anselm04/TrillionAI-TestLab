@@ -3,6 +3,7 @@ import {readPreparedExecution} from './api-resources.js';
 import {readInactiveDatabase} from './interrupted-recovery.js';
 import {compareReviewedProviderCredits} from './provider-credit-statement.js';
 import {inspectSandboxLifecyclePairing} from './sandbox-provider-lifecycle.js';
+import {creditLedgerLogicalProjection,signObservedCreditCheckpoint,verifyCurrentCreditAuthority} from './execution-credit-checkpoint.js';
 
 const tenantPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const jobStates = new Map([
@@ -187,10 +188,32 @@ function inspect(database, tenantId, snapshotSha256) {
     issues: [...issues].sort()};
 }
 
-export async function reconcileInactiveExecutionCredits({database, workspaceRoot, tenantId, providerEvidence, sandboxCheckpoint} = {}) {
+// The independent collector and reviewer each read a protected inactive
+// snapshot. Signatures are not created for locally inconsistent credit ledgers.
+export async function attestInactiveCreditCheckpoint({database,workspaceRoot,tenantId,generation,role,privateKey,collectorPublicKey,reviewerPublicKey}={}){
+  if(typeof tenantId!=='string'||!tenantPattern.test(tenantId))throw Error('Valid tenant required');
+  return readInactiveDatabase(database,workspaceRoot,(snapshot,sha256)=>{
+    if(inspect(snapshot,tenantId,sha256).status!=='MATCHED')throw Error('Credit checkpoint ledger inconsistent');
+    const logical=creditLedgerLogicalProjection(snapshot,tenantId);
+    return signObservedCreditCheckpoint({logical,generation,role,privateKey,collectorPublicKey,reviewerPublicKey});
+  },{temporarySnapshot:true});
+}
+
+export async function reconcileInactiveExecutionCredits({database, workspaceRoot, tenantId, providerEvidence, sandboxCheckpoint, currentCreditEvidence} = {}) {
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId)) throw Error('Valid tenant required');
   const {credits, entitlements, sandboxPairing, ...report} = await readInactiveDatabase(database, workspaceRoot,
-    (snapshot, sha256) => ({...inspect(snapshot, tenantId, sha256),sandboxPairing:inspectSandboxLifecyclePairing(snapshot,{tenantId,providerEvidence,sandboxCheckpoint})}), {temporarySnapshot: true});
+    (snapshot, sha256) => {
+      const observed=inspect(snapshot,tenantId,sha256),sandboxPairing=inspectSandboxLifecyclePairing(snapshot,{tenantId,providerEvidence,sandboxCheckpoint});
+      if(currentCreditEvidence===undefined)return {...observed,sandboxPairing};
+      try{
+        if(observed.status!=='MATCHED')throw Error('Credit ledger inconsistent');
+        const currentCreditCheckpoint=verifyCurrentCreditAuthority(currentCreditEvidence,creditLedgerLogicalProjection(snapshot,tenantId));
+        return {...observed,sandboxPairing,currentCreditCheckpoint};
+      }catch{
+        const {credits,entitlements,...rest}=observed;
+        return {...rest,status:'MISMATCH',issues:[...new Set([...(rest.issues??[]),'CURRENT_CREDIT_CHECKPOINT_MISMATCH'])].sort(),sandboxPairing,currentCreditCheckpoint:{status:'CURRENT_CREDIT_CHECKPOINT_NOT_CONFIRMED',settlementAuthorized:false,activationAuthorized:false,deploymentAuthorized:false}};
+      }
+    }, {temporarySnapshot: true});
   if (providerEvidence === undefined || !credits) {
     if(sandboxPairing!==undefined){
       report.sandboxTransactionEvidence=sandboxPairing;

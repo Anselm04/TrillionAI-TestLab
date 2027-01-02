@@ -453,3 +453,45 @@ test('finite independently projected restored ledger identities reject ambiguity
    for(const id of ['event','sharedReservation','mode'])assert.equal((await createRegisteredFormalVerifier(config).evaluate(model(id))).status,'DISPROVEN_WITH_COUNTEREXAMPLE');
   }
 });
+
+test('external current ordinary credit authority refuses authentic old restores and coherent balance drift',async t=>{
+ const {attestInactiveCreditCheckpoint}=await import('../src/execution-credit-reconciliation.js'),{creditCheckpointDigest}=await import('../src/execution-credit-checkpoint.js');
+ const options=await snapshot(t),collector=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519'),keys={collectorPublicKey:collector.publicKey,reviewerPublicKey:reviewer.publicKey};
+ const publicPem=key=>key.export({type:'spki',format:'pem'});
+ async function capture(generation){
+  const first=await attestInactiveCreditCheckpoint({...options,generation,role:'collector',privateKey:collector.privateKey,...keys}),second=await attestInactiveCreditCheckpoint({...options,generation,role:'reviewer',privateKey:reviewer.privateKey,...keys});
+  assert.deepEqual(first.body,second.body);
+  return {collectorPublicKeyPem:publicPem(collector.publicKey),reviewerPublicKeyPem:publicPem(reviewer.publicKey),expectedGeneration:generation,expectedCheckpointSha256:creditCheckpointDigest(first.body),envelope:{body:first.body,collectorSignature:first.signature,reviewerSignature:second.signature}};
+ }
+ const original=await readFile(options.database),old=await capture(1);
+ const api=new ApiResources(options.database);try{api.configureExecutionCredits(true);api.applyExecutionCreditEvent({id:'new-credit',tenant:options.tenantId,kind:'CREDIT',units:40});}finally{api.close();}
+ const latest=await capture(2),newest=await readFile(options.database);
+ const matched=await reconcileInactiveExecutionCredits({...options,currentCreditEvidence:latest});
+ assert.equal(matched.status,'MATCHED');assert.equal(matched.currentCreditCheckpoint.status,'EXTERNAL_CURRENT_CREDIT_CHECKPOINT_MATCHED');assert.equal(matched.currentCreditCheckpoint.settlementAuthorized,false);assert.deepEqual(await readFile(options.database),newest);
+ assert.doesNotMatch(JSON.stringify(matched.currentCreditCheckpoint),/new-credit|tenant-b|777777/);
+ for(const evidence of [{...latest,envelope:old.envelope},{...latest,expectedGeneration:1},{...latest,reviewerPublicKeyPem:latest.collectorPublicKeyPem},{...latest,envelope:{...latest.envelope,reviewerSignature:latest.envelope.collectorSignature}}]){
+  const r=await reconcileInactiveExecutionCredits({...options,currentCreditEvidence:evidence});assert.equal(r.status,'MISMATCH');assert.ok(r.issues.includes('CURRENT_CREDIT_CHECKPOINT_MISMATCH'));assert.equal(r.currentCreditCheckpoint.status,'CURRENT_CREDIT_CHECKPOINT_NOT_CONFIRMED');
+ }
+ await writeFile(options.database,original);const historical=await reconcileInactiveExecutionCredits(options);assert.equal(historical.status,'MATCHED');
+ const rolledBack=await reconcileInactiveExecutionCredits({...options,currentCreditEvidence:latest});assert.equal(rolledBack.status,'MISMATCH');assert.ok(rolledBack.issues.includes('CURRENT_CREDIT_CHECKPOINT_MISMATCH'));assert.deepEqual(await readFile(options.database),original);
+ await writeFile(options.database,newest);
+ const drift=new DatabaseSync(options.database);try{drift.exec("UPDATE api_credit_events SET contents=json_set(contents,'$.units',41) WHERE id='new-credit'; UPDATE api_credit_accounts SET balance=balance+1 WHERE tenant='tenant-a'");}finally{drift.close();}
+ assert.equal((await reconcileInactiveExecutionCredits(options)).status,'MATCHED');
+ const changed=await reconcileInactiveExecutionCredits({...options,currentCreditEvidence:latest});assert.equal(changed.status,'MISMATCH');
+ await writeFile(options.database,newest);
+ const foreign=new ApiResources(options.database);try{foreign.configureExecutionCredits(true);foreign.applyExecutionCreditEvent({id:'foreign-new-credit',tenant:'tenant-b',kind:'CREDIT',units:81});}finally{foreign.close();}
+ assert.equal((await reconcileInactiveExecutionCredits({...options,currentCreditEvidence:latest})).status,'MATCHED');
+ const damaged=new DatabaseSync(options.database);try{damaged.exec("UPDATE api_credit_accounts SET balance=balance+1 WHERE tenant='tenant-a'");}finally{damaged.close();}
+ await assert.rejects(attestInactiveCreditCheckpoint({...options,generation:3,role:'collector',privateKey:collector.privateKey,...keys}),/inconsistent|could not be read/);
+});
+
+test('protected ordinary credit checkpoint CLI keeps private signing keys in role-owned files',async t=>{
+ const options=await snapshot(t),c=generateKeyPairSync('ed25519'),r=generateKeyPairSync('ed25519');
+ const pub=key=>key.export({type:'spki',format:'pem'}),priv=key=>key.export({type:'pkcs8',format:'pem'});
+ const privateKeyPath=join(dirname(options.database),'collector.pem'),config=join(dirname(options.database),'credit-checkpoint.json');
+ await writeFile(privateKeyPath,priv(c.privateKey),{mode:0o600});
+ await writeFile(config,JSON.stringify({...options,generation:1,role:'collector',collectorPublicKeyPem:pub(c.publicKey),reviewerPublicKeyPem:pub(r.publicKey),privateKeyPath}),{mode:0o600});
+ const cli=fileURLToPath(new URL('../../scripts/testlab-current-credit-checkpoint.mjs',import.meta.url)),result=spawnSync(process.execPath,[cli,config],{encoding:'utf8',timeout:5000});
+ assert.equal(result.status,0,result.stderr);const signed=JSON.parse(result.stdout);assert.equal(signed.body.generation,1);assert.equal(signed.signature.length,88);assert.doesNotMatch(result.stdout,/PRIVATE KEY|tenant-a|tenant-b|900000/);
+ await chmod(privateKeyPath,0o644);const refused=spawnSync(process.execPath,[cli,config],{encoding:'utf8',timeout:5000});assert.equal(refused.status,1);assert.equal(refused.stdout,'');
+});

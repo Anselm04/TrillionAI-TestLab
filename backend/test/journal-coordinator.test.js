@@ -88,3 +88,17 @@ test('a blocked cycle stays blocked and a second journal cannot duplicate its ru
   assert.deepEqual(other.historyPage().entries.map(r=>r.state),['BLOCKED']);
  }finally{other.close();journal.close();}
 });
+test('fixed artifact evidence is independently rechecked after later component revokes it',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'testlab-artifact-revocation-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const bindings=[binding,{...binding,testId:'t2',profileId:'fixture2'}],expanded=createTraceabilityPlan({revisionSha256,requirements:plan.requirements,tests:bindings.map(b=>({id:b.testId,definitionSha256,environmentId,requirementIds:['r1']}))});
+ let current=true,artifactReviews=0;
+ const profiles=[
+  {id:'fixture',definitionSha256,async execute(c){return {...c,testId:'t1',environmentId,status:'PASSED',evidenceId:c.runId,evidenceKind:'STATIC_REVIEWED_FIXED_ARTIFACT_PROVENANCE',executedCustomerSource:false};},async verify(){artifactReviews++;return current;}},
+  {id:'fixture2',definitionSha256,async execute(c){current=false;return {...c,testId:'t2',environmentId,status:'PASSED',evidenceId:c.runId};},async verify(){return true;}}
+ ];
+ const journal=new DurableExecution(join(root,'runs.sqlite'),{profiles});try{
+  const r=await coordinateJournalTests({...args(journal),plan:expanded,bindings,cycleId:'artifact-evidence-cycle',priorityTestIds:['t1','t2']});
+  assert.equal(r.status,'INCOMPLETE');assert.equal(r.coverage.counts.PARTIALLY_TESTED,1);assert.deepEqual(r.coverage.tests.map(x=>x.status),['UNVERIFIED','PASSED']);assert.ok(artifactReviews>=2);
+  assert.equal(r.deploymentAuthorized,false);assert.deepEqual(journal.historyPage().entries.map(e=>e.state),['VERIFIED','VERIFIED']);
+ }finally{journal.close();}
+});

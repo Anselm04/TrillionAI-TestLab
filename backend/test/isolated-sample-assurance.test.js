@@ -671,6 +671,11 @@ test('distinct accounts isolate keys and reproduce registered source observation
     const id='python-closed-integer-interval';
     await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'fixture.py',revisionSha256:digest('python-closed-interval-separated'),source:Buffer.from('def probe(x: int) -> int:\n    return x+1\n')},{reportStatus:'INTERVALS_OBSERVED'});
   }
+  if(process.env.TESTLAB_PYTHON_SCALAR_BIN){
+    const binary=process.env.TESTLAB_PYTHON_SCALAR_BIN,{registerFixedPythonBytecodeToolchain,FIXED_PYTHON_BYTECODE_SOURCE}=await import('../src/fixed-python-bytecode.js'),pin=await registerFixedPythonBytecodeToolchain({pythonPath:binary});
+    const id='fixed-python-bytecode-provenance',options={binary,expectedToolchainSha256:pin.toolchainSha256};
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'fixture.py',revisionSha256:digest('python-bytecode-provenance-role'),source:Buffer.from(FIXED_PYTHON_BYTECODE_SOURCE)},{reportStatus:'PYTHON_BYTECODE_MATCHED',traceTestId:'reviewed-python-bytecode-provenance',requirementTitle:'Fixed Python artifact provenance',evidenceKind:'STATIC_REVIEWED_FIXED_ARTIFACT_PROVENANCE'});
+  }
   if(process.env.TESTLAB_OBJC_CLANG_BIN)for(const language of ['c','cpp']){
     const binary=process.env.TESTLAB_OBJC_CLANG_BIN,pin=await registerNativeCIntervalToolchain({language,compilerPath:binary});
     const options={inputs:{x:{min:-2,max:7}},expectedInterval:{min:-2,max:8},expectedToolchainSha256:pin.toolchainSha256,binary,...(pin.native.library?{library:pin.native.library}:{})};
@@ -691,7 +696,7 @@ test('distinct accounts isolate keys and reproduce registered source observation
   if(process.env.TESTLAB_JAVA_BIN){
     const binary=process.env.TESTLAB_JAVA_BIN,{registerFixedJavaClassfileToolchain,FIXED_JAVA_CLASSFILE_SOURCE}=await import('../src/fixed-java-classfile.js'),pin=await registerFixedJavaClassfileToolchain({javaPath:binary});
     const id='fixed-java-classfile-provenance',options={binary,expectedToolchainSha256:pin.toolchainSha256};
-    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.java',revisionSha256:digest('java-classfile-provenance-role'),source:Buffer.from(FIXED_JAVA_CLASSFILE_SOURCE)},{reportStatus:'CLASSFILE_PROVENANCE_MATCHED'});
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.java',revisionSha256:digest('java-classfile-provenance-role'),source:Buffer.from(FIXED_JAVA_CLASSFILE_SOURCE)},{reportStatus:'CLASSFILE_PROVENANCE_MATCHED',traceTestId:'reviewed-java-classfile-provenance',requirementTitle:'Fixed Java artifact provenance',evidenceKind:'STATIC_REVIEWED_FIXED_ARTIFACT_PROVENANCE'});
   }
   if(process.env.TESTLAB_DOTNET_BIN){
     const binary=process.env.TESTLAB_DOTNET_BIN,pin=await registerCSharpIntervalToolchain({dotnetPath:binary});

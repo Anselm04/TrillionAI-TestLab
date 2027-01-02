@@ -1,3 +1,5 @@
+import {createFixedRustObjectSampleAdapter} from './fixed-rust-object-provenance.js';
+import {createFixedPythonBytecodeSampleAdapter} from './fixed-python-bytecode.js';
 import {createCSharpSecuritySampleAdapter} from './csharp-security-intelligence.js';
 import {createFixedJavaClassfileSampleAdapter} from './fixed-java-classfile.js';
 import {createJavaSecuritySampleAdapter} from './java-security-intelligence.js';
@@ -1549,6 +1551,8 @@ export function pythonStraightSampleAdapter(options = {}) {
 
 export function sampleAssuranceAdapter(id, options = {}) {
   if (['javascript','typescript','python','go','c','cpp','java','csharp','dart','rust'].some(language=>id===language+'-closed-loop-progress')) return createLoopProgressSampleAdapter(id.replace('-closed-loop-progress',''),options);
+  if(id==='fixed-rust-object-provenance') return createFixedRustObjectSampleAdapter(options);
+  if(id==='fixed-python-bytecode-provenance') return createFixedPythonBytecodeSampleAdapter(options);
   if(id==='fixed-java-classfile-provenance') return createFixedJavaClassfileSampleAdapter(options);
   if(id==='csharp-native-security-api-review') return createCSharpSecuritySampleAdapter(options);
   if(id==='java-native-security-api-review') return createJavaSecuritySampleAdapter(options);

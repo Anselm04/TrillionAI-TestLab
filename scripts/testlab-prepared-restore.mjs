@@ -12,7 +12,8 @@ try {
   const fields = ['workspaceRoot', 'tenantId', 'userId', 'jobId', ...(operation === 'capture'
     ? ['apiDatabase', 'journalDatabase']
     : ['restorePath', 'expectedPairSha256', 'expectedBackupId', 'expectedManifestSha256'])];
-  if (Object.keys(options).length !== fields.length ||
+  if (Object.keys(options).some(k=>!fields.includes(k)&&k!=='currentCreditEvidence') ||
+      options.currentCreditEvidence!==undefined&&(!options.currentCreditEvidence||typeof options.currentCreditEvidence!=='object'||Array.isArray(options.currentCreditEvidence)) ||
       fields.some(key => typeof options[key] !== 'string' || !options[key])) {
     throw Error('Invalid prepared restoration configuration');
   }

@@ -242,3 +242,23 @@ test('altered encrypted paired backup fails before any additional inactive resto
   await assert.rejects(restoreProtectedBackup(settings));
   assert.equal((await readdir(settings.restoreRoot)).length, 1);
 });
+
+test('independently retained current credit checkpoint refuses an authentic but older prepared recovery pair',async t=>{
+ const {attestInactiveCreditCheckpoint}=await import('../src/execution-credit-reconciliation.js'),{creditCheckpointDigest}=await import('../src/execution-credit-checkpoint.js');
+ const {source,backup}=await fixture(t),collector=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519'),keys={collectorPublicKey:collector.publicKey,reviewerPublicKey:reviewer.publicKey};
+ async function checkpoint(generation){
+  const base={database:source.apiDatabase,workspaceRoot:source.workspaceRoot,tenantId:source.tenantId,generation,...keys};
+  const c=await attestInactiveCreditCheckpoint({...base,role:'collector',privateKey:collector.privateKey}),r=await attestInactiveCreditCheckpoint({...base,role:'reviewer',privateKey:reviewer.privateKey});
+  assert.deepEqual(c.body,r.body);
+  return {collectorPublicKeyPem:collector.publicKey.export({type:'spki',format:'pem'}),reviewerPublicKeyPem:reviewer.publicKey.export({type:'spki',format:'pem'}),expectedGeneration:generation,expectedCheckpointSha256:creditCheckpointDigest(c.body),envelope:{body:c.body,collectorSignature:c.signature,reviewerSignature:r.signature}};
+ }
+ const oldAuthority=await checkpoint(1),pin=await capturePreparedRestorePoint({...source,currentCreditEvidence:oldAuthority}),{target,api}=await backup(),request={...target,expectedPairSha256:pin.pairSha256};
+ const current=await inspectPreparedRestore({...request,currentCreditEvidence:oldAuthority});assert.equal(current.status,'INACTIVE_PAIR_MATCHED');assert.equal(current.currentCreditCheckpoint.status,'EXTERNAL_CURRENT_CREDIT_CHECKPOINT_MATCHED');
+ assert.equal(current.activationAuthorized,false);assert.equal(current.settlementAuthorized,false);
+ const before=await readFile(api),live=new ApiResources(source.apiDatabase);
+ try{live.configureExecutionCredits(true);live.applyExecutionCreditEvent({kind:'CREDIT',tenant:source.tenantId,id:'fixture-new-credit',units:40});}finally{live.close();}
+ const newer=await checkpoint(2);
+ assert.equal((await inspectPreparedRestore(request)).status,'INACTIVE_PAIR_MATCHED');
+ await assert.rejects(inspectPreparedRestore({...request,currentCreditEvidence:newer}),/Prepared credit ledger mismatch/);
+ assert.deepEqual(await readFile(api),before);
+});
