@@ -536,6 +536,10 @@ function withRustCAbiEvidence(language,row){
 function withIndependentSemanticReviewCoverage(language,row){
  if(!fixedSemanticFixtureIds.includes(language.id))return row;
  const entry=fixedSemanticFixture(language.id);
+ if(row.id==='LANG-42'&&entry.module==='independent-static-corpus'){
+  const scope='Versioned fixed positive, negative and unresolved control labels compared with exact independently signed native static corpus receipts; counts by control class, explicit absent language scope, fresh verification at aggregation boundary and revocation refusal. Fixed benchmark only, not general semantic accuracy.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope,evidence:[...row.evidence,{profileId:'registered-static-semantic-calibration',implementation:'backend/src/static-semantic-calibration.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/governed-semantic-fixture-profile.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(row.id==='LANG-05'&&entry.module==='independent-static-corpus'){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.scope+' Fixed independent native static corpus verifies exact typed reference observations and known faulty source without execution.',evidence:[...row.evidence,{profileId:entry.adapterId,implementation:'backend/src/independent-static-corpus.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/governed-semantic-fixture-profile.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
  }

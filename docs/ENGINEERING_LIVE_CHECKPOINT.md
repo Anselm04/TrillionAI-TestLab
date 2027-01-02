@@ -296,6 +296,15 @@ protobuf LANG-07. Integrated 1,552 pass, 78 gated, zero failed.
 Candidate 966 partial, zero explicit NOT_IMPLEMENTED, 1,384 unassessed,
 zero fully verified. No universal completion.
 
+[#489](https://github.com/Anselm04/TrillionAI-TestLab/pull/489) qualifying.
+[Signed static semantic calibration](STATIC_SEMANTIC_CALIBRATION.md)
+checks independently specified positive, negative and unresolved
+labels for 13 actual native corpus profiles, requires exact current
+signed durable receipts, rejects cross-project/revision/duplicate
+runs and mid-aggregation revocation. Integrated 1,553 passed,
+78 gated, zero failures. Candidate 979 partial, 1,371 unassessed,
+zero fully verified. No broad accuracy claim.
+
 ## Outstanding engineering workstreams
 
 1. **Universal language**: continue missing submitted type/binding,

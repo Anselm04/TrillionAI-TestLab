@@ -1,0 +1,72 @@
+import {createHash} from 'node:crypto';
+import {normalizeProjectExecutionScope,sameProjectExecutionScope} from './project-execution-scope.js';
+import {independentStaticCorpusIds} from './independent-static-corpus.js';
+const sha=/^[a-f0-9]{64}$/,uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const labels={
+ javascript:[['typed-promise-join','POSITIVE','ANALYZED'],['unconsumed-promise','UNRESOLVED','PARTIAL']],
+ typescript:[['typed-await-and-return','POSITIVE','ANALYZED'],['unconsumed-promise','UNRESOLVED','PARTIAL']],
+ sql:[['declared-columns','POSITIVE','VALIDATED'],['unknown-column','NEGATIVE','INVALID_QUERY'],['reference-rejects-unknown-column','NEGATIVE','REJECTED']],
+ graphql:[['typed-fields','POSITIVE','VALIDATED'],['unknown-field','NEGATIVE','INVALID_QUERY']],
+ yaml:[['typed-declarations','POSITIVE','VALIDATED'],['invalid-boolean','NEGATIVE','INVALID_CONFIGURATION']],
+ protobuf:[['declared-descriptor','POSITIVE','PARSED'],['duplicate-field-number','NEGATIVE','INVALID']],
+ c:[['direct-native-binding','POSITIVE','BINDINGS_OBSERVED'],['invalid-call','NEGATIVE','COMPILER_REJECTED']],
+ cpp:[['long-overload','POSITIVE','BINDINGS_OBSERVED'],['int-overload','POSITIVE','BINDINGS_OBSERVED'],['invalid-call','NEGATIVE','COMPILER_REJECTED']],
+ go:[['typed-channel-flow','POSITIVE','OBSERVED'],['invalid-direction','NEGATIVE','TYPE_ERRORS'],['unresolved-goroutine','UNRESOLVED','PARTIAL']],
+ python:[['scalar-annotations','POSITIVE','CHECKED'],['invalid-assignment-return','NEGATIVE','TYPE_MISMATCH']],
+ scala:[['declared-call','POSITIVE','ANALYZED:ACCEPTED'],['incompatible-argument','NEGATIVE','DIAGNOSTICS:TYPE_MISMATCH']],
+ solidity:[['uint-native-ast','POSITIVE','TYPES_OBSERVED'],['bool-native-ast','POSITIVE','TYPES_OBSERVED'],['wrong-native-type','NEGATIVE','COMPILER_TYPE_REJECTED']],
+ vyper:[['uint-native-ast','POSITIVE','TYPES_OBSERVED'],['bool-native-ast','POSITIVE','TYPES_OBSERVED'],['wrong-native-type','NEGATIVE','COMPILER_TYPE_REJECTED']],
+};
+const corpusIds=Object.freeze(Object.keys(labels).sort());
+if(JSON.stringify(corpusIds)!==JSON.stringify(independentStaticCorpusIds))throw Error('Calibration corpus registration drift');
+const corpusSha256=digest(labels);
+const flags={calibrationScope:'FIXED_SIGNED_STATIC_CONTROLS',fullyQualified:false,productionReady:false,executionAuthorized:false,deploymentAuthorized:false};
+const block=reason=>({status:'BLOCKED',reason,...flags});
+function observed(language,o){
+ if(!o||typeof o!=='object')return [];
+ if(language==='sql')return [o.actual?.schemaValidation?.status,o.negative?.schemaValidation?.status,o.nativeRejected===true?'REJECTED':'UNCONFIRMED'];
+ if(language==='graphql')return [o.actual?.schemaValidation?.status,o.negative?.schemaValidation?.status];
+ if(['javascript','typescript','yaml','protobuf'].includes(language))return [o.actual?.status,o.negative?.status];
+ if(language==='scala')return o.results?.map(r=>r.analysis?.status+':'+r.compiler)??[];
+ return o.results?.map(r=>r.status)??[];
+}
+// Only a trusted, project-scoped durable journal can establish current
+// independently signed evidence. No raw reports, source or user data are
+// returned. This checks the declared benchmark, not arbitrary accuracy.
+export async function calibrateStaticSemanticCorpus(input={}, {journal,signal}={}){
+ if(signal?.aborted||!input||Object.keys(input).some(k=>!['scope','revisionSha256','entries'].includes(k))||
+ typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||!Array.isArray(input.entries)||input.entries.length<1||input.entries.length>corpusIds.length||
+ typeof journal?.get!=='function'||typeof journal?.verifyStoredObservation!=='function'||typeof journal?.scope!=='function')return block('UNREGISTERED_CALIBRATION_INPUT');
+ try{
+ const scope=normalizeProjectExecutionScope(input.scope);
+ if(!scope||!sameProjectExecutionScope(scope,journal.scope()))return block('CALIBRATION_SCOPE_MISMATCH');
+ const languages=new Set(),runs=new Set(),rows=[];
+ const counters={positive:{expected:0,matched:0},negative:{expected:0,matched:0},unresolved:{expected:0,matched:0}};
+ for(const item of input.entries){
+  if(!item||Object.keys(item).sort().join(',')!=='languageId,runId'||!Object.hasOwn(labels,item.languageId)||typeof item.runId!=='string'||!uuid.test(item.runId)||languages.has(item.languageId)||runs.has(item.runId))return block('INVALID_OR_DUPLICATE_CONTROL_RUN');
+  languages.add(item.languageId);runs.add(item.runId);
+  const job=journal.get(item.runId),o=job?.result?.observation;
+  if(signal?.aborted||job?.state!=='VERIFIED'||job.integrity!==true||job.profileId!=='semantic-fixture:'+item.languageId||job.revisionSha256!==input.revisionSha256||o?.runId!==item.runId||
+   o.evidenceKind!=='STATIC_NATIVE_SEMANTIC_FIXTURE'||o.executedCustomerSource!==false||o.report?.status!=='STATIC_CORPUS_MATCHED'||o.report.scope?.language!==item.languageId||o.report.scope?.revisionSha256!==input.revisionSha256||typeof o.receipt?.body?.reportSha256!=='string'||!sha.test(o.receipt.body.reportSha256)||
+   !await journal.verifyStoredObservation({runId:item.runId,observation:o,signal}))return block('CURRENT_SIGNED_CONTROL_EVIDENCE_REQUIRED');
+  const actual=observed(item.languageId,o.report.observation),expected=labels[item.languageId];
+  if(!Array.isArray(actual)||actual.length!==expected.length)return block('CONTROL_COUNT_MISMATCH');
+  let controls;try{controls=expected.map(([controlId,kind,expect],index)=>{
+   const observedStatus=actual[index];if(typeof observedStatus!=='string'||!/^[A-Z_:]{1,80}$/.test(observedStatus))throw Error('Unrecognized control observation');
+   const matched=observedStatus===expect,key=kind.toLowerCase();counters[key].expected++;if(matched)counters[key].matched++;
+   return {controlId,kind,expectedStatus:expect,observedStatus,matched};
+  });}catch{return block('CONTROL_OBSERVATION_UNCONFIRMED');}
+  rows.push({languageId:item.languageId,runId:item.runId,reportSha256:o.receipt.body.reportSha256,controls});
+ }
+ // Recheck after aggregation: an earlier receipt may have been revoked
+ // while a subsequent benchmark was independently verified.
+ for(const row of rows){
+  const job=journal.get(row.runId),o=job?.result?.observation;
+  if(signal?.aborted||o?.receipt?.body?.reportSha256!==row.reportSha256||!await journal.verifyStoredObservation({runId:row.runId,observation:o,signal}))return block('CALIBRATION_EVIDENCE_RETIRED');
+ }
+ const expected=Object.values(counters).reduce((n,c)=>n+c.expected,0),matched=Object.values(counters).reduce((n,c)=>n+c.matched,0);
+ return {status:expected===matched?'SCOPED_BENCHMARK_MATCHED':'SCOPED_BENCHMARK_MISMATCH',revisionSha256:input.revisionSha256,projectScopeSha256:digest(scope),corpusSha256,
+  registeredLanguageCount:corpusIds.length,observedLanguageCount:languages.size,missingLanguages:corpusIds.filter(id=>!languages.has(id)),expected,matched,counters,rows:rows.sort((a,b)=>a.languageId<b.languageId?-1:1),...flags};
+ }catch{return block('CALIBRATION_UNAVAILABLE');}
+}

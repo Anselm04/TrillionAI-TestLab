@@ -14,4 +14,5 @@ test('independent corpus registry is exact and admits only its immutable source 
  const aborted=new AbortController();aborted.abort();assert.equal((await observeIndependentStaticCorpus({...input,signal:aborted.signal})).status,'BLOCKED');
  let exercised=0;for(const l of languageRequirementTrace().languages){const r=l.requirements.find(x=>x.id==='LANG-20');assert.equal(r.status,'PARTIALLY_IMPLEMENTED');assert.ok(r.evidence.some(x=>x.profileId==='governed-fixed-semantic-review'));exercised++;}
  assert.equal(exercised,47);
+ for(const l of languageRequirementTrace().languages){const r=l.requirements.find(x=>x.id==='LANG-42');const enrolled=r.evidence.some(e=>e.profileId==='registered-static-semantic-calibration');assert.equal(enrolled,independentStaticCorpusIds.includes(l.id));if(enrolled)assert.equal(r.status,'PARTIALLY_IMPLEMENTED');}
 });

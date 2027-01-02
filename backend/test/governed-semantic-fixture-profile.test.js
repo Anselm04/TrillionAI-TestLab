@@ -10,6 +10,8 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {fixedSemanticFixtureIds,fixedSemanticFixture} from '../src/fixed-semantic-fixtures.js';
 import {adapterGovernancePayload,openLanguageAdapterGovernance} from '../src/language-adapter-governance.js';
 import {prepareGovernedSemanticFixture,createGovernedSemanticFixtureProfile} from '../src/governed-semantic-fixture-profile.js';
+import {calibrateStaticSemanticCorpus} from '../src/static-semantic-calibration.js';
+import {independentStaticCorpusIds} from '../src/independent-static-corpus.js';
 import {languageRequirementTrace} from '../src/language-requirement-trace.js';
 const operator=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519'),revisionSha256='a'.repeat(64);
 const scope={tenantId:'qualification',projectId:'fixed-semantic-fixtures'};
@@ -89,6 +91,10 @@ for(const languageId of fixedSemanticFixtureIds)test('governed native fixed '+la
   assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
   const changed=structuredClone(o);changed.receipt.signature='A'.repeat(86)+'==';
   assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:changed}),false);
+  if(independentStaticCorpusIds.includes(languageId)){
+   const measured=await calibrateStaticSemanticCorpus({scope,revisionSha256,entries:[{languageId,runId:run.runId}]},{journal});
+   assert.equal(measured.status,'SCOPED_BENCHMARK_MATCHED',JSON.stringify(measured));assert.equal(measured.observedLanguageCount,1);assert.equal(measured.registeredLanguageCount,13);assert.equal(measured.expected,measured.matched);assert.ok(measured.expected>=2);assert.equal(measured.fullyQualified,false);
+  }
  }finally{journal.close();governance.close();}
 });
 test('unsigned, stale, wrong-revision, tampered or revoked native collection cannot become verified',async t=>{
@@ -125,4 +131,24 @@ test('reviewer refuses supplied source and rejects unregistered reviewer identit
   const p=profile({enrollment:changed});const context={runId:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',profileId:p.id,definitionSha256:p.definitionSha256,revisionSha256};
   await assert.rejects(p.execute(context),/changed/);
  }finally{governance.close();}
+});
+
+test('calibration aggregates current independent SQL and YAML controls and withholds a concurrently revoked result',async t=>{
+ const a=await setup(t,'sql'),b=await setup(t,'yaml'),profiles=[a.profile(),b.profile()];
+ const journal=new DurableExecution(a.journalPath,{profiles,scope});
+ try{
+  a.governance.apply(signed(a.enrollment.manifest));b.governance.apply(signed(b.enrollment.manifest));
+  const entries=[];for(const [i,languageId] of ['sql','yaml'].entries()){
+   const run=journal.submit({profileId:profiles[i].id,revisionSha256});assert.equal((await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true})).state,'VERIFIED');entries.push({languageId,runId:run.runId});
+  }
+  const input={scope,revisionSha256,entries},result=await calibrateStaticSemanticCorpus(input,{journal});
+  assert.equal(result.status,'SCOPED_BENCHMARK_MATCHED');assert.equal(result.observedLanguageCount,2);assert.equal(result.missingLanguages.length,11);
+  assert.deepEqual(result.counters,{positive:{expected:2,matched:2},negative:{expected:3,matched:3},unresolved:{expected:0,matched:0}});assert.equal(result.fullyQualified,false);
+  assert.equal((await calibrateStaticSemanticCorpus({...input,scope:{...scope,projectId:'foreign'}},{journal})).reason,'CALIBRATION_SCOPE_MISMATCH');
+  assert.equal((await calibrateStaticSemanticCorpus({...input,entries:[entries[0],entries[0]]},{journal})).reason,'INVALID_OR_DUPLICATE_CONTROL_RUN');
+  assert.equal((await calibrateStaticSemanticCorpus({...input,revisionSha256:'b'.repeat(64)},{journal})).reason,'CURRENT_SIGNED_CONTROL_EVIDENCE_REQUIRED');
+  let revoked=false;const wrapped={scope:()=>journal.scope(),get:id=>journal.get(id),async verifyStoredObservation(args){const ok=await journal.verifyStoredObservation(args);if(!revoked&&args.runId===entries[1].runId){revoked=true;a.governance.apply(signed({...a.enrollment.manifest,generation:2,state:'REVOKED'}));}return ok;}};
+  assert.equal((await calibrateStaticSemanticCorpus(input,{journal:wrapped})).reason,'CALIBRATION_EVIDENCE_RETIRED');
+  assert.equal((await calibrateStaticSemanticCorpus(input,{journal})).reason,'CURRENT_SIGNED_CONTROL_EVIDENCE_REQUIRED');
+ }finally{journal.close();a.governance.close();b.governance.close();}
 });
