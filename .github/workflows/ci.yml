@@ -73,7 +73,7 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SYSTEMS_COMPILERS=1
           export TESTLAB_JAVA_BIN="$(command -v java)"
-          node --test backend/test/systems-language-frontends.test.js backend/test/native-interface-link.test.js backend/test/native-compiler-binding-evidence.test.js backend/test/java-compiler-bindings.test.js backend/test/java-closed-semantics.test.js backend/test/registered-compiled-runtime.test.js backend/test/rust-mir-type-observation.test.js backend/test/rust-closed-ownership.test.js backend/test/rust-c-abi-layout.test.js
+          node --test backend/test/systems-language-frontends.test.js backend/test/native-interface-link.test.js backend/test/native-compiler-binding-evidence.test.js backend/test/java-compiler-bindings.test.js backend/test/java-closed-semantics.test.js backend/test/registered-compiled-runtime.test.js backend/test/rust-mir-type-observation.test.js backend/test/rust-closed-ownership.test.js backend/test/rust-c-abi-layout.test.js backend/test/native-memory-analyzer.test.js
       - name: Compare approved Scala fixtures with the pinned Scala compiler
         run: |
           mkdir -p "$RUNNER_TEMP/testlab-scala"
@@ -593,6 +593,10 @@ jobs:
         run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test backend/test/go-sample-assurance.test.js backend/test/go-channel-intelligence.test.js
       - name: Isolate sample worker and reviewer on distinct accounts
         run: |
+          if ! command -v gcc || ! command -v g++; then
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends gcc g++
+          fi
           stage=/tmp/testlab-sample-${GITHUB_RUN_ID}
           sudo rm -rf "$stage"
           sudo install -d -m 0755 "$stage"
@@ -600,7 +604,7 @@ jobs:
           sudo cp "$RUNNER_TEMP/testlab-go-syntax" "$stage/testlab-go-syntax"
           sudo chmod -R a+rX "$stage"
           cd "$stage/backend"
-          sudo env PATH="$PATH" TESTLAB_SEPARATED_SAMPLE_E2E=1 TESTLAB_GO_SYNTAX="$stage/testlab-go-syntax" "$(command -v node)" --test test/isolated-sample-assurance.test.js
+          sudo env PATH="$PATH" TESTLAB_SEPARATED_SAMPLE_E2E=1 TESTLAB_NATIVE_MEMORY=1 TESTLAB_GO_SYNTAX="$stage/testlab-go-syntax" "$(command -v node)" --test test/isolated-sample-assurance.test.js
       - name: Compare two clean Go builds and verify signed artifact bindings
         run: |
           export TESTLAB_REPRO_GO="$(realpath "$(command -v go)")"

@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native C/C++ memory and vulnerability observations (candidate)
+
+[Actual GCC native analyzer](NATIVE_MEMORY_ANALYZER.md) binds the C and
+C++ compiler drivers, frontends and assembler, and captures compiler
+allocation/leak/double-free/use-after-free/null dereference findings with
+exact source positions and event paths. Known clean fixtures, compiler
+rejections, unknown warnings and findings stay distinct. The registered
+worker/reviewer adapter binds immutable source, compiler and report;
+actual independent hosted roles remain pending. Thirty-four focused
+native/trace tests passed. Integrated real GCC/Kotlin/Java/Go/SDK/solver
+regression: 1,369 passed, 78 gated, zero failed (1,447). Candidate 827 partial, 116 missing, 1,407
+unassessed, 943 assessed of 2,350, zero fully verified.
+
 ## Kotlin compiler IR intelligence (candidate)
 
 [Native Kotlin closed pre-lowering IR](KOTLIN_CLOSED_IR.md) uses the

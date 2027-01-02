@@ -76,11 +76,14 @@ trace: 819 partial, 117 missing, 1,414 unassessed, zero fully verified.
 Main now includes actual Dart Future lint and binding observations.
 Strict trace: 822 partial, 117 missing, 1,411 unassessed, zero fully
 verified. [#449](https://github.com/Anselm04/TrillionAI-TestLab/pull/449)
-actual native javac multi-file analysis retargeted main, core checks
-passed, VM qualification pending. Current Kotlin candidate adds actual
-compiler IR typed overload and reference evidence, moving formerly
-missing Kotlin LANG-06 to scoped partial. Candidate 823 partial, 116
-missing, 1,411 unassessed, 939 assessed, zero fully verified.
+merged `340d5fb95db693db9b944ae80a3d6028256acb12`, exact tree
+`8fc0d8d1a2b138de324c7581f2c29cf6db2e31bc`; all 33 hosted checks.
+Main now includes actual native javac multi-file analysis. #450 actual
+Kotlin compiler IR typed overload and reference evidence retargeted main,
+core checks passed and VM still qualifying. Current C/C++ GCC memory
+analysis candidate advances scoped LANG-10/13 for C and C++. Candidate
+827 partial, 116 missing, 1,407 unassessed, 943 assessed, zero fully
+verified.
 
 ## Outstanding engineering workstreams
 
