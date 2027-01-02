@@ -32,3 +32,18 @@ node --test test/language-verification-strategy.test.js
 Future work must integrate this advisory strategy with trusted coordinator
 admission and actual scoped tool dispatch/review. Historical observations
 are never treated as current-revision qualification.
+
+## Read-only authenticated API
+
+`POST /languages/verification-strategy` accepts exactly
+`{"languageId":"csharp","goal":"SEMANTIC","revisionSha256":"<64 lowercase hex>"}`
+as bounded JSON. The normal API authentication and `runs:read` grant
+are required. It returns the advisory, digest-bound strategy; it neither
+runs a tool nor reserves/charges usage. Arbitrary command fields and
+unknown language/goal/revision are rejected. The supplied digest identifies
+the requested strategy scope, not an assertion that the source itself has
+been stored or reviewed.
+
+The real loopback Identity/API fixture covers valid requests, forged/weak
+authentication, unsupported language and caller command refusal. Existing
+submission, tenant isolation, and execution tests remain unchanged.

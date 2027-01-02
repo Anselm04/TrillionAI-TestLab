@@ -9,7 +9,7 @@ try{
  const {operatorPublicKeyPem,reviewerPublicKeyPem,...request}=config;
  const publicPem=value=>typeof value==='string'&&value.length<=4096&&value.startsWith('-----BEGIN PUBLIC KEY-----');
  if(![operatorPublicKeyPem,reviewerPublicKeyPem].every(publicPem))throw Error('Pinned maintenance public keys required');
- if(Object.keys(request).some(key=>!['action','rackDatabase','jobsDatabase','workspaceRoot','deviceId','ttlMs','evidence'].includes(key)))
+ if(Object.keys(request).some(key=>!['action','rackDatabase','jobsDatabase','workspaceRoot','deviceId','ttlMs','evidence','jobId','challengeId'].includes(key)))
   throw Error('Invalid rack maintenance configuration');
  process.umask(0o077);
  const result=await performOfflineRackMaintenance({...request,

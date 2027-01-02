@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci --ignore-scripts --prefix backend
       - name: Install free VM qualification tools
         run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 genisoimage cpio
       - name: Build pinned local guest files from reviewed source
@@ -47,6 +48,8 @@ jobs:
           stage=/tmp/testlab-separated-${GITHUB_RUN_ID}
           sudo cp -R backend "$stage/backend"
           sudo chmod -R a+rX "$stage/backend"
+          sudo install -d -m 0755 "$stage/docs"
+          sudo install -m 0444 docs/source-audit-inventory.json "$stage/docs/source-audit-inventory.json"
           sudo install -m 0444 "$TESTLAB_VM_KERNEL" "$stage/vmlinuz"
           sudo install -m 0444 "$TESTLAB_VM_INITRD" "$stage/initrd.gz"
           cd "$stage/backend"
@@ -59,6 +62,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci --ignore-scripts --prefix backend
       - name: Install Python VM qualification tools
         run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 genisoimage cpio gzip
       - name: Build pinned CPython 3.12.8 guest and toolchain manifest
@@ -75,7 +79,6 @@ jobs:
           node backend/test/python-project-vm-e2e.mjs
       - name: Isolate Python guest assurance across worker and reviewer accounts
         run: |
-          npm ci --ignore-scripts --prefix backend
           stage=/tmp/testlab-python-sample-${GITHUB_RUN_ID}
           sudo rm -rf "$stage"
           sudo install -d -m 0755 "$stage"

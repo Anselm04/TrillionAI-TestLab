@@ -27,14 +27,14 @@ test('automatic strategy selection reconciles every registered language without 
   }
   const strategy=language.requirements.find(r=>r.id==='LANG-44');
   assert.equal(strategy.status,'PARTIALLY_IMPLEMENTED');
-  assert.equal(strategy.evidence.find(e=>e.profileId==='registered-verification-strategy').qualification,'PARTIAL');
+  assert.equal(strategy.evidence.find(e=>e.profileId==='registered-verification-strategy').qualification,'FIXTURE_QUALIFIED');
  }
 });
 test('selects concrete C# attribution vs unresolved hardware semantics and separates runtime from proof plans',()=>{
  const c=planLanguageVerificationStrategy({languageId:'csharp',goal:'SEMANTIC',revisionSha256});
  const stage=c.stages.find(s=>s.requirementId==='LANG-06');
  assert.ok(stage.profiles.some(p=>p.profileId==='submitted-csharp-roslyn-closed-semantic'));
- assert.equal(stage.disposition,'QUALIFY_CANDIDATE');
+ assert.equal(stage.disposition,'REVALIDATE_REGISTERED_PROFILE');
  const hdl=planLanguageVerificationStrategy({languageId:'systemverilog',goal:'SEMANTIC',revisionSha256});
  assert.equal(hdl.stages.find(s=>s.requirementId==='LANG-05').disposition,'IMPLEMENT_OR_AUDIT');
  const wasm=planLanguageVerificationStrategy({languageId:'webassembly',goal:'EXECUTION',revisionSha256});

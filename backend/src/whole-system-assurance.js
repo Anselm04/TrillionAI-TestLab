@@ -180,6 +180,34 @@ export async function assessWholeSystemFormalEvidence(input, {catalog, principal
   return report;
 }
 
+// Authorization is checked before dispatch, but a verified receipt can be
+// revoked, removed or corrupted while independent runtime review is pending.
+// Require the same scoped receipt at final assessment; neither a replacement
+// nor a newly restored receipt may silently close an in-flight review.
+async function revalidateFormalEvidence(input, options, initial) {
+  const current = await assessWholeSystemFormalEvidence(input, options);
+  const previous = new Map(initial.propertyTrace.properties.map(property => [property.id,
+    new Map(property.components.map(link => [link.id,link]))]));
+  for (const property of current.propertyTrace.properties) {
+    for (const link of property.components) {
+      const former = previous.get(property.id).get(link.id);
+      if (JSON.stringify(former) === JSON.stringify(link)) continue;
+      const currentStatus = link.status;
+      // Do not expose a current positive verdict if it was not verified at
+      // both boundaries. Preserve known negative evidence as a finding,
+      // explicitly identified as observed before custody changed.
+      delete link.formalStatus;
+      delete link.modelSha256;
+      delete link.bound;
+      delete link.implementation;
+      link.status = 'FORMAL_REVALIDATION_FAILED';
+      link.formalRevalidation = {initialStatus:former.status,currentStatus,
+        previouslyObservedCounterexample:former.status === 'MODEL_COUNTEREXAMPLE' || currentStatus === 'MODEL_COUNTEREXAMPLE'};
+    }
+  }
+  return current;
+}
+
 // Trusted operator workflow. The journal is scoped to the admitted project,
 // and the plan and component mappings come from the registered test policy.
 export async function runWholeSystemAssurance(input, {
@@ -259,11 +287,11 @@ export async function runWholeSystemAssurance(input, {
   const cycleSha256=projectScope?wholeSystemFormalCycleSha256({
     cycleId,planSha256:approvedPlan.planSha256,scopeContextSha256,
   }):undefined;
-  const report = formalEvidence === undefined
-    ? assessment
-    : await assessWholeSystemFormalEvidence(submitted, {...formalEvidence,
-      ...(projectScope?{projectScope,cycleSha256,formalByProperty}:{}),
-    });
+  const formalOptions = formalEvidence === undefined ? undefined : {...formalEvidence,
+    ...(projectScope?{projectScope,cycleSha256,formalByProperty}:{}),
+  };
+  const initialReport = formalOptions === undefined
+    ? assessment : await assessWholeSystemFormalEvidence(submitted, formalOptions);
   const evidenceByTest = new Map();
   const execution = await coordinateJournalTests({
     plan: approvedPlan, bindings: approvedBindings, journal, cycleId, scopeContextSha256,
@@ -278,6 +306,8 @@ export async function runWholeSystemAssurance(input, {
     },
   });
 
+  const report = formalOptions === undefined ? initialReport
+    : await revalidateFormalEvidence(submitted, formalOptions, initialReport);
   const unresolvedRequirements = [];
   for (const property of report.propertyTrace.properties) {
     const requirement = execution.coverage.requirements.find(item => item.id === property.id);
@@ -290,7 +320,7 @@ export async function runWholeSystemAssurance(input, {
     const unresolvedComponents = property.components.filter(link => !covered.has(link.id)).map(link => link.id);
     const formalLinks = property.components.filter(link => formalByProperty.get(property.id).includes(link.id));
     const formalComplete = formalLinks.every(link => link.status === 'MODEL_EVIDENCE_REVIEWED');
-    const modelCounterexample = formalLinks.some(link => link.status === 'MODEL_COUNTEREXAMPLE');
+    const modelCounterexample = formalLinks.some(link => link.status === 'MODEL_COUNTEREXAMPLE' || link.formalRevalidation?.previouslyObservedCounterexample);
     property.reviewedRuntime = {status: requirement.status, tests: runtimeTests, unresolvedComponents};
     property.evidenceStatus = requirement.status === 'FAILED' || modelCounterexample ? 'REVIEWED_FINDING'
       : requirement.status === 'PASSED' && unresolvedComponents.length === 0 && formalComplete
@@ -413,9 +443,11 @@ export async function assessWholeSystemReviewedRuntime(input, {
     runtimeReferences.set(component.id, byTestId);
   }
   // Reject malformed plans and unauthorized scope before any catalog lookup.
-  const report = formalEvidence === undefined
-    ? assessment : await assessWholeSystemFormalEvidence(submitted,{...formalEvidence,
-      ...(projectScope?{projectScope,cycleSha256:formalCycleSha256,formalByProperty}:{})});
+  const formalOptions = formalEvidence === undefined ? undefined : {...formalEvidence,
+    ...(projectScope?{projectScope,cycleSha256:formalCycleSha256,formalByProperty}:{}),
+  };
+  const initialReport = formalOptions === undefined
+    ? assessment : await assessWholeSystemFormalEvidence(submitted, formalOptions);
   const trace = await evaluateTraceability({
     plan: approvedPlan,
     observations: submitted.runtimeObservations,
@@ -435,6 +467,8 @@ export async function assessWholeSystemReviewedRuntime(input, {
       return verifier(observation, test, revisionSha256);
     },
   });
+  const report = formalOptions === undefined ? initialReport
+    : await revalidateFormalEvidence(submitted, formalOptions, initialReport);
   const unresolvedRequirements = [];
   for (const property of report.propertyTrace.properties) {
     const requirement = trace.requirements.find(item => item.id === property.id);
@@ -445,7 +479,7 @@ export async function assessWholeSystemReviewedRuntime(input, {
     const unresolvedComponents = property.components.filter(link => !covered.has(link.id)).map(link => link.id);
     const formalLinks = property.components.filter(link => formalByProperty.get(property.id).includes(link.id));
     const formalComplete = formalLinks.every(link => link.status === 'MODEL_EVIDENCE_REVIEWED');
-    const modelCounterexample = formalLinks.some(link => link.status === 'MODEL_COUNTEREXAMPLE');
+    const modelCounterexample = formalLinks.some(link => link.status === 'MODEL_COUNTEREXAMPLE' || link.formalRevalidation?.previouslyObservedCounterexample);
     property.reviewedRuntime = {status:requirement.status, tests:runtimeTests, unresolvedComponents};
     property.evidenceStatus = requirement.status === 'FAILED' || modelCounterexample ? 'REVIEWED_FINDING'
       : requirement.status === 'PASSED' && unresolvedComponents.length === 0 && formalComplete

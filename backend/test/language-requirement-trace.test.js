@@ -379,7 +379,7 @@ test('Solidity compiler AST attribution augments runtime evidence without claimi
  for(const id of ['LANG-05','LANG-06']){
   const cell=language.requirements.find(row=>row.id===id);
   assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
-  assert.equal(cell.evidence.find(e=>e.profileId==='registered-solidity-ast-types').qualification,'PARTIAL');
+  assert.equal(cell.evidence.find(e=>e.profileId==='registered-solidity-ast-types').qualification,'FIXTURE_QUALIFIED');
  }
  assert.equal(language.customerRunStatus,'NOT_EXECUTED');
 });
@@ -389,7 +389,7 @@ test('Vyper annotated AST evidence augments runtime without claiming customer ex
  for(const id of ['LANG-05','LANG-06']){
   const cell=language.requirements.find(row=>row.id===id);
   assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
-  assert.equal(cell.evidence.find(e=>e.profileId==='registered-vyper-annotated-ast-types').qualification,'PARTIAL');
+  assert.equal(cell.evidence.find(e=>e.profileId==='registered-vyper-annotated-ast-types').qualification,'FIXTURE_QUALIFIED');
  }
  assert.equal(language.customerRunStatus,'NOT_EXECUTED');
 });
@@ -399,7 +399,7 @@ test('C# Roslyn closed submitted source evidence augments relevant cells without
  for(const id of ['LANG-05','LANG-06','LANG-08','LANG-21']){
   const cell=language.requirements.find(row=>row.id===id);
   assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
-  assert.equal(cell.evidence.find(e=>e.profileId==='submitted-csharp-roslyn-closed-semantic').qualification,'PARTIAL');
+  assert.equal(cell.evidence.find(e=>e.profileId==='submitted-csharp-roslyn-closed-semantic').qualification,'FIXTURE_QUALIFIED');
  }
  assert.equal(language.customerRunStatus,'NOT_EXECUTED');
 });
@@ -409,7 +409,15 @@ test('Dart compiler analysis evidence covers types, direct bindings, edges and r
  for(const id of ['LANG-05','LANG-06','LANG-08','LANG-21']){
   const cell=language.requirements.find(row=>row.id===id);
   assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
-  assert.equal(cell.evidence.find(e=>e.profileId==='submitted-dart-native-closed-semantics').qualification,'PARTIAL');
+  assert.equal(cell.evidence.find(e=>e.profileId==='submitted-dart-native-closed-semantics').qualification,'FIXTURE_QUALIFIED');
  }
+ assert.equal(language.customerRunStatus,'NOT_EXECUTED');
+});
+
+test('actual closed rustc ownership evidence is scoped to LANG-10 without a universal memory-safety claim',()=>{
+ const [language]=languageRequirementTrace({languageId:'rust'}).languages;
+ const cell=language.requirements.find(row=>row.id==='LANG-10');
+ assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
+ assert.equal(cell.evidence.find(e=>e.profileId==='submitted-rust-closed-ownership').qualification,'PARTIAL');
  assert.equal(language.customerRunStatus,'NOT_EXECUTED');
 });

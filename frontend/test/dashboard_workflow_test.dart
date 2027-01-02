@@ -268,6 +268,48 @@ void main() {
     expect(tester.takeException(),isNull);
   });
 
+  testWidgets('mobile reviewed cancellation remains distinct from a passed test and rejects a false success on refresh',(tester)async{
+    final confirmed=mobileState('CANCELLED_CONFIRMED');
+    confirmed['result']['reason']='Cancellation cleanup confirmed by reviewed offline maintenance';
+    final statuses=<Object?>[
+      mobileState('CANCEL_REQUESTED'),
+      mobileState('CANCELLED_CONFIRMED'),
+      confirmed,
+      mobileState('REVIEWED'),
+      mobileState('BLOCKED'),
+    ];
+    Future<Object?> request(String path,{Map<String,String>? body,int expectedStatus=200}) async {
+      expect(body,isNull);
+      if(path=='/mobile-jobs/profiles') return mobileCatalog;
+      expect(path,'/mobile-jobs/$mobileId');
+      return statuses.removeAt(0);
+    }
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:OperatorMobileQueue(request:request)))));
+    await choose(tester);
+    await tester.enterText(field('Mobile job ID'),mobileId);
+    await tester.pump();
+    final refresh=find.text('Refresh mobile job');
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('termination are unconfirmed'),findsOneWidget);
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Job unavailable or inconsistent'),findsOneWidget);
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Cancellation cleanup independently reviewed'),findsOneWidget);
+    expect(find.textContaining('No test result was accepted'),findsOneWidget);
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Job unavailable or inconsistent'),findsOneWidget);
+    expect(find.textContaining('verified the independent mobile receipt'),findsNothing);
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No reviewed outcome'),findsOneWidget);
+    expect(statuses,isEmpty);
+  });
+
   testWidgets('mobile status is bound to the selected job and refuses stale or contradictory reviewed results',(tester)async{
     final responses=<Object?>[
       {...mobileState('REVIEWED'),'jobId':earlier},

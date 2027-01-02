@@ -121,6 +121,7 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
   const {revisionSha256} = submission;
   const scope = {revisionSha256, fixtureSha256: revisionSha256};
   let disagree = false;
+  let onHttpReview;
   const httpCollections = [];
   async function createDatabase(path, {insert = true} = {}) {
     const database = new DatabaseSync(path, {enableForeignKeyConstraints: false});
@@ -136,6 +137,7 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
   const openHttp = async (role, binding) => {
     const database = await createDatabase(':memory:');
     if (role === 'collector') httpCollections.push(binding.revisionSha256);
+    if (role === 'reviewer') await onHttpReview?.();
     if (role === 'reviewer' && disagree) {
       database.exec("UPDATE entries SET tenant_id = 'tenant-b'");
     }
@@ -220,7 +222,8 @@ async function fixtureCycle(root, workspaceRoot, admission, corrected, withForma
   assert.equal(registry.catalog().domains.find(domain => domain.id === 'concurrency').registeredProfiles.length, 0);
   return {http, sqlite, httpCollections, formal, input, bindings, plan, registry, requirements,submission,observe,
     reopen: () => new DurableExecution(join(root, 'execution.sqlite'), {profiles: registry.profiles, ...(projectScope ? {scope:projectScope} : {})}),
-    disagree: () => { disagree = true; }};
+    disagree: () => { disagree = true; },
+    onHttpReview: callback => {onHttpReview=callback;}};
 }
 
 async function demonstrate(t, withFormal) {
@@ -261,6 +264,15 @@ async function demonstrate(t, withFormal) {
       const formal = propertyOf(report).components[1];
       assert.equal(formal.status, 'MODEL_COUNTEREXAMPLE');
       assert.equal(formal.implementation.transitionsChecked, 1);
+      const prior=await readFile(original.formal.evidenceFile,'utf8');
+      original.onHttpReview(()=>writeFile(original.formal.evidenceFile,'{}',{mode:0o600}));
+      const disrupted=await run(original,journal,'original');
+      assert.equal(propertyOf(disrupted).evidenceStatus,'REVIEWED_FINDING');
+      const link=propertyOf(disrupted).components[1];
+      assert.equal(link.status,'FORMAL_REVALIDATION_FAILED');
+      assert.equal(link.formalRevalidation.previouslyObservedCounterexample,true);
+      original.onHttpReview(undefined);
+      await writeFile(original.formal.evidenceFile,prior,{mode:0o600});
     }
     before = report;
   } finally {
@@ -543,6 +555,33 @@ test('scoped HTTP/SQLite cycle requires independently signed project, component 
    const prior=await readFile(approved.evidenceFile,'utf8');
    const forged=JSON.parse(prior);
    forged.observation.attestation.body.assurance.componentId='api';
+   // The independently reproduced runtime check is still valid, but its
+   // formal counterpart loses custody during the HTTP reviewer operation.
+   let faults=0;
+   fixture.onHttpReview(async()=>{
+    faults++;
+    await writeFile(approved.evidenceFile,JSON.stringify(forged),{mode:0o600});
+   });
+   const interrupted=await run(approved);
+   assert.equal(faults,1);
+   assert.equal(propertyOf(interrupted).reviewedRuntime.status,'PASSED');
+   assert.equal(propertyOf(interrupted).evidenceStatus,'UNRESOLVED');
+   assert.equal(propertyOf(interrupted).components[1].status,'FORMAL_REVALIDATION_FAILED');
+   assert.deepEqual(propertyOf(interrupted).components[1].formalRevalidation,{
+    initialStatus:'MODEL_EVIDENCE_REVIEWED',currentStatus:'FORMAL_RESULT_UNAVAILABLE',
+    previouslyObservedCounterexample:false,
+   });
+   assert.equal(propertyOf(interrupted).components[1].implementation,undefined);
+   assert.equal(interrupted.execution.attempts,0);
+   // Restoring custody midway through a separate review is also insufficient.
+   fixture.onHttpReview(async()=>writeFile(approved.evidenceFile,prior,{mode:0o600}));
+   const partialRepair=await run(approved);
+   assert.equal(propertyOf(partialRepair).components[1].status,'FORMAL_REVALIDATION_FAILED');
+   assert.equal(propertyOf(partialRepair).evidenceStatus,'UNRESOLVED');
+   fixture.onHttpReview(undefined);
+   const restored=await run(approved);
+   assert.equal(propertyOf(restored).evidenceStatus,'DECLARED_CHECKS_REVIEWED');
+   assert.equal(restored.execution.attempts,0);
    await writeFile(approved.evidenceFile,JSON.stringify(forged),{mode:0o600});
    const invalid=await run(approved);
    assert.equal(propertyOf(invalid).components[1].status,'FORMAL_RESULT_UNAVAILABLE');

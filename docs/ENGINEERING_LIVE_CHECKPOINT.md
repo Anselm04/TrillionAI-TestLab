@@ -29,23 +29,27 @@ percentage, as engineering truth. The historical
   retirement, >20,000-node canonical SQLite independent coverage replay,
   and signed normalized provider lifecycle reconciliation.
 
+- [#440](https://github.com/Anselm04/TrillionAI-TestLab/pull/440) merged as
+  `a67be5a1553482a61630e88bee63794017d56346`, qualified tree
+  `8b762ab46ae0f580e10e4fb3a5f915f43cffb660`, 33 checks passed.
+  Closed C# Roslyn semantics, 44 entitlement dispatch witnesses,
+  scoped revision retesting, and signed offline rack maintenance.
+
 ## In qualification when this candidate was prepared
 
-[#440](https://github.com/Anselm04/TrillionAI-TestLab/pull/440) exact head
-`fbd1759549b323f116ea53baf22c9f42183a534a`, tree
-`8b762ab46ae0f580e10e4fb3a5f915f43cffb660`, actual closed multi-file
-Roslyn C# analysis, 44 implementation-linked entitlement dispatch
-observations, authorized scoped retesting, and offline independently
-reviewed rack maintenance. Actual integrated local 1,301 tests passed,
-78 gated, zero failures; hosted core passed all 30, independent VM
-qualification remains a separate gate. Recheck live PR before merging.
+[#441](https://github.com/Anselm04/TrillionAI-TestLab/pull/441) exact head
+`1f28379cb546f48d20abf4c6c26c71fe2081c3e8`, tree
+`2902eca55fa348d685c1552985b395263006db8a`: integrated submitted Dart
+analysis, language strategy selection, managed grant generation proof,
+signed formal cycle scoping and rack eligibility/fresh readiness.
+Actual integrated local 1,319 passed, 78 gated; hosted 30 core passed
+at the checkpoint. Recheck live VM qualification before merging.
 
-This candidate adds actual closed submitted Dart semantics, goal-specific
-strategy selection for all 47 registrations, managed grant generation
-formal witnesses, signed formal project/component/cycle binding, and rack
-readiness/allowlist selection. Check actual test outcomes and immutable
-tree before merging. No individual fixture, proof result or pull request
-closes the full product.
+This candidate extends native Rust ownership, actual read-authorized
+advisory language strategy API, signed cancellation/late receipt
+formal witnesses, formal custody change detection, and reviewed
+mobile cancellation. Check immutable tree and all applicable hosted
+checks. No individual fixture, proof result or PR completes TestLab.
 
 ## Outstanding engineering workstreams
 

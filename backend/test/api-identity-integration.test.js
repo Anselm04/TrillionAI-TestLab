@@ -214,6 +214,19 @@ test('actual API enforces provider authentication, MFA, tenant ownership and blo
  assert.equal((await request('/capabilities',weakEnrolled)).status,403);
  assert.equal((await request('/capabilities/reviewed',weak)).status,403);
  assert.equal((await request('/capabilities/reviewed','forged')).status,401);
+ const strategyInput={languageId:'csharp',goal:'SEMANTIC',revisionSha256:revision};
+ const strategyResponse=await request('/languages/verification-strategy',tokenA,strategyInput);
+ assert.equal(strategyResponse.status,200);
+ const strategy=await strategyResponse.json();
+ assert.equal(strategy.revisionSha256,revision);
+ assert.ok(['REVIEW_REQUIRED','GAPS_REMAIN'].includes(strategy.status));
+ assert.ok(strategy.stages.find(stage=>stage.requirementId==='LANG-06').profiles.some(profile=>profile.profileId==='submitted-csharp-roslyn-closed-semantic'));
+ for(const flag of ['executed','customerExecutionAuthorized','cacheReuseAuthorized','productionReady','deploymentAuthorized'])assert.equal(strategy[flag],false);
+ assert.equal((await request('/languages/verification-strategy','forged',strategyInput)).status,401);
+ assert.equal((await request('/languages/verification-strategy',weak,strategyInput)).status,403);
+ assert.equal((await request('/languages/verification-strategy',tokenA,{...strategyInput,command:'run arbitrary command'})).status,400);
+ assert.equal((await request('/languages/verification-strategy',tokenA,{...strategyInput,languageId:'unknown'})).status,400);
+
  assert.equal((await request('/execution-jobs/recent','forged')).status,401);
  assert.equal((await request('/execution-jobs/recent',weak)).status,403);
  assert.equal((await request('/execution-jobs/recent')).status,vm?200:503);

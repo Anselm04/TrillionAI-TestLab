@@ -3,6 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash,randomUUID} from 'node:crypto';
 import {holdSqliteSupervisor} from './sqlite-supervisor.js';
 import {verifyMobileJourneyReceipt} from './mobile-journey-execution-profile.js';
+import {cancellationReviewed,ensureMobileCancellationReviews,readMobileCancellationReview} from './mobile-cancellation-review.js';
 
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const fingerprint=key=>digest(key.export({type:'spki',format:'der'}));
@@ -113,6 +114,7 @@ export class MobileJobs{
    CREATE TABLE IF NOT EXISTS mobile_requests(request_id TEXT PRIMARY KEY,job TEXT NOT NULL UNIQUE);
    CREATE INDEX IF NOT EXISTS mobile_dispatch_expiry ON mobile_dispatch(deadline);`);
   this.#mode();
+  ensureMobileCancellationReviews(this.#db);
   this.#db.prepare("UPDATE mobile_jobs SET state='BLOCKED',token=NULL,result=? WHERE state='RUNNING'").run(JSON.stringify(summaries.restarted));
   // A removed or retargeted profile must not silently execute queued work.
   for(const row of this.#db.prepare(`SELECT id,profile,platform,definition FROM mobile_jobs
@@ -419,6 +421,10 @@ export class MobileJobs{
    FROM mobile_jobs LEFT JOIN mobile_dispatch ON id=job WHERE id=?`).get(jobId);
   if(!r)return null;
   const job={jobId:r.id,profileId:r.profile,platform:r.platform,definitionSha256:r.definition};
+  if(r.state===cancellationReviewed.status){
+   if(!readMobileCancellationReview(this.#db,jobId))return {...job,state:'BLOCKED',result:{...summaries.incomplete}};
+   return {...job,state:r.state,result:{...cancellationReviewed}};
+  }
   if(r.state==='REVIEWED'){
    if(!this.#hasReceipt(jobId,r))
     return {...job,state:'BLOCKED',result:outcome('BLOCKED','Independent receipt unavailable or inconsistent')};

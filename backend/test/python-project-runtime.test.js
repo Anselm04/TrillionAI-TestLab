@@ -228,6 +228,21 @@ test('host stages the exact multi-file inventory, selects only approved no-netwo
    assert.equal(combined.evidenceStatus,'DECLARED_CHECKS_REVIEWED');
    assert.equal(combined.reviewedRuntime.status,'PASSED');
    assert.equal(combined.components[0].status,'MODEL_EVIDENCE_REVIEWED');
+   // Corrupt the formal receipt after actual stored Python signatures have
+   // been independently verified, not before the preflight catalog read.
+   const damagedRuntime={...reopened,async verifyStored(observation,expected){
+    assert.equal(await reopened.verifyStored(observation,expected),true);
+    await writeFile(evidenceFile,'{}',{mode:0o600});
+    return true;
+   }};
+   const lost=(await assess(enrolled,{...options,runtime:damagedRuntime})).propertyTrace.properties[0];
+   assert.equal(lost.reviewedRuntime.status,'PASSED');
+   assert.equal(lost.evidenceStatus,'UNRESOLVED');
+   assert.equal(lost.components[0].status,'FORMAL_REVALIDATION_FAILED');
+   assert.equal(lost.components[0].formalRevalidation.initialStatus,'MODEL_EVIDENCE_REVIEWED');
+   assert.equal(lost.components[0].formalRevalidation.currentStatus,'FORMAL_RESULT_UNAVAILABLE');
+   await writeFile(evidenceFile,JSON.stringify(bundle),{mode:0o600});
+   assert.equal((await assess(enrolled,options)).propertyTrace.properties[0].evidenceStatus,'DECLARED_CHECKS_REVIEWED');
    const unrelated=(await assess(enrolled,{...options,cycleId:'unrelated-cycle'})).propertyTrace.properties[0];
    assert.equal(unrelated.evidenceStatus,'UNRESOLVED');
    assert.equal(unrelated.reviewedRuntime.status,'UNVERIFIED');

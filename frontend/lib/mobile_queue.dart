@@ -14,6 +14,8 @@ const _states = {
   'REVIEWED':
       'The server verified the independent mobile receipt. This covers only the selected build and flow.',
   'CANCELLED': 'Cancelled before dispatch.',
+  'CANCELLED_CONFIRMED':
+      'Cancellation cleanup independently reviewed. No test result was accepted.',
   'CANCEL_REQUESTED':
       'Cancellation requested. Device cleanup and termination are unconfirmed.',
   'BLOCKED':
@@ -224,6 +226,9 @@ class _MobileQueueState extends State<MobileQueue>
                   result['status'] != state ||
                   result['productionReady'] != false ||
                   result['deploymentAuthorized'] != false ||
+                  (state == 'CANCELLED_CONFIRMED' &&
+                      result['reason'] !=
+                          'Cancellation cleanup confirmed by reviewed offline maintenance') ||
                   (result['reason'] != null &&
                       (state == 'REVIEWED' || result['reason'] is! String)))) {
       throw const FormatException('Invalid mobile outcome');
@@ -412,6 +417,12 @@ class _MobileQueueState extends State<MobileQueue>
   bool _validTransition(String previous, String next) => switch (previous) {
     'QUEUED' => true,
     'RUNNING' => next != 'QUEUED' && next != 'CANCELLED',
+    'CANCEL_REQUESTED' =>
+      next == 'CANCEL_REQUESTED' ||
+          next == 'CANCELLED_CONFIRMED' ||
+          next == 'BLOCKED',
+    'CANCELLED_CONFIRMED' =>
+      next == 'CANCELLED_CONFIRMED' || next == 'BLOCKED',
     'REVIEWED' => next == 'REVIEWED' || next == 'BLOCKED',
     _ => previous == next,
   };

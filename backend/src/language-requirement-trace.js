@@ -510,9 +510,19 @@ function withDartClosedEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-dart-native-closed-semantics',implementation:'backend/src/dart-closed-semantics.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/dart-closed-semantics.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withRustOwnershipEvidence(language,row){
+  if(language.id!=='rust'||row.id!=='LANG-10')return row;
+  const scope='Actual pinned Rust compiler metadata-mode checks a bounded closed submitted no_std ownership subset, native borrow checker emits source-bound move/borrow/lifetime errors, distinguishes other compiler errors and accepts a valid nonlexical borrow. No arbitrary build, macro, customer execution, universal resource or memory safety proof.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-rust-closed-ownership',implementation:'backend/src/rust-closed-ownership.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/rust-closed-ownership.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 // These are exact successful fixture jobs, not independent production or
 // language-wide qualification. Retain the original evidence and row status.
 const hostedFixtureRuns = new Map([
+  ['submitted-csharp-roslyn-closed-semantic',{revision:'fbd1759549b323f116ea53baf22c9f42183a534a',runId:'53265671637',job:'managed-dotnet-runtime',jobId:'164954434713'}],
+  ...['registered-solidity-ast-types','registered-vyper-annotated-ast-types'].map(id=>[id,{revision:'253b86d599fe3377fff61129552963a6704e7840',runId:'53265121768',job:'config-in-memory-evm',jobId:'164952807266'}]),
+  ['submitted-dart-native-closed-semantics',{revision:'1f28379cb546f48d20abf4c6c26c71fe2081c3e8',runId:'53266418186',job:'managed-dart-runtime',jobId:'164956851862'}],
+  ['registered-verification-strategy',{revision:'1f28379cb546f48d20abf4c6c26c71fe2081c3e8',runId:'53266418186',job:'backend-tests',jobId:'164956851424'}],
   ['wasm-numeric-function-signatures',{revision:'e95c4dd39529ab4c0fefeefc1c3ad2de20babb75',runId:'53262740336',job:'backend-tests',jobId:'164945234096'}],
   ['python-closed-scalar-annotations',{revision:'3752d61f0fd281f9ff070791c5db509f5eb6a678',runId:'53263706413',job:'python-same-scope-loads',jobId:'164948242276'}],
   ['rust-registered-mir-types',{revision:'729b1078e6b3583e2759dc674c41512570731b81',runId:'53263740286',job:'systems-language-frontends',jobId:'164948432796'}],
@@ -575,7 +585,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))))))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',
