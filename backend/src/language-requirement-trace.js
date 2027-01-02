@@ -163,7 +163,7 @@ for (const id of ['LANG-04','LANG-16','LANG-39','LANG-47']) {
 for (const id of ['LANG-04','LANG-16','LANG-39','LANG-47']) {
   const row=explicitRows.get('python:'+id);
   row.scope+=' An approved bounded multi-file project has a declared unittest module and expected count, staged read-only with an exact inventory; independent signed guest observations compare its actual test summary. General projects, dependencies, public admission and broader test adequacy remain open.';
-  row.evidence.push({profileId:'python-reviewed-project-fixture',implementation:'backend/src/python-runtime-reviewed-profile.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/python-project-runtime.test.js','backend/test/python_guest_supervisor_test.py','backend/test/python-project-vm-e2e.mjs'],independentQualification:'NOT_QUALIFIED'}});
+  row.evidence.push({profileId:'python-reviewed-project-fixture',implementation:'backend/src/python-runtime-reviewed-profile.js',qualification:'FIXTURE_QUALIFIED',evidence:{revision:'b8dc35dcbb14bde21d91b6dc584cbd111b1dd543',runId:'53252706500',workflow:'.github/workflows/vm-qualification.yml',job:'isolated-python-ast-execution',fixtures:['backend/test/python-project-runtime.test.js','backend/test/python_guest_supervisor_test.py','backend/test/python-project-vm-e2e.mjs','backend/test/python-runtime-role-vm-e2e.mjs'],independentQualification:'NOT_QUALIFIED'}});
 }
 
 function traceShared(languages, profileId, implementation, fixtures, scopes) {

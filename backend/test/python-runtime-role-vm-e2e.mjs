@@ -6,7 +6,7 @@ import {once} from 'node:events';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {readProtectedConfig} from '../src/protected-config.js';
+import {readProtectedConfig,requireProtectedDatabase} from '../src/protected-config.js';
 import {loadServiceKey} from '../src/service-keys.js';
 import {requireSeparatedServiceIdentity} from '../src/service-identity.js';
 import {registerPythonProjectFixture} from '../src/vm-python-ast-runner.js';
@@ -18,6 +18,7 @@ import {ApiResources} from '../src/api-resources.js';
 import {maximumGuestMilliseconds} from '../src/execution-credits.js';
 import {DurableExecution} from '../src/durable-execution.js';
 import {openProtectedPythonController} from '../src/python-controller-config.js';
+import {prepareManagedGrantDatabase} from '../src/managed-api-grants.js';
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const fingerprint=key=>hash(key.export({type:'spki',format:'der'}));
 const keyBytes=key=>key.export({type:key.type==='private'?'pkcs8':'spki',format:'pem'});
@@ -26,6 +27,8 @@ const clientOptions=(role,port,controllerToken)=>({role,port,token:controllerTok
 const identities={controllerUid:21003,workerUid:21001,reviewerUid:21002};
 
 async function controller(path){
+ // Match the protected server's creation policy before opening SQLite.
+ process.umask(0o077);
  const config=await readProtectedConfig(path);requireSeparatedServiceIdentity(config,'controller');
  const collect=createPythonRuntimeRoleClient(config.worker),review=createPythonRuntimeRoleClient(config.reviewer);
  assert.notEqual(config.worker.token,config.reviewer.token);
@@ -33,6 +36,7 @@ async function controller(path){
  const {scope,revisionSha256}=config,profile=runtime.profiles[0];
  const principal={local:false,tenantId:scope.tenantId,userId:'controller-fixture',projects:[scope.projectId],permissions:['runs:read','runs:submit'],aal2:true};
  const journal=new DurableExecution(config.database,{profiles:runtime.profiles,scope});
+ await prepareManagedGrantDatabase(config.resourcesDatabase,config.workspaceRoot);
  const resources=new ApiResources(config.resourcesDatabase);
  const api=createExecutionApi({journal,runtime,resources,profiles,creditMode:true,mayDispatch:async(authority,project)=>authority.tenantId===scope.tenantId&&project===scope.projectId,checkCapacity:()=>true,schedule:()=>{}});
  try{
@@ -61,6 +65,8 @@ async function controller(path){
   assert.equal(await journal.verifyStoredObservation({runId:job.runId,observation}),true);
   const bundle=await runtime.readBundle(job.runId),settlement=await runtime.settlementEvidence(observation,job,bundle);
   assert.equal(settlement.guestMilliseconds,observation.report.worker.body.guestMilliseconds);assert.equal(settlement.billingAuthorized,false);
+  await requireProtectedDatabase(config.database,config.workspaceRoot);
+  await requireProtectedDatabase(config.resourcesDatabase,config.workspaceRoot);
   const {runtime:recoveredRuntime}=await openProtectedPythonController({config:{...config,bundleRoot:config.recoveryBundleRoot},workspaceRoot:config.workspaceRoot,reportRoot:config.reportRoot,checkCapacity:()=>true});
   const recovered=await recoveredRuntime.recover(context);assert.deepEqual(recovered.observation,observation);assert.deepEqual(recovered.bundle,bundle);
   assert.equal(await recoveredRuntime.verifyStored(observation,job,recovered.bundle),true);

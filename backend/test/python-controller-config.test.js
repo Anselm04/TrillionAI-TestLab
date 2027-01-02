@@ -25,6 +25,16 @@ test('protected Python controller loads scoped approved source, independent publ
  const config={controllerUid:uid,workerUid:uid+10000,reviewerUid:uid+10001,scope,sourceRoot,bundleRoot,database:join(root,'journal.sqlite'),worker:{port:32100,token:'a'.repeat(64)},reviewer:{port:32101,token:'b'.repeat(64)},workerPublicKey,reviewerPublicKey,workerKeyId:fingerprint(a.publicKey),reviewerKeyId:fingerprint(b.publicKey),toolchainManifest:manifest,profiles:[{profileId:'project-tests',testId:'project-tests',environmentId:'qemu-python-ast-v1',scope,runtimeProject,requestFile}]};
  const opened=await controller.openProtectedPythonController({config,workspaceRoot,reportRoot,checkCapacity:()=>true});
  assert.deepEqual(opened.runtime.scope,scope);assert.deepEqual(opened.profiles,[{id:'project-tests',project:scope.projectId,tenantId:scope.tenantId,revisionSha256}]);
+ // A restart must fail closed on an overly permissive existing journal;
+ // a private SQLite journal created under the server's umask can reopen.
+ const probe=spawnSync(process.execPath,['--input-type=module','-e',
+  "import {DatabaseSync} from 'node:sqlite';process.umask(0o077);const db=new DatabaseSync(process.argv[1]);db.exec('CREATE TABLE private_state(id INTEGER)');db.close();",config.database],{encoding:'utf8'});
+ assert.equal(probe.status,0,probe.stderr);
+ const recovered=await controller.openProtectedPythonController({config,workspaceRoot,reportRoot,checkCapacity:()=>true});
+ assert.deepEqual(recovered.profiles,opened.profiles);
+ await chmod(config.database,0o644);
+ await assert.rejects(controller.openProtectedPythonController({config,workspaceRoot,reportRoot,checkCapacity:()=>true}),/Private database file required/);
+ await chmod(config.database,0o600);
  for(const invalid of [{...config,controllerUid:uid+99},{...config,reviewer:{...config.reviewer,token:config.worker.token}},{...config,reviewer:{...config.reviewer,port:config.worker.port}},{...config,workerPrivateKey:'/private'},{...config,sourceRoot:workspaceRoot},{...config,bundleRoot:sourceRoot},{...config,profiles:[{...config.profiles[0],scope:{...scope,tenantId:'foreign'}}]},{...config,profiles:[{...config.profiles[0],requestFile:workerPublicKey}]},{...config,profiles:[{...config.profiles[0],runtimeProject:{...runtimeProject,inventoryDigest:'f'.repeat(64)}}]}]){
   await assert.rejects(controller.openProtectedPythonController({config:invalid,workspaceRoot,reportRoot,checkCapacity:()=>true}),/scope|protected|distinct|owner|outside|inventory|configuration|private|source|independent|service accounts/i);
  }
