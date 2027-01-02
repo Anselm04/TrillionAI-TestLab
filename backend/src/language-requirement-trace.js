@@ -352,6 +352,18 @@ const pythonReviewScope = new Map([
 ]);
 
 function withReviewEvidence(language, row) {
+  const configurationEvidence=language.id==='yaml'&&['LANG-05','LANG-06'].includes(row.id)
+    ?{scope:'Closed declared YAML 1.2 configuration schema validates scalar, mapping and sequence types with exact UTF-8 field spans, rejecting unknown fields and unsafe alias expansion. No configuration application.',profileId:'yaml-declared-schema',implementation:'backend/src/yaml-declared-schema.js'}
+    :language.id==='dockerfile'&&['LANG-06','LANG-08'].includes(row.id)
+    ?{scope:'Declared exact local COPY source inventory binds canonical paths and digest with source ranges; flags, glob, directory, ADD and stage outputs remain unassessed. No Docker build or context inspection.',profileId:'dockerfile-declared-context',implementation:'backend/src/dockerfile-declared-context.js'}
+    :language.id==='protobuf'&&['LANG-04','LANG-16','LANG-47'].includes(row.id)
+    ?{scope:'Fixed actual protobufjs wire encode/decode compares independently specified field bytes, alternate defaults, incorrect oracle, invalid value and malformed wire. No general compatibility or service execution.',profileId:'protobuf-wire-fixture',implementation:'backend/src/protobuf-wire-fixture.js'}:null;
+  if(configurationEvidence){
+    const {scope,profileId,implementation}=configurationEvidence;
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
+      evidence:[...row.evidence,{profileId,implementation,qualification:'PARTIAL',evidence:{fixtures:['backend/test/schema-native-semantics.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+
   if(['html','css'].includes(language.id)&&['LANG-04','LANG-16','LANG-47'].includes(row.id)){
     const scope='Existing sandboxed Chromium registered fixture independently checks computed HTML declarations, CSS support and keyboard focus with known passing/failing fixtures. No arbitrary site, general browser or production qualification.';
     return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,

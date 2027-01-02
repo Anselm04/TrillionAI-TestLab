@@ -1,5 +1,19 @@
 # Language evidence at the integrated source revision
 
+## Data and configuration semantics follow-on
+
+The candidate adds actual protobufjs fixed wire encode/decode with independently
+specified field bytes, proto3 default omission, wrong wire oracle, invalid
+value and malformed bytes. It adds closed declared YAML configuration type and
+field checks with UTF-8 bindings and no alias expansion, and binds exact local
+Dockerfile COPY file operands to caller-declared immutable context digests,
+explicitly withholding unresolved glob, stage, ADD and directory behavior.
+YAML and Dockerfile are not treated as executable application languages:
+no configuration application, arbitrary container builds, external schemas,
+remote service, filesystem or deployment qualification is asserted. Preserve
+existing proto3 and configuration parser/candidate evidence, recompute the
+full matrix with the existing trace script and qualify the exact source tree.
+
 ## 2027-01-02 language execution coverage — active priority
 
 The owner directed full language understanding and execution coverage. This
