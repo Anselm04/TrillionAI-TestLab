@@ -47,3 +47,12 @@ are checked for changes during the run. Separate signed replay
 reproduces the campaign; no arbitrary source, input or complete
 native branch coverage claim is made. Scoped LANG-31/32 now
 includes Go.
+
+The pinned JVM fixture uses explicit branch-hit instrumentation in the
+fixed native decoder, not a general compiler-native coverage agent.
+Both deterministic mutation campaigns run actual Java classfiles and
+retain inputs using observed new branch hits; every positive and negative
+case is evaluated by the independent declarative oracle. The exact
+instrumented classfile digest and all 23 observed branch markers are
+independently replayed and signed. This provides scoped Java coverage-led
+test generation evidence, not arbitrary application branch coverage.

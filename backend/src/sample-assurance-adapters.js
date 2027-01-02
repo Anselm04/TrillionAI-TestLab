@@ -1,3 +1,6 @@
+import {createFixedV8CacheSampleAdapter} from './fixed-v8-cache-provenance.js';
+import {createFixedJavaGeneratedSampleAdapter} from './fixed-java-generated-origin.js';
+import {createFixedGoGeneratedSampleAdapter} from './fixed-go-generated-origin.js';
 import {createJavaDependencySampleAdapter} from './java-dependency-review.js';
 import {createNativeCDependencySampleAdapter} from './native-c-dependency-review.js';
 import {createNativeCPrivacyFlowSampleAdapter} from './native-c-privacy-flow.js';
@@ -1572,6 +1575,9 @@ export function sampleAssuranceAdapter(id, options = {}) {
   for(const language of ['c','cpp'])if(id===language+'-native-include-closure')return createNativeCDependencySampleAdapter(language,options);
   for(const language of ['c','cpp'])if(id===language+'-native-privacy-flow')return createNativeCPrivacyFlowSampleAdapter(language,options);
   for(const language of ['c','cpp'])if(id==='fixed-'+language+'-privacy')return createFixedNativeCPrivacySampleAdapter(language,options);
+  for(const language of ['javascript','typescript'])if(id==='fixed-'+language+'-v8-cache')return createFixedV8CacheSampleAdapter(language,options);
+  if(id==='fixed-java-generated-origin') return createFixedJavaGeneratedSampleAdapter(options);
+  if(id==='fixed-go-generated-origin') return createFixedGoGeneratedSampleAdapter(options);
   if(id==='fixed-python-generated-ast') return createFixedPythonGeneratedSampleAdapter(options);
   if(id==='fixed-python-bytecode-provenance') return createFixedPythonBytecodeSampleAdapter(options);
   if(id==='java-native-dependency-review') return createJavaDependencySampleAdapter(options);

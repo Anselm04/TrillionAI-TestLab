@@ -227,7 +227,7 @@ async function pin(path,max=512*1024*1024){
  let n=0;const h=createHash('sha256');for await(const chunk of createReadStream(resolved)){n+=chunk.length;if(n>max)throw Error('Toolchain budget');h.update(chunk);}
  const after=await lstat(resolved);if(n!==before.size||['dev','ino','size','mtimeMs','ctimeMs'].some(k=>before[k]!==after[k]))throw Error('Toolchain changed');return {path:resolved,sha256:h.digest('hex')};
 }
-export async function registerFixedDependencyToolchain({language,signal}={}){
+export async function registerFixedDependencyToolchain({language,signal,binaryPath}={}){
  if(!Object.hasOwn(sources,language)||signal?.aborted)throw Error('Unregistered local dependency toolchain');
  if(['c','cpp'].includes(language)){
   const native=await registerNativeInterfaceToolchain({signal}),compiler=native.compilers.find(x=>x.language===language),body={language,binary:compiler.components[0],extra:[],native,sourceSha256:hash(nativeSocketSource),fixtureSha256:hash(JSON.stringify(fixtures)),configurationSha256:hash(JSON.stringify(['-std='+(language==='c'?'c11':'c++17'),'-O2','-g0','-Wall','-Wextra','-Werror','-fno-ident','-Wl,--build-id=none','FIXED_LOOPBACK_CONTENT_LENGTH']))};
@@ -241,7 +241,7 @@ export async function registerFixedDependencyToolchain({language,signal}={}){
   const csharp=await registerCSharpIntervalToolchain({signal}),body={language,binary:csharp.native.binary,extra:[],version:csharp.native.sdk,sourceSha256:hash(csharpSource),fixtureSha256:hash(JSON.stringify(fixtures)),csharp,configurationSha256:hash(csharpRuntime)};
   return {...body,toolchainSha256:hash(JSON.stringify(body))};
  }
- const binary=await pin(language==='javascript'?process.execPath:language==='python'?(process.env.TESTLAB_PYTHON_SCALAR_BIN??'/usr/bin/python3'):language==='java'?process.env.TESTLAB_JAVA_BIN:process.env.TESTLAB_GO_DEPENDENCY_BIN);
+ const binary=await pin(language==='javascript'?process.execPath:language==='python'?(process.env.TESTLAB_PYTHON_SCALAR_BIN??'/usr/bin/python3'):language==='java'?process.env.TESTLAB_JAVA_BIN:(binaryPath??process.env.TESTLAB_GO_DEPENDENCY_BIN));
  const version=await runBoundedProcess({binary:binary.path,args:language==='go'?['version']:['--version'],timeoutMs:10000,signal});
  if(!okay(version))throw Error('Native tool version unconfirmed');
  const extra=[];
