@@ -284,6 +284,7 @@ const bindingFixtures=Object.freeze({
   'invalid-type':'int choose(int value){return value+1;}\nint run(int input){int selected=choose();return selected;}\n',
  }),
 });
+export const registeredNativeBindingSource=(language,fixtureId)=>bindingFixtures[language]?.[fixtureId];
 export async function observeRegisteredNativeBindings(input={}){
  if(!input||Object.keys(input).some(k=>!allowedInput.has(k))||!Object.hasOwn(bindingFixtures,input.language)||
     !Object.hasOwn(bindingFixtures[input.language],input.fixtureId)||typeof input.revisionSha256!=='string'||

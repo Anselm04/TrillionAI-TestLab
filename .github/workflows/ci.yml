@@ -95,6 +95,7 @@ jobs:
           export TESTLAB_SCALA_JAVA="$(realpath "$(command -v java)")"
           export TESTLAB_SCALA_DISTRIBUTION="$RUNNER_TEMP/testlab-scala/scala3-3.3.8"
           node backend/test/scala-compiler-qualification.mjs
+          node --test --test-name-pattern="governed native fixed scala fixture" backend/test/governed-semantic-fixture-profile.test.js
           TESTLAB_MANAGED_NATIVE_LANGUAGES=scala node --test backend/test/registered-managed-runtime.test.js
       - name: Verify byte ranges and recovery for the native grammar catalogue
         run: |
@@ -169,6 +170,7 @@ jobs:
           chmod 700 "$TESTLAB_SOLC_BIN"
           npm ci --prefix backend --ignore-scripts
           TESTLAB_CONFIG_LANGUAGES=solidity,vyper node --test backend/test/registered-config-runtime.test.js backend/test/solidity-ast-type-observation.test.js backend/test/vyper-ast-type-observation.test.js
+          node --test --test-name-pattern="governed native fixed (solidity|vyper)" backend/test/governed-semantic-fixture-profile.test.js
   specialized-zig-kotlin:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -555,6 +557,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12.8'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix backend
+      - name: Independently review the pinned CPython semantic corpus
+        run: TESTLAB_PYTHON_SCALAR_BIN="$(realpath "$(command -v python)")" node --test --test-name-pattern="governed native fixed python fixture" backend/test/governed-semantic-fixture-profile.test.js
       - run: python backend/test/python_same_scope_loads_test.py
       - run: python backend/test/python_straight_line_definitions_test.py
       - run: python backend/test/python_structured_definitions_test.py
@@ -623,6 +631,8 @@ jobs:
         run: node backend/test/go-parser-imports-e2e.mjs "$RUNNER_TEMP/testlab-go-syntax" "$(command -v go)"
       - name: Register one immutable Go sample, review it independently and sign the internal decision
         run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test backend/test/go-sample-assurance.test.js backend/test/go-channel-intelligence.test.js
+      - name: Independently review the native Go semantic corpus
+        run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test --test-name-pattern="governed native fixed go fixture" backend/test/governed-semantic-fixture-profile.test.js
       - name: Isolate sample worker and reviewer on distinct accounts
         run: |
           if ! command -v gcc || ! command -v g++; then

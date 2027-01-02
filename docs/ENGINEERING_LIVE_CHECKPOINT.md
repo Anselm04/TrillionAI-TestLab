@@ -266,13 +266,24 @@ Z3 and TLC check finite model and three faults. Actual integrated
 regression 1,531 passed, 78 gated, zero failed. Candidate 891 partial,
 74 missing, 1,385 unassessed; no fully verified cells.
 
-[#486](https://github.com/Anselm04/TrillionAI-TestLab/pull/486) qualifying.
+[#486](https://github.com/Anselm04/TrillionAI-TestLab/pull/486) merged
+`b3efa580f28aa963ed1cf7d41fff3bd36d749970`, exact tree
+`76962edaf8cae18c1d571a1f58b60fd3fbc80de7`; 33 checks passed.
 [Sandbox payment reconciliation and encrypted restoration](SANDBOX_PROVIDER_RESTORE.md)
 closes actual credit-only statement downgrade and removed enrollment
 false-pass, binds local counters versus independently reviewed journal,
 and compares two protected encrypted restorations with adversarial
 transaction pairing and backup digest controls. Integrated 1,533 passed,
 78 gated, zero failed. No live settlement.
+
+[#487](https://github.com/Anselm04/TrillionAI-TestLab/pull/487) qualifying.
+[Independent fixed static semantic review](INDEPENDENT_STATIC_SEMANTIC_CORPUS.md)
+reconciles the existing 34 signed native static reviewer profiles
+and implements the other 13, with actual distinct process,
+positive/negative native semantic checks and protected durable receipts.
+All 47 actual reviewer fixture tests passed; full integrated native
+regression 1,547 passed, 78 gated, zero failed. All 47 LANG-20 scoped
+partial, 937 partial, 28 missing, 1,385 unassessed, 0 verified complete.
 
 ## Outstanding engineering workstreams
 

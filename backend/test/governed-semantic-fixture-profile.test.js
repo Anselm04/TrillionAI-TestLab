@@ -15,7 +15,7 @@ const operator=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25
 const scope={tenantId:'qualification',projectId:'fixed-semantic-fixtures'};
 const worker=fileURLToPath(new URL('../tools/review-fixed-semantic-fixture.mjs',import.meta.url));
 const env=process.env;
-const enabled={
+const enabled={scala:env.TESTLAB_SCALA_JAVA&&env.TESTLAB_SCALA_DISTRIBUTION,c:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_C_BINDINGS_NATIVE==='1',cpp:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_C_BINDINGS_NATIVE==='1',go:env.TESTLAB_GO_SYNTAX,python:env.TESTLAB_PYTHON_SCALAR_BIN,solidity:env.TESTLAB_SOLC_BIN,vyper:env.TESTLAB_EVM_PYTHON,javascript:true,typescript:true,sql:true,graphql:true,yaml:true,protobuf:true,
  shell:env.TESTLAB_SHELLCHECK_BIN,dockerfile:true,
  php:env.TESTLAB_PHP_STATIC_BIN||env.TESTLAB_SCRIPT_INTERPRETERS==='1',
  ruby:env.TESTLAB_RUBY_STATIC_BIN||env.TESTLAB_SCRIPT_INTERPRETERS==='1',
@@ -65,7 +65,7 @@ async function setup(t,languageId){
  return {governance,enrollment,profile,review,config,journalPath:join(root,'runs.sqlite'),options};
 }
 test('fixed registry covers the exact traced native profiles and cannot accept arbitrary source',()=>{
- assert.equal(fixedSemanticFixtureIds.length,34);
+ assert.equal(fixedSemanticFixtureIds.length,47);
  for(const languageId of fixedSemanticFixtureIds){
   const f=fixedSemanticFixture(languageId);
   assert.ok(languageRequirementTrace({languageId}).languages[0].requirements.some(row=>row.evidence.some(e=>e.profileId===f.adapterId)));

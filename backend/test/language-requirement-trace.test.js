@@ -1,3 +1,4 @@
+import {fixedSemanticFixtureIds} from '../src/fixed-semantic-fixtures.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {lstat} from 'node:fs/promises';
@@ -87,7 +88,7 @@ test('missing registered parser and unreconciled evidence remain distinct', () =
   assert.equal(scala.requirements[1].evidence[0].profileId, 'scala-bounded-subset-syntax');
   assert.equal(scala.requirements[2].status, 'PARTIALLY_IMPLEMENTED');
   assert.deepEqual(scala.requirements.find(row => row.id === 'LANG-05').evidence.map(item => item.profileId), [
-    'scala-bounded-submitted-types', 'registered-managed-runtime',
+    'scala-bounded-submitted-types', 'registered-managed-runtime', 'registered-independent-static-corpus',
   ]);
   assert.deepEqual(scala.requirements.find(row => row.id === 'LANG-06').evidence.map(item => item.profileId), [
     'scala-bounded-submitted-bindings', 'scala-bounded-submitted-calls',
@@ -230,7 +231,8 @@ test('shared evidence remains limited to the languages and observations exercise
   assert.deepEqual(enrolled('LANG-49', 'submitted-mixed-program'), []);
   const native = languages.filter(language => enrolled('LANG-19', 'grammar-syntax:' + language.id).includes(language.id));
   assert.equal(native.length, 20);
-  assert.ok(native.every(language => language.requirements.find(row => row.id === 'LANG-20').status === 'NOT_IMPLEMENTED'));
+  for(const language of native){const row=language.requirements.find(row=>row.id==='LANG-20');assert.equal(row.status,fixedSemanticFixtureIds.includes(language.id)?'PARTIALLY_IMPLEMENTED':'NOT_IMPLEMENTED');}
+  assert.deepEqual(enrolled('LANG-20','governed-fixed-semantic-review'),[...fixedSemanticFixtureIds]);
 });
 
 test('shared parser and execution evidence resolve to the implementing component for each observation', () => {
@@ -242,7 +244,7 @@ test('shared parser and execution evidence resolve to the implementing component
   assert.deepEqual(implementations('javascript', 'LANG-16'), ['backend/src/core.js', 'backend/src/vm-node-runner.js', 'backend/src/wasm-host-contract.js']);
   assert.deepEqual(implementations('go', 'LANG-21'), ['backend/src/go-semantic-evidence.js']);
   assert.deepEqual(implementations('python', 'LANG-21'), ['backend/src/python-semantic-replay.js', 'backend/src/python-import-review.js', 'backend/src/native-cross-runtime-abi.js']);
-  assert.deepEqual(implementations('go', 'LANG-05'), ['backend/tools/go-syntax/submitted_types.go']);
+  assert.deepEqual(implementations('go', 'LANG-05'), ['backend/tools/go-syntax/submitted_types.go','backend/src/independent-static-corpus.js']);
   assert.deepEqual(implementations('python', 'LANG-06'),
     ['backend/tools/python-lexical-scopes.py', 'backend/tools/python-same-scope-loads.py', 'backend/src/python-import-review.js']);
   assert.deepEqual(implementations('python', 'LANG-08'),
@@ -251,8 +253,8 @@ test('shared parser and execution evidence resolve to the implementing component
   assert.deepEqual(implementations('vyper', 'LANG-07'), [
     'backend/src/reviewed-native-grammar-evidence.js', 'backend/src/grammar-bounded-subset.js',
   ]);
-  assert.deepEqual(implementations('sql', 'LANG-05'), ['backend/src/query-schema-validation.js','backend/src/query-schema-validation.js']);
-  assert.deepEqual(implementations('graphql', 'LANG-05'), ['backend/src/query-schema-validation.js','backend/src/query-schema-validation.js']);
+  assert.deepEqual(implementations('sql', 'LANG-05'), ['backend/src/query-schema-validation.js','backend/src/query-schema-validation.js','backend/src/independent-static-corpus.js']);
+  assert.deepEqual(implementations('graphql', 'LANG-05'), ['backend/src/query-schema-validation.js','backend/src/query-schema-validation.js','backend/src/independent-static-corpus.js']);
 });
 
 test('native object and Go build receipts remain scoped to exercised languages and partial evidence', () => {
