@@ -527,6 +527,12 @@ function withRustCAbiEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-rust-c-aggregate-abi',implementation:'backend/src/rust-c-abi-layout.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/rust-c-abi-layout.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withCobolNativeEvidence(language,row){
+  if(language.id!=='cobol'||!['LANG-05','LANG-06','LANG-21'].includes(row.id))return row;
+  const scope='Actual native GnuCOBOL closed syntax-only compiler listing typed numeric/alphanumeric storage category, picture, size, program labels and explicit data read/write native line cross-references matched to source token ranges; nonnumeric compute diagnostics and unknown/external source denied. No general COBOL or runtime proof.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-cobol-native-symbols',implementation:'backend/src/cobol-native-symbols.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/cobol-native-symbols.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 function withAdaClosedEvidence(language,row){
   if(language.id!=='ada'||!['LANG-05','LANG-06','LANG-08','LANG-21'].includes(row.id))return row;
   const scope='Actual enrolled GNAT semantic-check ALI cross-reference artifact binds closed scalar nested function, parameter and local declarations/types, actual direct call and scoped variable references with exact ASCII UTF-8 source spans. Native type errors and external/unknown calls rejected; no code execution or general Ada proof.';
@@ -674,7 +680,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withAdaClosedEvidence(language,withFortranClosedEvidence(language,withZigClosedIrEvidence(language,withFSharpClosedEvidence(language,withPythonSecurityEvidence(language,withScriptSecurityEvidence(language,withNativeMemoryAnalyzerEvidence(language,withKotlinClosedIrEvidence(language,withJavaClosedEvidence(language,withDartFutureEvidence(language,withCSharpAsyncEvidence(language,withGoConcurrencyEvidence(language,withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))))))))))))))))))))))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withCobolNativeEvidence(language,withAdaClosedEvidence(language,withFortranClosedEvidence(language,withZigClosedIrEvidence(language,withFSharpClosedEvidence(language,withPythonSecurityEvidence(language,withScriptSecurityEvidence(language,withNativeMemoryAnalyzerEvidence(language,withKotlinClosedIrEvidence(language,withJavaClosedEvidence(language,withDartFutureEvidence(language,withCSharpAsyncEvidence(language,withGoConcurrencyEvidence(language,withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))))))))))))))))))))))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

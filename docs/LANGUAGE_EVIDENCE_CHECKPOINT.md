@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native COBOL compiler field/type and reference intelligence (candidate)
+
+[Actual native GnuCOBOL symbol/xref listing](COBOL_NATIVE_SYMBOLS.md)
+binds compiler numeric/alphanumeric category, picture and storage width,
+actual source-line references and write markers, with exact source
+token ranges and native procedure labels. Real wrong numeric category
+compiler errors and unknown/foreign admission controls passed. Thirty-one
+focused native/trace tests passed. Integrated actual COBOL/GNAT/Fortran/
+Zig/F#/SDK/GCC/Kotlin/Java/Go/solver regression: 1,390 passed, 78 gated,
+zero failed (1,468). COBOL LANG-05/06 move from missing
+to scoped partial. Candidate 836 partial, 110 missing, 1,404 unassessed,
+946 assessed, zero fully verified.
+
 ## Native Ada compiler cross-reference intelligence (candidate)
 
 [Actual GNAT check-only ALI cross references](ADA_CLOSED_XREF.md) bind
