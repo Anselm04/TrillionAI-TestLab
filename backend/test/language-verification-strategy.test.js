@@ -53,3 +53,13 @@ test('rejects unknown goals, languages, arbitrary binary or command selection, a
   assert.throws(()=>planLanguageVerificationStrategy(input));
  }
 });
+
+test('every enrolled syntax strategy has explicit identification candidate identity without claiming qualification',async()=>{
+ const {languageRequirementTrace}=await import('../src/language-requirement-trace.js');
+ for(const language of languageRequirementTrace().languages){
+  const plan=planLanguageVerificationStrategy({languageId:language.id,goal:'SYNTAX',revisionSha256:'a'.repeat(64)});
+  const identification=plan.stages.find(s=>s.requirementId==='LANG-01').profiles.find(p=>p.implementation==='backend/src/language-intelligence.js');
+  assert.equal(identification.profileId,'registered-language-identification');assert.equal(identification.qualification,'PARTIAL');assert.equal(identification.requiresFreshVerification,true);
+  assert.equal(plan.executed,false);assert.equal(plan.productionReady,false);
+ }
+});

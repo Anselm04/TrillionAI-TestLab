@@ -37,6 +37,21 @@ void main() {
     expect(find.text('first-session'), findsNothing);
   });
 
+  testWidgets('delayed ordinary API results are discarded after bearer rotation', (tester) async {
+    String bearer='old';
+    final pending=Completer<http.Response>();
+    final client=MockClient((req)async=>pending.future);
+    await tester.pumpWidget(MaterialApp(home:TestLabHome(
+      apiOrigin:'https://testlab.example',accessToken:()=>bearer,httpClient:client)));
+    await tester.tap(find.text('Refresh inventory'));
+    await tester.pump();
+    bearer='new';
+    pending.complete(http.Response(jsonEncode({'status':'NOT_CONFIGURED','devices':[]}),200));
+    await tester.pumpAndSettle();
+    expect(find.text('Inventory status: NOT_CONFIGURED'),findsNothing);
+    expect(find.text('Inventory unavailable or unauthorized.'),findsOneWidget);
+  });
+
   testWidgets('Identity sessions cannot open operator mobile approvals', (tester) async {
     final client = MockClient((_) async => throw StateError('No automatic request allowed'));
     await tester.pumpWidget(MaterialApp(home: TestLabHome(
@@ -48,6 +63,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Load operator mobile profiles'), findsNothing);
     expect(find.text('Approve and queue mobile test'), findsNothing);
+  });
+
+  testWidgets('Identity direct execution stays hidden unless the backend declares supported access', (tester) async {
+    bool available = false;
+    final requests = <String>[];
+    final client = MockClient((request) async {
+      requests.add(request.url.path);
+      return http.Response(jsonEncode({
+        ...capabilities, 'supportsDirectNodeRuns': available,
+      }), 200);
+    });
+    await tester.pumpWidget(MaterialApp(home: TestLabHome(
+      apiOrigin: 'https://testlab.example', accessToken: () => 'session',
+      httpClient: client,
+    )));
+    final scroll = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.text('Direct Node.js execution is unavailable. Use reviewed execution jobs or refresh capabilities.'), 200, scrollable: scroll);
+    expect(find.text('Run Node.js test suite'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Refresh capabilities'), -200, scrollable: scroll);
+    await tester.tap(find.text('Refresh capabilities'));
+    await tester.pumpAndSettle();
+    expect(requests, ['/capabilities']);
+    available = true;
+    await tester.tap(find.text('Refresh capabilities'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Run Node.js test suite'), 200, scrollable: scroll);
+    expect(find.text('Approved project ID'), findsOneWidget);
+    expect(find.text('Workspace project directory'), findsNothing);
+    expect(requests, ['/capabilities','/capabilities']);
   });
 
   testWidgets('TestLab revokes the current session before requesting Identity sign-out', (tester) async {

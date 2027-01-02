@@ -50,6 +50,7 @@ try {
   const catalog=await capabilityResponse.json();
   assert.equal(catalog.scope,'DECLARED_LOCAL_RUNNER');
   assert.equal(catalog.productionReady,false);
+  assert.equal(catalog.supportsDirectNodeRuns,true);
   assert.equal(catalog.domains.length,14);
   assert.ok(catalog.domains.every(d=>d.runStatus==='NOT_EXECUTED'));
   assert.equal(catalog.domains.find(d=>d.id==='functional').availableChecks[0].id,'node.builtin-test');

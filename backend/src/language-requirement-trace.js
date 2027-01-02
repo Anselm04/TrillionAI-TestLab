@@ -319,7 +319,7 @@ function requirementRow(language, id) {
   if (id === 'LANG-01') return {
     id, status: 'PARTIALLY_IMPLEMENTED',
     scope: 'Registered extension, interpreter or binary identification. Version, dialect and framework coverage remain open.',
-    evidence: [{implementation: 'backend/src/language-intelligence.js', fixture: 'backend/test/language-intelligence.test.js'}],
+    evidence: [{profileId:'registered-language-identification',qualification:'PARTIAL',implementation: 'backend/src/language-intelligence.js', fixture: 'backend/test/language-intelligence.test.js'}],
   };
   if (id === 'LANG-02') {
     const profiles = evidenceFrom(language, {profiles: ['parsing']});

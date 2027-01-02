@@ -17,6 +17,10 @@ See [production engineering and acceptance](docs/PRODUCTION_READINESS.md) for co
 The authenticated `GET /languages` registry exposes identification support
 and execution coverage with toolchain, platform and fixture evidence. See the
 [language capability documentation](docs/LANGUAGE_IDENTIFICATION_FOUNDATION.md).
+Authenticated `GET /languages/{languageId}/requirements` and
+`POST /languages/verification-strategy` expose scoped engineering evidence
+and exact-revision advisory planning in the [Flutter dashboard](docs/LANGUAGE_STRATEGY_DASHBOARD.md),
+not execution permission or a completion percentage.
 
 **Not production-ready and not a universal certification system yet.** A passing test suite does not establish complete functional, security, integration, infrastructure, or deployment readiness. The runner has not been approved to execute untrusted public code.
 

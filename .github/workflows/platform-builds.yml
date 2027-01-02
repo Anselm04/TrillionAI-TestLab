@@ -34,10 +34,11 @@ jobs:
           flutter create --empty --platforms=web,android --project-name=trillionai_testlab "$RUNNER_TEMP/testlab-build"
           cp -R frontend/lib/. "$RUNNER_TEMP/testlab-build/lib/"
           cp frontend/pubspec.yaml "$RUNNER_TEMP/testlab-build/pubspec.yaml"
+          cp frontend/pubspec.lock "$RUNNER_TEMP/testlab-build/pubspec.lock"
       - name: Build web and Android without publishing
         working-directory: ${{ runner.temp }}/testlab-build
         run: |
-          flutter pub get
+          flutter pub get --enforce-lockfile
           flutter build web --release
           flutter build apk --debug
       - name: Compile the account-enabled web path with synthetic configuration
@@ -65,10 +66,11 @@ jobs:
           flutter create --empty --platforms=ios --project-name=trillionai_testlab "$RUNNER_TEMP/testlab-build"
           cp -R frontend/lib/. "$RUNNER_TEMP/testlab-build/lib/"
           cp frontend/pubspec.yaml "$RUNNER_TEMP/testlab-build/pubspec.yaml"
+          cp frontend/pubspec.lock "$RUNNER_TEMP/testlab-build/pubspec.lock"
       - name: Build unsigned simulator application
         working-directory: ${{ runner.temp }}/testlab-build
         run: |
-          flutter pub get
+          flutter pub get --enforce-lockfile
           flutter build ios --simulator --debug --no-codesign
   linux-desktop:
     runs-on: ubuntu-latest
@@ -87,8 +89,9 @@ jobs:
           flutter create --empty --platforms=linux --project-name=trillionai_testlab "$RUNNER_TEMP/testlab-build"
           cp -R frontend/lib/. "$RUNNER_TEMP/testlab-build/lib/"
           cp frontend/pubspec.yaml "$RUNNER_TEMP/testlab-build/pubspec.yaml"
+          cp frontend/pubspec.lock "$RUNNER_TEMP/testlab-build/pubspec.lock"
       - name: Build Linux without publishing
         working-directory: ${{ runner.temp }}/testlab-build
         run: |
-          flutter pub get
+          flutter pub get --enforce-lockfile
           flutter build linux --release

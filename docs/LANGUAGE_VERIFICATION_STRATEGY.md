@@ -47,3 +47,12 @@ been stored or reviewed.
 The real loopback Identity/API fixture covers valid requests, forged/weak
 authentication, unsupported language and caller command refusal. Existing
 submission, tenant isolation, and execution tests remain unchanged.
+
+The dashboard also reads the authenticated, scoped
+`GET /languages/{languageId}/requirements` route. This returns the
+selected registered language's exact 50-cell requirement trace and
+status counts with `customerRunStatus: NOT_EXECUTED` and
+`productionReady: false`. It requires `runs:read` and does not
+accept a project path, customer source, execution configuration or
+write operation. Unknown language IDs are refused. The client
+reconstructs counts from the returned cells before showing coverage.

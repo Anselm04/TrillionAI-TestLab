@@ -796,11 +796,13 @@ jobs:
         with:
           flutter-version: '3.50.1'
           channel: stable
-      - run: cd frontend && flutter pub get && flutter analyze --no-fatal-infos && flutter test
+      - run: cd frontend && flutter pub get --enforce-lockfile && flutter analyze --no-fatal-infos && flutter test
       - name: Exercise Flutter mobile approvals and cancellation against the loopback API
         run: |
           npm ci --ignore-scripts --prefix backend
           node scripts/test-dashboard-mobile.mjs
+          node scripts/test-language-strategy-contract.mjs > "$RUNNER_TEMP/testlab-language-strategies.json"
+          cd frontend && dart integration/language_strategy_contract_check.dart "$RUNNER_TEMP/testlab-language-strategies.json"
 
 
   go-syntax-parser:
