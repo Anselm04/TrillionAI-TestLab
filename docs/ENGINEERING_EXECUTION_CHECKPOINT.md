@@ -714,3 +714,29 @@ bounded local fixture replays; they do not enroll a public Python project
 runner, qualify separate production host/key custody, establish general
 semantics, or activate billing. Existing trace evidence remains intact and
 the new runtime review references stay partial pending hosted qualification.
+
+## Approved bounded multi-file CPython project test runner
+
+The existing isolated Python guest now has a separate fixed `runtime-project`
+mode. Enrollment binds the exact revision, sorted inventory of up to 32
+approved Python files (64 KiB per file, 512 KiB total), declared `test_*`
+unittest module and exact positive expected test count. Host staging builds a
+private read-only ISO; the guest supervisor independently validates manifest,
+file and directory inventory, exact byte digests and pinned toolchain before
+running the fixed unprivileged harness. The harness imports the selected module
+from the approved read-only project and runs standard-library unittest; it
+cannot request arbitrary commands, package installation or a network. Existing
+UID, VM, cleanup, resource and output limits are preserved.
+
+The host rejects unexpected test counts, skipped/expected-failure-only results,
+invalid output, inconsistent exit, cleanup, toolchain or inventory. Actual
+assertion failures remain failed test outcomes. The signed reviewed runtime
+profile now also verifies the project approval and canonical test summary,
+requires distinct role signatures and reports, and refuses disagreement or
+forged evidence. Actual positive/negative two-module project fixtures are
+scheduled in the existing hosted VM qualification job, with independent guest
+boots for each role; local tests also exercise the fixed unittest harness,
+source mutation, unlisted inputs and host staging with a simulated VM receipt.
+This is a bounded operator-approved standard-library project profile, not
+arbitrary customer uploads, dependency ecosystems, production host/key custody,
+semantic proof or live billing. Existing single-file fixture support remains.

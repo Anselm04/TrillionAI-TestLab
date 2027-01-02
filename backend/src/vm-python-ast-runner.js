@@ -25,7 +25,7 @@ const SCOPE_WORKER_GUEST_PATH='/testlab/backend/tools/python-same-scope-loads.py
 const LEXICAL_WORKER_GUEST_PATH='/testlab/backend/tools/python-lexical-scopes.py';
 const STRAIGHT_WORKER_GUEST_PATH='/testlab/backend/tools/python-straight-line-definitions.py';
 const PYTHON_COMMAND='/usr/local/bin/python3';
-const GUEST_PROFILES=new Set(['ast','bounded-flow','exception-flow','same-scope','lexical-scopes','straight-line','runtime-fixture']);
+const GUEST_PROFILES=new Set(['ast','bounded-flow','exception-flow','same-scope','lexical-scopes','straight-line','runtime-fixture','runtime-project']);
 const PROFILE_HASH={
   'bounded-flow':'flowAnalyzerSha256',
   'exception-flow':'exceptionAnalyzerSha256',
@@ -36,6 +36,7 @@ const PROFILE_HASH={
 const PROFILE_WORKER={
   ast:WORKER_GUEST_PATH,
   'runtime-fixture':'-',
+  'runtime-project':'-',
   'bounded-flow':FLOW_WORKER_GUEST_PATH,
   'exception-flow':EXCEPTION_WORKER_GUEST_PATH,
   'same-scope':SCOPE_WORKER_GUEST_PATH,
@@ -67,6 +68,70 @@ function canonicalRequest(input,profile){
  if(source.toString('base64')!==request.sourceBase64||source.length>MAX_SOURCE_BYTES||hash(source)!==request.sourceSha256)throw Error('Python VM source digest or size mismatch');
  return {request,source};
 }
+const PROJECT_PATH=/^(?:[a-z_][a-z0-9_]*\/){0,7}[a-z_][a-z0-9_]*\.py$/;
+const PROJECT_MODULE=/^(?:[a-z_][a-z0-9_]*\.){0,7}test_[a-z0-9_]+$/;
+const MAX_PROJECT_BYTES=512*1024;
+function canonicalProjectRequest(input){
+ if(!Buffer.isBuffer(input)||input.length>1024*1024)throw Error('Python project request limit');
+ let request;try{request=JSON.parse(input.toString('utf8'));}catch{throw Error('Invalid Python project request');}
+ if(!request||Object.keys(request).sort().join()!=='files,revisionSha256,schemaVersion,testModule'||request.schemaVersion!==1||!sha.test(request.revisionSha256??'')||
+    typeof request.testModule!=='string'||!PROJECT_MODULE.test(request.testModule)||request.testModule.length>120||
+    !Array.isArray(request.files)||request.files.length<1||request.files.length>32)throw Error('Invalid Python project scope');
+ const unique=new Set();let total=0;
+ const files=request.files.map(row=>{
+  if(!row||Object.keys(row).sort().join()!=='path,sourceBase64,sourceSha256'||typeof row.path!=='string'||row.path.length>120||!PROJECT_PATH.test(row.path)||unique.has(row.path)||
+     !sha.test(row.sourceSha256??'')||typeof row.sourceBase64!=='string'||row.sourceBase64.length>90000)throw Error('Invalid Python project source');
+  unique.add(row.path);const source=Buffer.from(row.sourceBase64,'base64');total+=source.length;
+  if(source.toString('base64')!==row.sourceBase64||source.length>65536||total>MAX_PROJECT_BYTES||hash(source)!==row.sourceSha256)throw Error('Python project source digest or budget mismatch');
+  return {path:row.path,sha256:row.sourceSha256,bytes:source.length,source};
+ }).sort((a,b)=>Buffer.compare(Buffer.from(a.path),Buffer.from(b.path)));
+ const selected=request.testModule.replaceAll('.','/')+'.py';
+ const entry=files.find(row=>row.path===selected);if(!entry)throw Error('Python project test module missing');
+ const entries=files.map(({path,sha256,bytes})=>({path,sha256,bytes}));
+ const inventoryDigest=hash('testlab-python-project-v1\n'+request.revisionSha256+'\n'+JSON.stringify({testModule:request.testModule,entries})+'\n');
+ return {request:{revisionSha256:request.revisionSha256,path:entry.path,sourceSha256:entry.sha256,testModule:request.testModule,schemaVersion:1},source:entry.source,files,entries,inventoryDigest};
+}
+// Enrollment binds a trusted operator-selected immutable project and expected
+// test count. No unapproved source or command is accepted by the executor.
+export function registerPythonProjectFixture(request,{expectedTests}={}){
+ const project=canonicalProjectRequest(request);
+ if(!Number.isSafeInteger(expectedTests)||expectedTests<1||expectedTests>1000)throw Error('Approved Python project fixture test count required');
+ return Object.freeze({revisionSha256:project.request.revisionSha256,testModule:project.request.testModule,inventoryDigest:project.inventoryDigest,expectedTests});
+}
+function projectApproval(project,approval){
+ if(!approval||approval.revisionSha256!==project.request.revisionSha256||approval.testModule!==project.request.testModule||approval.inventoryDigest!==project.inventoryDigest||
+    !Number.isSafeInteger(approval.expectedTests)||approval.expectedTests<1||approval.expectedTests>1000)throw Error('Approved Python project fixture scope required');
+ return Object.freeze({revisionSha256:approval.revisionSha256,testModule:approval.testModule,inventoryDigest:approval.inventoryDigest,expectedTests:approval.expectedTests});
+}
+export function canonicalPythonProjectTestSummary(summary,runtimeProject){
+ const counters=['testsRun','failures','errors','skipped','expectedFailures','unexpectedSuccesses'];
+ if(!summary||Object.keys(summary).sort().join()!==['schemaVersion','testModule',...counters].sort().join()||summary.schemaVersion!==1||summary.testModule!==runtimeProject.testModule||
+    counters.some(key=>!Number.isSafeInteger(summary[key])||summary[key]<0||summary[key]>1000)||summary.testsRun!==runtimeProject.expectedTests||summary.skipped!==0||summary.expectedFailures!==0||
+    summary.failures+summary.errors+summary.unexpectedSuccesses>summary.testsRun)throw Error('Incomplete or inconsistent project test count');
+ const passed=summary.failures+summary.errors+summary.unexpectedSuccesses===0;
+ return {passed,testSummary:{schemaVersion:1,testModule:summary.testModule,...Object.fromEntries(counters.map(key=>[key,summary[key]]))}};
+}
+export function parsePythonProjectGuestResult(processResult,{challenge,toolchainManifest,runtimeProject}={}){
+ const blocked=error=>({exitCode:null,error,stdout:'',stderr:'',cleanupVerified:false,timedOut:processResult?.timedOut===true,truncated:processResult?.truncated===true});
+ if(!sha.test(challenge??'')||!sha.test(runtimeProject?.revisionSha256??'')||!sha.test(runtimeProject?.inventoryDigest??'')||!PROJECT_MODULE.test(runtimeProject?.testModule??'')||!Number.isSafeInteger(runtimeProject?.expectedTests)||runtimeProject.expectedTests<1||runtimeProject.expectedTests>1000||!sha.test(toolchainManifest?.runtimeSha256??''))return blocked('PROJECT_GUEST_CONTEXT_REQUIRED');
+ if(processResult?.cleanupVerified!==true||processResult.error||processResult.truncated||processResult.timedOut||processResult.exitCode!==0)return blocked('PROJECT_GUEST_PROCESS_OR_CLEANUP_UNCONFIRMED');
+ try{
+  if(typeof processResult.stdout!=='string'||Buffer.byteLength(processResult.stdout)>1024*1024)throw Error('Invalid project guest serial stream');
+  const prefix='TESTLAB_PYTHON_PROJECT_RESULT:',lines=processResult.stdout.split(/\r?\n/).filter(line=>line.startsWith(prefix));
+  if(lines.length!==1)throw Error('Missing or duplicate project result');
+  const report=JSON.parse(decodeBase64(lines[0].slice(prefix.length),768*1024).toString('utf8'));
+  if(report.schemaVersion!==3||report.challenge!==challenge||report.revisionSha256!==runtimeProject.revisionSha256||report.inventoryDigest!==runtimeProject.inventoryDigest||report.testModule!==runtimeProject.testModule||
+     report.inputVerified!==true||report.toolchainVerified!==true||report.runtimeSha256!==toolchainManifest.runtimeSha256||report.childUid!==1000||report.childGid!==1000||report.cleanupVerified!==true||report.timedOut!==false||report.truncated!==false||![0,1].includes(report.workerExitCode))throw Error('Project guest scope or cleanup mismatch');
+  const stdout=decodeBase64(report.stdoutBase64,MAX_WORKER_OUTPUT),stderr=decodeBase64(report.stderrBase64,MAX_WORKER_ERROR);
+  if(stderr.length)throw Error('Unexpected project test stderr');
+  const summary=JSON.parse(stdout.toString('utf8'));
+  const {passed,testSummary}=canonicalPythonProjectTestSummary(summary,runtimeProject);
+  if(report.workerExitCode!==(passed?0:1))throw Error('Project exit disagrees with test summary');
+  const result={projectStatus:passed?'TESTS_PASSED':'TESTS_FAILED',testSummary,projectApprovalSha256:hash(JSON.stringify(runtimeProject)),proof:'NOT_A_PROOF'};
+  return {exitCode:passed?0:1,stdout:JSON.stringify(result),stderr:'',...result,cleanupVerified:true,timedOut:false,truncated:false,stdoutBase64:report.stdoutBase64,stderrBase64:report.stderrBase64};
+ }catch(error){return blocked('PYTHON_PROJECT_RESULT_UNVERIFIED:'+String(error.message).slice(0,180));}
+}
+
 function sourceInventoryDigest(revisionSha256,path,sha256,bytes){
  return hash('testlab-python-source-v2\n'+revisionSha256+'\n'+JSON.stringify({path,sha256,bytes})+'\n');
 }
@@ -418,7 +483,7 @@ export function parsePythonStraightGuestResult(processResult,context={}){
 export async function executeVmPythonAst({
  request,toolchainManifest,kernel,initrd,workspaceRoot,reportRoot,project='python-ast-analysis',
  acceleration='tcg',signal,runner=runGuestProcess,isoRunner=runGuestProcess,
- checkCapacity=async()=>true,timeoutMs=120000,profile='ast',runtimeFixture,toolchainTrust,toolchainApproval
+ checkCapacity=async()=>true,timeoutMs=120000,profile='ast',runtimeFixture,runtimeProject,toolchainTrust,toolchainApproval
 }={}){
  if(!GUEST_PROFILES.has(profile)||process.platform!=='linux'||process.arch!=='x64'||typeof process.getuid!=='function'||process.getuid()===0||
     !toolchainManifest||toolchainManifest.schemaVersion!==1||toolchainManifest.pythonVersion!=='3.12.8'||
@@ -428,7 +493,12 @@ export async function executeVmPythonAst({
     (PROFILE_HASH[profile]&&!sha.test(toolchainManifest[PROFILE_HASH[profile]]??''))||
     !['tcg','kvm'].includes(acceleration)||!Number.isSafeInteger(timeoutMs)||timeoutMs<1000||timeoutMs>180000||
     typeof project!=='string'||!project.trim()||project.length>128)throw Error('Unprivileged Linux x64 Python VM and pinned toolchain required');
- const {source,request:validated}=canonicalRequest(request,profile);
+ const projectInput=profile==='runtime-project'?canonicalProjectRequest(request):null;
+ const {source,request:validated}=projectInput??canonicalRequest(request,profile);
+ if(profile==='runtime-project'){
+  if(createPythonToolchainTrust(toolchainTrust)(toolchainManifest,toolchainApproval)!==true)throw Error('Python project toolchain approval required');
+  runtimeProject=projectApproval(projectInput,runtimeProject);
+ }
  if(profile==='runtime-fixture'){
   if(createPythonToolchainTrust(toolchainTrust)(toolchainManifest,toolchainApproval)!==true)throw Error('Python runtime toolchain approval required');
   runtimeFixture=runtimeFixtureScope(runtimeFixture,validated);
@@ -440,7 +510,7 @@ export async function executeVmPythonAst({
   protectedFileDigest(kernel,32*1024*1024),protectedFileDigest(initrd,512*1024*1024)
  ]);
  if(kernelDigest!==toolchainManifest.kernelSha256||initrdDigest!==toolchainManifest.initrdSha256)throw Error('Python guest image digest mismatch');
- const inventoryDigest=sourceInventoryDigest(validated.revisionSha256,validated.path,validated.sourceSha256,source.length);
+ const inventoryDigest=projectInput?.inventoryDigest??sourceInventoryDigest(validated.revisionSha256,validated.path,validated.sourceSha256,source.length);
  const challenge=randomBytes(32).toString('hex'),id=randomUUID(),startedAt=new Date().toISOString();
  let temporary=null,payload=null,payloadSha256=null,raw=null,runnerResult={exitCode:null,error:'PYTHON_VM_NOT_STARTED',stdout:'',stderr:'',cleanupVerified:false};
  let tempCleanupVerified=false,guestMilliseconds=0;
@@ -449,17 +519,32 @@ export async function executeVmPythonAst({
   temporary=await mkdtemp(join(workspaceRoot,'python-ast-'));
   await chmod(temporary,0o700);
   const sourceRoot=join(temporary,'source');
-  await mkdir(sourceRoot,{mode:0o700});
-  const sourcePath=join(sourceRoot,'payload.bin');
-  const sourceHandle=await open(sourcePath,'wx',0o400);
-  try{await sourceHandle.writeFile(source);await sourceHandle.sync();}finally{await sourceHandle.close();}
-  const sourceInfo=await lstat(sourcePath);
-  if(!sourceInfo.isFile()||(sourceInfo.mode&0o222)!==0||hash(await readFile(sourcePath))!==validated.sourceSha256)throw Error('Python VM source staging mismatch');
+  await mkdir(sourceRoot,{mode:projectInput?0o755:0o700});
+  if(projectInput){
+   // The enclosing temporary directory stays private on the host. Guest
+   // uid 1000 needs read permission on ISO files regardless of host uid.
+   for(const file of projectInput.files){
+    const parts=file.path.split('/'),name=parts.pop();
+    const directory=join(sourceRoot,...parts);
+    await mkdir(directory,{recursive:true,mode:0o755});
+    const path=join(directory,name),handle=await open(path,'wx',0o444);
+    try{await handle.writeFile(file.source);await handle.sync();}finally{await handle.close();}
+    const info=await lstat(path);
+    if(!info.isFile()||(info.mode&0o222)!==0||hash(await readFile(path))!==file.sha256)throw Error('Python project source staging mismatch');
+   }
+  }else{
+   const sourcePath=join(sourceRoot,'payload.bin');
+   const sourceHandle=await open(sourcePath,'wx',0o400);
+   try{await sourceHandle.writeFile(source);await sourceHandle.sync();}finally{await sourceHandle.close();}
+   const sourceInfo=await lstat(sourcePath);
+   if(!sourceInfo.isFile()||(sourceInfo.mode&0o222)!==0||hash(await readFile(sourcePath))!==validated.sourceSha256)throw Error('Python VM source staging mismatch');
+  }
   const entry={path:validated.path,sha256:validated.sourceSha256,bytes:source.length};
   const manifest={
-   version:2,revisionSha256:validated.revisionSha256,inventoryDigest,
+   version:projectInput?3:2,revisionSha256:validated.revisionSha256,inventoryDigest,
+   ...(projectInput?{testModule:validated.testModule}:{}),
    ...(validated.schemaVersion===2?{workerSchemaVersion:2}:{}),
-   entries:[entry],
+   entries:projectInput?projectInput.entries:[entry],
    toolchain:{pythonVersion:toolchainManifest.pythonVersion,analyzerSha256:toolchainManifest.analyzerSha256,
     grammarSha256:toolchainManifest.grammarSha256,runtimeSha256:toolchainManifest.runtimeSha256,
     ...(PROFILE_HASH[profile]?{[PROFILE_HASH[profile]]:toolchainManifest[PROFILE_HASH[profile]]}:{})}
@@ -481,8 +566,8 @@ export async function executeVmPythonAst({
   raw=await runner('/usr/bin/qemu-system-x86_64',args,{timeoutMs,outputLimit:1024*1024,signal});
   guestMilliseconds=Math.max(1,Math.ceil(performance.now()-vmStarted));
   const guestContext={challenge,schemaVersion:validated.schemaVersion,revisionSha256:validated.revisionSha256,
-   sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceBytes:source.length,toolchainManifest,runtimeFixture};
-  const parseGuest=profile==='runtime-fixture'?parsePythonRuntimeGuestResult
+   sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceBytes:source.length,toolchainManifest,runtimeFixture,runtimeProject};
+  const parseGuest=profile==='runtime-project'?parsePythonProjectGuestResult:profile==='runtime-fixture'?parsePythonRuntimeGuestResult
    :profile==='bounded-flow'?parsePythonFlowGuestResult
    :profile==='exception-flow'?parsePythonExceptionGuestResult
    :profile==='same-scope'?parsePythonScopeGuestResult
@@ -502,7 +587,7 @@ export async function executeVmPythonAst({
  if(!tempCleanupVerified)runnerResult.error='PYTHON_VM_TEMPORARY_INPUT_CLEANUP_UNCONFIRMED';
  const parsedOutput=runnerResult.stdout?JSON.parse(runnerResult.stdout):null;
  const workerPath=PROFILE_WORKER[profile];
- const profileName=profile==='runtime-fixture'?'python-runtime-fixture':profile==='exception-flow'?'python-exception-syntax':profile==='same-scope'?'python-same-scope':profile==='lexical-scopes'?'python-lexical-scopes':profile==='straight-line'?'python-straight-line':profile==='bounded-flow'?'python-bounded-flow':'python-ast-parse';
+ const profileName=profile==='runtime-project'?'python-runtime-project':profile==='runtime-fixture'?'python-runtime-fixture':profile==='exception-flow'?'python-exception-syntax':profile==='same-scope'?'python-same-scope':profile==='lexical-scopes'?'python-lexical-scopes':profile==='straight-line'?'python-straight-line':profile==='bounded-flow'?'python-bounded-flow':'python-ast-parse';
  const checkId=profile==='ast'?'python-ast-worker':profile==='bounded-flow'?'python-bounded-flow-worker':profileName;
  const checkName=profile==='ast'?'CPython 3.12.8 isolated parser process':profile==='bounded-flow'?'CPython 3.12.8 isolated bounded-flow process':'CPython 3.12.8 isolated '+profileName+' process';
  const observation=makeObservation({
@@ -521,6 +606,7 @@ export async function executeVmPythonAst({
   schemaVersion:1,id,project,profile:profileName,sourceRevision:validated.revisionSha256,
   sourcePath:validated.path,sourceSha256:validated.sourceSha256,sourceInventorySha256:inventoryDigest,
   startedAt,finishedAt,status:observation.status,parseStatus:profile==='ast'?parsedOutput?.parseStatus??null:null,
+  ...(profile==='runtime-project'?{projectStatus:runnerResult.projectStatus??null,testSummary:runnerResult.testSummary??null,projectApprovalSha256:runnerResult.projectApprovalSha256??null,testModule:validated.testModule}:{}),
   ...(profile==='runtime-fixture'?{behaviorStatus:runnerResult.behaviorStatus??null,guestExitCode:runnerResult.guestExitCode??null,oracleSha256:runnerResult.oracleSha256??null}:{}),
   ...(profile==='bounded-flow'?{flowStatus:runnerResult.flowStatus??null}:{}),
   ...(profile==='exception-flow'?{exceptionStatus:runnerResult.flowStatus??null}:{}),
@@ -528,7 +614,7 @@ export async function executeVmPythonAst({
   ...(profile==='lexical-scopes'?{lexicalStatus:runnerResult.flowStatus??null}:{}),
   ...(profile==='straight-line'?{straightStatus:runnerResult.flowStatus??null}:{}),
   checks:[{name:checkName,status:observation.status,exitCode:observation.exitCode}],
-  scope:profile==='runtime-fixture'?'One approved immutable single-file CPython runtime fixture compared against exact operator-defined output and exit expectations; not independent qualification or whole-system assurance':profile==='ast'
+  scope:profile==='runtime-project'?'One approved immutable bounded Python project and declared unittest module, exact count and observed outcomes; not semantic correctness proof or production qualification':profile==='runtime-fixture'?'One approved immutable single-file CPython runtime fixture compared against exact operator-defined output and exit expectations; not independent qualification or whole-system assurance':profile==='ast'
    ?'One immutable source file parsed as data in an unprivileged isolated VM; not a semantic correctness certificate'
    :'One immutable source file analyzed as data in an unprivileged isolated VM; not semantic analysis, proof, or whole-system assurance',
   execution:{engine:'qemu-python-ast-v1',kernelSha256:kernelDigest,initrdSha256:initrdDigest,payloadSha256,
@@ -603,5 +689,20 @@ export function createPythonRuntimeFixtureExecutor(options={}){
  return async ({request,signal}={})=>{
   if(authorize(manifest,approval)!==true)throw Error('Python runtime toolchain approval invalid');
   return executeVmPythonAst({...options,request,signal,toolchainManifest:manifest,toolchainApproval:approval,profile:'runtime-fixture',runtimeFixture:fixture});
+ };
+}
+
+// Trusted operator only: the project approval binds the exact inventory and
+// expected test count, and the existing signed guest approval must be valid.
+export function createPythonProjectFixtureExecutor(options={}){
+ const {toolchainManifest,toolchainTrust,toolchainApproval,runtimeProject}=options;
+ const manifest=Object.freeze({...toolchainManifest}),approval=structuredClone(toolchainApproval);
+ const authorize=createPythonToolchainTrust(toolchainTrust);
+ if(authorize(manifest,approval)!==true)throw Error('Python project toolchain approval required');
+ if(!runtimeProject||!sha.test(runtimeProject.revisionSha256??'')||!sha.test(runtimeProject.inventoryDigest??'')||!PROJECT_MODULE.test(runtimeProject.testModule??'')||!Number.isSafeInteger(runtimeProject.expectedTests)||runtimeProject.expectedTests<1||runtimeProject.expectedTests>1000)throw Error('Approved Python project fixture required');
+ const pinned=Object.freeze({revisionSha256:runtimeProject.revisionSha256,testModule:runtimeProject.testModule,inventoryDigest:runtimeProject.inventoryDigest,expectedTests:runtimeProject.expectedTests});
+ return async({request,signal}={})=>{
+  if(authorize(manifest,approval)!==true)throw Error('Python project toolchain approval invalid');
+  return executeVmPythonAst({...options,request,signal,toolchainManifest:manifest,toolchainApproval:approval,profile:'runtime-project',runtimeProject:pinned});
  };
 }

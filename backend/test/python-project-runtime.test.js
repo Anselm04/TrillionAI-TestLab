@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {createHash,generateKeyPairSync,randomUUID} from 'node:crypto';
+import {createPythonRuntimeEvidenceRole,createReviewedPythonRuntimeProfile} from '../src/python-runtime-reviewed-profile.js';
+import {mkdtemp,writeFile,chmod,readFile,rm,lstat,readdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
+import {readStoredReport} from '../src/core.js';
+import * as runtime from '../src/vm-python-ast-runner.js';
+const hash=v=>createHash('sha256').update(v).digest('hex');
+const revisionSha256=hash('project-fixture');
+const file=(path,text)=>({path,sourceSha256:hash(text),sourceBase64:Buffer.from(text).toString('base64')});
+const files=[file('maths.py','def double(value): return value * 2\n'),file('tests/test_maths.py','from maths import double\n')];
+const request=overrides=>Buffer.from(JSON.stringify({schemaVersion:1,revisionSha256,testModule:'tests.test_maths',files,...overrides}));
+const challenge='a'.repeat(64), toolchainManifest={runtimeSha256:'b'.repeat(64)};
+
+test('approved Python project inventory binds exact files, order and selected test module',()=>{
+ const plan=runtime.registerPythonProjectFixture(request(),{expectedTests:2});
+ assert.equal(plan.revisionSha256,revisionSha256);assert.equal(plan.testModule,'tests.test_maths');assert.equal(plan.expectedTests,2);
+ assert.equal(plan.inventoryDigest,runtime.registerPythonProjectFixture(request({files:[...files].reverse()}),{expectedTests:2}).inventoryDigest);
+ assert.notEqual(plan.inventoryDigest,runtime.registerPythonProjectFixture(request({files:[file('maths.py','changed'),files[1]]}),{expectedTests:2}).inventoryDigest);
+ for(const bad of [{files:[files[0],files[0]]},{files:[file('../escape.py','x'),files[1]]},{files:[file('pkg/data.txt','x'),files[1]]},{files:[{...files[0],sourceSha256:'f'.repeat(64)},files[1]]},{testModule:'tests.missing'},{testModule:'os'},{files:[]},{files:[...files,file('Tests/test_maths.py','x')]},{args:['-c','arbitrary']}])assert.throws(()=>runtime.registerPythonProjectFixture(request(bad),{expectedTests:2}),/project|inventory|source|fixture/i);
+ assert.throws(()=>runtime.registerPythonProjectFixture(request(),{expectedTests:0}),/fixture/i);
+});
+function guest(plan,summary,overrides={}){
+ const report={schemaVersion:3,challenge,revisionSha256,inputVerified:true,toolchainVerified:true,inventoryDigest:plan.inventoryDigest,testModule:plan.testModule,runtimeSha256:toolchainManifest.runtimeSha256,childUid:1000,childGid:1000,cleanupVerified:true,timedOut:false,truncated:false,workerExitCode:0,stdoutBase64:Buffer.from(JSON.stringify(summary)).toString('base64'),stderrBase64:'',...overrides};
+ return {exitCode:0,cleanupVerified:true,stdout:'TESTLAB_PYTHON_PROJECT_RESULT:'+Buffer.from(JSON.stringify(report)).toString('base64')};
+}
+const summary={schemaVersion:1,testModule:'tests.test_maths',testsRun:2,failures:0,errors:0,skipped:0,expectedFailures:0,unexpectedSuccesses:0};
+test('Python multi-file suite requires expected test count, actual result and verified cleanup',()=>{
+ const plan=runtime.registerPythonProjectFixture(request(),{expectedTests:2});
+ const context={challenge,toolchainManifest,runtimeProject:plan};
+ const pass=runtime.parsePythonProjectGuestResult(guest(plan,summary),context);
+ assert.equal(pass.exitCode,0);assert.equal(pass.projectStatus,'TESTS_PASSED');assert.equal(pass.testSummary.testsRun,2);assert.equal(pass.proof,'NOT_A_PROOF');
+ const failed=runtime.parsePythonProjectGuestResult(guest(plan,{...summary,failures:1},{workerExitCode:1}),context);
+ assert.equal(failed.exitCode,1);assert.equal(failed.projectStatus,'TESTS_FAILED');
+ for(const [candidate,overrides] of [[{...summary,testsRun:0},{}],[{...summary,testsRun:1},{}],[{...summary,skipped:2},{}],[{...summary,expectedFailures:1},{}],[{...summary,failures:1},{}],[summary,{workerExitCode:1}],[summary,{cleanupVerified:false}],[summary,{testModule:'tests.other'}],[summary,{inventoryDigest:'f'.repeat(64)}],[summary,{childUid:0}],[summary,{timedOut:true}],[summary,{stderrBase64:'eA=='}]]){
+  const blocked=runtime.parsePythonProjectGuestResult(guest(plan,candidate,overrides),context);assert.equal(blocked.exitCode,null,JSON.stringify(blocked));
+ }
+});
+
+test('host stages the exact multi-file inventory, selects only approved no-network guest, and retains bounded evidence',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'testlab-python-project-host-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const kernel=join(root,'kernel'),initrd=join(root,'initrd'),workspaceRoot=join(root,'workspace'),reportRoot=join(root,'reports');
+ await writeFile(kernel,'kernel');await chmod(kernel,0o444);await writeFile(initrd,'initrd');await chmod(initrd,0o444);
+ const toolchain={schemaVersion:1,pythonVersion:'3.12.8',baseImage:'python@sha256:'+hash('base'),analyzerSha256:hash('analyzer'),grammarSha256:hash('grammar'),runtimeSha256:toolchainManifest.runtimeSha256,kernelSha256:hash('kernel'),initrdSha256:hash('initrd')};
+ const {publicKey,privateKey}=generateKeyPairSync('ed25519'),now=Date.now();
+ const approval=signPythonToolchainApproval({manifest:toolchain,privateKey,approvalId:'project-fixture-ci',notBefore:now-1000,notAfter:now+60000});
+ const runtimeProject=runtime.registerPythonProjectFixture(request(),{expectedTests:2});
+ let boots=0;
+ const isoRunner=async(binary,args)=>{
+  assert.equal(binary,'/usr/bin/genisoimage');const sourceDir=args.find(x=>x.startsWith('source=')).slice(7);
+  const manifest=JSON.parse(await readFile(args.find(x=>x.startsWith('manifest.json=')).slice(14),'utf8'));
+  assert.equal(manifest.version,3);assert.equal(manifest.inventoryDigest,runtimeProject.inventoryDigest);assert.equal(manifest.testModule,runtimeProject.testModule);
+  assert.deepEqual(manifest.entries.map(row=>row.path),['maths.py','tests/test_maths.py']);
+  for(const entry of manifest.entries){const path=join(sourceDir,entry.path);assert.equal(hash(await readFile(path)),entry.sha256);assert.equal((await lstat(path)).mode&0o777,0o444);}
+  assert.ok((await lstat(sourceDir)).mode&0o005);
+  await writeFile(args[args.indexOf('-o')+1],'synthetic read-only iso');
+  return {exitCode:0,cleanupVerified:true};
+ };
+ const runner=async(binary,args)=>{
+  boots++;assert.equal(binary,'/usr/bin/qemu-system-x86_64');assert.equal(args[args.indexOf('-nic')+1],'none');assert.match(args.at(-1),/readonly=on$/);
+  const append=args[args.indexOf('-append')+1];assert.match(append,/testlab_profile=runtime-project$/);
+  return guest(runtimeProject,summary,{challenge:/testlab_challenge=([a-f0-9]{64})/.exec(append)[1]});
+ };
+ const execute=runtime.createPythonProjectFixtureExecutor({kernel,initrd,workspaceRoot,reportRoot,toolchainManifest:toolchain,toolchainApproval:approval,toolchainTrust:{publicKey},runtimeProject,runner,isoRunner});
+ await assert.rejects(execute({request:request({files:[file('maths.py','wrong'),files[1]]})}),/Approved Python project fixture scope/);
+ assert.equal(boots,0);
+ const result=await execute({request:request()});assert.equal(result.exitCode,0,JSON.stringify(result));assert.equal(result.projectStatus,'TESTS_PASSED');assert.equal(result.cleanupVerified,true);assert.equal(boots,1);
+ const record=await readStoredReport(reportRoot,result.reportId);assert.equal(record.sourceInventorySha256,runtimeProject.inventoryDigest);assert.equal(record.testModule,runtimeProject.testModule);assert.equal(record.productionReady,false);assert.deepEqual(await readdir(workspaceRoot),[]);
+ const a=generateKeyPairSync('ed25519'),b=generateKeyPairSync('ed25519');
+ const options={profileId:'approved-python-project',testId:'project-suite',environmentId:'qemu-python-ast-v1',projectRequest:request(),runtimeProject,toolchainManifest:toolchain};
+ function role(name,key){return createPythonRuntimeEvidenceRole({...options,role:name,privateKey:key,execute,readReport:id=>readStoredReport(reportRoot,id)});}
+ const profile= createReviewedPythonRuntimeProfile({...options,workerPublicKey:a.publicKey,reviewerPublicKey:b.publicKey,collect:role('worker',a.privateKey),review:role('reviewer',b.privateKey),checkCapacity:()=>true});
+ const context={runId:randomUUID(),profileId:profile.id,definitionSha256:profile.definitionSha256,revisionSha256};
+ const observation=await profile.execute(context);assert.equal(boots,3);assert.equal(observation.status,'PASSED');assert.equal(observation.report.behavior.testSummary.testsRun,2);assert.equal(await profile.verify(observation,context),true);
+ const tampered=structuredClone(observation);tampered.report.worker.body.behavior.testSummary.testsRun=200;assert.equal(await profile.verify(tampered,context),false);
+
+});

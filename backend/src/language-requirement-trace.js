@@ -151,13 +151,19 @@ function profileImplementation(language, profile) {
 }
 
 // Preserve the earlier qualified guest observation; the newly implemented
-// signed runtime replay is partial until its exact hosted VM suite qualifies.
+// signed runtime replay qualified the bounded hosted fixture; intended hosts remain open.
 for (const id of ['LANG-04','LANG-16','LANG-39','LANG-47']) {
   const row=explicitRows.get('python:'+id);
   if (!row) throw Error('Missing Python runtime evidence');
   if(id==='LANG-39')row.scope='Bounded VM fixture observation of stdout, stderr and exit status.';
   row.scope+=' Separate disposable guest observations bind exact output hashes, source, oracle and distinct role signatures. Intended separate-host/key custody and general runtime coverage remain open.';
-  row.evidence.push({profileId:'python-reviewed-runtime-fixture',implementation:'backend/src/python-runtime-reviewed-profile.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/python-runtime-reviewed-profile.test.js','backend/test/python-runtime-vm-e2e.mjs'],independentQualification:'NOT_QUALIFIED'}});
+  row.evidence.push({profileId:'python-reviewed-runtime-fixture',implementation:'backend/src/python-runtime-reviewed-profile.js',qualification:'FIXTURE_QUALIFIED',evidence:{revision:'fe5beadb3b5ab90fe8bf95bd5173efcb83707127',runId:'53249742614',workflow:'.github/workflows/vm-qualification.yml',job:'isolated-python-ast-execution',fixtures:['backend/test/python-runtime-reviewed-profile.test.js','backend/test/python-runtime-vm-e2e.mjs'],independentQualification:'NOT_QUALIFIED'}});
+}
+
+for (const id of ['LANG-04','LANG-16','LANG-39','LANG-47']) {
+  const row=explicitRows.get('python:'+id);
+  row.scope+=' An approved bounded multi-file project has a declared unittest module and expected count, staged read-only with an exact inventory; independent signed guest observations compare its actual test summary. General projects, dependencies, public admission and broader test adequacy remain open.';
+  row.evidence.push({profileId:'python-reviewed-project-fixture',implementation:'backend/src/python-runtime-reviewed-profile.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/python-project-runtime.test.js','backend/test/python_guest_supervisor_test.py','backend/test/python-project-vm-e2e.mjs'],independentQualification:'NOT_QUALIFIED'}});
 }
 
 function traceShared(languages, profileId, implementation, fixtures, scopes) {
