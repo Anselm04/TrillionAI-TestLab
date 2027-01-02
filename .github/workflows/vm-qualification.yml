@@ -48,6 +48,8 @@ jobs:
           stage=/tmp/testlab-separated-${GITHUB_RUN_ID}
           sudo cp -R backend "$stage/backend"
           sudo chmod -R a+rX "$stage/backend"
+          sudo install -d -m 0755 "$stage/docs"
+          sudo install -m 0444 docs/source-audit-inventory.json "$stage/docs/source-audit-inventory.json"
           sudo install -m 0444 "$TESTLAB_VM_KERNEL" "$stage/vmlinuz"
           sudo install -m 0444 "$TESTLAB_VM_INITRD" "$stage/initrd.gz"
           cd "$stage/backend"
