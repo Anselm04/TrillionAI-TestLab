@@ -16,7 +16,7 @@ function range(file,start,end){
 const span=(node,file)=>range(file,node.getStart(file),node.end);
 const callId=(node,file)=>file.fileName+':'+span(node,file).startByte+':'+span(node,file).endByte;
 
-function collect(root){
+export function collectClosedScriptNodes(root){
  const nodes=[],stack=[[root,0]];
  while(stack.length){
   const [node,depth]=stack.pop();
@@ -27,17 +27,17 @@ function collect(root){
  }
  return nodes;
 }
-function admitted(file){
+export function admittedClosedScript(file){
  if(!file.statements.length||file.statements.some(s=>!ts.isFunctionDeclaration(s)||!s.name||!s.body||
    s.modifiers?.some(m=>m.kind!==ts.SyntaxKind.AsyncKeyword&&m.kind!==ts.SyntaxKind.ExportKeyword)))return false;
  if(file.referencedFiles?.length||file.typeReferenceDirectives?.length||file.libReferenceDirectives?.length)return false;
- const nodes=collect(file);
+ const nodes=collectClosedScriptNodes(file);
  if(nodes.some(n=>ts.isImportDeclaration(n)||ts.isImportEqualsDeclaration(n)||ts.isExportDeclaration(n)||ts.isImportTypeNode(n)||
      ts.isModuleDeclaration(n)||ts.isClassDeclaration(n)||ts.isFunctionExpression(n)||ts.isArrowFunction(n)||
      (ts.isCallExpression(n)&&n.expression.kind===ts.SyntaxKind.ImportKeyword)))return false;
  return true;
 }
-function build(source,path){
+export function buildClosedScriptProgram(source,path){
  if(ts.version!==PINNED_TYPESCRIPT_VERSION)throw Error('Unpinned TypeScript compiler');
  const library=loadPinnedStandardLibrary(),available=new Map([[path,source],...library.sources]);
  const host={
@@ -83,15 +83,15 @@ export function observeSubmittedAsyncSemantics(input={}){
  if(/@ts-(?:ignore|nocheck|expect-error)/i.test(source)||/^\s*\/\/\/\s*<reference/m.test(source))return blocked('SUPPRESSED_OR_EXTERNAL_SOURCE');
  try{
   const syntax=ts.createSourceFile(path,source,ts.ScriptTarget.ES2022,true,path.endsWith('.js')?ts.ScriptKind.JS:ts.ScriptKind.TS);
-  if(!admitted(syntax))return blocked('UNSUPPORTED_SOURCE');
-  const {program,library}=build(source,path),file=program.getSourceFile(path),checker=program.getTypeChecker();
+  if(!admittedClosedScript(syntax))return blocked('UNSUPPORTED_SOURCE');
+  const {program,library}=buildClosedScriptProgram(source,path),file=program.getSourceFile(path),checker=program.getTypeChecker();
   const scope={revisionSha256,sourceSha256,path,compilerVersion:PINNED_TYPESCRIPT_VERSION,compilerImplementationSha256:PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256,standardLibraryManifestSha256:library.scope.manifestSha256};
   const diagnostics=[...ts.getPreEmitDiagnostics(program),...typeCheckSuppressionDiagnostics(program)];
   if(diagnostics.length){
    if(diagnostics.length>64)return blocked('DIAGNOSTIC_BUDGET');
    return {status:'COMPILER_REJECTED',scope,calls:[],findings:[],diagnostics:diagnostics.filter(d=>d.file?.fileName===path).map(d=>({code:d.code,range:range(file,d.start??0,(d.start??0)+(d.length??0))})),...flags};
   }
-  const nodes=collect(file),observed=[],byCall=new Map();
+  const nodes=collectClosedScriptNodes(file),observed=[],byCall=new Map();
   for(const node of nodes){
    if(!ts.isCallExpression(node))continue;
    const type=checker.getTypeAtLocation(node),promised=checker.getPromisedTypeOfPromise(type);

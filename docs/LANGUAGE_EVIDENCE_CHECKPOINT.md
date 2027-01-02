@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## JavaScript/TypeScript language-specific security observations (candidate)
+
+[Actual native script dynamic-code attribution](SCRIPT_SECURITY_INTELLIGENCE.md)
+reuses the pinned compiler and closed library/host, identifies actual
+native eval and Function constructor declarations and records bounded
+parameter/const string data-flow with physical UTF-8 call/argument spans.
+Shadowed functions, aliases, unknown calls, branching and native compiler
+type errors remain distinct. Registered independent sample review binds
+source and compiler. Thirty-eight focused security/async/trace tests
+passed. Integrated actual SDK/GCC/Kotlin/Java/Go/solver regression:
+1,374 passed, 78 gated, zero failed (1,452). Candidate 829 partial, 116 missing, 1,405 unassessed, 945
+assessed of 2,350; zero fully verified.
+
 ## Native C/C++ memory and vulnerability observations (candidate)
 
 [Actual GCC native analyzer](NATIVE_MEMORY_ANALYZER.md) binds the C and
