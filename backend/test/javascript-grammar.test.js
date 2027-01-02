@@ -26,7 +26,7 @@ test('parses JavaScript syntax the bounded scan rejects, without executing it', 
   assert.equal(parsed.coverage.ecma262, 'NOT_THE_OFFICIAL_GRAMMAR');
   assert.equal(parsed.coverage.typeChecking, 'NOT_IMPLEMENTED');
   assert.equal(parsed.coverage.jsx, 'UNSUPPORTED');
-  assert.deepEqual(parsed.completedCapabilities, ['DECLARATIONS', 'IMPORTS']);
+  assert.deepEqual(parsed.completedCapabilities, ['DECLARATIONS', 'IMPORTS', 'DECLARATION_RANGES']);
   assert.deepEqual(parsed.symbols.map(item => item.name), ['left', 'right', 'add', 'names']);
   assert.equal(parsed.symbols.find(item => item.name === 'add').exported, true);
   assert.ok(parsed.dependencies.some(item => item.specifier === './names.js' && item.kind === 'import'));

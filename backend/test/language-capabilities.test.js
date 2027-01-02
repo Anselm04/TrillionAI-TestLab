@@ -29,7 +29,7 @@ test('language execution coverage is separate from source identification and run
         'node.builtin-test', 'qemu-node',
       ]);
       assert.equal(coverage.parsing.qualification, 'FIXTURE_QUALIFIED');
-      assert.deepEqual(coverage.parsing.capabilities, ['DECLARATIONS', 'IMPORTS']);
+      assert.deepEqual(coverage.parsing.capabilities, ['DECLARATIONS', 'IMPORTS', 'DECLARATION_RANGES']);
       assert.deepEqual(coverage.parsing.profiles.map(profile => profile.id), [
         'javascript-bounded-declaration-scan', 'typescript-6.0.3-javascript-syntax',
       ]);
@@ -106,7 +106,7 @@ test('language execution coverage is separate from source identification and run
       assert.deepEqual(coverage.executionProfiles, []);
       assert.equal(coverage.parsing.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');
-      assert.deepEqual(coverage.parsing.capabilities, ['DECLARATIONS', 'IMPORTS', 'TYPE_SYNTAX']);
+      assert.deepEqual(coverage.parsing.capabilities, ['DECLARATIONS', 'IMPORTS', 'TYPE_SYNTAX', 'DECLARATION_RANGES']);
       assert.deepEqual(coverage.parsing.profiles.map(profile => profile.id), [
         'typescript-6.0.3-parse-only', 'typescript-6.0.3-parse-only-main', 'typescript-6.0.3-single-file-no-lib',
       ]);
@@ -214,7 +214,7 @@ test('language execution coverage is separate from source identification and run
       assert.deepEqual(coverage.executionProfiles, []);
       assert.equal(coverage.parsing.qualification, 'FIXTURE_QUALIFIED');
       assert.equal(coverage.parsing.runStatus, 'NOT_EXECUTED');
-      assert.deepEqual(coverage.parsing.capabilities, ['DECLARATIONS', 'IMPORTS']);
+      assert.deepEqual(coverage.parsing.capabilities, ['DECLARATIONS', 'IMPORTS', 'DECLARATION_RANGES']);
       assert.deepEqual(coverage.parsing.profiles.map(profile => profile.id), [
         'go-1.27.5-standard-parser',
       ]);
@@ -274,7 +274,13 @@ test('language execution coverage is separate from source identification and run
       assert.equal(coverage.syntacticControlFlow.runStatus, 'NOT_EXECUTED');
       assert.equal(coverage.syntacticDataFlow.runStatus, 'NOT_EXECUTED');
       assert.equal(coverage.submittedDependencies.runStatus, 'NOT_EXECUTED');
-      if (['dart', 'zig', 'ada', 'assembly', 'kotlin', 'csharp'].includes(id)) assert.ok(coverage.parsing.capabilities.includes('DECLARATION_RANGES'));
+      if (['c', 'cpp', 'rust', 'java', 'shell', 'php', 'ruby', 'lua', 'sql', 'graphql', 'dart', 'zig', 'ada', 'assembly', 'kotlin', 'csharp'].includes(id)) {
+        assert.ok(coverage.parsing.capabilities.includes('DECLARATION_RANGES'));
+      }
+      if (['c', 'cpp', 'rust', 'java', 'shell', 'php', 'ruby', 'lua'].includes(id)) {
+        assert.equal(coverage.intraFileBindings.profiles[0].id, id + '-bounded-subset-intra-file-bindings');
+        assert.equal(coverage.intraFileBindings.qualification, 'PARTIAL');
+      }
     } else if (['yaml', 'dockerfile', 'html', 'css'].includes(id)) {
       assert.equal(coverage.qualification, 'PARTIAL');
       assert.equal(coverage.runStatus, 'NOT_EXECUTED');

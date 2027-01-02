@@ -5,8 +5,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {HcieSourceStore} from '../src/hcie-source-store.js';
-import {reviewPythonImports} from '../src/python-import-review.js';
+import {assessPythonReviewFreshness, reviewPythonImports} from '../src/python-import-review.js';
 import {createSemanticEvidenceBundle} from '../src/semantic-evidence.js';
+import {compareSubmittedDependencyImpact} from '../src/submitted-dependency-impact.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const scope = {tenantId: 'tenant-a', runId: 'run-a', revisionSha256: hash('revision'), policySha256: hash('policy')};
@@ -358,3 +359,188 @@ test('a late abort, capacity loss or failed second file discards all candidates'
     assert.equal(calls, failure === 'capacity' ? 1 : 2, failure);
   }
 });
+
+function phraseAt(text, phrase, from = 0) {
+  const startByte = text.indexOf(phrase, from);
+  assert.ok(startByte >= from, phrase);
+  const startLine = text.slice(0, startByte).split('\n').length;
+  const endLine = text.slice(0, startByte + phrase.length - 1).split('\n').length;
+  return {startByte, endByte: startByte + phrase.length, startLine, endLine};
+}
+
+test('alias reassignment, function shadowing and a conditional import stay unresolved', async t => {
+  const consumer = [
+    'from provider import choose as first',
+    'first()',
+    'first = 2',
+    'first',
+    'def wrapped():',
+    '    first = 3',
+    '    return first',
+    'if flag:',
+    '    from provider import choose as other',
+    'other',
+    '',
+  ].join('\n');
+  const providerText = 'def choose():\n    return 1\n';
+  const texts = {'consumer.py': consumer, 'provider.py': providerText};
+  const root = await mkdtemp(join(tmpdir(), 'python-import-occurrences-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const store = new HcieSourceStore(join(root, 'store'));
+  const inventoryEntries = [];
+  for (const [path, text] of Object.entries(texts)) {
+    const file = join(root, path);
+    await writeFile(file, text, {mode: 0o400});
+    inventoryEntries.push({path, ...await store.capture(file), status: 'INDEXED', reason: null});
+    await rm(file);
+  }
+  const topImport = phraseAt(consumer, 'from provider import choose as first');
+  const nestedImport = phraseAt(consumer, 'from provider import choose as other');
+  const choose = phraseAt(providerText, 'def choose():\n    return 1');
+  const reads = [
+    {phrase: 'first()', name: 'first'},
+    {phrase: 'first', name: 'first', from: consumer.indexOf('\nfirst\n') + 1},
+    {phrase: 'return first', name: 'first'},
+    {phrase: 'other', name: 'other', from: consumer.lastIndexOf('\nother') + 1},
+  ];
+  function rangedObservation(path, text, spec) {
+    const entry = inventoryEntries.find(row => row.path === path);
+    const base = observation(entry, false);
+    base.symbols = [];
+    base.references = [];
+    base.dependencies = [];
+    base.parserEvidence.topLevelNodes = [];
+    const ident = (kind, name, range) => hash(JSON.stringify([path, kind, name, range.startByte, range.endByte]));
+    for (const edge of spec.imports) {
+      const range = {startByte: edge.startByte, endByte: edge.endByte, startLine: edge.startLine, endLine: edge.endLine};
+      base.dependencies.push({
+        dependencyId: ident('PYTHON_IMPORT', edge.requested, range), fromPath: path, toPath: null,
+        kind: 'PYTHON_IMPORT', status: 'UNRESOLVED', requested: edge.requested,
+        importedMembers: [{name: edge.name, alias: edge.alias}], ...range,
+        unresolvedReason: 'PROJECT_AND_ENVIRONMENT_MODULE_RESOLUTION_REQUIRED',
+      });
+      if (edge.topLevel !== false) {
+        base.parserEvidence.topLevelNodes.push({nodeId: ident('ImportFrom', edge.requested, range), kind: 'ImportFrom', ...range});
+      }
+    }
+    for (const symbol of spec.symbols ?? []) {
+      base.symbols.push({
+        symbolId: ident(symbol.kind, symbol.name, symbol), name: symbol.name, kind: symbol.kind,
+        path, sourceSha256: entry.sha256, ...symbol, scopeId: null, exported: true,
+        visibilityBasis: 'PYTHON_PUBLIC_NAME_CONVENTION',
+      });
+      base.parserEvidence.topLevelNodes.push({
+        nodeId: ident('FunctionDef', symbol.name, symbol), kind: 'FunctionDef',
+        startByte: symbol.startByte, endByte: symbol.endByte, startLine: symbol.startLine, endLine: symbol.endLine,
+      });
+    }
+    for (const read of spec.reads ?? []) {
+      const hit = phraseAt(text, read.phrase, read.from ?? 0);
+      const offset = read.phrase.indexOf(read.name);
+      const nameRange = {
+        startByte: hit.startByte + offset, endByte: hit.startByte + offset + read.name.length,
+        startLine: hit.startLine, endLine: hit.startLine,
+      };
+      base.references.push({
+        referenceId: ident('NAME_READ', read.name, nameRange), name: read.name, kind: 'NAME_READ',
+        path, sourceSha256: entry.sha256, ...nameRange, resolution: 'UNRESOLVED', targetSymbolIds: [],
+        unresolvedReason: 'PYTHON_LEXICAL_AND_DYNAMIC_BINDING_ANALYSIS_NOT_QUALIFIED',
+      });
+    }
+    base.coverage = {
+      truncated: false,
+      astNodesVisited: 4 + base.parserEvidence.topLevelNodes.length + base.references.length,
+      topLevelNodes: base.parserEvidence.topLevelNodes.length,
+      symbols: base.symbols.length, references: base.references.length, dependencies: base.dependencies.length,
+    };
+    return base;
+  }
+  const observations = [
+    rangedObservation('consumer.py', consumer, {
+      imports: [
+        {...topImport, requested: 'provider', name: 'choose', alias: 'first'},
+        {...nestedImport, requested: 'provider', name: 'choose', alias: 'other', topLevel: false},
+      ],
+      reads,
+    }),
+    rangedObservation('provider.py', providerText, {
+      imports: [],
+      symbols: [{name: 'choose', kind: 'function', ...choose}],
+    }),
+  ];
+  const sealed = seal(inventoryEntries, observations);
+  const reports = structuredClone(observations);
+  const lexical = [{
+    path: 'consumer.py', revisionSha256: scope.revisionSha256,
+    loads: [
+      {...phraseAt(consumer, 'first()'), name: 'first', scopeName: '<module>', scopeLine: 1},
+      {...phraseAt(consumer, 'first', consumer.indexOf('\nfirst\n') + 1), name: 'first', scopeName: '<module>', scopeLine: 1},
+      {...phraseAt(consumer, 'return first'), name: 'first', scopeName: 'wrapped', scopeLine: 5},
+      {...phraseAt(consumer, 'other', consumer.lastIndexOf('\nother') + 1), name: 'other', scopeName: '<module>', scopeLine: 1},
+    ],
+    assignments: [
+      {...phraseAt(consumer, 'first = 2'), name: 'first', scopeName: '<module>', scopeLine: 1},
+      {...phraseAt(consumer, 'first = 3'), name: 'first', scopeName: 'wrapped', scopeLine: 5},
+    ],
+    conditionalImportRanges: [phraseAt(consumer, '    from provider import choose as other')],
+  }];
+  const result = await reviewPythonImports({
+    ...sealed, store, observations, reviewerId: 'fixture-reviewer', checkCapacity: async () => true, lexical,
+    replay: async ({path, sourceBytes, revisionSha256}) => {
+      assert.equal(revisionSha256, scope.revisionSha256);
+      assert.deepEqual(sourceBytes, Buffer.from(texts[path]));
+      return {...structuredClone(reports.find(file => file.sourceFile.path === path)), executionReportId: 'replay-' + path};
+    },
+  });
+  assert.equal(result.status, 'DECLARATION_CANDIDATES_REVIEWED');
+  assert.equal(result.executed, false);
+  assert.equal(result.runtimeResolution, 'NOT_EVALUATED');
+  assert.equal(result.occurrences.length, 4);
+  assert.equal(result.members.find(member => member.localName === 'first').status, 'DECLARATION_CANDIDATE');
+  assert.equal(result.members.find(member => member.localName === 'other').status, 'NON_TOP_LEVEL_IMPORT_UNRESOLVED');
+  assert.equal(result.members.find(member => member.localName === 'other').symbolId, null);
+  assert.deepEqual(result.occurrences.map(read => [read.name, read.status, read.reason, read.symbolId !== null]), [
+    ['first', 'SAME_SCOPE_OCCURRENCE_CANDIDATE', null, true],
+    ['first', 'OCCURRENCE_AFTER_ASSIGNMENT_UNRESOLVED', 'OCCURRENCE_AFTER_ASSIGNMENT_UNRESOLVED', false],
+    ['first', 'DIFFERENT_SCOPE_UNRESOLVED', 'DIFFERENT_SCOPE_UNRESOLVED', false],
+    ['other', 'CONDITIONAL_OR_NESTED_IMPORT_UNRESOLVED', 'CONDITIONAL_OR_NESTED_IMPORT_UNRESOLVED', false],
+  ]);
+  const before = {
+    revisionSha256: hash('baseline'),
+    inventory: [
+      {path: 'consumer.py', sourceSha256: hash('import provider\n')},
+      {path: 'provider.py', sourceSha256: hash(providerText)},
+    ],
+    python: {files: ['consumer.py', 'provider.py'].map(path => {
+      const text = path === 'provider.py' ? providerText : 'import provider\n';
+      const sourceSha256 = hash(text);
+      return {
+        sourceFile: {path, language: 'python', sourceSha256}, parseStatus: 'PARSED', coverage: {truncated: false},
+        parserEvidence: {revisionSha256: hash('baseline'), sourcePath: path, sourceSha256},
+        dependencies: path === 'consumer.py' ? [{kind: 'PYTHON_IMPORT', dependencyId: 'provider-edge', fromPath: path, requested: 'provider'}] : [],
+      };
+    })},
+  };
+  const renamed = 'def renamed():\n    return 1\n';
+  const after = {
+    ...structuredClone(before),
+    revisionSha256: hash('renamed'),
+    inventory: [
+      {path: 'consumer.py', sourceSha256: hash('import provider\n')},
+      {path: 'provider.py', sourceSha256: hash(renamed)},
+    ],
+  };
+  after.python.files = structuredClone(before.python.files);
+  after.python.files[1].sourceFile.sourceSha256 = hash(renamed);
+  after.python.files[1].parserEvidence.sourceSha256 = hash(renamed);
+  after.python.files.forEach(file => { file.parserEvidence.revisionSha256 = after.revisionSha256; });
+  const impact = compareSubmittedDependencyImpact(before, after);
+  const freshness = assessPythonReviewFreshness({review: result, impact});
+  assert.equal(impact.cacheReuseAuthorized, false);
+  assert.equal(freshness.status, 'PROVIDER_OBSERVATION_STALE');
+  assert.ok(freshness.stale.includes('consumer.py'));
+  assert.equal(freshness.executed, false);
+  assert.equal(freshness.runtimeResolution, 'NOT_EVALUATED');
+  assert.equal(freshness.cacheReuseAuthorized, false);
+});
+

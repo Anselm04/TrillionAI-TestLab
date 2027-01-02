@@ -14,6 +14,8 @@ import { assemblyLanguageCatalogProfiles } from './assembly-bounded-syntax.js';
 import { kotlinLanguageCatalogProfiles } from './kotlin-bounded-syntax.js';
 import { csharpLanguageCatalogProfiles } from './csharp-bounded-syntax.js';
 import { grammarSyntaxCatalogProfiles } from './grammar-syntax.js';
+import { grammarBoundedFlowProfiles, grammarBoundedLanguageIds, grammarBoundedSyntaxProfile } from './grammar-bounded-subset.js';
+import { staticStructureCatalog } from './static-structure-flow.js';
 import { scalaFlowCatalogProfiles, scalaLanguageCatalogProfile, scalaSubmittedCatalogProfile } from './scala-bounded-syntax.js';
 
 const nodeCheck = IMPLEMENTED_CHECKS.find(check => check.id === 'node.builtin-test');
@@ -681,7 +683,7 @@ const parsingProfiles = new Map([
   ['javascript', {
     qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'IMPORTS'],
+    capabilities: ['DECLARATIONS', 'IMPORTS', 'DECLARATION_RANGES'],
     limitations: [
       'Bounded declaration scan, not an ECMAScript grammar',
       'The bounded scan rejects destructuring, TypeScript and JSX',
@@ -733,7 +735,7 @@ const parsingProfiles = new Map([
   ['typescript', {
     qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'IMPORTS', 'TYPE_SYNTAX'],
+    capabilities: ['DECLARATIONS', 'IMPORTS', 'TYPE_SYNTAX', 'DECLARATION_RANGES'],
     limitations: [
       'TypeScript 6.0.3 createSourceFile does not type-check',
       'Syntactic extraction is not name resolution, type checking or semantic analysis',
@@ -855,7 +857,7 @@ const parsingProfiles = new Map([
   ['go', {
     qualification: 'FIXTURE_QUALIFIED',
     runStatus: 'NOT_EXECUTED',
-    capabilities: ['DECLARATIONS', 'IMPORTS'],
+    capabilities: ['DECLARATIONS', 'IMPORTS', 'DECLARATION_RANGES'],
     limitations: [
       'Go 1.27.5 standard-library parser, single-file syntax only',
       'Submitted source is parsed as data and is not executed',
@@ -1179,6 +1181,7 @@ for (const [language, profile] of Object.entries(systemsProfiles)) {
   controlFlowProfiles.set(language, profile.controlFlow);
   dataFlowProfiles.set(language, profile.dataFlow);
   dependencyProfiles.set(language, profile.dependencies);
+  bindingProfiles.set(language, profile.bindings);
 }
 
 const scriptingProfiles = scriptingLanguageCatalogProfiles();
@@ -1187,6 +1190,7 @@ for (const [language, profile] of Object.entries(scriptingProfiles)) {
   controlFlowProfiles.set(language, profile.controlFlow);
   dataFlowProfiles.set(language, profile.dataFlow);
   dependencyProfiles.set(language, profile.dependencies);
+  bindingProfiles.set(language, profile.bindings);
 }
 
 const queryProfiles = queryLanguageCatalogProfiles();
@@ -1257,6 +1261,32 @@ controlFlowProfiles.set('scala', scalaFlow.controlFlow);
 dataFlowProfiles.set('scala', scalaFlow.dataFlow);
 dependencyProfiles.set('scala', scalaFlow.dependencies);
 for (const [language, profile] of Object.entries(grammarSyntaxCatalogProfiles())) parsingProfiles.set(language, profile);
+for (const language of grammarBoundedLanguageIds) {
+  parsingProfiles.get(language).profiles.push(grammarBoundedSyntaxProfile(language));
+  const bounded = grammarBoundedFlowProfiles(language);
+  if (!controlFlowProfiles.has(language)) controlFlowProfiles.set(language, bounded.controlFlow);
+  if (!dataFlowProfiles.has(language)) dataFlowProfiles.set(language, bounded.dataFlow);
+  if (!dependencyProfiles.has(language)) dependencyProfiles.set(language, bounded.dependencies);
+}
+for (const [language, groups] of Object.entries(staticStructureCatalog())) {
+  if (!controlFlowProfiles.has(language)) controlFlowProfiles.set(language, groups.controlFlow);
+  if (groups.dataFlow && !dataFlowProfiles.has(language)) dataFlowProfiles.set(language, groups.dataFlow);
+  if (groups.dependencies && !dependencyProfiles.has(language)) dependencyProfiles.set(language, groups.dependencies);
+}
+dependencyProfiles.set('webassembly', {
+  qualification: 'PARTIAL', scope: 'SUBMITTED_SET', runStatus: 'NOT_EXECUTED',
+  limitations: [
+    'Submitted module names and import kinds only',
+    'Signatures, instantiation and execution are not checked',
+    'Catalog semanticAnalysis stays NOT_IMPLEMENTED',
+  ],
+  profiles: [{
+    id: 'webassembly-submitted-interfaces', qualification: 'PARTIAL', platform: 'engineering',
+    toolchains: ['wabt@1.0.39', 'Node.js V8 WebAssembly'],
+    limitations: ['A missing provider stays external and is not loaded.'],
+    evidence: {independentQualification: 'NOT_QUALIFIED', fixtures: ['backend/test/wasm-module-validation.test.js']},
+  }],
+});
 const vyperLimits = [
   'Requires a verified Vyper AST bundle for a function-only module',
   'Statement successors for assignments, pass, if, return and raise only',

@@ -834,7 +834,7 @@ function finish(language, path, source, parsed) {
     controlFlow: {status: flow.status, successors: flow.successors},
     dataFlow: data,
     dependencies: {status: 'NO_EXTERNAL_DEPENDENCY', edges: []},
-    completedCapabilities: ['DECLARATIONS', 'SYMBOLS', 'CONTROL_FLOW', 'SYNTACTIC_DATA_FLOW'],
+    completedCapabilities: ['DECLARATIONS', 'SYMBOLS', 'DECLARATION_RANGES', 'CONTROL_FLOW', 'SYNTACTIC_DATA_FLOW'],
     normalized: parsed,
   });
 }
@@ -1156,7 +1156,7 @@ export function systemsLanguageCatalogProfiles() {
     profiles[language] = {
       parsing: {
         ...base,
-        capabilities: ['DECLARATIONS', 'SYMBOLS'],
+        capabilities: ['DECLARATIONS', 'SYMBOLS', 'DECLARATION_RANGES'],
         profiles: [{...base.profiles[0], id: id + '-syntax'}],
       },
       controlFlow: {
@@ -1170,6 +1170,14 @@ export function systemsLanguageCatalogProfiles() {
       dependencies: {
         ...base,
         profiles: [{...base.profiles[0], id: id + '-dependencies'}],
+      },
+      bindings: {
+        ...base,
+        limitations: [
+          ...base.limitations,
+          'A unique syntactic definition is a recorded candidate inside one function, not a resolved binding',
+        ],
+        profiles: [{...base.profiles[0], id: id + '-intra-file-bindings'}],
       },
     };
   }

@@ -1,4 +1,6 @@
 import {catalogLanguageCapabilities} from './language-capabilities.js';
+import {dispositionForUnassessed} from './language-closure.js';
+import {structuredSyntaxLanguageIds} from './structured-syntax-evidence.js';
 import auditInventory from '../../docs/source-audit-inventory.json' with {type: 'json'};
 
 const requirementId = /^LANG-(?:0[1-9]|[1-4]\d|50)$/;
@@ -119,12 +121,20 @@ const profileSources = new Map(Object.entries({
   'scala-bounded-submitted-types': 'src/scala-bounded-syntax.js',
   'scala-bounded-submitted-bindings': 'src/scala-bounded-syntax.js',
   'scala-bounded-submitted-calls': 'src/scala-bounded-syntax.js',
+  'html-structural-containment': 'src/static-structure-flow.js',
+  'css-structural-containment': 'src/static-structure-flow.js',
+  'yaml-structural-containment': 'src/static-structure-flow.js',
+  'yaml-anchor-edges': 'src/static-structure-flow.js',
+  'yaml-no-external-load': 'src/static-structure-flow.js',
+  'dockerfile-instruction-successors': 'src/static-structure-flow.js',
+  'dockerfile-stage-dependencies': 'src/static-structure-flow.js',
+  'webassembly-submitted-interfaces': 'src/wasm-module-validation.js',
 }));
 
 function profileImplementation(language, profile) {
   if (profileSources.has(profile)) return 'backend/' + profileSources.get(profile);
   if (profile === 'grammar-syntax:' + language) return 'backend/src/grammar-syntax.js';
-  const bounded = ['syntax', 'control-flow', 'syntactic-data-flow', 'dependencies'];
+  const bounded = ['syntax', 'control-flow', 'syntactic-data-flow', 'dependencies', 'intra-file-bindings'];
   if (bounded.some(suffix => profile === language + '-bounded-subset-' + suffix)) {
     if (['assembly', 'zig', 'ada', 'dart', 'kotlin', 'csharp', 'scala'].includes(language)) {
       return 'backend/src/' + language + '-bounded-syntax.js';
@@ -132,6 +142,10 @@ function profileImplementation(language, profile) {
     if (['c', 'cpp', 'rust', 'java', 'shell'].includes(language)) return 'backend/src/systems-language-frontends.js';
     if (['php', 'ruby', 'lua'].includes(language)) return 'backend/src/scripting-language-frontends.js';
     if (['graphql', 'sql'].includes(language)) return 'backend/src/query-language-frontends.js';
+    if (['julia', 'r', 'matlab', 'powershell', 'swift', 'objective-c', 'haskell', 'elixir', 'erlang', 'ocaml',
+      'fsharp', 'clojure', 'terraform', 'solidity', 'vyper', 'fortran', 'cobol', 'verilog', 'vhdl', 'systemverilog'].includes(language)) {
+      return 'backend/src/grammar-bounded-subset.js';
+    }
   }
   throw Error('Missing implementation for language profile ' + profile);
 }
@@ -237,6 +251,10 @@ traceShared(['scala'], 'scala-compiler-comparison',
   'backend/src/scala-bounded-syntax.js', ['backend/test/scala-compiler-qualification.mjs'], {
     'LANG-31': 'Bounded Scala fixtures compared with the Scala 3.3.8 compiler. Other profiles remain unassessed.',
   });
+traceShared(structuredSyntaxLanguageIds, 'bounded-structured-syntax',
+  'backend/src/structured-syntax-evidence.js', ['backend/test/structured-syntax-evidence.test.js'], {
+    'LANG-21': 'Structured declaration spans, syntactic successors or alias reads from the existing bounded parser. Semantic analysis, name resolution and execution stay unimplemented.',
+  });
 
 function evidenceFrom(language, rule) {
   return rule.profiles.flatMap(key => {
@@ -284,7 +302,7 @@ function requirementRow(language, id) {
   const rule = rules[id];
   const evidence = rule ? evidenceFrom(language, rule) : [];
   if (evidence.length) return {id, status: 'PARTIALLY_IMPLEMENTED', scope: rule.limit, evidence};
-  return {id, status: 'UNASSESSED', scope: 'Requirement-specific evidence has not been reconciled for this language.', evidence: []};
+  return dispositionForUnassessed(language, id);
 }
 
 // A supporting reviewer adds evidence to an existing profile. It must

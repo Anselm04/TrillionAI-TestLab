@@ -43,7 +43,7 @@ function result(path,source,parseStatus,diagnostics,nodes=[],symbols=[],dependen
   sourceSha256:hash(source),sourceBytes:Buffer.byteLength(source),
   language:'javascript',languageVersion:'bounded-declaration-scan-1',
   topLevelNodes:nodes,symbols,dependencies,
-  completedCapabilities:parseStatus==='PARSED'?['DECLARATIONS','IMPORTS']:[],
+  completedCapabilities:parseStatus==='PARSED'?['DECLARATIONS','IMPORTS','DECLARATION_RANGES']:[],
   diagnostics,coverage:{truncated:false,grammar:'BOUNDED_NOT_ECMA_262'}
  };
 }

@@ -1,6 +1,106 @@
 # Engineering execution checkpoint
 
+## Reconciled requirement accounting for PR #408
+
+Preserve the local bounded subsets, structured syntactic records and Python
+occurrence review below. The register now separates 541 partial cells, 233
+missing registered capabilities and 1,576 unassessed cells across 2,350
+applicable combinations. Zero are fully verified, exempt or declared
+externally blocked. Missing enrollment is not proof of an external dependency,
+and limited shared guard behavior does not establish implementation closure.
+The actual intended-host/provider requirements remain in the deferred register.
+
+Reproduce:
+
+```sh
+node --test backend/test/language-closure.test.js backend/test/language-requirement-trace.test.js
+node scripts/testlab-language-trace.mjs
+```
+
+Next: continue from the existing registered language profiles, targeting actual
+semantic/type/binding and execution evidence, not new generic status assignments.
+Reconcile the unassessed cells against reusable source before adding adapters;
+add bounded positive, negative and independently reproduced fixtures. Preserve
+all current partial evidence, the tester-only boundary, exact revision binding
+and the fail-closed release state. No deployment or spending.
+
+## Structured syntactic evidence for bounded parsers
+
+`structuredSyntaxEvidence` projects declaration spans, syntactic successors
+or alias reads from the parsers already registered for 41 languages. A
+rejected import stays `NOT_RECORDED`. The record keeps `executed: false`,
+`semanticAnalysis: NOT_IMPLEMENTED`, `proof: NOT_A_PROOF` and
+`productionReady: false`. This is not name resolution and not a semantic
+analysis. WebAssembly still has no structured evidence profile here because
+its validator is a separate binary check. Reproduce with Node v22.24.0:
+
+```sh
+node --test backend/test/structured-syntax-evidence.test.js backend/test/language-requirement-trace.test.js
+```
+
+Independent qualification remains `NOT_QUALIFIED`. Zero language cells are
+fully verified. The implementation revision is `c52cd36`.
+
+## Python occurrence reasons on the paired import fixture
+
+`candidates()` now classifies caller-supplied lexical rows for one reviewed
+import set. A module-scope read joins a top-level declaration candidate only
+when that name has no earlier assignment in the same scope. The read after
+`first = 2` stays `OCCURRENCE_AFTER_ASSIGNMENT_UNRESOLVED`. The read inside
+`wrapped` stays `DIFFERENT_SCOPE_UNRESOLVED`. The import under `if flag`
+stays `NON_TOP_LEVEL_IMPORT_UNRESOLVED`, and its read stays
+`CONDITIONAL_OR_NESTED_IMPORT_UNRESOLVED`. Each unresolved read carries that
+status as `reason`. The first `first()` read remains a same-scope candidate.
+`executed` stays false and `runtimeResolution` stays `NOT_EVALUATED`. Cache
+reuse stays unauthorized. A changed provider still marks the client stale
+through `compareSubmittedDependencyImpact`. This is not name resolution.
+The implementation revision is `e824d71c2f7c167e32eb368d80b3c066ebc89f39`.
+The pinned CPython 3.12.8 worker was not re-executed. This host's Node is
+v22.24.0. Reproduce with:
+
+```sh
+node --test backend/test/python-import-review.test.js
+node --test backend/test/python-semantic-replay.test.js backend/test/python-submitted-imports.test.js backend/test/semantic-source-review.test.js
+node scripts/testlab-language-trace.mjs python
+```
+
+## Bounded components for every grammar-only language
+
+The 20 languages that previously had only a native grammar registration now
+also have a local bounded component in `backend/src/grammar-bounded-subset.js`.
+Each one parses one explicit subset, records declaration ranges, and, where
+the subset has a branch, records syntactic then/else successors. Imports are
+rejected and not followed. Source is not executed. `semanticAnalysis` stays
+`NOT_IMPLEMENTED`. The native `grammar-syntax` profile remains the first
+parser registration. Vyper keeps `vyper-reviewed-statement-flow` and adds
+syntactic data-flow from this subset. Reproduce with:
+
+```sh
+node --test backend/test/grammar-bounded-subset.test.js backend/test/language-capabilities.test.js backend/test/language-requirement-trace.test.js
+```
+
+These checks passed locally on Node 22. They are not Tree-sitter qualification,
+not a compiler run, and not a release.
+
+## Same-scope Python import occurrences
+
+`joinPythonImportOccurrences` attaches a reviewed top-level import candidate
+only to a module-scope read that has no earlier assignment of that name in
+the same scope. A later read, a function-local shadow, a conditional import
+and an ambiguous declaration stay unresolved. `assessPythonReviewFreshness`
+marks the previous client observation stale when the declared dependency
+graph says the provider changed. Cache reuse stays unauthorized. Runtime
+resolution stays `NOT_EVALUATED`. Reproduce with:
+
+```sh
+node --test backend/test/python-import-occurrences.test.js backend/test/python-import-review.test.js
+```
+
+The pinned CPython 3.12.8 worker was not re-executed for this join. This host
+has CPython 3.10.22. Do not describe the join as name resolution.
+
 ## Cross-file Python review on the tree after PR #406
+
 
 The clean code revision `516a794e5e1f3e26af52764821e5205c5b4db3c2`
 implements the repeated-alias and changed-provider case described below.
