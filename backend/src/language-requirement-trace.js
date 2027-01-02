@@ -539,6 +539,22 @@ function withRustCAbiEvidence(language,row){
 
 
 function withIndependentSemanticReviewCoverage(language,row){
+ if(['javascript','typescript'].includes(language.id)&&row.id==='LANG-17'){
+ const scope='Independent pinned Z3 exact mathematical integer compilation of admitted submitted loop-free AST, path-guarded safe intermediate bounds and interval postcondition; narrower false bound gives satisfiable violation. Declared safe-integer inputs only; loops, external calls and unknown solver outcomes remain unresolved; no general source proof.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-closed-interval-symbolic',implementation:'backend/src/closed-interval-symbolic.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/closed-interval-symbolic.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(['javascript','typescript','python'].includes(language.id)&&row.id==='LANG-33'){
+ const scope='Actual pinned native TypeScript/JS AST or CPython AST-normalized closed submitted integer source, declared safe-integer input intervals, arithmetic transfer, branch refinement, joins, bounded loop postfixed point and widening, exact original attribution and conservative overflow/unsupported refusal. Fixed concrete differential oracles, no input execution, universal program semantics or termination proof.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-closed-integer-interval-analysis',implementation:language.id==='python'?'backend/src/python-interval-analysis.js':'backend/src/closed-interval-analysis.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/closed-interval-analysis.test.js','backend/test/python-interval-analysis.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(language.id==='go'&&['LANG-11','LANG-16'].includes(row.id)){
+ const scope='Actual pinned Go race-instrumented native binary executes the fixed atomic control and deliberate concurrent unsynchronized writes; requires native race warning, source-bound diagnostics and expected exit status, with separate signed exact artifact replay. Fixed runtime evidence, not general Go race freedom or workload isolation.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-go-race-detector',implementation:'backend/src/fixed-go-race-detector.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-go-race-detector.test.js','backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(['javascript','python','java','go'].includes(language.id)&&['LANG-11','LANG-16'].includes(row.id)){
+ const scope='Actual fixed Node worker threads, CPython threads, Java threads and Go goroutines independently replay the same two-worker guarded increment and deterministic read-modify-write lost update. Separate signed native result and exact artifact evidence, not a general scheduler or native data-race detector result.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-concurrency',implementation:'backend/src/fixed-native-concurrency.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-concurrency.test.js','backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(fixedNegativeSemanticFixtureIds.includes(language.id)&&[fixedNegativeSemanticFixture(language.id).criterion,'LANG-42'].includes(row.id)){
  const scope='Separate signed native negative compiler fixture independently reproduces the expected type, binding, syntax, ownership error or unresolved declaration for an immutable source, without execution. Positive and negative IDs and manifests remain distinct. Scope limited to the explicitly registered control.';
  row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-native-negative-control',implementation:'backend/src/governed-semantic-fixture-profile.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/governed-semantic-fixture-profile.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
