@@ -150,6 +150,16 @@ function profileImplementation(language, profile) {
   throw Error('Missing implementation for language profile ' + profile);
 }
 
+// Preserve the earlier qualified guest observation; the newly implemented
+// signed runtime replay is partial until its exact hosted VM suite qualifies.
+for (const id of ['LANG-04','LANG-16','LANG-39','LANG-47']) {
+  const row=explicitRows.get('python:'+id);
+  if (!row) throw Error('Missing Python runtime evidence');
+  if(id==='LANG-39')row.scope='Bounded VM fixture observation of stdout, stderr and exit status.';
+  row.scope+=' Separate disposable guest observations bind exact output hashes, source, oracle and distinct role signatures. Intended separate-host/key custody and general runtime coverage remain open.';
+  row.evidence.push({profileId:'python-reviewed-runtime-fixture',implementation:'backend/src/python-runtime-reviewed-profile.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/python-runtime-reviewed-profile.test.js','backend/test/python-runtime-vm-e2e.mjs'],independentQualification:'NOT_QUALIFIED'}});
+}
+
 function traceShared(languages, profileId, implementation, fixtures, scopes) {
   for (const language of languages) {
     for (const [id, scope] of Object.entries(scopes)) {

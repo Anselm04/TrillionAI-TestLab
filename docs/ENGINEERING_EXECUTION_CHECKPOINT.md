@@ -695,3 +695,22 @@ requests, exact settlement and restart. The HTTP API passes explicit profile
 selection to the same protected runtime. This remains the fixed reviewed Node
 VM adapter, not a new Python runtime, unauthenticated upload, or live payment
 activation. Frontend changes require the existing pinned Flutter hosted suite.
+
+## Reviewed CPython runtime fixture evidence
+
+The existing pinned CPython guest runtime fixture now has a durable reviewed
+profile that binds its immutable source, exact output/exit oracle and enrolled
+guest/toolchain digests to each role's Ed25519 receipt. Each role independently
+runs the registered fixture, checks the resulting sealed report, source
+inventory, cleanup and execution boundary, and returns only output hashes,
+status and report identity. The journal accepts a pass or an observed failure
+only if separate role keys and distinct reports agree on exact observed
+behavior. A different output with the same failed verdict, a changed checksum,
+missing cleanup, altered signature or substituted scope blocks verification.
+
+The existing hosted CPython guest test now boots separate disposable guests
+for collector and reviewer for both correct and wrong output. These are
+bounded local fixture replays; they do not enroll a public Python project
+runner, qualify separate production host/key custody, establish general
+semantics, or activate billing. Existing trace evidence remains intact and
+the new runtime review references stay partial pending hosted qualification.
