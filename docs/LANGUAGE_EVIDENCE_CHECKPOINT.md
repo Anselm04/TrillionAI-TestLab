@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Python language-specific security observations (candidate)
+
+[Actual native CPython shell/dynamic-code attribution](PYTHON_SECURITY_INTELLIGENCE.md)
+uses compiler validation, AST and native symbol table to bind enrolled
+standard-library module/import aliases and builtin calls, with bounded
+parameter/local provenance and exact UTF-8 spans. Shadowed/unknown
+targets and nested/conditional scopes remain partial. Literal non-shell
+argument list is a negative control, not a security guarantee. Four actual
+pinned CPython security tests, six existing coroutine tests and 28 trace
+tests passed. Integrated real SDK/GCC/Kotlin/Java/Go/solver regression:
+1,375 passed, 78 gated, zero failed (1,453). Candidate 830 partial, 116 missing, 1,404 unassessed, 946
+assessed of 2,350; zero fully verified language-wide cells.
+
 ## JavaScript/TypeScript language-specific security observations (candidate)
 
 [Actual native script dynamic-code attribution](SCRIPT_SECURITY_INTELLIGENCE.md)

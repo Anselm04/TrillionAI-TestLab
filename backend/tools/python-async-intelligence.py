@@ -28,8 +28,7 @@ def base():
     return dict(schemaVersion=1,scope="CLOSED_COROUTINE_OBSERVATIONS",calls=[],findings=[],
                 executed=False,productionReady=False,deploymentAuthorized=False)
 
-def analyze(request):
-    report=base()
+def decode_source_request(request):
     try:
         if not isinstance(request,dict) or set(request)!=KEYS or request["schemaVersion"]!=1:
             raise ValueError()
@@ -45,7 +44,15 @@ def analyze(request):
         if not 0<len(raw)<=MAX_SOURCE or digest(raw)!=request["sourceSha256"] or b"\r" in raw.replace(b"\r\n",b"\n"):
             raise ValueError()
         text=raw.decode("utf-8")
-    except (ValueError,TypeError,KeyError,binascii.Error):
+    except (ValueError,TypeError,KeyError,binascii.Error) as exc:
+        raise ValueError("INVALID_SOURCE_REQUEST") from exc
+    return path,raw,text
+
+def analyze(request):
+    report=base()
+    try:
+        path,raw,text=decode_source_request(request)
+    except ValueError:
         return dict(report,status="BLOCKED",reason="INVALID_SOURCE_REQUEST")
     report.update(path=path,sourceSha256=request["sourceSha256"],revisionSha256=request["revisionSha256"],
                   compilerVersion=".".join(map(str,sys.version_info[:3])),analyzerSha256=digest(Path(__file__).read_bytes()))
