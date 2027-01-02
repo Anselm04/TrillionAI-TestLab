@@ -274,3 +274,17 @@ test('native object and Go build receipts remain scoped to exercised languages a
   assert.equal(matrix.summary.verified.numerator, 0);
   assert.equal(matrix.productionReady, false);
 });
+
+test('fixed C/C++ interface evidence is partial and does not claim runtime ABI or other languages', () => {
+  const matrix = languageRequirementTrace();
+  for (const language of matrix.languages) for (const id of ['LANG-09','LANG-49']) {
+    const row = language.requirements.find(item=>item.id===id);
+    const evidence = row.evidence.find(item=>item.profileId==='registered-native-interface-link');
+    if (['c','cpp'].includes(language.id)) {
+      assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
+      assert.equal(evidence.implementation,'backend/src/native-object-replay.js');
+      assert.ok(evidence.evidence.fixtures.includes('backend/test/native-interface-link.test.js'));
+      assert.match(row.scope,/runtime/i);
+    } else assert.equal(evidence,undefined);
+  }
+});

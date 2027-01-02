@@ -163,3 +163,109 @@ export async function observeRegisteredNativeBuild(input = {}) {
   } catch { return blocked('BUILD_EVIDENCE_UNCONFIRMED', compilerInvoked); }
   finally { await rm(directory, {recursive: true, force: true}); }
 }
+
+// Fixed C/C++ declaration-and-link profiles. Linked artifacts are inspected,
+// never launched. The matching declaration is a bounded source-level check,
+// not a proof of runtime ABI compatibility, layout, or arbitrary FFI behavior.
+const interfaceHeader = '#ifdef __cplusplus\nextern "C" {\n#endif\nint testlab_value(int value);\n#ifdef __cplusplus\n}\n#endif\n';
+const interfaceProvider = '#include "interface.h"\nint testlab_value(int value) { return value + 1; }\n';
+const interfaceCaller = '#include "interface.h"\nextern "C" int testlab_call(int value) { return testlab_value(value); }\n';
+const interfaceFixtures = Object.freeze({
+  compatible: Object.freeze([interfaceHeader, interfaceProvider, interfaceCaller]),
+  'incompatible-declaration': Object.freeze([interfaceHeader, interfaceProvider,
+    '#include "interface.h"\nextern "C" int testlab_call(int value) { return testlab_value(&value); }\n']),
+  'missing-export': Object.freeze([interfaceHeader, '#include "interface.h"\nint other_value(int value) { return value; }\n', interfaceCaller]),
+  'cpp-mangling': Object.freeze([interfaceHeader, interfaceProvider,
+    'int testlab_value(int value);\nextern "C" int testlab_call(int value) { return testlab_value(value); }\n']),
+});
+const interfaceNames = ['interface.h', 'provider.c', 'caller.cpp'];
+const interfaceInput = new Set(['fixtureId', 'revisionSha256', 'expectedToolchainSha256', 'signal']);
+
+export async function registerNativeInterfaceToolchain({signal} = {}) {
+  const compilers = await Promise.all(['c','cpp'].map(language => registerNativeObjectToolchain(language, {signal})));
+  if (compilers[0].target !== compilers[1].target) throw Error('Compiler targets differ');
+  const linkerPath = await realpath('/usr/bin/ld');
+  if (!linkerPath.startsWith('/usr/bin/')) throw Error('Unregistered linker path');
+  const linker = {path:linkerPath, sha256:await trustedDigest(linkerPath),
+    version:(await readToolField(linkerPath, ['--version'], signal)).split('\n')[0].slice(0,160)};
+  if (!linker.version.startsWith('GNU ld ') || await trustedDigest(linkerPath) !== linker.sha256) throw Error('Unregistered linker');
+  const enrollment = {schemaVersion:1, target:compilers[0].target, compilers, linker};
+  return {...enrollment, toolchainSha256:digest(JSON.stringify(enrollment))};
+}
+
+const confirmedRejection = response => response.status === 'COMMAND_FAILED' && response.exitCode === 1 &&
+  response.terminationConfirmed && !response.outputTruncated;
+
+export async function observeRegisteredNativeInterface(input = {}) {
+  if (!input || Object.keys(input).some(key => !interfaceInput.has(key)) ||
+      !Object.hasOwn(interfaceFixtures, input.fixtureId) || typeof input.revisionSha256 !== 'string' ||
+      typeof input.expectedToolchainSha256 !== 'string' || !sha.test(input.revisionSha256) ||
+      !sha.test(input.expectedToolchainSha256)) return blocked('UNREGISTERED_INTERFACE_INPUT');
+  const {fixtureId, revisionSha256, expectedToolchainSha256, signal} = input;
+  if (signal?.aborted) return blocked('CANCELLED');
+  let enrolled;
+  try { enrolled = await registerNativeInterfaceToolchain({signal}); }
+  catch { return blocked('TOOLCHAIN_UNAVAILABLE'); }
+  if (enrolled.toolchainSha256 !== expectedToolchainSha256) return blocked('TOOLCHAIN_MISMATCH');
+  if (signal?.aborted) return blocked('CANCELLED');
+  const sources = interfaceFixtures[fixtureId];
+  const common = ['-c','-g0','-fno-ident','-nostdinc','-fno-stack-protector','-fno-pie','-Wall','-Wextra','-Werror'];
+  const cArgs = ['-std=c11',...common,'-o','provider.o','provider.c'];
+  const cppArgs = ['-std=c++17',...common,'-nostdinc++','-fno-exceptions','-fno-rtti','-o','caller.o','caller.cpp'];
+  const linkArgs = ['-static','-nostdlib','--no-undefined','--build-id=none','-z','noexecstack','-e','testlab_call','-o','interface.elf','provider.o','caller.o'];
+  const configuration = {fixtureId,target:enrolled.target,format:'ELF_EXECUTABLE_NOT_LAUNCHED',cArgs,cppArgs,linkArgs};
+  const scope = {revisionSha256, inputsSha256:digest(JSON.stringify(interfaceNames.map((name,index)=>[name,digest(sources[index])]))),
+    dependenciesSha256:digest(JSON.stringify({localHeader:digest(sources[0]),externalIncludes:[],linkedLibraries:[]})),
+    configurationSha256:digest(JSON.stringify(configuration)),toolchainSha256:enrolled.toolchainSha256,target:enrolled.target};
+  const root = await mkdtemp(join(tmpdir(),'testlab-native-interface-'));
+  let compilerInvoked = false;
+  const report = (status,reason,extra={}) => ({status,reason,fixtureId,scope,configuration,compilerInvoked,
+    executed:false,runtimeAbi:'NOT_EVALUATED',proof:'NOT_A_PROOF',productionReady:false,deploymentAuthorized:false,...extra});
+  async function run(binary,args) {
+    return runBoundedProcess({binary,args,cwd:root,timeoutMs:15000,outputLimit:16000,signal});
+  }
+  async function exactInputs() {
+    if (signal?.aborted) return false;
+    for (let index=0;index<interfaceNames.length;index++) {
+      if (await trustedDigest(join(root,interfaceNames[index]),65536)!==digest(sources[index])) return false;
+    }
+    return (await registerNativeInterfaceToolchain({signal})).toolchainSha256===enrolled.toolchainSha256 && !signal?.aborted;
+  }
+  try {
+    for (let index=0;index<interfaceNames.length;index++) await writeFile(join(root,interfaceNames[index]),sources[index],{flag:'wx',mode:0o600});
+    if (signal?.aborted) return blocked('CANCELLED');
+    compilerInvoked = true;
+    const provider = await run(enrolled.compilers[0].components[0].path,cArgs);
+    if (!completed(provider)) return blocked('PROVIDER_COMPILATION_UNCONFIRMED',true);
+    const caller = await run(enrolled.compilers[1].components[0].path,cppArgs);
+    if (!completed(caller)) {
+      if (fixtureId === 'incompatible-declaration' && confirmedRejection(caller) && caller.output.includes('testlab_value') && await exactInputs())
+        return report('INTERFACE_REJECTED','DECLARATION_REJECTED');
+      return blocked('CALLER_COMPILATION_UNCONFIRMED',true);
+    }
+    const objects = await Promise.all(['provider.o','caller.o'].map(name=>readBoundedObject(join(root,name))));
+    const records = objects.map(inspectElfArtifact);
+    if (records.some(item=>item.fileType!==1) || records[0].machine!==records[1].machine || records[0].bits!==records[1].bits ||
+        records[0].byteOrder!==records[1].byteOrder) return blocked('INCOMPATIBLE_OBJECT_FORMAT',true);
+    const objectSha256 = objects.map(digest);
+    const linked = await run(enrolled.linker.path,linkArgs);
+    if (!completed(linked)) {
+      if (['missing-export','cpp-mangling'].includes(fixtureId) && confirmedRejection(linked) &&
+          linked.output.includes('undefined reference') && linked.output.includes('testlab_value') && await exactInputs())
+        return report('INTERFACE_REJECTED','SYMBOL_LINK_REJECTED',{objectSha256});
+      return blocked('LINK_UNCONFIRMED',true);
+    }
+    if (fixtureId!=='compatible' || !await exactInputs()) return blocked('LINK_EVIDENCE_UNCONFIRMED',true);
+    for (const [index,name] of ['provider.o','caller.o'].entries()) {
+      if (digest(await readBoundedObject(join(root,name)))!==objectSha256[index]) return blocked('OBJECT_CHANGED',true);
+    }
+    const artifact = await readBoundedObject(join(root,'interface.elf'));
+    const elf = inspectElfArtifact(artifact);
+    if (elf.fileType!==2 || elf.machine!==records[0].machine || elf.bits!==records[0].bits || elf.byteOrder!==records[0].byteOrder ||
+        elf.entryPoint==='0' || !elf.sections.some(section=>section.name==='.text' && section.occupiesFileBytes && section.size!=='0'))
+      return blocked('INVALID_LINKED_ARTIFACT',true);
+    if(signal?.aborted) return blocked('CANCELLED',true);
+    return report('LINK_OBSERVED','FIXED_DECLARATION_AND_SYMBOL_LINK_CONFIRMED',{artifact,elf,objectSha256,toolchain:enrolled});
+  } catch { return blocked('INTERFACE_EVIDENCE_UNCONFIRMED',compilerInvoked); }
+  finally { await rm(root,{recursive:true,force:true}); }
+}
