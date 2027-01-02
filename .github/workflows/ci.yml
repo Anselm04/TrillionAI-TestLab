@@ -50,7 +50,7 @@ jobs:
           )"
           printf 'Z3 %s %s\n' "$TESTLAB_Z3_VERSION" "$TESTLAB_Z3_SHA256"
           node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js backend/test/formal-device-leases.test.js backend/test/formal-execution-credits.test.js backend/test/formal-plan-admission.test.js backend/test/formal-session-dispatch.test.js backend/test/formal-recovery-receipt.test.js backend/test/formal-entitlement-dispatch.test.js backend/test/formal-managed-grant-generation.test.js backend/test/formal-cancelled-dispatch.test.js backend/test/formal-proof-composition.test.js backend/test/mathematical-toolchain-gate.test.js backend/test/whole-system-workflow.test.js
-          node --test backend/test/formal-semantic-governance.test.js backend/test/formal-semantic-review.test.js backend/test/formal-protobuf-field-flow.test.js
+          node --test backend/test/formal-semantic-governance.test.js backend/test/formal-semantic-review.test.js backend/test/formal-protobuf-field-flow.test.js backend/test/formal-fixed-dependency-simulation.test.js
           node --test --test-name-pattern="checks mixed static/runtime whole-system composition" backend/test/semantic-whole-system.test.js
   systems-language-frontends:
     runs-on: ubuntu-24.04
@@ -79,6 +79,7 @@ jobs:
           node --test backend/test/governed-semantic-fixture-profile.test.js
           TESTLAB_PYTHON_FFI_BIN=/usr/bin/python3 node --test backend/test/native-cross-runtime-abi.test.js backend/test/native-jni-abi.test.js backend/test/native-cross-runtime-resource.test.js
           TESTLAB_PYTHON_FFI_BIN=/usr/bin/python3 node --test backend/test/governed-native-runtime-fixture.test.js
+          node --test --test-name-pattern="actual java local dependency response policy" backend/test/formal-fixed-dependency-simulation.test.js
       - name: Qualify native protobuf wire compatibility across Java Python and Node
         run: |
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
@@ -365,7 +366,7 @@ jobs:
           export TESTLAB_TLC_LIBRARY="$RUNNER_TEMP/tla2tools.jar"
           "$TESTLAB_TLC_JAVA" -version
           node --test backend/test/tlc-formal-verification.test.js backend/test/formal-device-leases.test.js backend/test/formal-execution-credits.test.js backend/test/formal-session-dispatch.test.js backend/test/formal-recovery-receipt.test.js backend/test/formal-entitlement-dispatch.test.js backend/test/formal-managed-grant-generation.test.js backend/test/formal-cancelled-dispatch.test.js backend/test/formal-proof-composition.test.js
-          node --test backend/test/formal-semantic-governance.test.js backend/test/formal-semantic-review.test.js backend/test/formal-protobuf-field-flow.test.js
+          node --test backend/test/formal-semantic-governance.test.js backend/test/formal-semantic-review.test.js backend/test/formal-protobuf-field-flow.test.js backend/test/formal-fixed-dependency-simulation.test.js
           node --test --test-name-pattern="checks mixed static/runtime whole-system composition" backend/test/semantic-whole-system.test.js
   cbmc-bounded-fixture:
     runs-on: ubuntu-24.04
@@ -633,6 +634,11 @@ jobs:
         run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test backend/test/go-sample-assurance.test.js backend/test/go-channel-intelligence.test.js
       - name: Independently review the native Go semantic corpus
         run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test --test-name-pattern="governed native fixed go fixture" backend/test/governed-semantic-fixture-profile.test.js
+      - name: Independently verify fixed native Go dependency simulation
+        run: |
+          export TESTLAB_GO_DEPENDENCY_BIN="$(realpath "$(command -v go)")"
+          node --test --test-name-pattern="actual trusted go local dependency faults" backend/test/governed-native-runtime-fixture.test.js
+          node --test --test-name-pattern="actual go local dependency response policy" backend/test/formal-fixed-dependency-simulation.test.js
       - name: Isolate sample worker and reviewer on distinct accounts
         run: |
           if ! command -v gcc || ! command -v g++; then
