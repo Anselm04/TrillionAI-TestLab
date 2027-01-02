@@ -59,6 +59,38 @@ function observeGoSyntax(worker, args, bound) {
   return JSON.parse(output.stdout);
 }
 
+function goConcurrencySampleAdapter({binary}={}) {
+  const worker=pinnedBinary(binary);
+  const statuses=['OBSERVED','PARTIAL','TYPE_ERRORS','BLOCKED','FAILED','TRUNCATED'];
+  const evidence=(bound,status,analysisSha256)=>({
+    schemaVersion:1,status,sourcePath:bound.path,revisionSha256:bound.revisionSha256,
+    sourceSha256:bound.sourceSha256,analysisSha256,toolchain:'go1.27.5',
+    scope:'CLOSED_SINGLE_FILE_GO_TYPES',executed:false,raceFreedom:'NOT_PROVED',
+  });
+  return {
+    id:'isolated-go-1.27.5-channel-concurrency',language:'go',mode:'typed-channel-concurrency',
+    toolchain:'go1.27.5',passingStatuses:Object.freeze(['OBSERVED']),
+    bind(sample) {
+      const bound=canonicalGoSample(sample);
+      if(bound.source.length<1||bound.source.length>32768)throw Error('Invalid Go concurrency sample size');
+      return bound;
+    },
+    canonicalize(report,bound) {
+      if(!statuses.includes(report?.status)||!sha256.test(report.analysisSha256??''))return null;
+      const canonical=evidence(bound,report.status,report.analysisSha256);
+      return JSON.stringify(report)===JSON.stringify(canonical)?canonical:null;
+    },
+    async observe(bound) {
+      const result=observeGoSyntax(worker,['--concurrency'],bound);
+      if(!statuses.includes(result.status)||result.toolchain!=='go1.27.5'||result.executed!==false||
+         result.sourcePath!==bound.path||result.sourceSha256!==bound.sourceSha256||
+         result.revisionSha256!==bound.revisionSha256||
+         (['OBSERVED','PARTIAL'].includes(result.status)&&result.concurrency?.scope!=='CLOSED_SINGLE_FILE_GO_TYPES'))throw Error('Unbound Go concurrency observation');
+      return evidence(bound,result.status,digest(JSON.stringify(result)));
+    }
+  };
+}
+
 const goFlowEdgeKinds = new Set(['NEXT', 'RETURN', 'TRUE', 'FALSE', 'CONTINUE', 'BREAK', 'FALLTHROUGH', 'CASE', 'DEFAULT', 'LITERAL']);
 
 function validRecordedGoFlow(flow) {
@@ -1440,6 +1472,7 @@ export function pythonStraightSampleAdapter(options = {}) {
 
 export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-syntax') return goSyntaxSampleAdapter(options);
+  if (id === 'go-typed-channel-concurrency') return goConcurrencySampleAdapter(options);
   if (id === 'go-syntactic-control-flow') return goSyntacticFlowSampleAdapter(options);
   if (id === 'go-submitted-bindings') return goSubmittedBindingsSampleAdapter(options);
   if (id === 'go-submitted-dependencies') return goSubmittedDependenciesSampleAdapter(options);
