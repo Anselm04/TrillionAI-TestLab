@@ -447,3 +447,20 @@ language registrations still have only positive fixture controls
 in this revision. Exact actual local native regression: 1,649 passed,
 78 gated, zero failures. No customer execution, production or
 language-wide accuracy claim.
+
+### Remaining native benchmark controls and reviewed integrity
+
+#498 exact 1,649 local passing tests, 78 gated, awaiting hosted
+completion. This candidate adds the remaining 12 separate actual
+native rejection/unresolved controls, so every registered language
+has a positive and an additional enrolled control; negative and
+unresolved labels remain distinct and absent classes explicit.
+Native Verilog source syntax failure exit code six is now correctly
+recognized from source-bound diagnostics. Actual HDL reviewer signs
+exact cycle trace identity and separately records both compiler
+artifact digests without claiming byte equality. Restored missing
+irreversible credit enforcement marker is rejected and covered by
+64 concrete Z3/TLC witnesses; independently signed external current
+dialect checkpoints detect older authentic database restoration.
+Exact full local native regression: 1,670 passed, 78 gated,
+zero failures; no customer execution or production acceptance.

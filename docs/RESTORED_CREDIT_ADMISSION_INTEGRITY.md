@@ -49,3 +49,14 @@ reproduce exact object and section digests, with a known expected
 target-specific layout and tampered-report control. Neither artifact
 is linked or executed. Scoped LANG-21/24 on C and C++ only; signed
 independent review and other runtime architectures remain unqualified.
+
+### Irreversible enforcement marker
+
+A restored credit account is only admitted after the API has pinned
+credit enforcement irreversibly. Directly deleting the marker or its
+table previously left reconstructed counters matching. Both actual
+SQLite corruption controls now fail closed as
+CREDIT_ENFORCEMENT_MODE_MISSING. The finite restoration policy includes
+the presence of that mode marker, with 64 reachable enabled/disabled
+transition witnesses and a fifth unsafe-acceptance mutation checked
+by the actual Z3 and TLC solvers. No change is made to the source ledger.

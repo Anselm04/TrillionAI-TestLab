@@ -28,7 +28,7 @@ async function setup(t,languageId,suiteId){
  const governance=await openLanguageAdapterGovernance({path:join(root,'governance.sqlite'),workspaceRoot,operatorPublicKey:operator.publicKey,reviewerPublicKey:reviewer.publicKey});t.after(()=>governance.close());
  const enrollment=await prepareGovernedNativeRuntimeFixture({languageId,revisionSha256,generation:1,scope,reviewerPublicKey:reviewer.publicKey,...(suiteId?{suiteId}:{})});
  const config=join(root,'reviewer.json');await writeFile(config,JSON.stringify({enrollment,privateKeyPem:reviewer.privateKey.export({type:'pkcs8',format:'pem'})}),{mode:0o600});
- const review=({context,activeManifestSha256},signal)=>independent(config,{context,activeManifestSha256},signal);
+ const review=({context,activeManifestSha256,collectorArtifactDigests},signal)=>independent(config,{context,activeManifestSha256,...(collectorArtifactDigests?{collectorArtifactDigests}:{})},signal);
  const profile=overrides=>createGovernedNativeRuntimeFixtureProfile({enrollment,governance,reviewerPublicKey:reviewer.publicKey,review,...overrides});
  return {governance,enrollment,profile,config,path:join(root,'journal.sqlite')};
 }
@@ -176,4 +176,35 @@ for(const languageId of ['c','cpp'])test('actual trusted '+languageId+' macro or
 });
 test('native macro attribution is scoped to the two actual preprocessors',()=>{
  for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-native-macro-origin');assert.equal(Boolean(e),['c','cpp'].includes(l.id)&&['LANG-16','LANG-23'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
+});
+
+for(const languageId of ['verilog','systemverilog','vhdl'])test('actual trusted '+languageId+' HDL cycle deadline traces independently reproduce and retain both artifact lists',{skip:!(languageId==='vhdl'?env.TESTLAB_GHDL_BIN:env.TESTLAB_IVERILOG_BIN)&&!env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes(languageId),timeout:180000},async t=>{
+ const f=await setup(t,languageId,'hdl-timing'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{
+  f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});
+  const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
+  assert.equal(o.evidenceKind,'TRUSTED_HDL_TIMING_TRACE_FIXTURE');assert.equal(o.status,'PASSED');assert.equal(o.executedCustomerSource,false);
+  assert.equal(o.receipt.body.comparisonScope,'EXACT_CYCLE_TRACE_ONLY');assert.equal(o.receipt.body.artifactByteReproducibility,'NOT_CLAIMED');
+  assert.deepEqual(o.receipt.body.collectorArtifactDigests,o.reports[0].result.variants.map(v=>v.artifactSha256));assert.equal(o.receipt.body.reviewerArtifactDigests.length,2);
+  assert.deepEqual(o.reports[0].result.variants.map(v=>v.missedDeadlines),[0,2]);assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  const changed=structuredClone(o);changed.reports[0].result.variants[0].artifactSha256='b'.repeat(64);
+  const context={runId:o.runId,profileId:o.profileId,definitionSha256:o.definitionSha256,revisionSha256:o.revisionSha256};
+  assert.equal(await p.verify(changed,context),false);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
+
+test('actual trusted Verilog HDL cycle deadline whole-system check remains scoped and retires revoked trace evidence',{skip:!env.TESTLAB_IVERILOG_BIN&&!env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('verilog'),timeout:180000},async t=>{
+ const f=await setup(t,'verilog','hdl-timing'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));
+ const requirementIds=['hdl-cycle-deadline'],requirements=[{id:requirementIds[0],title:'Fixed simulation cycle deadline'}],componentId='hdl-fixture';
+ const registry=createReviewedCapabilityRegistry({revisionSha256,scope,registrations:[{profile:p,testId:p.testId,environmentId:p.environmentId,componentId,domain:'testing-quality',requirementIds,revisionSha256,scope}]});
+ const journal=new DurableExecution(f.path,{profiles:registry.profiles,scope});
+ const input={catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[{id:componentId,revisionSha256,executed:false,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',runStatus:'NOT_EXECUTED'}],propertyManifest:{revisionSha256,properties:[{id:requirementIds[0],componentIds:[componentId],formalComponentIds:[],assumptions:['Fixed HDL simulated cycle deadline only'] }]}};
+ const principal={local:false,userId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',tenantId:scope.tenantId,projects:[scope.projectId],permissions:['runs:read','runs:submit']};
+ const run=()=>runWholeSystemAssurance(input,{registry,requirements,journal,principal,cycleId:'hdl-timing-trace-cycle',checkCapacity:()=>true});
+ try{
+  const report=await run(),property=report.propertyTrace.properties[0];assert.equal(property.evidenceStatus,'DECLARED_CHECKS_REVIEWED');assert.equal(report.wholeSystem,'NOT_ASSURED');
+  assert.equal(property.reviewedRuntime.tests[0].evidence.evidenceKind,'TRUSTED_HDL_TIMING_TRACE_FIXTURE');assert.equal(property.reviewedRuntime.tests[0].evidence.executedCustomerSource,false);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal((await run()).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
+ }finally{journal.close();}
 });

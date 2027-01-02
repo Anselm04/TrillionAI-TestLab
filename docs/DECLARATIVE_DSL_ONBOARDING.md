@@ -91,3 +91,54 @@ multi-control corpora are preserved, 22 languages have separate
 positive/negative review enrollment, and 12 still have positive-only
 enrollment. This is benchmark coverage, not broad language accuracy
 or arbitrary code qualification.
+
+### Externally pinned checkpoint
+
+A protected operator can obtain the exact current body, manifest digest,
+generation, revocation state and signed-history digest with the
+`checkpoint` CLI action. Once independently signed by both existing
+authority keys and retained outside the inspected copy, the anchor
+may be supplied to analysis. A restored old authentic registry copy
+or stale checkpoint is refused when it disagrees with the supplied
+current anchor. Actual separate inactive SQLite restoration and
+tampered signature tests reproduce the behavior. If both the old
+registry and old valid anchor are reused, local verification cannot
+detect rollback; current independent custody is still an assumption.
+Analysis without an external anchor is explicitly
+LOCAL_ONLY_NOT_ROLLBACK_QUALIFIED. No live custody service is created.
+
+### Reviewed simulator traces without false byte reproducibility
+
+Actual repeated Icarus/GHDL builds produced different artifact
+digests, despite identical ten-cycle traces, so the independent
+review path deliberately signs exact trace identity rather than
+claiming binary byte equality. The reviewer independently
+compiles and simulates the fixed source and retains its own artifact
+digests, and signs the collector's digest list as explicitly recorded
+metadata, not re-created bytes. The normalized source-bound trace and
+both separate digest lists are bound to the exact reviewer receipt;
+altering collector digest metadata or signature fails verification.
+Current signed simulator evidence integrates with scoped whole-system
+checks and becomes unresolved upon revocation. Nothing claims physical
+hardware qualification or whole-system completion.
+
+### Complete registered fixture control inventory
+
+The remaining 12 positive-only language registrations now have actual
+separate independently reviewed native controls. Clojure, CSS,
+Dockerfile, HTML, Objective-C, shell, Terraform, Verilog and
+WebAssembly have explicit rejection/diagnostic controls; Julia, R and
+PowerShell have a distinct unresolved-binding class. Verilog native
+syntax errors previously returned exit code six and were incorrectly
+reported as unconfirmed: the collector now requires source-line
+syntax/error diagnostics and recognizes the bounded compiler rejection
+without mistaking a timeout/crash for a successful negative control.
+
+All 47 registered language IDs therefore have an enrolled positive
+control and at least one additional control. The original 13 richer
+corpora, 31 separate rejection controls and three separate unresolved
+controls are distinguished. Missing classes (especially independent
+unresolved and negative cases) remain explicit in each measured
+result, and a case is not counted without its current exact native
+review receipt. The R fixture independently demonstrates that an
+unresolved observation is not counted as a negative pass.

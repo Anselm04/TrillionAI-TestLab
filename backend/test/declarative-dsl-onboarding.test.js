@@ -5,7 +5,7 @@ import {mkdtemp,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {DatabaseSync} from 'node:sqlite';
 import {join} from 'node:path';
-import {openDeclarativeDslRegistry,dslManifestPayload,prepareDeclarativeDslManifest} from '../src/declarative-dsl-onboarding.js';
+import {openDeclarativeDslRegistry,dslManifestPayload,dslCheckpointPayload,prepareDeclarativeDslManifest} from '../src/declarative-dsl-onboarding.js';
 const operator=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519'),scope={tenantId:'fixture-owner',projectId:'fixture-project'};
 const grammar={rules:[{keyword:'record',fields:[{name:'key',kind:'identifier'},{name:'weight',kind:'integer'},{name:'enabled',kind:'boolean'},{name:'label',kind:'string'}]}]};
 const manifest=(changes={})=>prepareDeclarativeDslManifest({languageId:'custom:record-dsl',version:'1.0.0',licenseId:'LicenseRef-Owner-Approved',specificationSha256:'a'.repeat(64),scope,grammar,generation:1,state:'ACTIVE',...changes});
@@ -50,7 +50,7 @@ test('DSL manifests refuse unknown grammar features, executable callbacks, dupli
 });
 
 import {spawnSync} from 'node:child_process';
-import {writeFile,chmod} from 'node:fs/promises';
+import {writeFile,chmod,readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 test('protected operator CLI applies signed custom DSL and observes exact source without customer execution',async t=>{
  const root=await mkdtemp(join(tmpdir(),'testlab-custom-dsl-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -64,4 +64,31 @@ test('protected operator CLI applies signed custom DSL and observes exact source
  await writeFile(configPath,JSON.stringify({...config,action:'analyze',request:{scope,languageId:manifest().languageId,expectedManifestSha256:hash(dslManifestPayload(manifest())),source}}),{mode:0o600});
  result=run();assert.equal(result.status,0,result.stderr);const report=JSON.parse(result.stdout);assert.equal(report.status,'DECLARATIVE_RECORDS_VALID');assert.equal(report.sourceSha256,hash(source));assert.equal(report.executionAuthorized,false);
  await chmod(configPath,0o644);result=run();assert.equal(result.status,1);assert.equal(result.stdout,'');
+});
+
+test('externally pinned dual-signed dialect checkpoint detects exact older database restoration and stale anchors',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'testlab-dsl-checkpoint-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const workspaceRoot=join(root,'submitted');await mkdir(workspaceRoot,{mode:0o700});
+ const options={path:join(root,'registry.sqlite'),workspaceRoot,operatorPublicKey:operator.publicKey,reviewerPublicKey:reviewer.publicKey};
+ const body=manifest(),request={languageId:body.languageId,scope,expectedManifestSha256:hash(dslManifestPayload(body)),source:'record key=alpha weight=1 enabled=true label="valid"'};
+ const checkpointSign=body=>({body,operatorSignature:sign(null,dslCheckpointPayload(body),operator.privateKey).toString('base64'),reviewerSignature:sign(null,dslCheckpointPayload(body),reviewer.privateKey).toString('base64')});
+ let registry=await openDeclarativeDslRegistry(options),oldBytes,prior,current;
+ try{
+  registry.apply(signed(body));prior=checkpointSign(registry.checkpoint({languageId:body.languageId,scope}).body);
+  assert.equal(registry.analyze(request).checkpointStatus,'LOCAL_ONLY_NOT_ROLLBACK_QUALIFIED');
+  assert.equal(registry.analyze({...request,checkpoint:prior}).checkpointStatus,'EXACT_SIGNED_CHECKPOINT_MATCHED');
+  registry.close();oldBytes=await readFile(options.path);registry=await openDeclarativeDslRegistry(options);
+  registry.apply(signed({...body,generation:2,state:'REVOKED'}));current=checkpointSign(registry.checkpoint({languageId:body.languageId,scope}).body);
+  assert.equal(registry.analyze({...request,checkpoint:prior}).status,'EXTERNAL_CHECKPOINT_MISMATCH');
+  assert.equal(registry.analyze({...request,checkpoint:current}).status,'REVOKED');
+ }finally{registry.close();}
+ const restored=join(root,'restored.sqlite');await writeFile(restored,oldBytes,{mode:0o600});const old=await openDeclarativeDslRegistry({...options,path:restored});
+ try{
+  assert.equal(old.analyze({...request,checkpoint:current}).status,'EXTERNAL_CHECKPOINT_MISMATCH');
+  assert.equal(old.analyze(request).checkpointStatus,'LOCAL_ONLY_NOT_ROLLBACK_QUALIFIED');
+  // The external custodian must retain the current anchor; older signed
+  // anchor plus older authentic DB cannot be identified from local data.
+  assert.equal(old.analyze({...request,checkpoint:prior}).checkpointStatus,'EXACT_SIGNED_CHECKPOINT_MATCHED');
+  assert.equal(old.analyze({...request,checkpoint:{...prior,reviewerSignature:current.reviewerSignature}}).status,'INVALID_REQUEST');
+ }finally{old.close();}
 });
