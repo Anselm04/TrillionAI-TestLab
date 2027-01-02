@@ -813,3 +813,25 @@ The actual separated-account VM qualification now also exercises controller
 bundle storage and recovery to a fresh empty bundle directory, without
 starting a second VM. This is protected operator-scoped evidence/recovery
 infrastructure, not an activated commercial API or production host release.
+
+## Protected metered Python project admission and settlement
+
+The existing execution admission coordinator can now operate a separately
+configured, tenant/project-scoped reviewed Python controller runtime. The
+runtime and durable journal scopes must match, all enrolled profiles must
+belong to that exact tenant/project, and the protected caller needs explicit
+project grants, profile selection, exact approval and managed metered queue
+authorization. Scoped execution cannot downgrade to unmetered or generic
+Node execution. Offers describe the actual fixed Python guest, not a Node
+profile, and the protected completion response exposes signed Python evidence.
+
+The existing SQLite entitlement, idempotent prepared reservation and usage
+ledger handle only the independently authenticated worker guest milliseconds;
+reviewer time is evidence, not double-charged. The controller verifies the
+signed bundle again before settling; an unconfirmed result retains its hold
+and can reconcile from recorded receipts without another guest. Local
+fixtures cover approval, wrong tenant, no entitlement, scoped configuration,
+exact charging, replay and interrupted recovery. The hosted separately
+provisioned role fixture uses disposable synthetic credits and actual approved
+guest results through this admission path. No production server config,
+public endpoint, payment activation or external spend is changed.

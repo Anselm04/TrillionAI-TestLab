@@ -13,8 +13,9 @@ import {registerPythonProjectFixture} from '../src/vm-python-ast-runner.js';
 import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
 import {createReviewedPythonRuntimeProfile} from '../src/python-runtime-reviewed-profile.js';
 import {createPythonRuntimeRoleClient} from '../src/python-runtime-role-service.js';
-import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
-import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
+import {createExecutionApi} from '../src/execution-api.js';
+import {ApiResources} from '../src/api-resources.js';
+import {maximumGuestMilliseconds} from '../src/execution-credits.js';
 import {DurableExecution} from '../src/durable-execution.js';
 import {createPythonProjectControllerRuntime} from '../src/python-project-controller-runtime.js';
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -33,14 +34,26 @@ async function controller(path){
   workerPublicKey:await loadServiceKey(config.workerPublicKey,{expectedKeyId:config.workerKeyId}),reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey,{expectedKeyId:config.reviewerKeyId}),collect,review,checkCapacity:()=>true});
  const {scope,revisionSha256}=config;
  const runtime=await createPythonProjectControllerRuntime({scope,profiles:[profile],bundleRoot:config.bundleRoot});
- const registry=createReviewedCapabilityRegistry({scope,revisionSha256,registrations:[{scope,revisionSha256,profile:runtime.profiles[0],testId:config.profile.testId,environmentId:config.profile.environmentId,componentId:'python',domain:'functional',requirementIds:['project-tests']}]});
- const principal={local:false,tenantId:scope.tenantId,userId:'controller-fixture',projects:[scope.projectId],permissions:['runs:read','runs:submit']};
- const journal=new DurableExecution(config.database,{profiles:registry.profiles,scope});
+ const principal={local:false,tenantId:scope.tenantId,userId:'controller-fixture',projects:[scope.projectId],permissions:['runs:read','runs:submit'],aal2:true};
+ const journal=new DurableExecution(config.database,{profiles:runtime.profiles,scope});
+ const resources=new ApiResources(config.resourcesDatabase);
+ const api=createExecutionApi({journal,runtime,resources,profiles:[{id:profile.id,project:scope.projectId,tenantId:scope.tenantId,revisionSha256}],creditMode:true,mayDispatch:async(authority,project)=>authority.tenantId===scope.tenantId&&project===scope.projectId,checkCapacity:()=>true,schedule:()=>{}});
  try{
-  const input={catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[{id:'python',revisionSha256,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',runStatus:'NOT_EXECUTED'}],propertyManifest:{revisionSha256,properties:[{id:'project-tests',componentIds:['python'],assumptions:['Approved scoped project fixture']}]}};
-  const result=await runWholeSystemAssurance(input,{registry,journal,requirements:[{id:'project-tests',title:'Approved project tests'}],principal,cycleId:'role-service-test',checkCapacity:()=>true});
-  const test=result.propertyTrace.properties[0].reviewedRuntime.tests[0];assert.equal(test.status,'PASSED',JSON.stringify(result));
-  const job=journal.get(test.evidence.runId),observation=job.result.observation;
+  // Disposable synthetic credits exercise the existing admission and accounting
+  // contract without Stripe, production Identity, real charges or deployment.
+  const now=Date.now();
+  assert.equal(resources.applyExecutionCreditEvent({id:'ci-entitlement',tenant:scope.tenantId,kind:'ENTITLEMENT',generation:1,expires:now+900000,spendLimit:maximumGuestMilliseconds*2,simultaneous:1}),true);
+  assert.equal(resources.applyExecutionCreditEvent({id:'ci-credit',tenant:scope.tenantId,kind:'CREDIT',units:maximumGuestMilliseconds*2}),true);
+  const offer=api.catalog(principal).profiles[0];assert.equal(offer.environmentId,'qemu-python-project-v1');
+  const queued=await api.submit(principal,scope.projectId,'ci-approved',offer.approvalSha256,profile.id);
+  assert.equal(resources.executionCreditUsage(scope.tenantId).held,maximumGuestMilliseconds);
+  await api.pump();const completed=await api.get(principal,queued.runId);
+  const job=journal.get(queued.runId),observation=job.result.observation;
+  assert.equal(completed.state,'VERIFIED');assert.equal(completed.runtimeEvidence.kind,'reviewed-python-project');assert.equal(observation.status,'PASSED');
+  assert.equal(resources.executionCreditUsage(scope.tenantId).spent,observation.report.meter.workerGuestMilliseconds);
+  assert.equal(resources.executionCreditUsage(scope.tenantId).held,0);
+  assert.equal((await api.submit(principal,scope.projectId,'ci-approved',offer.approvalSha256,profile.id)).runId,queued.runId);
+  assert.equal(await api.get({...principal,tenantId:'foreign'},queued.runId),null);
   assert.equal(job.state,'VERIFIED');assert.equal(observation.report.behavior.testSummary.testsRun,2);
   assert.equal(observation.report.meter.billingAuthorized,false);assert.ok(observation.report.meter.workerGuestMilliseconds>0);
   const context={runId:job.runId,profileId:job.profileId,definitionSha256:job.definitionSha256,revisionSha256:job.revisionSha256};
@@ -57,7 +70,7 @@ async function controller(path){
   await assert.rejects(createPythonRuntimeRoleClient({port:config.worker.port,token:config.reviewer.token})(context),/unavailable/);
   await assert.rejects(collect({...context,source:'not approved'}),/unavailable/);
   console.log('SEPARATED_PYTHON_PROJECT_ROLES_VERIFIED');
- }finally{journal.close();}
+ }finally{await api.stop();journal.close();resources.close();}
 }
 if(process.argv[2]==='--controller'){
  await controller(process.argv[3]);
@@ -99,7 +112,7 @@ if(process.argv[2]==='--controller'){
    assert.equal(denied.status,1);assert.match(denied.stdout,/EACCES/);
   }
   const controllerDir=await privateDir(join(root,'controller'),identities.controllerUid);
-  const controllerConfig=await privateFile(join(controllerDir,'config.json'),JSON.stringify({...identities,profile,projectRequest,toolchainManifest,scope,revisionSha256,worker:clientOptions('worker',left.address.port,workerToken),reviewer:clientOptions('reviewer',right.address.port,reviewerToken),workerPublicKey,reviewerPublicKey,workerKeyId:fingerprint(worker.publicKey),reviewerKeyId:fingerprint(reviewer.publicKey),database:join(controllerDir,'execution.sqlite'),bundleRoot:join(controllerDir,'bundles'),recoveryBundleRoot:join(controllerDir,'recovered-bundles')}),identities.controllerUid);
+  const controllerConfig=await privateFile(join(controllerDir,'config.json'),JSON.stringify({...identities,profile,projectRequest,toolchainManifest,scope,revisionSha256,worker:clientOptions('worker',left.address.port,workerToken),reviewer:clientOptions('reviewer',right.address.port,reviewerToken),workerPublicKey,reviewerPublicKey,workerKeyId:fingerprint(worker.publicKey),reviewerKeyId:fingerprint(reviewer.publicKey),database:join(controllerDir,'execution.sqlite'),resourcesDatabase:join(controllerDir,'credits.sqlite'),bundleRoot:join(controllerDir,'bundles'),recoveryBundleRoot:join(controllerDir,'recovered-bundles')}),identities.controllerUid);
   const child=spawn(process.execPath,[fileURLToPath(import.meta.url),'--controller',controllerConfig],{uid:identities.controllerUid,gid:identities.controllerUid,stdio:['ignore','pipe','pipe']});children.push(child);
   let out='',err='';child.stdout.on('data',b=>out+=b.toString());child.stderr.on('data',b=>err+=b.toString());
   const timer=setTimeout(()=>child.kill('SIGKILL'),360000);const [code]=await once(child,'exit');clearTimeout(timer);

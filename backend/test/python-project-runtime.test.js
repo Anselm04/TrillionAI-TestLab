@@ -7,6 +7,9 @@ import {DurableExecution} from '../src/durable-execution.js';
 import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 import * as controller from '../src/python-project-controller-runtime.js';
 import {recoverReviewedNodeRun} from '../src/node-review-recovery.js';
+import {createExecutionApi} from '../src/execution-api.js';
+import {ApiResources} from '../src/api-resources.js';
+import {maximumGuestMilliseconds} from '../src/execution-credits.js';
 import {mkdtemp,writeFile,chmod,readFile,rm,lstat,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -140,5 +143,42 @@ test('host stages the exact multi-file inventory, selects only approved no-netwo
   assert.equal(await reopened.settlementEvidence(restored.job.result.observation,restored.job,bad),null);
   assert.equal(await reopened.recover({...restored.job,runId:randomUUID()}),null);assert.equal(boots,8);
  }finally{recoverJournal.close();}
+
+ const admissionRuntime=await controller.createPythonProjectControllerRuntime({scope,profiles:[remoteProfile],bundleRoot:join(root,'admission-bundles')});
+ let interruptNext=false;
+ const admissionProfiles=admissionRuntime.profiles.map(p=>({...p,async execute(ctx,signal){const observation=await p.execute(ctx,signal);if(interruptNext){interruptNext=false;throw Error('interrupted after signed meter');}return observation;}}));
+ const admissionJournal=new DurableExecution(join(root,'admission.sqlite'),{profiles:admissionProfiles,scope});
+ const resources=new ApiResources(join(root,'credits.sqlite'));
+ const config={journal:admissionJournal,runtime:admissionRuntime,resources,profiles:[{id:remoteProfile.id,project:scope.projectId,tenantId:scope.tenantId,revisionSha256}],creditMode:true,mayDispatch:async (authority,project)=>authority.tenantId===scope.tenantId&&project===scope.projectId,checkCapacity:()=>true,schedule:()=>{}};
+ const customer={...principal,aal2:true};
+ assert.throws(()=>createExecutionApi({...config,creditMode:false}),/metered|credits/i);
+ assert.throws(()=>createExecutionApi({...config,profiles:[{...config.profiles[0],tenantId:'foreign'}]}),/scope/i);
+ const api=createExecutionApi(config);
+ try{
+  const offers=api.catalog(customer);assert.equal(offers.scope,'REGISTERED_REVIEWED_PYTHON_PROJECT_PROFILES');assert.equal(offers.profiles.length,1);
+  const offer=offers.profiles[0];assert.equal(offer.environmentId,'qemu-python-project-v1');assert.equal(offer.memoryMiB,512);assert.equal(offer.childMemoryMiB,256);
+  assert.deepEqual(api.catalog({...customer,tenantId:'foreign'}).profiles,[]);
+  await assert.rejects(api.submit(customer,scope.projectId,'implicit'),/EXECUTION_PROFILE_REQUIRED/);
+  await assert.rejects(api.submit(customer,scope.projectId,'denied',offer.approvalSha256,remoteProfile.id),/ENTITLEMENT_REQUIRED/);
+  assert.equal(resources.applyExecutionCreditEvent({id:'entitlement',tenant:scope.tenantId,kind:'ENTITLEMENT',generation:1,expires:Date.now()+900000,spendLimit:maximumGuestMilliseconds*2,simultaneous:1}),true);
+  assert.equal(resources.applyExecutionCreditEvent({id:'fixture-credit',tenant:scope.tenantId,kind:'CREDIT',units:maximumGuestMilliseconds*2}),true);
+  const submitted=await api.submit(customer,scope.projectId,'approved-python',offer.approvalSha256,remoteProfile.id);
+  assert.equal(resources.executionCreditUsage(scope.tenantId).held,maximumGuestMilliseconds);
+  await api.pump();const completed=await api.get(customer,submitted.runId);
+  assert.equal(completed.state,'VERIFIED');assert.equal(completed.runtimeEvidence.kind,'reviewed-python-project');
+  const charged=completed.result.observation.report.meter.workerGuestMilliseconds;
+  assert.equal(resources.executionCreditUsage(scope.tenantId).spent,charged);assert.equal(resources.executionCreditUsage(scope.tenantId).held,0);
+  assert.equal((await api.submit(customer,scope.projectId,'approved-python',offer.approvalSha256,remoteProfile.id)).runId,submitted.runId);
+  await api.pump();assert.equal(resources.executionCreditUsage(scope.tenantId).spent,charged);assert.equal(boots,10);
+  assert.equal(await api.get({...customer,tenantId:'foreign'},submitted.runId),null);
+  interruptNext=true;
+  const other=await api.submit(customer,scope.projectId,'recovery-python',offer.approvalSha256,remoteProfile.id);
+  await api.pump();assert.equal(api.paused,true);assert.equal(resources.executionCreditUsage(scope.tenantId).spent,charged);assert.equal(resources.executionCreditUsage(scope.tenantId).held,maximumGuestMilliseconds);assert.equal(boots,12);
+  await api.pump();const recovered=await api.get(customer,other.runId);assert.equal(recovered.state,'VERIFIED');
+  const recoveredCharge=recovered.result.observation.report.meter.workerGuestMilliseconds;
+  assert.equal(resources.executionCreditUsage(scope.tenantId).spent,charged+recoveredCharge);assert.equal(resources.executionCreditUsage(scope.tenantId).held,0);assert.equal(boots,12);
+  await api.pump();assert.equal(resources.executionCreditUsage(scope.tenantId).spent,charged+recoveredCharge);
+
+ }finally{await api.stop();admissionJournal.close();resources.close();}
 
 });
