@@ -1,5 +1,27 @@
 # Language evidence at the integrated source revision
 
+## Additional native toolchains and HDL simulation (candidate)
+
+The next source batch registers eleven individual language execution profiles:
+Fortran (gfortran), Ada (GNAT), COBOL (GnuCOBOL), Haskell (GHC), OCaml,
+R (Rscript), Elixir, Erlang, Verilog and SystemVerilog (Icarus), and VHDL
+(GHDL). The actual installed tools are observed by binary digest and version;
+fixed scalar fixtures use a changed arithmetic result, wrong independent
+oracle, malformed source, and explicit static type-error controls for Fortran,
+Ada, Haskell, OCaml and VHDL. Native build/interpreter and HDL simulation
+sessions run only registered source on the disposable existing CI runner;
+no submitted customer source, external execution, hardware or synthesis
+qualification. Local tool absence does not establish fixture qualification:
+the standard public CI matrix must actually execute every enrolled case.
+
+The candidate trace records 649 partial, 170 missing and 1,531 unassessed
+cells out of 2,350; zero fully verified. LANG-04/16 each have partial
+implementation evidence for 30/47 IDs (including unqualified new candidate
+profiles), LANG-05 for 16 and LANG-06 for 18. These are not language
+completion percentages or release approval. Continue remaining toolchains,
+then deeper types/bindings, dependency and independently isolated execution
+across all applicable cases.
+
 ## Data and configuration semantics follow-on
 
 The candidate adds actual protobufjs fixed wire encode/decode with independently

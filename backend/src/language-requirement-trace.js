@@ -1,3 +1,4 @@
+import {additionalNativeLanguages,additionalNativeTypeLanguages} from './registered-additional-runtime.js';
 import {catalogLanguageCapabilities} from './language-capabilities.js';
 import {dispositionForUnassessed} from './language-closure.js';
 import {structuredSyntaxLanguageIds} from './structured-syntax-evidence.js';
@@ -352,6 +353,12 @@ const pythonReviewScope = new Map([
 ]);
 
 function withReviewEvidence(language, row) {
+  if(additionalNativeLanguages.includes(language.id)&&(['LANG-04','LANG-16','LANG-47'].includes(row.id)||row.id==='LANG-05'&&additionalNativeTypeLanguages.includes(language.id))){
+    const scope='Fixed trusted scalar fixture uses registered native system compiler/interpreter or HDL simulator, alternate result, independent incorrect oracle, malformed source and selected static type-error controls. No arbitrary source, customer execution, hardware synthesis or independent production host qualification.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,
+      evidence:[...row.evidence,{profileId:'registered-additional-runtime',implementation:'backend/src/registered-additional-runtime.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/registered-additional-runtime.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+
   const configurationEvidence=language.id==='yaml'&&['LANG-05','LANG-06'].includes(row.id)
     ?{scope:'Closed declared YAML 1.2 configuration schema validates scalar, mapping and sequence types with exact UTF-8 field spans, rejecting unknown fields and unsafe alias expansion. No configuration application.',profileId:'yaml-declared-schema',implementation:'backend/src/yaml-declared-schema.js'}
     :language.id==='dockerfile'&&['LANG-06','LANG-08'].includes(row.id)
