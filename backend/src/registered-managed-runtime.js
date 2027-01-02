@@ -42,6 +42,16 @@ async function toolVersion(tool,args,signal,files={}){
   return r.output.trim();
  }finally{await rm(root,{recursive:true,force:true});}
 }
+// Dart SDKs switched the DartDev launcher from JIT to AOT (e.g. SDK 3.10+).
+// Recognize only specific installed launcher names and pin them, rather than
+// treating an absent historical JIT filename as missing toolchain evidence.
+export function selectDartSnapshots(names){
+ if(!Array.isArray(names)||names.some(name=>typeof name!=='string'))throw Error('Invalid Dart SDK snapshot inventory');
+ const launchers=['dartdev.dart.snapshot','dartdev_aot.dart.snapshot','dartdev.aot.dart.snapshot'].filter(name=>names.includes(name));
+ if(!launchers.length)throw Error('DartDev launcher snapshot unavailable');
+ const associated=['kernel-service.dart.snapshot','kernel-service_aot.dart.snapshot','frontend_server_aot.dart.snapshot'].filter(name=>names.includes(name));
+ return {names:[...launchers,...associated].sort(),aot:launchers.some(name=>name.includes('aot'))};
+}
 export async function registerManagedRuntime(language,{signal}={}){
  if(!managedRuntimeLanguages.includes(language)||process.platform!=='linux')throw Error('Unregistered managed runtime');
  const components=[{role:'environment-wrapper',...await pin('/usr/bin/env')}];let version,tool,metadata={};
@@ -58,8 +68,13 @@ export async function registerManagedRuntime(language,{signal}={}){
  }else if(language==='dart'){
   tool=await pin(process.env.TESTLAB_DART_BIN??'/usr/bin/dart');
   if(!systemPath(tool.path)||!tool.path.endsWith('/bin/dart'))throw Error('Unregistered Dart SDK');
-  const snapshot=join(dirname(tool.path),'snapshots','dartdev.dart.snapshot');
-  components.push({role:'dartdev',...await pin(snapshot)});
+  const bin=dirname(tool.path),snapshots=join(bin,'snapshots');
+  const inventory=selectDartSnapshots(await readdir(snapshots));
+  for(const name of inventory.names){
+   const snapshot=await pin(join(snapshots,name));if(!snapshot.path.startsWith(snapshots+'/'))throw Error('Dart snapshot outside installed SDK');
+   components.push({role:'dart-snapshot:'+name,...snapshot});
+  }
+  if(inventory.aot)components.push({role:'dart-aot-runtime',...await pin(join(bin,'dartaotruntime'))});
   version=await toolVersion(tool.path,['--version'],signal);
  }else if(language==='csharp'||language==='fsharp'){
   tool=await pin(process.env.TESTLAB_DOTNET_BIN??'/usr/bin/dotnet');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {managedRuntimeLanguages,managedRuntimeTypeLanguages,registerManagedRuntime,observeManagedRuntime} from '../src/registered-managed-runtime.js';
+import {managedRuntimeLanguages,managedRuntimeTypeLanguages,registerManagedRuntime,observeManagedRuntime,selectDartSnapshots} from '../src/registered-managed-runtime.js';
 import {languageRequirementTrace} from '../src/language-requirement-trace.js';
 const revisionSha256='a'.repeat(64),wrong='b'.repeat(64);
 const enabled=new Set((process.env.TESTLAB_MANAGED_NATIVE_LANGUAGES??'').split(',').filter(Boolean));
@@ -43,4 +43,11 @@ test('managed runtime evidence preserves existing scope without universal langua
   }
   assert.equal(lang.customerRunStatus,'NOT_EXECUTED');
  }
+});
+
+test('Dart SDK snapshot inventory pins the observed AOT or legacy JIT launcher, never guesses missing files',()=>{
+ assert.deepEqual(selectDartSnapshots(['dartdev_aot.dart.snapshot','kernel-service.dart.snapshot','irrelevant']),{names:['dartdev_aot.dart.snapshot','kernel-service.dart.snapshot'],aot:true});
+ assert.deepEqual(selectDartSnapshots(['dartdev.dart.snapshot']),{names:['dartdev.dart.snapshot'],aot:false});
+ assert.throws(()=>selectDartSnapshots(['kernel-service.dart.snapshot']),/launcher snapshot unavailable/);
+ assert.throws(()=>selectDartSnapshots(['../dartdev_aot.dart.snapshot']),/launcher snapshot unavailable/);
 });
