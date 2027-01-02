@@ -256,6 +256,11 @@ traceShared(['go'], 'registered-go-build-replay', 'backend/src/reproducible-buil
     'LANG-28': 'Existing Go 1.27.5 fixture compares two clean local builds with separate fixture keys. Intended-host independent reproduction remains open.',
     'LANG-38': 'Existing Go fixture records driver, compile and link digests, module version and target. Full trusted toolchain and dependency custody remain open.',
   });
+traceShared(['c', 'cpp'], 'registered-native-interface-link',
+  'backend/src/native-object-replay.js', ['backend/test/native-interface-link.test.js'], {
+    'LANG-09': 'Fixed shared C declaration and C++ caller are compiled and linked with observed toolchain pins; mismatched declaration, missing export and C++ mangling are independently rejected. Runtime interoperability remains untested.',
+    'LANG-49': 'One fixed C/C++ header, object and linked-symbol contract, with independent signed artifact reproduction. Runtime ABI, layout and general interface correctness remain open.',
+  });
 traceShared(['php', 'ruby', 'lua'], 'script-interpreter-observation',
   'backend/src/scripting-language-interpreters.js', ['backend/test/scripting-language-frontends.test.js'], {
     'LANG-04': 'Interpreter syntax checks on the approved bounded subset. No script execution.',

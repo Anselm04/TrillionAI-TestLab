@@ -2,6 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {isAbsolute} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {formalDigest, normalizeFormalModel} from './formal-model.js';
+import {inspectFormalEvidence} from './formal-evidence.js';
 
 const sha = /^[a-f0-9]{64}$/;
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -32,11 +33,16 @@ export function openSourceLinkedModels(path) {
     CREATE UNIQUE INDEX IF NOT EXISTS source_formal_link_current
       ON source_formal_links(model_id, source_kind, tenant, record_id) WHERE status='CURRENT';
     CREATE INDEX IF NOT EXISTS source_formal_link_history
-      ON source_formal_links(model_id, source_kind, tenant, record_id, model_sha256) WHERE status='INVALIDATED';`);
+      ON source_formal_links(model_id, source_kind, tenant, record_id, model_sha256) WHERE status='INVALIDATED';
+    CREATE INDEX IF NOT EXISTS source_formal_source_history
+      ON source_formal_links(model_id, source_kind, tenant, record_id, revision_sha256) WHERE status='INVALIDATED';`);
   const current = database.prepare(`SELECT id, model_sha256 AS modelSha256, revision_sha256 AS revisionSha256
     FROM source_formal_links WHERE model_id=? AND source_kind=? AND tenant=? AND record_id=? AND status='CURRENT'`);
   const superseded = database.prepare(`SELECT 1 FROM source_formal_links
     WHERE model_id=? AND source_kind=? AND tenant=? AND record_id=? AND model_sha256=?
+      AND status='INVALIDATED' LIMIT 1`);
+  const historicalSource = database.prepare(`SELECT 1 FROM source_formal_links
+    WHERE model_id=? AND source_kind=? AND tenant=? AND record_id=? AND revision_sha256=?
       AND status='INVALIDATED' LIMIT 1`);
   const invalidate = database.prepare("UPDATE source_formal_links SET status='INVALIDATED' WHERE id=? AND status='CURRENT'");
   const insert = database.prepare('INSERT INTO source_formal_links VALUES (?,?,?,?,?,?,?,?,?)');
@@ -44,49 +50,89 @@ export function openSourceLinkedModels(path) {
     const registered = normalizeFormalModel(model);
     return {registered, modelSha256: formalDigest(registered)};
   }
+  function transaction(operation) {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const value = operation();
+      database.exec('COMMIT');
+      return value;
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch { /* already closed */ }
+      throw error;
+    }
+  }
+  function keys(registered, recorded) {
+    return [registered.id, recorded.kind, recorded.tenantId, recorded.recordId];
+  }
+  function assessCurrent(registered, modelSha256, recorded, evidence) {
+    const binding = keys(registered, recorded);
+    const existing = current.get(...binding);
+    if (!existing) return view('NOT_LINKED', 'NO_SOURCE_LINK', false);
+    const sameSource = existing.revisionSha256 === recorded.revisionSha256;
+    const sameModel = existing.modelSha256 === modelSha256;
+    if (sameSource && registered.revisionSha256 !== recorded.revisionSha256) {
+      return view('INVALIDATED', 'MODEL_REVISION_MISMATCH', false);
+    }
+    if (!sameSource || !sameModel) {
+      // Historical reads cannot invalidate the replacement. An unknown changed
+      // authoritative input still invalidates the current binding.
+      if (!sameModel && superseded.get(...binding, modelSha256)) {
+        return view('INVALIDATED', 'SUPERSEDED_MODEL_LINK', false);
+      }
+      if (!sameSource && historicalSource.get(...binding, recorded.revisionSha256)) {
+        return view('INVALIDATED', 'SUPERSEDED_SOURCE_LINK', false);
+      }
+      invalidate.run(existing.id);
+      return view('INVALIDATED', sameSource ? 'MODEL_DIGEST_CHANGED' : 'SOURCE_DIGEST_CHANGED', false);
+    }
+    // Legacy callers can compare digest metadata; this does not authenticate an
+    // observation. Use assessVerified for independent signed evidence.
+    const evidenceCurrent = Boolean(evidence) && evidence.modelSha256 === modelSha256 &&
+      evidence.revisionSha256 === recorded.revisionSha256 && evidence.modelId === registered.id;
+    return view('CURRENT', 'MODEL_BOUND_TO_SOURCE_REVISION', evidenceCurrent);
+  }
   return {
     link(model, source) {
       const {registered, modelSha256} = bound(model);
       const recorded = sourceOf(source);
       if (registered.revisionSha256 !== recorded.revisionSha256) throw Error('Model revision does not match the recorded source');
-      database.exec('BEGIN IMMEDIATE');
-      try {
-        const existing = current.get(registered.id, recorded.kind, recorded.tenantId, recorded.recordId);
+      return transaction(() => {
+        const binding = keys(registered, recorded);
+        const existing = current.get(...binding);
         if (existing?.modelSha256 === modelSha256 && existing.revisionSha256 === recorded.revisionSha256) {
-          database.exec('COMMIT');
           return view('CURRENT', 'MODEL_BOUND_TO_SOURCE_REVISION', false);
+        }
+        if (superseded.get(...binding, modelSha256)) return view('INVALIDATED', 'SUPERSEDED_MODEL_LINK', false);
+        if (existing && existing.revisionSha256 !== recorded.revisionSha256 && historicalSource.get(...binding, recorded.revisionSha256)) {
+          return view('INVALIDATED', 'SUPERSEDED_SOURCE_LINK', false);
         }
         if (existing) invalidate.run(existing.id);
         insert.run(randomUUID(), registered.id, modelSha256, recorded.kind, recorded.tenantId, recorded.recordId,
           recorded.revisionSha256, 'CURRENT', Date.now());
-        database.exec('COMMIT');
-      } catch (error) {
-        try { database.exec('ROLLBACK'); } catch { /* the transaction may already be closed */ }
-        throw error;
-      }
-      return view('CURRENT', 'MODEL_BOUND_TO_SOURCE_REVISION', false);
+        return view('CURRENT', 'MODEL_BOUND_TO_SOURCE_REVISION', false);
+      });
     },
     assess(model, source, evidence = null) {
       const {registered, modelSha256} = bound(model);
       const recorded = sourceOf(source);
-      const existing = current.get(registered.id, recorded.kind, recorded.tenantId, recorded.recordId);
-      if (!existing) return view('NOT_LINKED', 'NO_SOURCE_LINK', false);
-      const sameSource = existing.revisionSha256 === recorded.revisionSha256;
-      const sameModel = existing.modelSha256 === modelSha256;
-      if (sameSource && registered.revisionSha256 !== recorded.revisionSha256) {
-        return view('INVALIDATED', 'MODEL_REVISION_MISMATCH', false);
-      }
-      if (!sameSource || !sameModel) {
-        // A delayed read of a historical registration cannot supersede a newer link.
-        if (!sameModel && superseded.get(registered.id, recorded.kind, recorded.tenantId, recorded.recordId, modelSha256)) {
-          return view('INVALIDATED', 'SUPERSEDED_MODEL_LINK', false);
-        }
-        invalidate.run(existing.id);
-        return view('INVALIDATED', sameSource ? 'MODEL_DIGEST_CHANGED' : 'SOURCE_DIGEST_CHANGED', false);
-      }
-      const evidenceCurrent = Boolean(evidence) && evidence.modelSha256 === modelSha256 &&
-        evidence.revisionSha256 === recorded.revisionSha256 && evidence.modelId === registered.id;
-      return view('CURRENT', 'MODEL_BOUND_TO_SOURCE_REVISION', evidenceCurrent);
+      return transaction(() => assessCurrent(registered, modelSha256, recorded, evidence));
+    },
+    // Trusted coordinator enrollment only: keys and run scope must come from
+    // the protected authority, rather than a submitted source or client.
+    assessVerified(model, source, enrollment = {}) {
+      const input = structuredClone(model);
+      const {registered, modelSha256} = bound(input);
+      const recorded = sourceOf(source);
+      return transaction(() => {
+        const currentLink = assessCurrent(registered, modelSha256, recorded, null);
+        const unverified = {...currentLink, evidenceReview: null, formalStatus: null, evidenceSha256: null};
+        if (currentLink.status !== 'CURRENT' || enrollment?.scope?.tenantId !== recorded.tenantId) return unverified;
+        const {scope, bundle, workerPublicKey, reviewerPublicKey} = enrollment;
+        const checked = inspectFormalEvidence({model:input, scope, bundle, workerPublicKey, reviewerPublicKey});
+        if (!checked || checked.review !== 'INDEPENDENTLY_REPRODUCED') return unverified;
+        return {...currentLink, evidenceCurrent:true, evidenceReview:checked.review,
+          formalStatus:checked.status, evidenceSha256:formalDigest(bundle)};
+      });
     },
     close() { database.close(); }
   };

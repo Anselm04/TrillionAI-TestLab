@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash, generateKeyPairSync} from 'node:crypto';
+import {createFormalEvidenceWorker, createFormalEvidenceReviewer} from '../src/formal-evidence.js';
+import {openSourceLinkedModels} from '../src/source-linked-formal-model.js';
 import {readFileSync} from 'node:fs';
 import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -233,3 +235,33 @@ for (const config of [
       }
     });
 }
+
+test('real Z3 credit witnesses are independently signed and current only for the recorded implementation revision', {skip:!process.env.TESTLAB_Z3_LIBRARY}, async t=>{
+  const root=await mkdtemp(join(tmpdir(),'testlab-credit-linked-evidence-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const workerRoot=join(root,'worker-witness'), reviewerRoot=join(root,'reviewer-witness');
+  const {mkdir}=await import('node:fs/promises');
+  await Promise.all([mkdir(workerRoot),mkdir(reviewerRoot)]);
+  const config={kind:'z3',library:process.env.TESTLAB_Z3_LIBRARY,librarySha256:process.env.TESTLAB_Z3_SHA256,version:process.env.TESTLAB_Z3_VERSION};
+  const model=creditModel();
+  const scope={runId:'credit-link-fixture',tenantId:tenant,solverSha256:config.librarySha256};
+  const source={kind:'hcie',tenantId:tenant,recordId:'credit-implementation-fixture',revisionSha256};
+  const a=generateKeyPairSync('ed25519'), b=generateKeyPairSync('ed25519');
+  const worker=createFormalEvidenceWorker({database:join(root,'worker.sqlite'),verifier:createRegisteredFormalVerifier(config,fixtureProjection(workerRoot)),privateKey:a.privateKey});
+  const reviewer=createFormalEvidenceReviewer({database:join(root,'reviewer.sqlite'),verifier:createRegisteredFormalVerifier(config,fixtureProjection(reviewerRoot)),workerPublicKey:a.publicKey,privateKey:b.privateKey});
+  const links=openSourceLinkedModels(join(root,'links.sqlite'));
+  try{
+    const observation=await worker.produce({model,scope});
+    assert.equal(observation.report.implementation.transitionsChecked,48);
+    const bundle=await reviewer.review({model,scope,observation});
+    const trust={scope,bundle,workerPublicKey:a.publicKey,reviewerPublicKey:b.publicKey};
+    links.link(model,source);
+    const verified=links.assessVerified(model,source,trust);
+    assert.equal(verified.evidenceCurrent,true);
+    assert.equal(verified.evidenceReview,'INDEPENDENTLY_REPRODUCED');
+    assert.equal(verified.formalStatus,'PROVEN_WITHIN_STATED_ASSUMPTIONS');
+    assert.equal(verified.sourceProved,false);
+    assert.equal(links.assessVerified(model,{...source,revisionSha256:digest('changed-credit-source')},trust).status,'INVALIDATED');
+    assert.equal(links.assessVerified(model,source,trust).evidenceCurrent,false);
+  }finally{links.close();worker.close();reviewer.close();}
+});

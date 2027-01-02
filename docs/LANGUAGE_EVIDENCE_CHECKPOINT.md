@@ -1,5 +1,21 @@
 # Language evidence at the integrated source revision
 
+## Fixed C/C++ interface linkage
+
+The existing native build profile now enrolls both compiler drivers, frontends,
+assemblers and the GNU linker. It compiles a fixed shared C declaration and
+C++ caller, links the observed objects without libraries, and inspects the
+resulting ELF without launching it. An incompatible declaration, absent
+export and missing C linkage are separately exercised as compiler/linker
+rejections. Two clean fixture builds reproduce signed artifact bytes; a
+substituted artifact or unenrolled toolchain is rejected. This is not runtime
+ABI, arbitrary FFI, or intended-host qualification. LANG-09 and LANG-49 gain
+partial evidence for C and C++ only.
+
+The current candidate counts **556 partial, 233 missing registered
+capabilities, 1,561 unassessed; all 2,350 applicable, zero fully verified**.
+The counts in the following sections are historical snapshots.
+
 ## Scoped native build replay follow-on
 
 11 existing unassessed rows now have partial evidence: C/C++ LANG-26, 27, 28

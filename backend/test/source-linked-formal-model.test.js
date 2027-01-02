@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {generateKeyPairSync} from 'node:crypto';
+import {createFormalEvidenceWorker, createFormalEvidenceReviewer} from '../src/formal-evidence.js';
 import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -85,4 +87,56 @@ test('a delayed assessment of a superseded model preserves the current source li
     reader.close();
     operator.close();
   }
+});
+
+test('stale source read and replayed registration cannot invalidate or resurrect a superseded link', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'testlab-source-link-fence-'));
+  t.after(() => rm(root, {recursive:true,force:true}));
+  const path=join(root,'links.sqlite');
+  const operator=openSourceLinkedModels(path), delayed=openSourceLinkedModels(path);
+  const first='a'.repeat(64), next='b'.repeat(64);
+  const earlier=model(first), later=model(next), replacement=model(next,{steps:3});
+  try {
+    operator.link(earlier,source(first)); operator.link(later,source(next));
+    assert.equal(delayed.assess(later,source(first)).reason,'SUPERSEDED_SOURCE_LINK');
+    assert.equal(operator.assess(later,source(next)).status,'CURRENT');
+    assert.equal(delayed.link(earlier,source(first)).reason,'SUPERSEDED_MODEL_LINK');
+    assert.equal(operator.assess(later,source(next)).status,'CURRENT');
+    operator.link(replacement,source(next));
+    assert.equal(delayed.link(later,source(next)).reason,'SUPERSEDED_MODEL_LINK');
+    assert.equal(operator.assess(replacement,source(next)).status,'CURRENT');
+  }finally{delayed.close();operator.close();}
+});
+
+test('source-linked verification independently authenticates signed evidence rather than matching digest fields',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'testlab-signed-source-link-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const links=openSourceLinkedModels(join(root,'links.sqlite'));
+  const first='a'.repeat(64), next='b'.repeat(64), linked=model(first);
+  const scope={runId:'run-source-link',tenantId:'tenant-a',solverSha256:'c'.repeat(64)};
+  const workerKeys=generateKeyPairSync('ed25519'), reviewerKeys=generateKeyPairSync('ed25519');
+  const report={modelId:linked.id,revisionSha256:first,modelSha256:formalDigest(normalizeFormalModel(linked)),tool:{librarySha256:scope.solverSha256},status:'DISPROVEN_WITH_COUNTEREXAMPLE'};
+  const verifier={evaluate:async()=>report,verify:async(_model,value)=>formalDigest(value)===formalDigest(report)};
+  const worker=createFormalEvidenceWorker({database:join(root,'worker.sqlite'),verifier,privateKey:workerKeys.privateKey});
+  const reviewer=createFormalEvidenceReviewer({database:join(root,'reviewer.sqlite'),verifier,privateKey:reviewerKeys.privateKey,workerPublicKey:workerKeys.publicKey});
+  try{
+    const observation=await worker.produce({model:linked,scope});
+    const bundle=await reviewer.review({model:linked,scope,observation});
+    const trusted={scope,bundle,workerPublicKey:workerKeys.publicKey,reviewerPublicKey:reviewerKeys.publicKey};
+    links.link(linked,source(first));
+    const result=links.assessVerified(linked,source(first),trusted);
+    assert.equal(result.evidenceCurrent,true);
+    assert.equal(result.evidenceReview,'INDEPENDENTLY_REPRODUCED');
+    assert.equal(result.formalStatus,'DISPROVEN_WITH_COUNTEREXAMPLE');
+    assert.equal(result.sourceProved,false);
+    for(const altered of [{...trusted,bundle:{observation:{report}}},{...trusted,scope:{...scope,tenantId:'tenant-b'}},{...trusted,reviewerPublicKey:workerKeys.publicKey}]){
+      const denied=links.assessVerified(linked,source(first),altered);
+      assert.equal(denied.evidenceCurrent,false);
+      assert.equal(denied.formalStatus,null);
+    }
+    const changed=structuredClone(bundle);changed.observation.report.status='PROVEN_WITHIN_STATED_ASSUMPTIONS';
+    assert.equal(links.assessVerified(linked,source(first),{...trusted,bundle:changed}).evidenceCurrent,false);
+    assert.equal(links.assessVerified(linked,source(next),trusted).status,'INVALIDATED');
+    assert.equal(links.assessVerified(linked,source(first),trusted).evidenceCurrent,false);
+  }finally{worker.close();reviewer.close();links.close();}
 });
