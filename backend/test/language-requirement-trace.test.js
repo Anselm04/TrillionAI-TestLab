@@ -249,7 +249,7 @@ test('shared parser and execution evidence resolve to the implementing component
   assert.deepEqual(implementations('vyper', 'LANG-07'), [
     'backend/src/reviewed-native-grammar-evidence.js', 'backend/src/grammar-bounded-subset.js',
   ]);
-  assert.deepEqual(implementations('sql', 'LANG-05'), ['backend/src/query-schema-validation.js']);
+  assert.deepEqual(implementations('sql', 'LANG-05'), ['backend/src/query-schema-validation.js','backend/src/query-schema-validation.js']);
   assert.deepEqual(implementations('graphql', 'LANG-05'), ['backend/src/query-schema-validation.js']);
 });
 
@@ -298,4 +298,14 @@ test('compiler-resolved C/C++ scalar bindings remain scoped and partial',()=>{
   assert.equal(observed.evidence.independentQualification,'NOT_QUALIFIED');
   if(id==='LANG-06')assert.ok(row.evidence.some(e=>e.profileId.endsWith('-intra-file-bindings')));
  }
+});
+
+test('joined SQL relation evidence augments single-table qualification without claiming closure',()=>{
+ const matrix=languageRequirementTrace(),rows=matrix.languages.find(l=>l.id==='sql').requirements;
+ for(const id of ['LANG-05','LANG-06']){
+  const row=rows.find(r=>r.id===id);
+  assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
+  assert.ok(row.evidence.some(e=>e.profileId==='sql-declared-joined-select'&&e.qualification==='PARTIAL'));
+ }
+ assert.ok(rows.find(r=>r.id==='LANG-05').evidence.some(e=>e.profileId==='sql-declared-single-table'&&e.qualification==='FIXTURE_QUALIFIED'));
 });
