@@ -1,3 +1,4 @@
+import {registerScalaCompilerToolchain} from './scala-compiler-toolchain.js';
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -64,26 +65,11 @@ async function pinFile(path,max=128*1024*1024){
  const after=await lstat(resolved);if(size!==before.size||['dev','ino','size','mtimeMs','ctimeMs'].some(k=>before[k]!==after[k]))throw Error('Tool artifact changed');
  return {path:resolved,sha256:hasher.digest('hex')};
 }
-async function registerScala(signal){
- const java=await pinFile(process.env.TESTLAB_SCALA_JAVA),dist=process.env.TESTLAB_SCALA_DISTRIBUTION;
- if(typeof dist!=='string'||!isAbsolute(dist))throw Error('Pinned Scala distribution required');
- const lib=await realpath(join(dist,'lib')),names=(await readdir(lib)).sort();
- const jars=names.filter(n=>n.endsWith('.jar'));
- if(jars.length<2||jars.length>128||!jars.includes('scala3-compiler_3-3.3.8.jar'))throw Error('Unregistered Scala distribution');
- const artifacts=[];for(const n of jars)artifacts.push(await pinFile(join(lib,n)));
- const runtimes=jars.filter(n=>/^scala(?:3-library_3|\-library)-[0-9.]+\.jar$/.test(n)).map(n=>join(lib,n));
- if(runtimes.length!==2)throw Error('Scala runtime closure');
- const jdk=dirname(dirname(java.path)),jvm=[await pinFile(join(jdk,'lib/modules'),512*1024*1024),await pinFile(join(jdk,'lib/server/libjvm.so'))];
- const compiler=['-cp',artifacts.map(a=>a.path).join(delimiter),'dotty.tools.dotc.Main'];
- const version=await runBoundedProcess({binary:java.path,args:[...compiler,'-version'],timeoutMs:15000,signal});
- if(version.status!=='COMMAND_SUCCEEDED'||version.outputTruncated||!version.terminationConfirmed||!/Scala compiler version 3\.3\.8\b/.test(version.output))throw Error('Scala version mismatch');
- return {java,jvm,artifacts,runtimes,compiler,version:'3.3.8'};
-}
 export async function registerIndependentStaticCorpus({language,signal}={}){
  if(!Object.hasOwn(fixtures,language)||signal?.aborted)throw Error('Unavailable static corpus');
  const dependencies=deps[language]?[await packageIdentity(...deps[language])]:[];
  if(language==='protobuf')dependencies.push(await packageIdentity('long','5.3.2'));
- const native=language==='scala'?await registerScala(signal):['c','cpp'].includes(language)?await registerNativeObjectToolchain(language,{signal}):language==='go'?{binary:await pinFile(process.env.TESTLAB_GO_SYNTAX)}:language==='python'?{binary:await pinFile(process.env.TESTLAB_PYTHON_SCALAR_BIN),worker:await pinFile(pyWorker)}:language==='solidity'?await registerSolidityAstToolchain({signal}):language==='vyper'?await registerVyperAstToolchain({signal}):null;
+ const native=language==='scala'?await registerScalaCompilerToolchain({signal}):['c','cpp'].includes(language)?await registerNativeObjectToolchain(language,{signal}):language==='go'?{binary:await pinFile(process.env.TESTLAB_GO_SYNTAX)}:language==='python'?{binary:await pinFile(process.env.TESTLAB_PYTHON_SCALAR_BIN),worker:await pinFile(pyWorker)}:language==='solidity'?await registerSolidityAstToolchain({signal}):language==='vyper'?await registerVyperAstToolchain({signal}):null;
  const body={schemaVersion:1,language,dependencies,native,node:process.version,sqlite:process.versions.sqlite??null,fixtureSha256:digest(fixtures[language]),lockSha256:hash(await readFile(new URL('../package-lock.json',import.meta.url)))};
  if(signal?.aborted)throw Error('Static corpus cancelled');
  return {...body,toolchainSha256:digest(body)};

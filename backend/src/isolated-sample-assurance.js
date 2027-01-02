@@ -294,6 +294,10 @@ export async function createIsolatedSampleRuntime({
   const loopTrace=active.mode==='closed-monotone-loop-progress'&&['javascript','typescript','go','python','c','cpp','java','csharp','dart','rust'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-loop-progress'&&active.passingStatuses.includes('LOOP_BOUND_CONFIRMED');
   const finiteTrace=active.mode==='finite-source-specification'&&['javascript','typescript','go','python','c','cpp','java','csharp','dart','rust','swift'].includes(active.language)&&active.id==='isolated-finite-source-specification:'+active.language&&active.passingStatuses.includes('FINITE_SOURCE_SPEC_MATCHED');
   const artifactProfiles={
+    kotlin:{id:'isolated-fixed-jvm-kotlin-artifact',mode:'fixed-jvm-language-artifact',status:'JVM_ARTIFACT_PROVENANCE_MATCHED'},
+    scala:{id:'isolated-fixed-jvm-scala-artifact',mode:'fixed-jvm-language-artifact',status:'JVM_ARTIFACT_PROVENANCE_MATCHED'},
+    csharp:{id:'isolated-fixed-csharp-il-provenance',mode:'fixed-csharp-il-provenance',status:'CSHARP_IL_PROVENANCE_MATCHED'},
+    dart:{id:'isolated-fixed-dart-aot-provenance',mode:'fixed-dart-aot-provenance',status:'DART_AOT_PROVENANCE_MATCHED'},
     java:{id:'isolated-fixed-java-classfile-provenance',mode:'fixed-classfile-provenance',status:'CLASSFILE_PROVENANCE_MATCHED'},
     python:{id:'isolated-fixed-python-bytecode',mode:'fixed-bytecode-provenance',status:'PYTHON_BYTECODE_MATCHED'},
     rust:{id:'isolated-fixed-rust-object-provenance',mode:'fixed-elf-object-provenance',status:'RUST_OBJECT_PROVENANCE_MATCHED'}

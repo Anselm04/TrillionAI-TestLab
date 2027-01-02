@@ -54,7 +54,8 @@ test('native execution and binary validation map only to their registered langua
   assert.equal(row('webassembly', 'LANG-04').status, 'PARTIALLY_IMPLEMENTED');
   assert.ok(row('webassembly', 'LANG-04').evidence.some(item=>item.profileId==='registered-engine-runtime'));
   assert.equal(languageRequirementTrace({languageId:'webassembly'}).languages[0].customerRunStatus,'NOT_EXECUTED');
-  assert.equal(row('dart', 'LANG-26').status, 'UNASSESSED');
+  assert.equal(row('dart', 'LANG-26').status, 'PARTIALLY_IMPLEMENTED');
+  assert.equal(row('dart', 'LANG-26').evidence.find(e=>e.profileId==='registered-fixed-dart-aot-provenance').evidence.independentQualification,'NOT_QUALIFIED');
 });
 
 test('missing registered parser and unreconciled evidence remain distinct', () => {
