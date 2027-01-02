@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {nativeRuntimeProtocolLanguages,registerNativeRuntimeProtocolToolchain,observeNativeRuntimeProtocol,validateNativeRuntimeProtocolReport,monitorNativeRuntimeProtocolTrace} from '../src/fixed-native-runtime-protocol.js';
 import {languageRequirementTrace} from '../src/language-requirement-trace.js';
-const enabled={javascript:true,typescript:true,c:process.env.TESTLAB_C_BINDINGS_NATIVE||process.env.TESTLAB_SYSTEMS_COMPILERS,cpp:process.env.TESTLAB_C_BINDINGS_NATIVE||process.env.TESTLAB_SYSTEMS_COMPILERS,go:process.env.TESTLAB_GO_DEPENDENCY_BIN,java:process.env.TESTLAB_JAVA_BIN};
+const enabled={javascript:true,typescript:true,dart:process.env.TESTLAB_DART_BIN,csharp:process.env.TESTLAB_DOTNET_BIN,c:process.env.TESTLAB_C_BINDINGS_NATIVE||process.env.TESTLAB_SYSTEMS_COMPILERS,cpp:process.env.TESTLAB_C_BINDINGS_NATIVE||process.env.TESTLAB_SYSTEMS_COMPILERS,go:process.env.TESTLAB_GO_DEPENDENCY_BIN,java:process.env.TESTLAB_JAVA_BIN};
 for(const language of nativeRuntimeProtocolLanguages)test('actual '+language+' resource trace monitor verifies guarded lifecycle and rejects omitted release evidence',{skip:!enabled[language],timeout:120000},async()=>{
  const t=await registerNativeRuntimeProtocolToolchain({language}),revisionSha256='a'.repeat(64),req={language,revisionSha256,expectedToolchainSha256:t.toolchainSha256},r=await observeNativeRuntimeProtocol(req);
  assert.equal(r.status,'FIXED_NATIVE_PROTOCOL_MATCHED',JSON.stringify(r));assert.equal(r.records.length,7);assert.ok(r.records.slice(0,6).every(x=>x.monitorStatus==='MATCHED'));assert.equal(r.records.at(-1).monitorStatus,'REJECTED');

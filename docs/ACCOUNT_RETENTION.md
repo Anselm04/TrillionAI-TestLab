@@ -285,3 +285,21 @@ restored copies with the same bytes and reservation ledger match; other
 tenants' payloads are not inspected. This does not verify unknown/unowned
 intake directories, HCIE physical objects, external backup authority,
 production hosts or erasure. No files or reservations are released.
+
+### Restored execution custody integrity
+
+Before reporting subject execution counts, the offline inventory now
+reconciles job identity independently through tenant ownership,
+execution reservation and credit links. The resulting tenant-known
+identities must each have an unambiguous job, owner, authorization and
+reservation; a reservation cannot bind multiple jobs. A missing or
+foreign link, duplicate grant, invalid state, or unscopable restored
+job/authority leaves the subject count unknown. Scope-ambiguous global
+rows are reported only as an existence flag, without foreign identifiers
+or counts. More than 20,000 tenant-known identities blocks the inventory
+rather than truncating it. The signed backup/restoration workflow and
+credit reconciliation still apply; no deletion or settlement is authorized.
+The synthetic corrupted SQLite restore cases and finite implementation-linked
+Z3/TLC witnesses cover the matched, missing, foreign, duplicate and unknown
+identities, with mutations that hide missing custody or authorize deletion
+rejected by the independent model.

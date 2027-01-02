@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {registerNativeInterfaceToolchain} from './native-object-replay.js';
 import {registerFixedDependencyToolchain} from './fixed-dependency-simulation.js';
 import {deriveFixedNumericalOracle} from './binary64-rational-oracle.js';
+import {fixedManagedLanguages,registerFixedManagedArtifact,runFixedManagedArtifact} from './fixed-managed-runtime-artifact.js';
 import {registerFixedNodeArtifact,runFixedNodeArtifact,emitFixedNodeArtifact} from './fixed-node-runtime-artifact.js';
 import {runBoundedProcess} from './bounded-process.js';
 const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
@@ -44,6 +45,36 @@ declare const String: (value:bigint)=>string;
 declare const BigInt: (value:string)=>bigint;
 declare const console: {log(message:string):void};
 `+nodeSource.replace('function bits(id,v)','function bits(id: string,v: number): void');
+const dartSource=`import 'dart:math' as math;
+import 'dart:typed_data';
+double p(String x)=>double.parse(x);
+void bits(String id,double v){
+ if(v.isNaN){print('$id|NAN|NAN');return;}
+ final data=ByteData(8)..setFloat64(0,v,Endian.big);
+ final hi=data.getUint32(0,Endian.big).toRadixString(16).padLeft(8,'0');
+ final lo=data.getUint32(4,Endian.big).toRadixString(16).padLeft(8,'0');
+ print('$id|BITS|$hi$lo');
+}
+void main(){
+ bits('decimal-sum',p('0.1')+p('0.2'));bits('cancellation',(p('10000000000000000')+p('1'))-p('10000000000000000'));
+ bits('sqrt-two',math.sqrt(p('2')));bits('one-third',p('1')/p('3'));bits('overflow',double.maxFinite*p('2'));bits('underflow',double.minPositive/p('2'));
+ bits('negative-zero',p('-0.0')*p('1'));bits('division-zero',p('1')/p('0'));bits('integer-as-double',p('9007199254740992')+p('1'));bits('sqrt-negative',math.sqrt(p('-1')));
+ print('exact-integer|INTEGER|'+(int.parse('9007199254740992')+1).toString());
+}
+`;
+const csharpSource=`using System;
+using System.Globalization;
+public static class Fixture {
+ static double P(string x)=>double.Parse(x,CultureInfo.InvariantCulture);
+ static void Bits(string id,double v){Console.WriteLine(double.IsNaN(v)?id+"|NAN|NAN":id+"|BITS|"+BitConverter.DoubleToUInt64Bits(v).ToString("x16",CultureInfo.InvariantCulture));}
+ public static void Main(){
+ Bits("decimal-sum",P("0.1")+P("0.2"));Bits("cancellation",(P("10000000000000000")+P("1"))-P("10000000000000000"));
+ Bits("sqrt-two",Math.Sqrt(P("2")));Bits("one-third",P("1")/P("3"));Bits("overflow",double.MaxValue*P("2"));Bits("underflow",double.Epsilon/P("2"));
+ Bits("negative-zero",P("-0.0")*P("1"));Bits("division-zero",P("1")/P("0"));Bits("integer-as-double",P("9007199254740992")+P("1"));Bits("sqrt-negative",Math.Sqrt(P("-1")));
+ Console.WriteLine("exact-integer|INTEGER|"+(long.Parse("9007199254740992",CultureInfo.InvariantCulture)+1L).ToString(CultureInfo.InvariantCulture));
+ }
+}
+`;
 const pythonSource=`
 import math,struct,sys
 def bits(id,v):
@@ -105,7 +136,7 @@ int main(void){
  return 0;
 }
 `;
-const sources={javascript:{name:'fixture.mjs',source:nodeSource},typescript:{name:'fixture.ts',source:tsSource},python:{name:'fixture.py',source:pythonSource},java:{name:'Fixture.java',source:javaSource},go:{name:'fixture.go',source:goSource},c:{name:'fixture.c',source:cSource},cpp:{name:'fixture.cpp',source:cSource}};
+const sources={javascript:{name:'fixture.mjs',source:nodeSource},typescript:{name:'fixture.ts',source:tsSource},dart:{name:'fixture.dart',source:dartSource},csharp:{name:'Fixture.cs',source:csharpSource},python:{name:'fixture.py',source:pythonSource},java:{name:'Fixture.java',source:javaSource},go:{name:'fixture.go',source:goSource},c:{name:'fixture.c',source:cSource},cpp:{name:'fixture.cpp',source:cSource}};
 export const nativeNumericalLanguages=Object.freeze(Object.keys(sources).sort());
 const goModule='module testlab.local/numerical-contract\n\ngo 1.27.5\n';
 const good=r=>r.status==='COMMAND_SUCCEEDED'&&r.exitCode===0&&r.terminationConfirmed&&!r.outputTruncated;
@@ -118,10 +149,12 @@ export async function registerNativeNumericalToolchain({language,signal}={}){
   const native=await registerNativeInterfaceToolchain({signal}),compiler=native.compilers.find(c=>c.language===language);
   const runtime=[];for(const original of ['/lib/x86_64-linux-gnu/libc.so.6','/lib/x86_64-linux-gnu/libm.so.6','/lib64/ld-linux-x86-64.so.2']){const path=await realpath(original);runtime.push({path,sha256:await artifact(path)});}
   tool={binary:compiler.components[0],extra:[],version:compiler.version??native.target,native,runtime,configuration:'GNU_X64_BINARY64_O0_NO_FAST_MATH_NO_FMA'};
+ }else if(fixedManagedLanguages.includes(language)){
+  const managedArtifact=await registerFixedManagedArtifact(language,signal);tool={binary:language==='dart'?managedArtifact.toolchain.components.runtime:managedArtifact.toolchain.native.binary,extra:[],version:managedArtifact.configuration,managedArtifact};
  }else if(language==='typescript'){
   const nodeArtifact=await registerFixedNodeArtifact(language,signal);tool={...nodeArtifact.node,nodeArtifact};
  }else tool=await registerFixedDependencyToolchain({language,signal});
- const body={language,binary:tool.binary,extra:tool.extra,version:tool.version,sourceSha256:hash(sources[language].source),oracleSha256:hash(JSON.stringify([oracle,derived])),...(language==='typescript'?{nodeArtifact:tool.nodeArtifact,emittedSha256:hash(emitFixedNodeArtifact(language,tsSource))}:{}),...(language==='go'?{moduleSha256:hash(goModule)}:{}),...(['c','cpp'].includes(language)?{native:tool.native,runtime:tool.runtime,configuration:tool.configuration}:{})};
+ const body={language,binary:tool.binary,extra:tool.extra,version:tool.version,sourceSha256:hash(sources[language].source),oracleSha256:hash(JSON.stringify([oracle,derived])),...(fixedManagedLanguages.includes(language)?{managedArtifact:tool.managedArtifact}:{}),...(language==='typescript'?{nodeArtifact:tool.nodeArtifact,emittedSha256:hash(emitFixedNodeArtifact(language,tsSource))}:{}),...(language==='go'?{moduleSha256:hash(goModule)}:{}),...(['c','cpp'].includes(language)?{native:tool.native,runtime:tool.runtime,configuration:tool.configuration}:{})};
  return {...body,toolchainSha256:hash(JSON.stringify(body))};
 }
 function expected(language,id,kind,value){
@@ -135,7 +168,7 @@ export async function observeNativeNumericalContract(input={}){
  if(tool.toolchainSha256!==expectedToolchainSha256)return blocked('TOOLCHAIN_MISMATCH');
  const cwd=await mkdtemp(join(tmpdir(),'testlab-native-numerical-'));
  try{
-  const path=join(cwd,fixture.name);if(language!=='typescript')await writeFile(path,fixture.source,{mode:0o600,flag:'wx'});
+  const path=join(cwd,fixture.name);if(language!=='typescript'&&!fixedManagedLanguages.includes(language))await writeFile(path,fixture.source,{mode:0o600,flag:'wx'});
   let command=tool.binary.path,args=language==='python'?['-I','-B',path]:[path],artifactPath=null,artifactSha256=null;
   if(['c','cpp'].includes(language)){
    artifactPath=join(cwd,'fixture');const r=await runBoundedProcess({binary:tool.binary.path,args:[language==='c'?'-std=c11':'-std=c++17','-O0','-g0','-fno-ident','-fno-fast-math','-ffp-contract=off','-Wl,--build-id=none','-o',artifactPath,path,'-lm'],cwd,timeoutMs:30000,signal});if(!good(r))return blocked('NUMERICAL_COMPILE_UNCONFIRMED');
@@ -149,7 +182,9 @@ export async function observeNativeNumericalContract(input={}){
    command=artifactPath;args=[];
   }
   let output;
-  if(language==='typescript'){
+  if(fixedManagedLanguages.includes(language)){
+   const native=await runFixedManagedArtifact({language,source:fixture.source,tool:tool.managedArtifact,cwd,signal});artifactPath=join(cwd,language==='dart'?'fixture.aot':'Fixture.dll');artifactSha256=native.artifactSha256;output=native.output;
+  }else if(language==='typescript'){
    const native=await runFixedNodeArtifact({language,source:fixture.source,tool:tool.nodeArtifact,cwd,signal});artifactPath=join(cwd,'fixture.cjs');artifactSha256=native.artifactSha256;output=native.output;
    if(artifactSha256!==tool.emittedSha256)return blocked('NUMERICAL_ARTIFACT_UNCONFIRMED');
   }else{
@@ -171,7 +206,7 @@ export async function observeNativeNumericalContract(input={}){
 export function validateNativeNumericalReport(r,language,revisionSha256,toolchainSha256){
  if(!r||!Object.hasOwn(sources,language)||r.language!==language||r.executedCustomerSource!==false||r.externalServiceCalled!==false||r.productionReady!==false||r.deploymentAuthorized!==false||
  r.scope?.fixtureId!=='fixed-numerical-suite'||r.scope.sourceSha256!==hash(sources[language].source)||r.scope.revisionSha256!==revisionSha256||r.scope.toolchainSha256!==toolchainSha256||r.scope.configurationSha256!==hash(JSON.stringify([oracle,derived]))||
- (language==='typescript'?r.artifactSha256!==hash(emitFixedNodeArtifact(language,tsSource)):['java','go','c','cpp'].includes(language)?typeof r.artifactSha256!=='string'||!sha.test(r.artifactSha256):r.artifactSha256!==null)||!Array.isArray(r.records)||r.records.length!==oracle.length)return false;
+ (language==='typescript'?r.artifactSha256!==hash(emitFixedNodeArtifact(language,tsSource)):['java','go','c','cpp',...fixedManagedLanguages].includes(language)?typeof r.artifactSha256!=='string'||!sha.test(r.artifactSha256):r.artifactSha256!==null)||!Array.isArray(r.records)||r.records.length!==oracle.length)return false;
  for(const [i,row] of r.records.entries()){
   const [id,kind,value,classification]=oracle[i],[expectedKind,expectedValue]=expected(language,id,kind,value);
   if(!row||Object.keys(row).sort().join(',')!=='classification,expectedKind,expectedValue,id,kind,matched,value'||row.id!==id||row.classification!==classification||row.expectedKind!==expectedKind||row.expectedValue!==expectedValue||

@@ -33,7 +33,8 @@ export async function registerFixedCSharpIlToolchain({signal,dotnetPath}={}){
 // Independent bounded PE32 header/CLR metadata and method body mapping.
 // The native metadata reader supplies the fixed method RVAs; Node maps
 // those addresses back to artifact bytes and verifies exact IL digests.
-export function inspectFixedManagedPe(input){
+export function inspectFixedManagedPe(input,{managedEntryPoint=false}={}){
+ if(typeof managedEntryPoint!=='boolean')throw Error('Invalid entry point scope');
  if(!(input instanceof Uint8Array)||input.length<512||input.length>4*1024*1024)throw Error('Managed PE budget');
  const b=Buffer.from(input),bound=(at,size)=>{if(!Number.isSafeInteger(at)||!Number.isSafeInteger(size)||at<0||size<0||at+size>b.length)throw Error('PE range');};
  if(b.readUInt16LE(0)!==0x5a4d)throw Error('Invalid DOS signature');
@@ -59,7 +60,7 @@ export function inspectFixedManagedPe(input){
  const metadataRva=b.readUInt32LE(cli+8),metadataSize=b.readUInt32LE(cli+12),metadata=map(metadataRva,metadataSize).offset;
  if(metadataSize<16||b.readUInt32LE(metadata)!==0x424a5342)throw Error('Invalid CLR metadata root');
  // No native entry point or mixed-mode fixture is admitted.
- const clrFlags=b.readUInt32LE(cli+16);if((clrFlags&1)!==1||(clrFlags&0x10)!==0||b.readUInt32LE(cli+20)!==0)throw Error('Unexpected CLR flags');
+ const clrFlags=b.readUInt32LE(cli+16),entry=b.readUInt32LE(cli+20);if((clrFlags&1)!==1||(clrFlags&0x10)!==0||(managedEntryPoint?((entry>>>24)!==0x06||(entry&0xffffff)===0):entry!==0))throw Error('Unexpected CLR flags');
  return {artifactSha256:hash(b),bytes:b.length,format:'PE32_MANAGED_CLR_STRUCTURE',metadataSha256:hash(b.subarray(metadata,metadata+metadataSize)),metadataBytes:metadataSize,methodBody(rva){
   const {offset}=map(rva,1),kind=b[offset]&3;let ilOffset,len;
   if(kind===2){ilOffset=offset+1;len=b[offset]>>>2;}

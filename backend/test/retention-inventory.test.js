@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import {chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {restoredExecutionCustodyModel,restoredExecutionCustodyCases,restoredExecutionCustodyMutations} from '../src/formal-restored-execution-custody.js';
+import {checkReachability,normalizeFormalModel} from '../src/formal-model.js';
+import {checkFormalTransitionWitnesses} from '../src/formal-transition-witnesses.js';
+import {createRegisteredFormalVerifier} from '../src/registered-formal-verifier.js';
+import {TLC_SHA256} from '../src/tlc-formal-verification.js';
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -258,4 +263,71 @@ test('fully stripped modern submission and HCIE reservation schemas cannot masqu
  assert.equal(report.deletionAuthorized,false);
  assert.throws(()=>new SubmissionAdmission(f.stores.submissions),/policy mismatch/);
  assert.throws(()=>new HcieRunAdmission(f.stores.hcie,{tenant:{runs:2,sourceBytes:10,tasks:2,workers:2},global:{runs:2,sourceBytes:10,tasks:2,workers:2}}),/policy mismatch/);
+});
+
+test('restored execution custody detects missing, foreign and ambiguous identity links without revealing other accounts',async t=>{
+ const f=await layout(t),api=new ApiResources(f.stores.api);
+ try{
+  api.configureExecutionCredits(true);
+  for(const tenant of ['tenant-a','tenant-b']){
+   api.applyExecutionCreditEvent({id:tenant+'-plan',tenant,kind:'ENTITLEMENT',generation:1,expires:Date.now()+300000,spendLimit:500000,simultaneous:2});
+   api.applyExecutionCreditEvent({id:tenant+'-receipt',tenant,kind:'CREDIT',units:500000});
+  }
+  for(const [jobId,tenant,userId] of [['local-custody','tenant-a',subjectId],['local-other','tenant-a',otherSubject],['foreign-custody','tenant-b',subjectId]])
+   api.bindExecution({jobId,tenant,expiresAt:Date.now()+60000,authority:{userId,tenantId:tenant,aal2:true},credit:{requestId:jobId,project:'fixture',revision:sha}});
+ }finally{api.close();}
+ await chmod(f.stores.api,0o600);
+ const config={...f,stores:{api:f.stores.api}},initial=await inventoryAccountRetention(config);
+ assert.deepEqual(initial.stores.api.executionCustodyIntegrity,{status:'MATCHED',knownTenantJobIdentities:2,unattributedIdentities:0,unscopableRestoreIdentity:false});
+ assert.deepEqual(initial.stores.api.subjectExecutions,[{state:'PENDING',count:1}]);
+ const original=await readFile(f.stores.api),observations=new Map([['matched',initial]]);
+ const controls=[
+  ["DELETE FROM api_ownership WHERE id='local-custody'",1,false],
+  ["UPDATE api_ownership SET tenant='tenant-b' WHERE id='local-custody'",1,false],
+  ["UPDATE api_run_reservations SET tenant='tenant-b' WHERE id=(SELECT reservation_id FROM api_execution_jobs WHERE job_id='local-custody')",1,false],
+  ["CREATE TABLE copied AS SELECT * FROM api_execution_authority; DROP TABLE api_execution_authority; ALTER TABLE copied RENAME TO api_execution_authority; INSERT INTO api_execution_authority SELECT * FROM api_execution_authority WHERE job_id='local-custody'",1,false],
+  ["UPDATE api_execution_jobs SET state='UNKNOWN PRIVATE STATE' WHERE job_id='local-custody'",1,false],
+  ["DELETE FROM api_ownership WHERE id='local-custody'; DELETE FROM api_credit_jobs WHERE job_id='local-custody'; DELETE FROM api_run_reservations WHERE id=(SELECT reservation_id FROM api_execution_jobs WHERE job_id='local-custody')",0,true],
+ ];
+ for(const [index,[sql,unattributed,unscopable]] of controls.entries()){
+  const path=join(f.root,'damaged-'+index+'.sqlite');await writeFile(path,original,{mode:0o600,flag:'wx'});
+  const db=new DatabaseSync(path);try{db.exec(sql);}finally{db.close();}
+  const report=await inventoryAccountRetention({...f,stores:{api:path}});
+  observations.set(restoredExecutionCustodyCases[index+1],report);
+  const custody=report.stores.api.executionCustodyIntegrity;
+  assert.equal(custody.status,'INCOMPLETE');assert.equal(custody.unattributedIdentities,unattributed);assert.equal(custody.unscopableRestoreIdentity,unscopable);
+  assert.equal(report.stores.api.subjectExecutions,null);assert.equal(report.deletionAuthorized,false);
+  assert.doesNotMatch(JSON.stringify(report),/local-custody|local-other|foreign-custody|UNKNOWN PRIVATE STATE|tenant-b/);
+ }
+ const hash=value=>createHash('sha256').update(value).digest('hex');
+ const revision=hash(JSON.stringify(await Promise.all(['../src/retention-inventory.js','../src/formal-restored-execution-custody.js'].map(async p=>hash(await readFile(new URL(p,import.meta.url)))))));
+ const empty={observed:false,complete:false,subjectKnown:false,deletionAuthorized:false};
+ const state=action=>{const report=observations.get(action);assert.ok(report);return {observed:true,complete:report.stores.api.executionCustodyIntegrity.status==='MATCHED',subjectKnown:report.stores.api.subjectExecutions!==null,deletionAuthorized:report.deletionAuthorized};};
+ const projection={id:'restored-execution-custody-actual-sqlite',definitionSha256:hash(JSON.stringify([revision,[...observations].map(([action,report])=>[action,report.stores.api.storeSha256,state(action)])])),maxTransitions:64,
+  async observe({trace,action,revisionSha256}){assert.equal(revisionSha256,revision);let before=empty;for(const step of trace.slice(1)){before=state(step.action);assert.deepEqual(before,step.state);}return {before,enabled:true,state:state(action)};}};
+ const model=normalizeFormalModel(restoredExecutionCustodyModel(revision)),checked=await checkFormalTransitionWitnesses(model,projection);
+ assert.equal(checked.checked?.status,'FIXED_POINT',JSON.stringify(checked));assert.equal(checked.implementation.transitionsChecked,21);
+ for(const mutation of restoredExecutionCustodyMutations){
+  const mutated=normalizeFormalModel(restoredExecutionCustodyModel(revision,mutation));assert.equal(checkReachability(mutated).status,'COUNTEREXAMPLE');
+  assert.equal((await checkFormalTransitionWitnesses(mutated,projection)).reason,'IMPLEMENTATION_TRANSITION_MISMATCH');
+ }
+ for(const config of [{kind:'z3',library:process.env.TESTLAB_Z3_LIBRARY,librarySha256:process.env.TESTLAB_Z3_SHA256,version:process.env.TESTLAB_Z3_VERSION},{kind:'tlc',library:process.env.TESTLAB_TLC_LIBRARY,java:process.env.TESTLAB_TLC_JAVA,librarySha256:TLC_SHA256,version:'1.7.4'}])if(config.library){
+  const proof=await createRegisteredFormalVerifier(config,projection).evaluate(restoredExecutionCustodyModel(revision));assert.equal(proof.status,'PROVEN_WITHIN_STATED_ASSUMPTIONS',JSON.stringify(proof));assert.equal(proof.implementation.transitionsChecked,21);
+  for(const mutation of restoredExecutionCustodyMutations)assert.equal((await createRegisteredFormalVerifier(config).evaluate(restoredExecutionCustodyModel(revision,mutation))).status,'DISPROVEN_WITH_COUNTEREXAMPLE');
+ }
+});
+
+test('large restored execution inventory refuses an over-budget tenant instead of truncating custody',{timeout:20000},async t=>{
+ const f=await layout(t),api=new ApiResources(f.stores.api);api.close();
+ const db=new DatabaseSync(f.stores.api);
+ try{
+  db.exec('BEGIN');const insert=db.prepare('INSERT INTO api_ownership(kind,id,tenant) VALUES(?,?,?)');
+  for(let i=0;i<20001;i++)insert.run('execution','large-fixture-'+String(i).padStart(5,'0'),f.tenantId);
+  db.exec('COMMIT');
+ }finally{db.close();}
+ await chmod(f.stores.api,0o600);
+ const result=await inventoryAccountRetention({...f,stores:{api:f.stores.api}});
+ assert.deepEqual(result.stores.api.executionCustodyIntegrity,{status:'BUDGET_EXCEEDED'});
+ assert.equal(result.stores.api.subjectExecutions,null);assert.equal(result.stores.api.unattributedExecutions,null);
+ assert.equal(result.deletionAuthorized,false);assert.doesNotMatch(JSON.stringify(result),/large-fixture-/);
 });

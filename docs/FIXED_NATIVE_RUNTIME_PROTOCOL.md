@@ -33,3 +33,9 @@ descriptors: a post-close native fstat must return EBADF, and the missing
 release-event control still closes its descriptor. The independently
 validated trace and exact emitted artifact digest are required; this is
 not general Node API type-library or arbitrary submitted-code coverage.
+
+Dart's actual AOT runtime uses RandomAccessFile and confirms the closed
+handle refuses native file operations; the .NET managed executable
+uses FileStream and verifies ObjectDisposedException and CanRead=false.
+Both exercise all seven fixed lifecycle controls with independently
+reviewed exact compiled artifact and trace identities.

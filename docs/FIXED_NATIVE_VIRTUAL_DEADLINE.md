@@ -38,3 +38,10 @@ to CommonJS; its actual emitted artifact digest is bound to each
 observed outcome. Both variants must match the independent tick and
 latency oracle, and are included in the finite Z3 and TLC witness
 checks. These virtual ticks are not physical real-time measurements.
+
+Dart AOT ELF and a direct deterministic Roslyn managed executable
+also run the fixed host-only virtual deadline state machine. The
+two completed native artifacts distinguish the two-tick control
+from delayed misses and agree with independently checked Z3/TLC
+witnesses. No physical real-time, arbitrary managed code or deployment
+claim follows.

@@ -24,3 +24,10 @@ all eleven operations. The same independent rational/binary64 oracle
 checks rounding, precision losses, exceptional values and exact bigint
 arithmetic. The artifact digest and separate signed replay are required;
 no arbitrary submitted numerical program is qualified.
+
+Dart and C# now run the same eleven independent binary64 and exact
+integer controls on actual Dart AOT ELF and deterministic Roslyn
+managed executables. Their artifact identities are bound to the
+pinned compiler/runtime inventory and separately replayed. Dart uses
+two unsigned 32-bit words to report floating-point encodings; .NET uses
+its native raw-bit conversion. No arbitrary source execution is added.

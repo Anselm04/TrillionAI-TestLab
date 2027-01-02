@@ -112,7 +112,7 @@ test('actual trusted JS/CPython sensitive packet flow independently replays and 
  }finally{journal.close();}
 });
 
-const numericalEnabled={javascript:true,typescript:true,python:true,java:env.TESTLAB_JAVA_BIN,go:env.TESTLAB_GO_DEPENDENCY_BIN,c:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_OBJC_CLANG_BIN,cpp:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_OBJC_CLANG_BIN};
+const numericalEnabled={javascript:true,typescript:true,python:true,java:env.TESTLAB_JAVA_BIN,go:env.TESTLAB_GO_DEPENDENCY_BIN,dart:env.TESTLAB_DART_BIN,csharp:env.TESTLAB_DOTNET_BIN,c:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_OBJC_CLANG_BIN,cpp:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_OBJC_CLANG_BIN};
 for(const languageId of Object.keys(numericalEnabled))test('actual trusted '+languageId+' numeric oracle independently replays and retains signed evidence',{skip:!numericalEnabled[languageId],timeout:450000},async t=>{
  const f=await setup(t,languageId,'numerical-contract'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
@@ -341,7 +341,7 @@ test('actual trusted Go-Python privacy boundary independently reproduces signed 
  }finally{journal.close();}
 });
 
-for(const languageId of ['c','cpp','go','java','javascript','typescript'])test('actual trusted '+languageId+' native runtime protocol trace independently reproduces fixed resource controls',{skip:!(['javascript','typescript'].includes(languageId)?true:languageId==='go'?env.TESTLAB_GO_DEPENDENCY_BIN:languageId==='java'?env.TESTLAB_JAVA_BIN:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS),timeout:180000},async t=>{
+for(const languageId of ['c','cpp','go','java','javascript','typescript','dart','csharp'])test('actual trusted '+languageId+' native runtime protocol trace independently reproduces fixed resource controls',{skip:!(['javascript','typescript'].includes(languageId)?true:languageId==='dart'?env.TESTLAB_DART_BIN:languageId==='csharp'?env.TESTLAB_DOTNET_BIN:languageId==='go'?env.TESTLAB_GO_DEPENDENCY_BIN:languageId==='java'?env.TESTLAB_JAVA_BIN:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS),timeout:180000},async t=>{
  const f=await setup(t,languageId,'native-runtime-protocol'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{
   f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});
@@ -352,7 +352,7 @@ for(const languageId of ['c','cpp','go','java','javascript','typescript'])test('
  }finally{journal.close();}
 });
 
-for(const languageId of ['c','cpp','python','go','java','javascript','typescript'])test('actual trusted '+languageId+' native virtual deadline trace independently reproduces fixed artifacts',{skip:!(['javascript','typescript'].includes(languageId)?true:languageId==='python'?env.TESTLAB_PYTHON_SCALAR_BIN:languageId==='go'?env.TESTLAB_GO_DEPENDENCY_BIN:languageId==='java'?env.TESTLAB_JAVA_BIN:env.TESTLAB_OBJC_CLANG_BIN),timeout:240000},async t=>{
+for(const languageId of ['c','cpp','python','go','java','javascript','typescript','dart','csharp'])test('actual trusted '+languageId+' native virtual deadline trace independently reproduces fixed artifacts',{skip:!(['javascript','typescript'].includes(languageId)?true:languageId==='dart'?env.TESTLAB_DART_BIN:languageId==='csharp'?env.TESTLAB_DOTNET_BIN:languageId==='python'?env.TESTLAB_PYTHON_SCALAR_BIN:languageId==='go'?env.TESTLAB_GO_DEPENDENCY_BIN:languageId==='java'?env.TESTLAB_JAVA_BIN:env.TESTLAB_OBJC_CLANG_BIN),timeout:240000},async t=>{
  const f=await setup(t,languageId,'native-deadline'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{
   f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});

@@ -26,24 +26,63 @@ function hasTable(database, name) {
   return Boolean(database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
 }
 
+// Restore files can lack original UNIQUE constraints or lose one side of
+// an admission. Enumerate the tenant's known job identities independently
+// from ownership, reservation and credit links before counting subjects.
+function executionCustody(database,tenantId,subjectId){
+ const available=['api_execution_authority','api_execution_jobs','api_run_reservations'].every(name=>hasTable(database,name));
+ if(!available)return {subjectExecutions:null,unattributedExecutions:null,executionCustodyIntegrity:{status:'NOT_AVAILABLE'}};
+ const credit=hasTable(database,'api_credit_jobs');
+ const identities=`
+  WITH jobs AS (
+   SELECT id FROM api_ownership WHERE kind='execution' AND tenant=?1
+   UNION SELECT j.job_id FROM api_execution_jobs j
+    JOIN api_run_reservations r ON r.id=j.reservation_id WHERE r.tenant=?1
+   ${credit?'UNION SELECT job_id FROM api_credit_jobs WHERE tenant=?1':''}
+  )
+ `;
+ const candidates=database.prepare(identities+'SELECT id FROM jobs ORDER BY id COLLATE BINARY LIMIT 20001').all({'?1':tenantId});
+ if(candidates.length>20000)return {subjectExecutions:null,unattributedExecutions:null,executionCustodyIntegrity:{status:'BUDGET_EXCEEDED'}};
+ const owner=database.prepare("SELECT tenant FROM api_ownership WHERE kind='execution' AND id=? LIMIT 2");
+ const job=database.prepare('SELECT reservation_id,state FROM api_execution_jobs WHERE job_id=? LIMIT 2');
+ const grant=database.prepare('SELECT user_id,aal2 FROM api_execution_authority WHERE job_id=? LIMIT 2');
+ const reservation=database.prepare('SELECT tenant FROM api_run_reservations WHERE id=? LIMIT 2');
+ const consumers=database.prepare('SELECT job_id FROM api_execution_jobs WHERE reservation_id=? LIMIT 2');
+ const financial=credit?database.prepare('SELECT tenant FROM api_credit_jobs WHERE job_id=? LIMIT 2'):null;
+ // If a restored job or grant has no remaining tenant anchor anywhere,
+ // no tenant-specific empty result can establish complete custody. Report
+ // only the existence of an unscopable identity, never its ID or count.
+ const unscopable=Boolean(database.prepare(`
+  WITH anchored AS (
+   SELECT id FROM api_ownership WHERE kind='execution' AND typeof(tenant)='text' AND length(tenant)>0
+   UNION SELECT j.job_id FROM api_execution_jobs j JOIN api_run_reservations r ON r.id=j.reservation_id WHERE typeof(r.tenant)='text' AND length(r.tenant)>0
+   ${credit?"UNION SELECT job_id FROM api_credit_jobs WHERE typeof(tenant)='text' AND length(tenant)>0":''}
+  ), observed AS (SELECT job_id FROM api_execution_jobs UNION SELECT job_id FROM api_execution_authority)
+  SELECT 1 FROM observed q WHERE NOT EXISTS(SELECT 1 FROM anchored a WHERE a.id=q.job_id) LIMIT 1
+ `).get());
+ const states=new Map(),knownStates=new Set(['PREPARED','PENDING','BLOCKED','COMPLETE','NEEDS_RECONCILIATION']);
+ let unattributed=0;
+ for(const {id} of candidates){
+  if(typeof id!=='string'||id.length<1||id.length>128){unattributed++;continue;}
+  const o=owner.all(id),j=job.all(id),a=grant.all(id),c=financial?.all(id)??[];
+  if(o.length!==1||o[0].tenant!==tenantId||j.length!==1||typeof j[0].reservation_id!=='string'||j[0].reservation_id.length<1||j[0].reservation_id.length>128||
+     a.length!==1||typeof a[0].user_id!=='string'||!a[0].user_id||a[0].user_id.length>128||![0,1].includes(a[0].aal2)||
+     c.length>1||c.some(row=>row.tenant!==tenantId)){
+   unattributed++;continue;
+  }
+  const r=reservation.all(j[0].reservation_id),links=consumers.all(j[0].reservation_id);
+  if(r.length!==1||r[0].tenant!==tenantId||links.length!==1||links[0].job_id!==id||!knownStates.has(j[0].state)){
+   unattributed++;continue;
+  }
+  if(a[0].user_id===subjectId)states.set(j[0].state,(states.get(j[0].state)??0)+1);
+ }
+ return {subjectExecutions:unattributed||unscopable?null:[...states].sort(([a],[b])=>a.localeCompare(b)).map(([state,count])=>({state,count})),
+  unattributedExecutions:unattributed,
+  executionCustodyIntegrity:{status:unattributed||unscopable?'INCOMPLETE':'MATCHED',knownTenantJobIdentities:candidates.length,unattributedIdentities:unattributed,unscopableRestoreIdentity:unscopable}};
+}
+
 function apiInventory(database, tenantId, subjectId) {
-  const scopeAvailable = hasTable(database, 'api_execution_authority') && hasTable(database, 'api_execution_jobs');
-  const subjectExecutions = scopeAvailable ? database.prepare(`
-    SELECT CASE WHEN j.state IN ('PREPARED','PENDING','BLOCKED','COMPLETE','NEEDS_RECONCILIATION')
-      THEN j.state ELSE 'UNKNOWN' END AS state, COUNT(*) AS count
-    FROM api_execution_jobs j JOIN api_ownership o ON o.kind='execution' AND o.id=j.job_id
-    JOIN api_execution_authority a ON a.job_id=j.job_id
-    WHERE o.tenant=? AND a.user_id=?
-    GROUP BY 1 ORDER BY 1
-  `).all(tenantId, subjectId).map(row => ({...row})) : null;
-  // A missing job or authority row is a custody gap. It cannot establish
-  // that an account has no remaining executions.
-  const unattributedExecutions = scopeAvailable ? database.prepare(`
-    SELECT COUNT(*) AS count FROM api_ownership o
-    LEFT JOIN api_execution_jobs j ON j.job_id=o.id
-    LEFT JOIN api_execution_authority a ON a.job_id=o.id
-    WHERE o.kind='execution' AND o.tenant=? AND (j.job_id IS NULL OR a.user_id IS NULL OR a.user_id='')
-  `).get(tenantId).count : null;
+  const custody=executionCustody(database,tenantId,subjectId);
   const tenantAssets = database.prepare(`
     SELECT CASE WHEN kind IN ('run','mobile','execution') THEN kind ELSE 'unknown' END AS kind,
       COUNT(*) AS count FROM api_ownership WHERE tenant=? GROUP BY 1 ORDER BY 1
@@ -52,7 +91,7 @@ function apiInventory(database, tenantId, subjectId) {
     database.prepare('SELECT COUNT(*) AS count FROM api_credit_events WHERE tenant=?').get(tenantId).count:null;
   const creditLedgerAvailable = ['api_credit_accounts','api_credit_events','api_credit_jobs','api_execution_jobs']
     .every(name => hasTable(database, name));
-  return {subjectExecutions, unattributedExecutions, tenantAssets, creditEvents, creditLedgerAvailable,
+  return {...custody, tenantAssets, creditEvents, creditLedgerAvailable,
     sharedAssetsDisposition: 'RETAIN_TENANT_CUSTODY', financialDisposition: 'RETAIN_FINANCIAL_RECORDS'};
 }
 

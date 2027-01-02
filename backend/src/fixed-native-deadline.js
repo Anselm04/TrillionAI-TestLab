@@ -7,10 +7,11 @@ import {registerNativeInterfaceToolchain} from './native-object-replay.js';
 import {registerObjectiveCClosedToolchain} from './objective-c-closed-ast.js';
 import {inspectElfArtifact} from './elf-artifact.js';
 import {registerFixedPythonBytecodeToolchain,inspectFixedPythonPycHeader} from './fixed-python-bytecode.js';
+import {fixedManagedLanguages,registerFixedManagedArtifact,runFixedManagedArtifact} from './fixed-managed-runtime-artifact.js';
 import {fixedNodeLanguages,registerFixedNodeArtifact,runFixedNodeArtifact,emitFixedNodeArtifact} from './fixed-node-runtime-artifact.js';
 import {runBoundedProcess} from './bounded-process.js';
 const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
-export const nativeDeadlineLanguages=Object.freeze(['c','cpp','python','go','java',...fixedNodeLanguages]);
+export const nativeDeadlineLanguages=Object.freeze(['c','cpp','python','go','java',...fixedNodeLanguages,...fixedManagedLanguages]);
 const variants=['baseline','delayed'],delay=id=>id==='baseline'?2:3;
 const flags={executedCustomerSource:false,physicalHardwareQualified:false,hardRealtimeQualified:false,productionReady:false,deploymentAuthorized:false,proof:'NOT_A_PROOF'};
 const blocked=reason=>({status:'BLOCKED',reason,...flags});
@@ -86,10 +87,27 @@ function nodeSource(language,id){
  }
  `;
 }
-const hostOnly=language=>['python','go','java',...fixedNodeLanguages].includes(language);
-const fixtureSource=(language,id)=>language==='python'?pythonSource(id):language==='go'?goSource(id):language==='java'?javaSource(id):nodeSource(language,id);
+function managedSource(language,id){
+ if(language==='dart')return `int remaining=0;
+ int step(bool incoming){int flags=0;if(remaining>0){remaining--;if(remaining==0)flags|=2;}
+ if(incoming&&remaining==0){remaining=${delay(id)};flags|=1;}return flags;}
+ void main(){for(int tick=1;tick<=10;tick++){final flags=step(tick==2||tick==6);
+ print('$tick|${'$'}{flags&1}|${'$'}{(flags>>1)&1}|$remaining');}}
+ `;
+ return `using System;
+ public static class Fixture {
+ static int remaining=0;
+ static int Step(bool incoming){int flags=0;if(remaining>0){remaining--;if(remaining==0)flags|=2;}
+ if(incoming&&remaining==0){remaining=${delay(id)};flags|=1;}return flags;}
+ public static void Main(){for(int tick=1;tick<=10;tick++){int flags=Step(tick==2||tick==6);
+ Console.WriteLine($"{tick}|{flags&1}|{(flags>>1)&1}|{remaining}");}}
+ }
+ `;
+}
+const hostOnly=language=>['python','go','java',...fixedNodeLanguages,...fixedManagedLanguages].includes(language);
+const fixtureSource=(language,id)=>language==='python'?pythonSource(id):language==='go'?goSource(id):language==='java'?javaSource(id):fixedManagedLanguages.includes(language)?managedSource(language,id):nodeSource(language,id);
 const sourceSha=language=>hash(JSON.stringify(hostOnly(language)?variants.map(v=>fixtureSource(language,v)):[harness(language),...variants.map(v=>core(language,v))]));
-const configuration=language=>hash(JSON.stringify(hostOnly(language)?[language==='python'?'CPYTHON_3128_CHECKED_HASH_PYC_OPT0':language==='go'?['GO_BUILD_TRIMPATH',hash(goModule)]:language==='java'?'JAVAC_NO_DEBUG':['NODE_CHECK_AND_EXECUTE_FIXED_COMMONJS',language==='typescript'?'STRICT_CLOSED_TYPECHECK':'DIRECT_JS'],[2,6],10,2,'VIRTUAL_TICKS_NOT_REAL_TIME']: [nativeArgs(language),armArgs(language),[2,6],10,2,'VIRTUAL_TICKS_HOST_NOT_REAL_TIME_ARM_OBJECT_NOT_EXECUTED']));
+const configuration=language=>hash(JSON.stringify(hostOnly(language)?[language==='python'?'CPYTHON_3128_CHECKED_HASH_PYC_OPT0':language==='go'?['GO_BUILD_TRIMPATH',hash(goModule)]:language==='java'?'JAVAC_NO_DEBUG':language==='dart'?'DART_AOT_ELF':language==='csharp'?'ROSLYN_DETERMINISTIC_MANAGED_PE':['NODE_CHECK_AND_EXECUTE_FIXED_COMMONJS',language==='typescript'?'STRICT_CLOSED_TYPECHECK':'DIRECT_JS'],[2,6],10,2,'VIRTUAL_TICKS_NOT_REAL_TIME']: [nativeArgs(language),armArgs(language),[2,6],10,2,'VIRTUAL_TICKS_HOST_NOT_REAL_TIME_ARM_OBJECT_NOT_EXECUTED']));
 const good=r=>r.status==='COMMAND_SUCCEEDED'&&r.exitCode===0&&r.terminationConfirmed&&!r.outputTruncated;
 async function digestFile(path,limit=2*1024*1024){
  const resolved=await realpath(path),before=await lstat(resolved,{bigint:true});
@@ -102,6 +120,10 @@ export async function registerNativeDeadlineToolchain({language,signal}={}){
  if(!nativeDeadlineLanguages.includes(language))throw Error('Unregistered native deadline fixture');
  if(language==='python'){
   const python=await registerFixedPythonBytecodeToolchain({signal}),body={language,python,sourceSha256:sourceSha(language),configurationSha256:configuration(language)};
+  return {...body,toolchainSha256:hash(JSON.stringify(body))};
+ }
+ if(fixedManagedLanguages.includes(language)){
+  const host=await registerFixedManagedArtifact(language,signal),body={language,host,sourceSha256:sourceSha(language),configurationSha256:configuration(language)};
   return {...body,toolchainSha256:hash(JSON.stringify(body))};
  }
  if(fixedNodeLanguages.includes(language)){
@@ -129,6 +151,11 @@ function summarize(rows){
 }
 async function runOne(tool,id,cwd,signal){
  const l=tool.language;
+ if(fixedManagedLanguages.includes(l)){
+  const source=managedSource(l,id),runtime=await runFixedManagedArtifact({language:l,source,tool:tool.host,cwd,signal,outputLimit:4096}),rows=parse(runtime.output);
+  if(JSON.stringify(rows)!==JSON.stringify(oracle(id)))throw Error('Tick oracle mismatch');
+  return {id,hostArtifactSha256:runtime.artifactSha256,armArtifactSha256:null,armTarget:null,armObjectExecuted:false,rows,...summarize(rows)};
+ }
  if(fixedNodeLanguages.includes(l)){
   const source=nodeSource(l,id),runtime=await runFixedNodeArtifact({language:l,source,tool:tool.host,cwd,signal,outputLimit:4096}),rows=parse(runtime.output);
   if(JSON.stringify(rows)!==JSON.stringify(oracle(id)))throw Error('Tick oracle mismatch');
