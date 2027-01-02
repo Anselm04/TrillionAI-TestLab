@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native WebAssembly structured control-flow intelligence (candidate)
+
+[Actual WABT assembled and V8-validated core control flow](WASM_CLOSED_CONTROL_FLOW.md)
+resolves native binary block/loop/if frames, branch depths, loop back-edges,
+conditional/fallthrough edges, function exit and actual byte offsets,
+matched to admitted source instruction ranges. Native out-of-scope
+branch and stack-validation failures passed; no instantiation or execution.
+39 focused and 1,437 integrated actual-toolchain local tests passed,
+78 gated, zero failed (1,515). WebAssembly LANG-07 moves from missing
+to scoped partial, LANG-21 from unassessed to scoped partial. Candidate
+862 partial, 85 missing, 1,403 unassessed, 947 assessed, zero fully
+verified. No dynamic reachability claim.
+
 ## Closed HTML/CSS typed semantic and selector bindings (candidate)
 
 [Actual parse5 and css-tree semantic binding](WEB_CLOSED_SEMANTIC_BINDINGS.md)

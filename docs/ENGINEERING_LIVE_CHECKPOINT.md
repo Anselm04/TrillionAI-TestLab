@@ -158,11 +158,13 @@ assembly object relocation and operand width merged
 [#471](https://github.com/Anselm04/TrillionAI-TestLab/pull/471) native Julia
 syntax and typed IR candidate advances LANG-05/06, 39 focused, 1,430
 integrated passed, 78 gated, zero failed; qualification pending.
-Current HTML/CSS static typed attributes, IDRefs, native CSS grammar
-traces and selector-to-DOM binding candidate advances both LANG-05/06,
-40 focused, 1,434 integrated passed, 78 gated, zero failed. Candidate
-860 partial, 86 missing, 1,404 unassessed, 946 assessed, zero fully
-verified.
+[#472](https://github.com/Anselm04/TrillionAI-TestLab/pull/472) static
+HTML/CSS typed attributes and selector-binding advances both LANG-05/06;
+40 focused, 1,434 integrated passed, 78 gated, zero failed. Current native
+WABT/V8-validated structured control-flow observation advances Wasm
+LANG-07 and reporting; 39 focused, 1,437 integrated passed, 78 gated,
+zero failed. Candidate 862 partial, 85 missing, 1,403 unassessed,
+947 assessed, zero fully verified.
 
 ## Outstanding engineering workstreams
 
