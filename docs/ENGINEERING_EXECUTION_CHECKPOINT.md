@@ -835,3 +835,24 @@ exact charging, replay and interrupted recovery. The hosted separately
 provisioned role fixture uses disposable synthetic credits and actual approved
 guest results through this admission path. No production server config,
 public endpoint, payment activation or external spend is changed.
+
+## Optional protected Python controller API configuration
+
+A separate `TESTLAB_PYTHON_EXECUTION_CONFIG` may opt in to the protected,
+reviewed Python project runtime. It is mutually exclusive with the existing
+Node configuration and requires managed Identity grants, session revocation,
+persistent resources and execution credits. The controller enforces its own
+non-root account, distinct loopback worker/reviewer credentials and pinned
+public keys; no role private key is accepted. Only private operator-approved
+project request files outside submitted-source, report and bundle roots may
+be enrolled. The exact project scope is persisted to a distinct journal,
+then the existing reviewed execution API and usage accounting are reused.
+The Node setup remains unchanged and the isolated raw-run gate is retained.
+
+Startup rejects conflicting runtime selection, missing protected Identity or
+metering, shared endpoints/credentials, mismatched scope, unapproved source
+path or inventory and unsafe roots. Local tests verify the configuration and
+HTTP legacy regressions. The existing hosted separately provisioned Python
+controller fixture uses this same protected configuration loader, actual
+role replays and synthetic usage credits. No real environment variable,
+production service, payment integration or public deployment is activated.
