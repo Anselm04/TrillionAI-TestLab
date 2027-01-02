@@ -112,10 +112,13 @@ native GNAT ALI source binding merged at
 [#458](https://github.com/Anselm04/TrillionAI-TestLab/pull/458) native
 COBOL compiler intelligence corrected actual Ubuntu GnuCOBOL 3.1
 listing behavior, both native 3.1 and 3.2 locally passed; new exact
-qualification pending. Current VHDL compiler semantic XML candidate
+qualification pending. [#459](https://github.com/Anselm04/TrillionAI-TestLab/pull/459) VHDL compiler semantic XML candidate
 advances LANG-06 to scoped partial, actual native 31 focused and
-1,393 integrated pass, 78 gated, zero failed. Candidate 837 partial,
-109 missing, 1,404 unassessed, 946 assessed, zero fully verified.
+1,393 integrated pass, 78 gated, zero failed; all 30 core checks passed including actual GHDL 4.1.
+VM qualification pending. Current combined Icarus native Verilog and
+SystemVerilog packed-net candidate advances both LANG-05/06, local
+1,397 passed, 78 gated, zero failed. Candidate 841 partial,
+105 missing, 1,404 unassessed, 946 assessed, zero fully verified.
 
 ## Outstanding engineering workstreams
 

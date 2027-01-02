@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native Icarus Verilog/SystemVerilog packed-net intelligence (candidate)
+
+[Actual Icarus null-target native elaboration](HDL_CLOSED_NETLIST.md)
+verifies scoped packed-net width, signedness, direction and native
+ADD/BUFFER connectivity matched to source ranges. Native SystemVerilog
+unresolved multiple-driver diagnostics and outside/unknown-name refusal
+passed. 32 focused native/trace and 36 targeted closure/strategy/trace
+checks passed. Integrated real Icarus/GHDL/COBOL/GNAT/Fortran/Zig/F#/
+SDK/GCC/Kotlin/Java/Go/solver regression: 1,397 passed, 78 gated, zero
+failed (1,475). Both HDL LANG-05/06 advance from missing to scoped
+partial: candidate 841 partial, 105 missing, 1,404 unassessed, 946
+assessed of 2,350, zero fully verified.
+
 ## Native GHDL VHDL scalar type and binding intelligence (candidate)
 
 [Actual GHDL compiler semantic XML](VHDL_CLOSED_SEMANTICS.md) binds

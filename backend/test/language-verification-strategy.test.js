@@ -30,13 +30,16 @@ test('automatic strategy selection reconciles every registered language without 
   assert.equal(strategy.evidence.find(e=>e.profileId==='registered-verification-strategy').qualification,'FIXTURE_QUALIFIED');
  }
 });
-test('selects concrete C# attribution vs unresolved hardware semantics and separates runtime from proof plans',()=>{
+test('selects concrete C# attribution vs scoped native hardware candidate and separates runtime from proof plans',()=>{
  const c=planLanguageVerificationStrategy({languageId:'csharp',goal:'SEMANTIC',revisionSha256});
  const stage=c.stages.find(s=>s.requirementId==='LANG-06');
  assert.ok(stage.profiles.some(p=>p.profileId==='submitted-csharp-roslyn-closed-semantic'));
  assert.equal(stage.disposition,'REVALIDATE_REGISTERED_PROFILE');
  const hdl=planLanguageVerificationStrategy({languageId:'systemverilog',goal:'SEMANTIC',revisionSha256});
- assert.equal(hdl.stages.find(s=>s.requirementId==='LANG-05').disposition,'IMPLEMENT_OR_AUDIT');
+ const hdlStage=hdl.stages.find(s=>s.requirementId==='LANG-05');
+ assert.equal(hdlStage.disposition,'QUALIFY_CANDIDATE');
+ assert.ok(hdlStage.profiles.some(p=>p.profileId==='submitted-hdl-native-netlist'));
+ assert.equal(hdl.customerExecutionAuthorized,false);
  const wasm=planLanguageVerificationStrategy({languageId:'webassembly',goal:'EXECUTION',revisionSha256});
  assert.ok(wasm.stages.find(s=>s.requirementId==='LANG-16').profiles.some(p=>p.profileId==='registered-engine-runtime'));
  assert.equal(wasm.customerExecutionAuthorized,false);
