@@ -1,0 +1,111 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {DurableExecution} from '../src/durable-execution.js';
+import {fixedSemanticFixtureIds,fixedSemanticFixture} from '../src/fixed-semantic-fixtures.js';
+import {adapterGovernancePayload,openLanguageAdapterGovernance} from '../src/language-adapter-governance.js';
+import {prepareGovernedSemanticFixture,createGovernedSemanticFixtureProfile} from '../src/governed-semantic-fixture-profile.js';
+import {languageRequirementTrace} from '../src/language-requirement-trace.js';
+const operator=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519'),revisionSha256='a'.repeat(64);
+const scope={tenantId:'qualification',projectId:'fixed-semantic-fixtures'};
+const worker=fileURLToPath(new URL('../tools/review-fixed-semantic-fixture.mjs',import.meta.url));
+const env=process.env;
+const enabled={
+ assembly:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_ASSEMBLY_NATIVE==='1',
+ clojure:env.TESTLAB_CLOJURE_ANALYZER_JARS||env.TESTLAB_MANAGED_NATIVE_LANGUAGES?.split(',').includes('clojure'),
+ elixir:env.TESTLAB_ELIXIR_BIN||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('elixir'),
+ erlang:env.TESTLAB_ERLANG_ERLEXEC||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('erlang'),
+ haskell:env.TESTLAB_GHC_BIN||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('haskell'),
+ julia:env.TESTLAB_JULIA_BIN||env.TESTLAB_SPECIALIZED_LANGUAGES?.split(',').includes('julia'),
+ 'objective-c':env.TESTLAB_OBJC_CLANG_BIN||env.TESTLAB_SPECIALIZED_LANGUAGES?.split(',').includes('objective-c'),
+ ocaml:env.TESTLAB_OCAML_BIN||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('ocaml'),
+ powershell:env.TESTLAB_PWSH_BIN||env.TESTLAB_MANAGED_NATIVE_LANGUAGES?.split(',').includes('powershell'),
+ r:env.TESTLAB_R_BIN||env.TESTLAB_ADDITIONAL_NATIVE_LANGUAGES?.split(',').includes('r'),
+ swift:env.TESTLAB_SWIFT_BIN||env.TESTLAB_SPECIALIZED_LANGUAGES?.split(',').includes('swift'),
+ html:true,css:true,webassembly:true,
+};
+const signed=body=>({body,operatorSignature:sign(null,adapterGovernancePayload(body),operator.privateKey).toString('base64'),reviewerSignature:sign(null,adapterGovernancePayload(body),reviewer.privateKey).toString('base64')});
+const launch=(config,request,signal)=>new Promise((resolve,reject)=>{
+ const child=spawn(process.execPath,[worker,config],{stdio:['pipe','pipe','pipe'],signal,timeout:180000});
+ let data='',error='';child.stdout.on('data',x=>{data+=x;if(data.length>32768)child.kill();});child.stderr.on('data',x=>{error+=x;if(error.length>8192)child.kill();});
+ child.on('error',reject);child.stdin.on('error',reject);child.on('close',code=>{if(code!==0)return reject(Error(error||'Reviewer refused'));try{resolve(JSON.parse(data));}catch(e){reject(e);}});
+ child.stdin.end(JSON.stringify(request));
+});
+async function setup(t,languageId){
+ const root=await mkdtemp(join(tmpdir(),'testlab-governed-fixture-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const workspaceRoot=join(root,'sources');await mkdir(workspaceRoot,{mode:0o700});
+ const options={path:join(root,'governance.sqlite'),workspaceRoot,operatorPublicKey:operator.publicKey,reviewerPublicKey:reviewer.publicKey};
+ const governance=await openLanguageAdapterGovernance(options);
+ const enrollment=await prepareGovernedSemanticFixture({languageId,revisionSha256,generation:1,scope,reviewerPublicKey:reviewer.publicKey});
+ const config=join(root,'reviewer.json');
+ await writeFile(config,JSON.stringify({enrollment,privateKeyPem:reviewer.privateKey.export({type:'pkcs8',format:'pem'})}),{mode:0o600});
+ const review=({context,manifestSha256},signal)=>launch(config,{context,manifestSha256},signal);
+ const profile=overrides=>createGovernedSemanticFixtureProfile({enrollment,governance,reviewerPublicKey:reviewer.publicKey,review,...overrides});
+ return {governance,enrollment,profile,review,config,journalPath:join(root,'runs.sqlite'),options};
+}
+test('fixed registry covers the exact traced native profiles and cannot accept arbitrary source',()=>{
+ assert.equal(fixedSemanticFixtureIds.length,14);
+ for(const languageId of fixedSemanticFixtureIds){
+  const f=fixedSemanticFixture(languageId);
+  assert.ok(languageRequirementTrace({languageId}).languages[0].requirements.some(row=>row.evidence.some(e=>e.profileId===f.adapterId)));
+  f.fixture.source='modified';
+  assert.notEqual(fixedSemanticFixture(languageId).fixture.source,'modified');
+ }
+ assert.throws(()=>fixedSemanticFixture('../server'));
+});
+for(const languageId of fixedSemanticFixtureIds)test('governed native fixed '+languageId+' fixture independently reviewed in a separate process and persisted',{skip:!enabled[languageId]},async t=>{
+ const {governance,enrollment,profile,journalPath}=await setup(t,languageId);
+ const p=profile(),options={profiles:[p],scope};let journal=new DurableExecution(journalPath,options);
+ try{
+  governance.apply(signed(enrollment.manifest));
+  const run=journal.submit({profileId:p.id,revisionSha256});
+  const result=await journal.runNext({checkCapacity:()=>true,expectedRunId:run.runId});
+  assert.equal(result.state,'VERIFIED',JSON.stringify(result));
+  const o=result.result.observation;assert.equal(o.status,'PASSED');assert.equal(o.executedCustomerSource,false);
+  assert.equal(o.receipt.body.nativeStatus,fixedSemanticFixture(languageId).expectedStatus);
+  journal.close();journal=new DurableExecution(journalPath,options);
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  const changed=structuredClone(o);changed.receipt.signature='A'.repeat(86)+'==';
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:changed}),false);
+ }finally{journal.close();governance.close();}
+});
+test('unsigned, stale, wrong-revision, tampered or revoked native collection cannot become verified',async t=>{
+ const {governance,enrollment,profile,review,journalPath}=await setup(t,'webassembly');
+ let called=0;
+ const p=profile({review:async(req,signal)=>{called++;return review(req,signal);}});
+ let journal=new DurableExecution(journalPath,{profiles:[p],scope});
+ const run=async(revision=revisionSha256)=>{const j=journal.submit({profileId:p.id,revisionSha256:revision});return journal.runNext({checkCapacity:()=>true,expectedRunId:j.runId});};
+ try{
+  assert.equal((await run()).state,'BLOCKED');assert.equal(called,0);
+  governance.apply(signed(enrollment.manifest));
+  assert.equal((await run('b'.repeat(64))).state,'BLOCKED');assert.equal(called,0);
+  const good=await run();assert.equal(good.state,'VERIFIED');assert.equal(called,1);
+  journal.close();
+  const tampered=profile({review:async(req,signal)=>{const r=await review(req,signal);r.body.reportSha256='0'.repeat(64);return r;}});
+  journal=new DurableExecution(journalPath,{profiles:[tampered],scope});
+  assert.equal((await run()).state,'BLOCKED');
+  journal.close();
+  const revoked=profile({review:async(req,signal)=>{const r=await review(req,signal);governance.apply(signed({...enrollment.manifest,generation:2,state:'REVOKED'}));return r;}});
+  journal=new DurableExecution(journalPath,{profiles:[revoked],scope});
+  assert.equal((await run()).state,'BLOCKED');
+  assert.equal(await journal.verifyStoredObservation({runId:good.runId,observation:good.result.observation}),false);
+  assert.equal((await run()).state,'BLOCKED');
+ }finally{journal.close();governance.close();}
+});
+test('reviewer refuses supplied source and rejects unregistered reviewer identity or changed fixture binding',async t=>{
+ const {governance,enrollment,profile,config}=await setup(t,'html');
+ try{
+  const foreign=generateKeyPairSync('ed25519');
+  assert.throws(()=>profile({reviewerPublicKey:foreign.publicKey}),/identity/);
+  await assert.rejects(prepareGovernedSemanticFixture({languageId:'html',revisionSha256,generation:1,scope,reviewerPublicKey:reviewer.publicKey,source:'bad'}),/fields/);
+  await assert.rejects(launch(config,{context:{},manifestSha256:'b'.repeat(64),source:'not allowed'}),/refused/i);
+  const changed=structuredClone(enrollment);changed.fixtureSha256='b'.repeat(64);
+  const p=profile({enrollment:changed});const context={runId:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',profileId:p.id,definitionSha256:p.definitionSha256,revisionSha256};
+  await assert.rejects(p.execute(context),/changed/);
+ }finally{governance.close();}
+});

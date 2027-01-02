@@ -74,6 +74,7 @@ jobs:
           export TESTLAB_SYSTEMS_COMPILERS=1
           export TESTLAB_JAVA_BIN="$(command -v java)"
           node --test backend/test/systems-language-frontends.test.js backend/test/native-interface-link.test.js backend/test/native-compiler-binding-evidence.test.js backend/test/java-compiler-bindings.test.js backend/test/java-closed-semantics.test.js backend/test/registered-compiled-runtime.test.js backend/test/rust-mir-type-observation.test.js backend/test/rust-closed-ownership.test.js backend/test/rust-c-abi-layout.test.js backend/test/native-memory-analyzer.test.js backend/test/assembly-closed-relocations.test.js
+          node --test backend/test/governed-semantic-fixture-profile.test.js
       - name: Compare approved Scala fixtures with the pinned Scala compiler
         run: |
           mkdir -p "$RUNNER_TEMP/testlab-scala"
@@ -202,6 +203,7 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_JULIA_BIN="$(realpath "$(command -v julia)")"
           TESTLAB_SPECIALIZED_LANGUAGES=julia node --test backend/test/registered-specialized-runtime.test.js backend/test/julia-closed-ir.test.js
+          TESTLAB_SPECIALIZED_LANGUAGES=julia node --test backend/test/governed-semantic-fixture-profile.test.js
   specialized-native-apple-languages:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -218,6 +220,7 @@ jobs:
           export TESTLAB_SWIFT_BIN="$(command -v swiftc)"
           "$TESTLAB_SWIFT_BIN" --version
           TESTLAB_SPECIALIZED_LANGUAGES=swift,objective-c node --test backend/test/registered-specialized-runtime.test.js backend/test/objective-c-closed-ast.test.js backend/test/swift-closed-ast.test.js
+          TESTLAB_SPECIALIZED_LANGUAGES=swift,objective-c node --test backend/test/governed-semantic-fixture-profile.test.js
   specialized-octave:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -281,6 +284,7 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_PWSH_BIN="$(realpath "$(command -v pwsh)")"
           TESTLAB_MANAGED_NATIVE_LANGUAGES=powershell,clojure node --test backend/test/registered-managed-runtime.test.js backend/test/powershell-closed-analysis.test.js backend/test/clojure-closed-analyzer.test.js
+          TESTLAB_MANAGED_NATIVE_LANGUAGES=powershell,clojure node --test backend/test/governed-semantic-fixture-profile.test.js
   additional-language-runtimes:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -312,6 +316,11 @@ jobs:
         env:
           TESTLAB_ADDITIONAL_NATIVE_LANGUAGES: ${{ matrix.languages }}
         run: node --test backend/test/registered-additional-runtime.test.js backend/test/fortran-closed-symbols.test.js backend/test/ada-closed-xref.test.js backend/test/cobol-native-symbols.test.js backend/test/vhdl-closed-semantics.test.js backend/test/hdl-closed-netlist.test.js backend/test/ocaml-closed-typedtree.test.js backend/test/haskell-closed-renamer.test.js backend/test/erlang-closed-compiler.test.js backend/test/elixir-closed-compiler.test.js backend/test/r-closed-bytecode.test.js
+      - name: Independently review the fixed functional semantic profiles
+        if: matrix.family == 'functional'
+        env:
+          TESTLAB_ADDITIONAL_NATIVE_LANGUAGES: ${{ matrix.languages }}
+        run: node --test backend/test/governed-semantic-fixture-profile.test.js
   tlc-formal-verifier:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

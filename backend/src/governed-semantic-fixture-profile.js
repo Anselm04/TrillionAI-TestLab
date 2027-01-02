@@ -1,0 +1,158 @@
+import {createHash,createPublicKey,sign,verify} from 'node:crypto';
+import {readdir,readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {fixedSemanticFixture} from './fixed-semantic-fixtures.js';
+import {adapterGovernancePayload} from './language-adapter-governance.js';
+import {normalizeProjectExecutionScope} from './project-execution-scope.js';
+
+const sha=/^[a-f0-9]{64}$/, sig=/^[A-Za-z0-9+/]{86}==$/;
+const hash=x=>createHash('sha256').update(x).digest('hex');
+const digest=x=>hash(JSON.stringify(x));
+const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===keys;
+const validSha=x=>typeof x==='string'&&sha.test(x);
+const keyDigest=key=>hash(key.export({type:'spki',format:'der'}));
+const root=fileURLToPath(new URL('../',import.meta.url));
+const flags={executedCustomerSource:false,executionAuthorized:false,productionReady:false,deploymentAuthorized:false};
+const assertLive=signal=>{if(signal?.aborted)throw Error('Semantic fixture cancelled');};
+
+// Pin the complete backend source/worker closure, not just the entry point.
+// This conservative pin deliberately requires reenrollment after code changes.
+async function codeBundle(){
+ const files=[];
+ async function walk(relative){
+  for(const entry of (await readdir(join(root,relative),{withFileTypes:true})).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)){
+   const path=relative+'/'+entry.name;
+   if(entry.isDirectory())await walk(path);
+   else if(entry.isFile())files.push({path,sha256:hash(await readFile(join(root,path)))});
+   else throw Error('Unsupported backend source artifact');
+  }
+ }
+ await walk('src');await walk('tools');
+ return digest(files);
+}
+function profileContext(c,enrollment){
+ if(!exact(c,'definitionSha256,profileId,revisionSha256,runId')||typeof c.runId!=='string'||!(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(c.runId))||
+ c.profileId!==enrollment.id||c.definitionSha256!==enrollment.definitionSha256||c.revisionSha256!==enrollment.manifest.revisionSha256)throw Error('Semantic execution context mismatch');
+ return {runId:c.runId,profileId:c.profileId,definitionSha256:c.definitionSha256,revisionSha256:c.revisionSha256};
+}
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function nativeInput(entry,manifest,signal){
+ const base={revisionSha256:manifest.revisionSha256,expectedToolchainSha256:manifest.toolchainSha256};
+ if(!['web-closed-semantic-bindings','wasm-closed-control-flow'].includes(entry.module))base.signal=signal;
+ const f=entry.fixture;
+ if(f.path!==undefined)return {...base,path:f.path,source:f.source,sourceSha256:hash(f.source)};
+ return {...base,html:f.html,css:f.css,htmlSha256:hash(f.html),cssSha256:hash(f.css)};
+}
+function validateNative(report,entry,manifest){
+ const s=report?.scope,f=entry.fixture;
+ if(!report||![entry.expectedStatus,entry.rejection].includes(report.status)||report.executedCustomerSource!==false||
+ report.productionReady!==false||report.deploymentAuthorized!==false||report.executed===true||report.invokedCustomerFunctions===true||
+ report.instantiated===true||s?.revisionSha256!==manifest.revisionSha256||s.toolchainSha256!==manifest.toolchainSha256||
+ !validSha(s.configurationSha256))throw Error('Unconfirmed native evidence');
+ if(f.path!==undefined?(s.path!==f.path||s.sourceSha256!==hash(f.source)):(s.htmlSha256!==hash(f.html)||s.cssSha256!==hash(f.css)))throw Error('Native source binding mismatch');
+ if(report.status===entry.expectedStatus&&(!report.observation||!validSha(report.observationSha256)))throw Error('Missing native observation');
+ if(report.status===entry.rejection&&(!Array.isArray(report.diagnostics)||!report.diagnostics.length))throw Error('Missing native diagnostics');
+ const encoded=JSON.stringify(report);
+ if(Buffer.byteLength(encoded)>200000)throw Error('Native evidence budget');
+ return JSON.parse(encoded);
+}
+
+// Operator enrollment has no customer source or executable command arguments.
+export async function prepareGovernedSemanticFixture(input={}){
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['languageId','revisionSha256','generation','scope','reviewerPublicKey','signal'].includes(k)))throw Error('Invalid fixed enrollment fields');
+ const {languageId,revisionSha256,generation,scope,reviewerPublicKey,signal}=input;
+ assertLive(signal);
+ if(!validSha(revisionSha256)||!Number.isSafeInteger(generation)||generation<1||
+ reviewerPublicKey?.type!=='public'||reviewerPublicKey.asymmetricKeyType!=='ed25519')throw Error('Invalid semantic enrollment');
+ const projectScope=normalizeProjectExecutionScope(scope);
+ if(!projectScope)throw Error('Protected project scope required');
+ const entry=fixedSemanticFixture(languageId);
+ const before=await codeBundle();
+ const module=await import('./'+entry.module+'.js');
+ const pin=await module[entry.register]({signal});
+ if(!validSha(pin.toolchainSha256))throw Error('Native toolchain unconfirmed');
+ const implementationSha256=hash(await readFile(join(root,'src',entry.module+'.js')));
+ const fixtureSha256=digest(entry.fixture),reviewerKeySha256=keyDigest(reviewerPublicKey);
+ const configurationSha256=digest({languageId,projectScope,fixtureSha256,expectedStatus:entry.expectedStatus,reviewerKeySha256});
+ const dependencyManifest=[
+  {name:'backend-source-worker-closure',sha256:before},
+  {name:'backend-package-lock',sha256:hash(await readFile(join(root,'package-lock.json')))},
+  {name:'native-toolchain-identity',sha256:pin.toolchainSha256},
+ ];
+ const manifest={schemaVersion:1,languageId,profileId:entry.adapterId,generation,state:'ACTIVE',revisionSha256,implementationSha256,configurationSha256,toolchainSha256:pin.toolchainSha256,dependencyManifest,scope:'STATIC_ANALYSIS_ONLY'};
+ const manifestPayload=adapterGovernancePayload(manifest);
+ if(before!==await codeBundle())throw Error('Backend source changed during enrollment');
+ assertLive(signal);
+ const id='semantic-fixture:'+languageId,definitionSha256=hash(manifestPayload);
+ return {id,definitionSha256,manifest,scope:projectScope,fixtureSha256,reviewerKeySha256};
+}
+async function currentEnrollment(enrollment,key,signal){
+ const e=await prepareGovernedSemanticFixture({languageId:enrollment.manifest.languageId,revisionSha256:enrollment.manifest.revisionSha256,
+ generation:enrollment.manifest.generation,scope:enrollment.scope,reviewerPublicKey:key,signal});
+ if(!same(e,enrollment))throw Error('Semantic enrollment changed');
+ return e;
+}
+async function collect(enrollment,signal){
+ assertLive(signal);
+ const entry=fixedSemanticFixture(enrollment.manifest.languageId);
+ const m=await import('./'+entry.module+'.js');
+ const report=validateNative(await m[entry.observe](nativeInput(entry,enrollment.manifest,signal)),entry,enrollment.manifest);
+ assertLive(signal);
+ return report;
+}
+const receiptPayload=body=>Buffer.from('TestLab fixed native semantic review v1\0'+JSON.stringify(body));
+const enrolledManifestDigest=manifest=>{const bytes=adapterGovernancePayload(manifest);return hash(bytes.subarray(bytes.indexOf(0)+1));};
+const receiptBody=(context,e,report,manifestSha256)=>({schemaVersion:1,context,scope:e.scope,manifestSha256,
+ fixtureSha256:e.fixtureSha256,reviewerKeySha256:e.reviewerKeySha256,reportSha256:digest(report),nativeStatus:report.status,...flags});
+
+// The reviewer is provisioned with the fixed enrollment and signing key,
+// not with collector output or an operator-supplied command. It independently
+// re-registers the native toolchain and reproduces the exact report.
+export async function signGovernedSemanticFixtureReplay({enrollment,context,manifestSha256,reviewerPrivateKey,signal}={}){
+ if(reviewerPrivateKey?.type!=='private'||reviewerPrivateKey.asymmetricKeyType!=='ed25519'||!validSha(manifestSha256))throw Error('Independent Ed25519 reviewer required');
+ const key=createPublicKey(reviewerPrivateKey);
+ const e=await currentEnrollment(enrollment,key,signal),c=profileContext(context,e);
+ if(manifestSha256!==enrolledManifestDigest(e.manifest))throw Error('Independent manifest mismatch');
+ const report=await collect(e,signal);
+ await currentEnrollment(e,key,signal);
+ const body=receiptBody(c,e,report,manifestSha256);
+ return {body,signature:sign(null,receiptPayload(body),reviewerPrivateKey).toString('base64')};
+}
+
+export function createGovernedSemanticFixtureProfile({enrollment,governance,reviewerPublicKey,review}={}){
+ if(!enrollment||typeof governance?.assess!=='function'||typeof governance?.reviewerIdentity!=='function'||typeof review!=='function'||
+ reviewerPublicKey?.type!=='public'||reviewerPublicKey.asymmetricKeyType!=='ed25519')throw Error('Governed semantic profile requires independent reviewer');
+ const e=structuredClone(enrollment),scope=normalizeProjectExecutionScope(e.scope);
+ if(!scope||keyDigest(reviewerPublicKey)!==e.reviewerKeySha256||governance.reviewerIdentity()!==e.reviewerKeySha256)throw Error('Reviewer identity mismatch');
+ const entry=fixedSemanticFixture(e.manifest.languageId);
+ const active=()=>{
+  const result=governance.assess(e.manifest);
+  if(result.status!=='MATCHED_ACTIVE_MANIFEST'||result.manifestSha256!==enrolledManifestDigest(e.manifest)||result.generation!==e.manifest.generation||result.executionAuthorized!==false)throw Error('Semantic governance inactive');
+  return result.manifestSha256;
+ };
+ const receiptValid=(receipt,context,report,manifestSha256)=>{
+  if(!exact(receipt,'body,signature')||!same(receipt.body,receiptBody(context,e,report,manifestSha256))||
+  typeof receipt.signature!=='string'||!sig.test(receipt.signature)||Buffer.from(receipt.signature,'base64').toString('base64')!==receipt.signature)return false;
+  return verify(null,receiptPayload(receipt.body),reviewerPublicKey,Buffer.from(receipt.signature,'base64'));
+ };
+ return Object.freeze({id:e.id,definitionSha256:e.definitionSha256,scope,
+  async execute(context,signal){
+   const c=profileContext(context,e);await currentEnrollment(e,reviewerPublicKey,signal);
+   const manifestSha256=active(),report=await collect(e,signal);
+   if(active()!==manifestSha256)throw Error('Semantic governance changed during collection');
+   const receipt=await review({enrollment:structuredClone(e),context:c,manifestSha256},signal);
+   assertLive(signal);
+   if(!receiptValid(receipt,c,report,manifestSha256)||active()!==manifestSha256)throw Error('Independent replay mismatch');
+   return {...c,evidenceId:'semantic:'+c.runId,status:report.status===entry.expectedStatus?'PASSED':'FAILED',report,receipt,...flags};
+  },
+  async verify(observation,context,signal){
+   try{
+    const c=profileContext(context,e);await currentEnrollment(e,reviewerPublicKey,signal);
+    const manifestSha256=active(),report=validateNative(observation?.report,entry,e.manifest);
+    const expected={...c,evidenceId:'semantic:'+c.runId,status:report.status===entry.expectedStatus?'PASSED':'FAILED',report,receipt:observation.receipt,...flags};
+    return same(observation,expected)&&receiptValid(observation.receipt,c,report,manifestSha256)&&active()===manifestSha256&&!signal?.aborted;
+   }catch{return false;}
+  }
+ });
+}

@@ -163,13 +163,19 @@ HTML/CSS typed attributes and selector-binding advances both LANG-05/06;
 40 focused, 1,434 integrated passed, 78 gated, zero failed. Current native
 WABT/V8-validated structured control-flow observation advances Wasm
 LANG-07 and reporting; 39 focused, 1,437 integrated passed, 78 gated,
-zero failed. Candidate 862 partial, 85 missing, 1,403 unassessed,
-947 assessed, zero fully verified. Swift native typecheck and AST candidate
+zero failed. HTML/CSS #472 merged at `83e5c9029108456b98cbc21d60db292be48cb8f9`;
+Wasm #473 merged at `52b23aa1d5168d68dd326649195c1c94a49cde44`, exact tree
+`cd83858c59e29c1d2e9f260016af1348da470364`; each passed all 33 hosted checks.
+Main 862 partial, 85 missing, 1,403 unassessed, 947 assessed, zero fully verified. Swift native typecheck and AST candidate
 adds real typed bindings and negative compiler controls: 39 focused, 1,440
 integrated passed, 78 gated, zero failed. Candidate 863 partial, 84 missing,
-1,403 unassessed, 947 assessed, zero fully verified. Next integrate these
-static observations into governed independently reviewed durable fixture
-profiles without introducing public customer execution.
+1,403 unassessed, 947 assessed, zero fully verified. Swift #474 was repaired
+for the verified hosted Swift 6.4.3 release; both 6.2.3 and 6.4.3 passed actual
+compiler controls. Next [governed native fixture integration](GOVERNED_SEMANTIC_FIXTURES.md)
+connects 14 fixed language scopes to signed adapter governance, independently
+reproduced native evidence and durable project journals. Local 17/17 focused
+and 1,457 integrated passed, 78 gated, zero failed. Same-host separate-process
+qualification only; no arbitrary public execution, no trace promotion.
 
 ## Outstanding engineering workstreams
 
