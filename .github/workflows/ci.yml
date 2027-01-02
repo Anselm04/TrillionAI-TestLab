@@ -72,7 +72,8 @@ jobs:
           test -x "$TESTLAB_RUSTC"
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SYSTEMS_COMPILERS=1
-          node --test backend/test/systems-language-frontends.test.js backend/test/native-interface-link.test.js backend/test/native-compiler-binding-evidence.test.js
+          export TESTLAB_JAVA_BIN="$(command -v java)"
+          node --test backend/test/systems-language-frontends.test.js backend/test/native-interface-link.test.js backend/test/native-compiler-binding-evidence.test.js backend/test/java-compiler-bindings.test.js
       - name: Compare approved Scala fixtures with the pinned Scala compiler
         run: |
           mkdir -p "$RUNNER_TEMP/testlab-scala"

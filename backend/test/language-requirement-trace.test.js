@@ -319,3 +319,13 @@ test('GraphQL document variable and fragment evidence augments existing field va
  }
  assert.ok(rows.find(r=>r.id==='LANG-05').evidence.some(e=>e.profileId==='graphql-declared-sdl'));
 });
+
+test('Java compiler attribution supports partial type and symbol evidence alongside existing syntax',()=>{
+ const rows=languageRequirementTrace().languages.find(l=>l.id==='java').requirements;
+ for(const id of ['LANG-05','LANG-06']){
+  const row=rows.find(r=>r.id===id);
+  assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
+  assert.ok(row.evidence.some(e=>e.profileId==='registered-java-compiler-bindings'&&e.qualification==='PARTIAL'));
+ }
+ assert.ok(rows.find(r=>r.id==='LANG-06').evidence.some(e=>e.profileId.endsWith('-intra-file-bindings')));
+});
