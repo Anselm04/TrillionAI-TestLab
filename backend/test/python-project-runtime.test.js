@@ -2,11 +2,15 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash,generateKeyPairSync,randomUUID} from 'node:crypto';
 import {createPythonRuntimeEvidenceRole,createReviewedPythonRuntimeProfile} from '../src/python-runtime-reviewed-profile.js';
+import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
+import {DurableExecution} from '../src/durable-execution.js';
+import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 import {mkdtemp,writeFile,chmod,readFile,rm,lstat,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
 import {readStoredReport} from '../src/core.js';
+import {sealReport} from '../src/evidence.js';
 import * as runtime from '../src/vm-python-ast-runner.js';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const revisionSha256=hash('project-fixture');
@@ -76,5 +80,37 @@ test('host stages the exact multi-file inventory, selects only approved no-netwo
  const context={runId:randomUUID(),profileId:profile.id,definitionSha256:profile.definitionSha256,revisionSha256};
  const observation=await profile.execute(context);assert.equal(boots,3);assert.equal(observation.status,'PASSED');assert.equal(observation.report.behavior.testSummary.testsRun,2);assert.equal(await profile.verify(observation,context),true);
  const tampered=structuredClone(observation);tampered.report.worker.body.behavior.testSummary.testsRun=200;assert.equal(await profile.verify(tampered,context),false);
+
+ const scope={tenantId:'tenant-approved',projectId:'project-python'};
+ const scopedOptions={...options,scope};
+ function scopedRole(name,key){return createPythonRuntimeEvidenceRole({...scopedOptions,role:name,privateKey:key,execute,readReport:id=>readStoredReport(reportRoot,id)});}
+ const scopedProfile=createReviewedPythonRuntimeProfile({...scopedOptions,workerPublicKey:a.publicKey,reviewerPublicKey:b.publicKey,collect:scopedRole('worker',a.privateKey),review:scopedRole('reviewer',b.privateKey),checkCapacity:()=>true});
+ assert.deepEqual(scopedProfile.scope,scope);assert.notEqual(scopedProfile.definitionSha256,profile.definitionSha256);
+ const registry=createReviewedCapabilityRegistry({scope,revisionSha256,registrations:[{scope,revisionSha256,profile:scopedProfile,testId:'project-suite',environmentId:'qemu-python-ast-v1',componentId:'python',domain:'functional',requirementIds:['python-project']} ]});
+ let journal=new DurableExecution(join(root,'scoped.sqlite'),{profiles:registry.profiles,scope});
+ const principal={local:false,tenantId:scope.tenantId,userId:'fixture-user',projects:[scope.projectId],permissions:['runs:read','runs:submit']};
+ const input={catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[{id:'python',revisionSha256,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',runStatus:'NOT_EXECUTED'}],propertyManifest:{revisionSha256,properties:[{id:'python-project',componentIds:['python'],assumptions:['bounded approved fixture']}]}};
+ const run=overrides=>runWholeSystemAssurance(input,{registry,journal,requirements:[{id:'python-project',title:'Approved Python project tests'}],principal,cycleId:'scoped-python',checkCapacity:()=>true,...overrides});
+ try{
+  await assert.rejects(run({principal:{...principal,tenantId:'foreign'}}),/ACCESS_DENIED/);assert.equal(boots,3);
+  const fulfilled=await run();assert.equal(fulfilled.execution.coverage.tests[0].status,'PASSED');assert.equal(boots,5);
+  const jobId=fulfilled.propertyTrace.properties[0].reviewedRuntime.tests[0].evidence.runId;
+  const metered=journal.get(jobId).result.observation;
+  assert.deepEqual(metered.report.worker.body.projectScope,scope);assert.deepEqual(metered.report.reviewer.body.projectScope,scope);
+  assert.equal(metered.report.meter.unit,'guest-millisecond');assert.equal(metered.report.meter.workerGuestMilliseconds,metered.report.worker.body.guestMilliseconds);assert.ok(metered.report.meter.workerGuestMilliseconds>0);assert.equal(metered.report.meter.billingAuthorized,false);
+  const changed=structuredClone(metered);changed.report.worker.body.guestMilliseconds++;
+  assert.equal(await scopedProfile.verify(changed,{runId:jobId,profileId:scopedProfile.id,definitionSha256:scopedProfile.definitionSha256,revisionSha256}),false);
+  journal.close();journal=new DurableExecution(join(root,'scoped.sqlite'),{profiles:registry.profiles,scope});
+  assert.equal((await run()).execution.attempts,0);assert.equal(boots,5);
+ }finally{journal.close();}
+
+ const otherScope={...scope,projectId:'other-project'};
+ const wrongRole=createPythonRuntimeEvidenceRole({...scopedOptions,scope:otherScope,role:'worker',privateKey:a.privateKey,execute,readReport:id=>readStoredReport(reportRoot,id)});
+ const ctx={runId:randomUUID(),profileId:scopedProfile.id,definitionSha256:scopedProfile.definitionSha256,revisionSha256};
+ await assert.rejects(wrongRole(ctx),/scope mismatch/);assert.equal(boots,5);
+ const excessive=createPythonRuntimeEvidenceRole({...scopedOptions,role:'worker',privateKey:a.privateKey,execute,readReport:async id=>{
+  const {integrity,...raw}=await readStoredReport(reportRoot,id);return sealReport({...raw,execution:{...raw.execution,guestMilliseconds:180001}});
+ }});
+ await assert.rejects(excessive(ctx),/meter exceeds enrolled bound/);assert.equal(boots,6);
 
 });

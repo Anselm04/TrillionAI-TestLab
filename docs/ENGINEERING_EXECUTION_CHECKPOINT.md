@@ -740,3 +740,19 @@ source mutation, unlisted inputs and host staging with a simulated VM receipt.
 This is a bounded operator-approved standard-library project profile, not
 arbitrary customer uploads, dependency ecosystems, production host/key custody,
 semantic proof or live billing. Existing single-file fixture support remains.
+
+## Scoped Python project VM evidence and signed guest meter
+
+The approved Python project reviewed profile can now enroll a protected tenant
+and project scope. This binds the definition and both role receipts to the
+same scope and the existing guest millisecond budget, and allows the existing
+scoped registry and durable whole-system coordinator to select it without
+cross-project evidence reuse. Each role independently signs its measured guest
+milliseconds (which need not be equal). The journal exposes a signed worker
+and reviewer meter only after both signatures and exact test summaries agree;
+out-of-budget or altered meters cannot verify. The scope and accounting
+receipt are evidence only; no automatic customer charge or public execution
+endpoint is enabled. Earlier unscoped fixture definitions and receipts remain
+compatible. The hosted project VM fixture now goes through real scoped
+registry/coordinator authorization and persistent journal verification for
+both passing and failing suites.

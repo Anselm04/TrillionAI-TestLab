@@ -7,6 +7,8 @@ import {createPythonProjectFixtureExecutor,registerPythonProjectFixture} from '.
 import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
 import {readStoredReport} from '../src/core.js';
 import {DurableExecution} from '../src/durable-execution.js';
+import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
+import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 import {createPythonRuntimeEvidenceRole,createReviewedPythonRuntimeProfile} from '../src/python-runtime-reviewed-profile.js';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const file=(path,text)=>({path,sourceSha256:hash(text),sourceBase64:Buffer.from(text).toString('base64')});
@@ -25,23 +27,32 @@ try{
   ]}));
   const runtimeProject=registerPythonProjectFixture(projectRequest,{expectedTests:2});
   const a=generateKeyPairSync('ed25519'),b=generateKeyPairSync('ed25519');
-  const testOptions={profileId:'python-reviewed-project',testId:'project-suite',environmentId:'qemu-python-ast-v1',projectRequest,runtimeProject,toolchainManifest};
+  const scope={tenantId:'ci-python-tenant',projectId:'approved-python-'+String(faulty)};
+  const testOptions={profileId:'python-reviewed-project',testId:'project-suite',environmentId:'qemu-python-ast-v1',projectRequest,runtimeProject,toolchainManifest,scope};
   function role(name,privateKey){
    const workspaceRoot=join(root,revisionSha256+'-'+name+'-workspace'),reportRoot=join(root,revisionSha256+'-'+name+'-reports');
    const execute=createPythonProjectFixtureExecutor({kernel,initrd,toolchainManifest,toolchainApproval,toolchainTrust:{publicKey},runtimeProject,workspaceRoot,reportRoot});
    return createPythonRuntimeEvidenceRole({...testOptions,role:name,privateKey,execute,readReport:id=>readStoredReport(reportRoot,id)});
   }
   const profile=createReviewedPythonRuntimeProfile({...testOptions,workerPublicKey:a.publicKey,reviewerPublicKey:b.publicKey,collect:role('worker',a.privateKey),review:role('reviewer',b.privateKey),checkCapacity:()=>true});
-  const journal=new DurableExecution(join(root,revisionSha256+'.sqlite'),{profiles:[profile]});
+  const registry=createReviewedCapabilityRegistry({scope,revisionSha256,registrations:[{scope,revisionSha256,profile,testId:'project-suite',environmentId:'qemu-python-ast-v1',componentId:'python',domain:'functional',requirementIds:['project-tests']}]});
+  const principal={local:false,tenantId:scope.tenantId,userId:'ci-fixture-user',projects:[scope.projectId],permissions:['runs:read','runs:submit']};
+  const input={catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[{id:'python',revisionSha256,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',runStatus:'NOT_EXECUTED'}],propertyManifest:{revisionSha256,properties:[{id:'project-tests',componentIds:['python'],assumptions:['Approved bounded standard-library project']}]}};
+  const journal=new DurableExecution(join(root,revisionSha256+'.sqlite'),{profiles:registry.profiles,scope});
   try{
-   const job=journal.submit({profileId:profile.id,revisionSha256});
-   await journal.runNext({expectedRunId:job.runId,checkCapacity:()=>true});
-   const verified=journal.get(job.runId);assert.equal(verified.state,'VERIFIED',JSON.stringify(verified));
-   const result=verified.result.observation;
-   assert.equal(result.status,faulty?'FAILED':'PASSED');assert.equal(result.report.behavior.testSummary.testsRun,2);assert.equal(result.report.behavior.testSummary.failures,faulty?1:0);
-   assert.equal(result.report.independentReplay,'MATCHED');assert.equal(result.report.productionReady,false);
-   assert.notEqual(result.report.worker.body.reportId,result.report.reviewer.body.reportId);
-   assert.equal(await journal.verifyStoredObservation({runId:job.runId,observation:result}),true);
+   const result=await runWholeSystemAssurance(input,{registry,journal,requirements:[{id:'project-tests',title:'Approved project tests'}],principal,cycleId:'python-project',checkCapacity:()=>true});
+   const test=result.propertyTrace.properties[0].reviewedRuntime.tests[0];
+   assert.equal(test.status,faulty?'FAILED':'PASSED',JSON.stringify(result));
+   const job=journal.get(test.evidence.runId);assert.equal(job.state,'VERIFIED');
+   const observation=job.result.observation;assert.equal(observation.report.behavior.testSummary.testsRun,2);assert.equal(observation.report.behavior.testSummary.failures,faulty?1:0);
+   assert.equal(observation.report.independentReplay,'MATCHED');assert.equal(observation.report.productionReady,false);
+   assert.notEqual(observation.report.worker.body.reportId,observation.report.reviewer.body.reportId);
+   assert.deepEqual(observation.report.worker.body.projectScope,scope);assert.deepEqual(observation.report.reviewer.body.projectScope,scope);
+   assert.equal(observation.report.meter.workerGuestMilliseconds,observation.report.worker.body.guestMilliseconds);
+   assert.equal(observation.report.meter.reviewerGuestMilliseconds,observation.report.reviewer.body.guestMilliseconds);
+   assert.ok(observation.report.meter.workerGuestMilliseconds>0);assert.ok(observation.report.meter.reviewerGuestMilliseconds>0);
+   assert.equal(observation.report.meter.billingAuthorized,false);
+   assert.equal(await journal.verifyStoredObservation({runId:job.runId,observation}),true);
   }finally{journal.close();}
  }
 }finally{await rm(root,{recursive:true,force:true});}
