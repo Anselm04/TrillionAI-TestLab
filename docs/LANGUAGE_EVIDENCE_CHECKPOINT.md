@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native GNU assembly relocatable symbol/operand intelligence (candidate)
+
+[Actual GNU as, readelf and objdump](ASSEMBLY_CLOSED_RELOCATIONS.md)
+verify relocatable object symbol type/size, native operand width, named
+PC-relative relocations and their physical listing coordinates. Native
+incompatible register-width diagnostics and system-call/external-symbol
+admission controls passed. 39 focused trace/closure/strategy/native
+tests passed; integrated actual GNU binutils/Clojure/PowerShell/R/Elixir/
+OTP/Clang/GHC/OCaml/Terraform/Icarus/GHDL/COBOL/GNAT/Fortran/Zig/
+F#/SDK/GCC/Kotlin/Java/Go/solver: 1,427 passed, 78 gated, zero failed
+(1,505). Assembly LANG-05/06 move to scoped partial: 854 partial, 92
+missing, 1,404 unassessed, 946 assessed, zero fully verified.
+
 ## Native Clojure JVM analyzer scope and type intelligence (candidate)
 
 [Actual Clojure reader and JVM analyzer](CLOJURE_CLOSED_ANALYZER.md)
