@@ -78,12 +78,16 @@ Strict trace: 822 partial, 117 missing, 1,411 unassessed, zero fully
 verified. [#449](https://github.com/Anselm04/TrillionAI-TestLab/pull/449)
 merged `340d5fb95db693db9b944ae80a3d6028256acb12`, exact tree
 `8fc0d8d1a2b138de324c7581f2c29cf6db2e31bc`; all 33 hosted checks.
-Main now includes actual native javac multi-file analysis. #450 actual
-Kotlin compiler IR typed overload and reference evidence retargeted main,
-core checks passed and VM still qualifying. Current C/C++ GCC memory
-analysis candidate advances scoped LANG-10/13 for C and C++. Candidate
-827 partial, 116 missing, 1,407 unassessed, 943 assessed, zero fully
-verified.
+Main now includes actual native javac multi-file analysis. #450 merged
+`c60fff1267fd6dec9557534a914f21c2c0de28c4`, exact tree
+`616bd93ed5122dcda683b58aa5823ec227401e41`; all 33 hosted checks.
+Actual Kotlin compiler IR overload and reference evidence advances Kotlin
+LANG-06 to scoped partial. Main strict trace 823 partial, 116 missing,
+1,411 unassessed. #451 actual C/C++ GCC memory analysis retargeted main,
+exact qualification pending. Current native JS/TS security candidate adds
+actual dynamic-code binding and bounded source origin observations.
+Candidate 829 partial, 116 missing, 1,405 unassessed, 945 assessed, zero
+fully verified.
 
 ## Outstanding engineering workstreams
 

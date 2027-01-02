@@ -666,6 +666,14 @@ test('distinct accounts isolate keys and reproduce registered source observation
   await runAdapter(sampleAssuranceAdapter(programId), programId, {}, {
     ...mixedProgram, path: 'submitted-javascript-typescript.json'
   }, {reportStatus: 'BOUNDED'});
+  const scriptSecurityId='javascript-typescript-security';
+  for(const [text,reportStatus] of [
+    ['function inspect(input:string){const local=input+" ";return local;}', 'NO_FINDINGS_OBSERVED'],
+    ['function inspect(input:string){eval(input);}', 'FINDINGS_OBSERVED'],
+    ['function inspect(input:string){const handle=eval;handle(input);}', 'PARTIAL'],
+  ])await runAdapter(sampleAssuranceAdapter(scriptSecurityId),scriptSecurityId,{},{
+    path:'fixture.ts',revisionSha256:digest(text),source:Buffer.from(text),
+  },{reportStatus,observationStatus:reportStatus==='NO_FINDINGS_OBSERVED'?'PASSED':'FAILED'});
   const asyncId = 'javascript-typescript-async-promises';
   for (const [source, reportStatus] of [
     ['async function load(){return 7;} async function go(){await load();}', 'OBSERVED'],

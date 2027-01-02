@@ -11,6 +11,7 @@ import {derivePythonExceptionSuccessors} from './python-exception-successors.js'
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 import {parseJavaScriptGrammar} from './javascript-grammar.js';
 import {registerNativeMemoryAnalyzer,observeNativeMemoryAnalyzer} from './native-memory-analyzer.js';
+import {observeClosedScriptSecurity} from './typescript-security-intelligence.js';
 import {observeSubmittedAsyncSemantics} from './typescript-async-semantics.js';
 import {summarizeSubmittedJavaScriptAndTypeScriptProgram} from './typescript-submitted-program.js';
 import {submittedTypeExtension, typeCheckSubmittedJavaScriptAndTypeScript, typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
@@ -676,6 +677,40 @@ function mixedProgramSampleAdapter() {
       const manifest = submittedTypeScriptManifest(Buffer.from(bound.source));
       const analysis = summarizeSubmittedJavaScriptAndTypeScriptProgram(manifest.files, manifest.bindings);
       return evidence(bound, analysis.status, digest(JSON.stringify(analysis)));
+    }
+  };
+}
+
+function scriptSecuritySampleAdapter() {
+  const statuses=['FINDINGS_OBSERVED','NO_FINDINGS_OBSERVED','PARTIAL','COMPILER_REJECTED','BLOCKED'];
+  const evidence=(bound,status,analysisSha256)=>({
+    schemaVersion:1,status,path:bound.path,revisionSha256:bound.revisionSha256,sourceSha256:bound.sourceSha256,
+    compilerVersion:PINNED_TYPESCRIPT_VERSION,compilerSha256:PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256,
+    analysisSha256,scope:'CLOSED_SCRIPT_DYNAMIC_CODE_OBSERVATIONS',executed:false,securityProved:false,
+  });
+  return {
+    id:'isolated-js-ts-6.0.3-dynamic-code-observations',language:'javascript-typescript',
+    mode:'closed-script-dynamic-code-observations',toolchain:'typescript@6.0.3',
+    passingStatuses:Object.freeze(['NO_FINDINGS_OBSERVED']),
+    bind(sample){
+      if(typeof sample?.path!=='string'||sample.path.length>256||
+         !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:ts|js)$/.test(sample.path)||
+         !sha256.test(sample.revisionSha256??'')||!(sample.source instanceof Uint8Array)||
+         sample.source.length<1||sample.source.length>32768)throw Error('Invalid immutable script security sample');
+      const source=Buffer.from(sample.source);
+      if(!Buffer.from(source.toString('utf8')).equals(source))throw Error('Invalid UTF-8 script security sample');
+      return {path:sample.path,revisionSha256:sample.revisionSha256,sourceSha256:digest(source),source};
+    },
+    canonicalize(report,bound){
+      if(!statuses.includes(report?.status)||!sha256.test(report.analysisSha256??''))return null;
+      const canonical=evidence(bound,report.status,report.analysisSha256);
+      return JSON.stringify(report)===JSON.stringify(canonical)?canonical:null;
+    },
+    async observe(bound){
+      const result=observeClosedScriptSecurity({path:bound.path,source:Buffer.from(bound.source).toString('utf8'),
+        sourceSha256:bound.sourceSha256,revisionSha256:bound.revisionSha256});
+      if(!statuses.includes(result.status)||result.executedCustomerSource!==false||result.securityProved!==false)throw Error('Unbound script security result');
+      return evidence(bound,result.status,digest(JSON.stringify(result)));
     }
   };
 }
@@ -1515,6 +1550,7 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
   if (id === 'javascript-syntax') return scriptSyntaxSampleAdapter(true);
   if (id === 'typescript-syntax') return typeScriptSyntaxSampleAdapter();
+  if (id === 'javascript-typescript-security') return scriptSecuritySampleAdapter();
   if (id === 'javascript-typescript-async-promises') return asyncPromiseSampleAdapter();
   if (id === 'javascript-typescript-submitted-program') return mixedProgramSampleAdapter();
   if (id === 'javascript-typescript-submitted-types') return submittedTypesSampleAdapter(true);

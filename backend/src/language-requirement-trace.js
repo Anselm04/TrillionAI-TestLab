@@ -527,6 +527,12 @@ function withRustCAbiEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-rust-c-aggregate-abi',implementation:'backend/src/rust-c-abi-layout.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/rust-c-abi-layout.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withScriptSecurityEvidence(language,row){
+  if(!['javascript','typescript'].includes(language.id)||row.id!=='LANG-13')return row;
+  const scope='Actual pinned TypeScript/JavaScript compiler binds native eval and Function constructor symbols against the pinned library; bounded straight-line parameter/const string provenance, exact source spans and negative shadow/alias/branch controls. Registered independent sample evidence, no execution or vulnerability absence proof.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-js-ts-native-dynamic-code-security',implementation:'backend/src/typescript-security-intelligence.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/typescript-security-intelligence.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 function withNativeMemoryAnalyzerEvidence(language,row){
   if(!['c','cpp'].includes(language.id)||!['LANG-10','LANG-13'].includes(row.id))return row;
   const scope='Actual native GCC C/C++ analyzer of closed malloc/free submitted functions records source-bound use-after-free, double free, allocation leak and null dereference diagnostic event paths; registered independent sample review; clean fixtures only no findings, compiler rejection/complexity separate. No execution, universal memory safety or vulnerability absence claim.';
@@ -639,7 +645,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withNativeMemoryAnalyzerEvidence(language,withKotlinClosedIrEvidence(language,withJavaClosedEvidence(language,withDartFutureEvidence(language,withCSharpAsyncEvidence(language,withGoConcurrencyEvidence(language,withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))))))))))))))))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withScriptSecurityEvidence(language,withNativeMemoryAnalyzerEvidence(language,withKotlinClosedIrEvidence(language,withJavaClosedEvidence(language,withDartFutureEvidence(language,withCSharpAsyncEvidence(language,withGoConcurrencyEvidence(language,withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))))))))))))))))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',
