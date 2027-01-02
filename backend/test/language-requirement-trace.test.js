@@ -364,3 +364,12 @@ test('reconciled existing Go and browser runtime evidence preserves scoped nativ
  assert.ok(get('go','LANG-06').evidence.some(e=>e.profileId==='go-1.27.5-submitted-bindings'));
  for(const id of ['LANG-04','LANG-16'])assert.ok(get('go',id).evidence.some(e=>e.profileId==='registered-go-discovery-runtime'));
 });
+
+test('Python scalar annotation evidence is bounded and does not mark a customer run complete',()=>{
+ const [language]=languageRequirementTrace({languageId:'python'}).languages;
+ const cell=language.requirements.find(row=>row.id==='LANG-05');
+ assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
+ assert.equal(cell.evidence.find(e=>e.profileId==='python-closed-scalar-annotations').qualification,'PARTIAL');
+ assert.equal(language.customerRunStatus,'NOT_EXECUTED');
+ assert.match(cell.scope,/No annotation evaluation/);
+});

@@ -296,6 +296,45 @@ test('the replay journal refuses insecure paths and preserves existing files', a
   await assert.rejects(qualifyInterruptedRecovery(request), /Protected recovery replay journal changed/);
 });
 
+test('a disappearing private rollback sidecar is re-observed without allowing an unsafe replacement', async t => {
+  const {root, request} = await fixture(t);
+  for (const replace of [false, true]) {
+    const path = join(root, replace ? 'replacement.sqlite' : 'vanishing.sqlite');
+    const {stdout} = await runNode(process.execPath, ['--input-type=module', '--eval', `
+      import fs from 'node:fs';
+      import {syncBuiltinESMExports} from 'node:module';
+      const [path, workspaceRoot, replace] = process.argv.slice(1);
+      const sidecar = path + '-journal';
+      fs.writeFileSync(sidecar, '', {mode: 0o600});
+      const original = fs.lstatSync;
+      let observed = false;
+      fs.lstatSync = function(candidate, options) {
+        const stat = original(candidate, options);
+        if (candidate === sidecar && !observed) {
+          observed = true;
+          // Model unlink between pathname resolution and kernel stat: the
+          // observed inode is regular/private but no longer linked.
+          fs.unlinkSync(sidecar);
+          if (replace === 'true') fs.symlinkSync(workspaceRoot, sidecar);
+          stat.nlink = 0n;
+        }
+        return stat;
+      };
+      syncBuiltinESMExports();
+      const {openRecoveryReplayJournal} = await import(${JSON.stringify(new URL('../src/interrupted-recovery.js', import.meta.url).href)});
+      try {
+        const journal = await openRecoveryReplayJournal(path, {workspaceRoot});
+        journal.close();
+        console.log(observed ? 'opened' : 'not-observed');
+      } catch (error) {
+        if (error.message !== 'Private recovery replay journal file required') throw error;
+        console.log('refused');
+      }
+    `, path, request.workspaceRoot, String(replace)], {timeout: 15_000});
+    assert.equal(stdout.trim(), replace ? 'refused' : 'opened');
+  }
+});
+
 test('independent processes persist one binding for a receipt and refuse a conflicting binding', async t => {
   const {root, request} = await fixture(t);
   const path = join(root, 'concurrent.sqlite');

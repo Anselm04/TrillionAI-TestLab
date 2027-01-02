@@ -471,6 +471,12 @@ function withWasmFunctionEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'wasm-numeric-function-signatures',implementation:'backend/src/wasm-module-validation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/wasm-module-validation.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withPythonScalarTypeEvidence(language,row){
+  if(language.id!=='python'||row.id!=='LANG-05')return row;
+  const scope='Pinned CPython AST classifies closed scalar annotated assignments and terminal returns from literal/name expressions and bounded scalar arithmetic. Reports exact UTF-8 value spans and explicit mismatches, refuses unknown syntax, shadowing and broader type systems. No annotation evaluation, imports, calls or customer execution.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'python-closed-scalar-annotations',implementation:'backend/tools/python-scalar-types.py',qualification:'PARTIAL',evidence:{fixtures:['backend/test/python_scalar_types_test.py'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 // These are exact successful fixture jobs, not independent production or
 // language-wide qualification. Retain the original evidence and row status.
 const hostedFixtureRuns = new Map([
@@ -533,7 +539,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

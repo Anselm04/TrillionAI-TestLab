@@ -118,9 +118,20 @@ export async function openRecoveryReplayJournal(path, {workspaceRoot} = {}) {
     throw Error('Canonical workspace root required for recovery replay journal');
   }
   await requireProtectedDatabase(path, workspaceRoot);
-  const fileStat = candidate => {
-    const stat = lstatSync(candidate, {bigint: true});
-    if (!stat.isFile() || stat.nlink !== 1n || (stat.mode & 0o077n) !== 0n || Number(stat.uid) !== process.getuid?.()) {
+  const fileStat = (candidate, {rollbackSidecar = false} = {}) => {
+    let stat = lstatSync(candidate, {bigint: true});
+    const privateRegular = value => value.isFile() && (value.mode & 0o077n) === 0n && Number(value.uid) === process.getuid?.();
+    // Another SQLite writer may commit and unlink its private rollback
+    // journal after the pathname lookup but before the kernel stat completes.
+    // Never accept that unlinked inode as current storage. Observe the path
+    // again; ENOENT is handled by the sidecar caller, and any replacement
+    // must independently satisfy the same private regular single-link check.
+    // The main database, WAL/SHM, symlinks, hardlinks and public files are
+    // deliberately not eligible for this bounded re-observation.
+    if (rollbackSidecar && privateRegular(stat) && stat.nlink === 0n) {
+      stat = lstatSync(candidate, {bigint: true});
+    }
+    if (!privateRegular(stat) || stat.nlink !== 1n) {
       throw Error('Private recovery replay journal file required');
     }
     return stat;
@@ -128,7 +139,7 @@ export async function openRecoveryReplayJournal(path, {workspaceRoot} = {}) {
   const checkSidecars = () => {
     for (const suffix of recoveryReplaySidecars) {
       try {
-        fileStat(path + suffix);
+        fileStat(path + suffix, {rollbackSidecar: suffix === '-journal'});
         if (suffix !== '-journal') throw Error('Recovery replay journal must use rollback journaling');
       } catch (error) {
         if (error.code !== 'ENOENT') throw error;
