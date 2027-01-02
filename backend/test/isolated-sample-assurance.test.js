@@ -666,6 +666,14 @@ test('distinct accounts isolate keys and reproduce registered source observation
   await runAdapter(sampleAssuranceAdapter(programId), programId, {}, {
     ...mixedProgram, path: 'submitted-javascript-typescript.json'
   }, {reportStatus: 'BOUNDED'});
+  const asyncId = 'javascript-typescript-async-promises';
+  for (const [source, reportStatus] of [
+    ['async function load(){return 7;} async function go(){await load();}', 'OBSERVED'],
+    ['async function load(){return 7;} async function go(){load();}', 'FLOATING_PROMISE'],
+    ['async function load(){return 7;} async function go(){const p=load();}', 'PARTIAL'],
+  ]) await runAdapter(sampleAssuranceAdapter(asyncId), asyncId, {}, {
+    path: 'fixture.ts', revisionSha256: digest(source), source: Buffer.from(source),
+  }, {reportStatus, observationStatus: reportStatus === 'OBSERVED' ? 'PASSED' : 'FAILED'});
   for (const [language, path, positive, fault] of [
     ['yaml', 'fixture.yaml', 'key: &base value\nalias: *base\n', 'key: *unbound\n'],
     ['dockerfile', 'Dockerfile', 'FROM alpine AS base\nFROM base\n',

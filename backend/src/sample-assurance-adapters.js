@@ -10,6 +10,7 @@ import {createPythonBoundedFlowVmExecutor, createPythonExceptionVmExecutor, crea
 import {derivePythonExceptionSuccessors} from './python-exception-successors.js';
 import {extractTypeScriptDeclarations, PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256, PINNED_TYPESCRIPT_VERSION} from './typescript-syntax.js';
 import {parseJavaScriptGrammar} from './javascript-grammar.js';
+import {observeSubmittedAsyncSemantics} from './typescript-async-semantics.js';
 import {summarizeSubmittedJavaScriptAndTypeScriptProgram} from './typescript-submitted-program.js';
 import {submittedTypeExtension, typeCheckSubmittedJavaScriptAndTypeScript, typeCheckSubmittedTypeScript} from './typescript-submitted-typecheck.js';
 import {systemsSampleObservation} from './systems-language-frontends.js';
@@ -610,6 +611,43 @@ function mixedProgramSampleAdapter() {
       const analysis = summarizeSubmittedJavaScriptAndTypeScriptProgram(manifest.files, manifest.bindings);
       return evidence(bound, analysis.status, digest(JSON.stringify(analysis)));
     }
+  };
+}
+
+function asyncPromiseSampleAdapter() {
+  const statuses = ['OBSERVED', 'FLOATING_PROMISE', 'PARTIAL', 'COMPILER_REJECTED', 'BLOCKED'];
+  const evidence = (bound, status, analysisSha256) => ({
+    schemaVersion: 1, status, path: bound.path, revisionSha256: bound.revisionSha256,
+    sourceSha256: bound.sourceSha256, analysisSha256,
+    compilerVersion: PINNED_TYPESCRIPT_VERSION, compilerSha256: PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256,
+    scope: 'CLOSED_SINGLE_FILE_ASYNC_OBSERVATIONS', executed: false, proof: 'NOT_A_PROOF',
+  });
+  return {
+    id: 'isolated-js-ts-6.0.3-async-promise-observations',
+    language: 'javascript-typescript', mode: 'closed-async-promise-observations',
+    toolchain: 'typescript@6.0.3', passingStatuses: Object.freeze(['OBSERVED']),
+    bind(sample) {
+      if (typeof sample?.path !== 'string' || sample.path.length > 256 ||
+          !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:ts|js)$/.test(sample.path) ||
+          !sha256.test(sample.revisionSha256 ?? '') || !(sample.source instanceof Uint8Array) ||
+          sample.source.length < 1 || sample.source.length > 32768) throw Error('Invalid immutable async sample');
+      const source = Buffer.from(sample.source);
+      if (!Buffer.from(source.toString('utf8')).equals(source)) throw Error('Invalid UTF-8 async sample');
+      return Object.freeze({path: sample.path, revisionSha256: sample.revisionSha256, sourceSha256: digest(source), source});
+    },
+    canonicalize(report, bound) {
+      if (!statuses.includes(report?.status) || typeof report.analysisSha256 !== 'string' ||
+          !sha256.test(report.analysisSha256)) return null;
+      const canonical = evidence(bound, report.status, report.analysisSha256);
+      return JSON.stringify(report) === JSON.stringify(canonical) ? canonical : null;
+    },
+    async observe(bound) {
+      const analysis = observeSubmittedAsyncSemantics({path: bound.path, revisionSha256: bound.revisionSha256,
+        sourceSha256: bound.sourceSha256, source: Buffer.from(bound.source).toString('utf8')});
+      const status = analysis.findings.some(f => f.code === 'FLOATING_PROMISE') ? 'FLOATING_PROMISE' :
+        analysis.status === 'ANALYZED' ? 'OBSERVED' : analysis.status;
+      return evidence(bound, status, digest(JSON.stringify(analysis)));
+    },
   };
 }
 
@@ -1408,6 +1446,7 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if (id === 'go-submitted-types') return goSubmittedTypesSampleAdapter(options);
   if (id === 'javascript-syntax') return scriptSyntaxSampleAdapter(true);
   if (id === 'typescript-syntax') return typeScriptSyntaxSampleAdapter();
+  if (id === 'javascript-typescript-async-promises') return asyncPromiseSampleAdapter();
   if (id === 'javascript-typescript-submitted-program') return mixedProgramSampleAdapter();
   if (id === 'javascript-typescript-submitted-types') return submittedTypesSampleAdapter(true);
   if (id === 'typescript-submitted-types') return typeScriptSubmittedTypesSampleAdapter();
