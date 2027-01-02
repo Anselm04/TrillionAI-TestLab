@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native GHC renamer/typechecker intelligence (candidate)
+
+[Actual GHC renamer and native typechecker](HASKELL_CLOSED_RENAMER.md)
+bind closed integer function signatures, distinct parameter scopes,
+local declarations, direct calls and exact physical source ranges.
+Native wrong scalar type diagnostics and unknown/import/recursion
+refusal passed on actual 9.4.7 and 9.6.6. 39 focused trace/closure/
+strategy/native tests passed. Integrated actual GHC/OCaml/Terraform/
+Icarus/GHDL/COBOL/GNAT/Fortran/Zig/F#/SDK/GCC/Kotlin/Java/Go/solver
+regression: 1,406 passed, 78 gated, zero failed (1,484). Haskell
+LANG-06 advances from missing to scoped partial: candidate 844 partial,
+102 missing, 1,404 unassessed, 946 assessed, zero fully verified.
+
 ## Native OCaml typedtree intelligence (candidate)
 
 [Actual OCaml stamped typedtree](OCAML_CLOSED_TYPEDTREE.md) binds
