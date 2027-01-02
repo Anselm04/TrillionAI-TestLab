@@ -102,3 +102,19 @@ test('local dependency fixture joins a scoped whole-system property with no cust
 test('local dependency environment evidence stays within four participating native languages',()=>{
  for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-dependency-simulation');assert.equal(Boolean(e),['javascript','python','java','go'].includes(l.id)&&['LANG-16','LANG-40'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
 });
+
+test('actual trusted JS/CPython sensitive packet flow independently replays and retains signed evidence',{skip:!env.TESTLAB_PYTHON_SCALAR_BIN,timeout:120000},async t=>{
+ const f=await setup(t,'javascript','cross-language-flow'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
+  assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_CROSS_LANGUAGE_FLOW_FIXTURE');assert.equal(o.executedCustomerSource,false);assert.deepEqual(o.reports.map(x=>x.result.boundary.classification),['LEAK','AUTHORIZED','PUBLIC']);
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
+
+for(const languageId of Object.keys(dependencyEnabled))test('actual trusted '+languageId+' numeric oracle independently replays and retains signed evidence',{skip:!dependencyEnabled[languageId],timeout:450000},async t=>{
+ const f=await setup(t,languageId,'numerical-contract'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
+  assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_NATIVE_NUMERICAL_FIXTURE');assert.equal(o.executedCustomerSource,false);assert.equal(o.reports[0].result.records.length,11);
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});

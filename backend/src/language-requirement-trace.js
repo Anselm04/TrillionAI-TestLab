@@ -1,3 +1,4 @@
+import {nativeNumericalLanguages} from './fixed-native-numerical-contract.js';
 import {fixedDependencySimulationLanguages} from './fixed-dependency-simulation.js';
 import {frameworkManifestLanguageIds} from './framework-manifest-inventory.js';
 import {languageReferenceCorpusIds} from './language-reference-corpus.js';
@@ -537,6 +538,18 @@ function withRustCAbiEvidence(language,row){
 
 
 function withIndependentSemanticReviewCoverage(language,row){
+ if(nativeNumericalLanguages.includes(language.id)&&['LANG-16','LANG-30','LANG-31','LANG-36'].includes(row.id)){
+ const scope='Actual fixed native numerical operations compare independently specified binary64 bit patterns, exact integer values, expected rounding, cancellation, overflow/underflow, signed zero and language-specific exception or NaN outcomes. Separate signed replay of the immutable suite, no arbitrary execution or general numerical correctness proof.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-numerical-contract',implementation:'backend/src/fixed-native-numerical-contract.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-numerical-contract.test.js','backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(['javascript','typescript','python'].includes(language.id)&&['LANG-13','LANG-46'].includes(row.id)){
+ const python=language.id==='python',scope='Actual pinned native '+(python?'CPython AST and symbol table':'TypeScript compiler symbol attribution')+' traces a declared sensitive entry parameter through closed direct calls/local bindings to authorized and unauthorized declared sinks, with exact source spans and unresolved branches/mutations. No arbitrary code execution or general privacy proof.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-typed-information-flow',implementation:python?'backend/tools/python-information-flow.py':'backend/src/typed-information-flow.js',qualification:'PARTIAL',evidence:{fixtures:[python?'backend/test/python_information_flow_test.py':'backend/test/typed-information-flow.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(['javascript','python'].includes(language.id)&&['LANG-16','LANG-25','LANG-46'].includes(row.id)){
+ const scope='Fixed actual native JavaScript to CPython local JSON packet transfer links declared sender parameter sensitivity, observed byte digest and receiver parameter/sink classification with independent signed replay. No general submitted cross-language proof or whole-system guarantee.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-cross-language-information-flow',implementation:'backend/src/fixed-cross-language-information-flow.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-cross-language-information-flow.test.js','backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(row.id==='LANG-17'&&fixedDependencySimulationLanguages.includes(language.id)){
  const scope='Finite implementation-linked local response contract in four actual native clients; 40 reachable witness transitions for each fixed response policy, Z3/TLC and deliberate stale acceptance, retry, redirect and oversize faults. Only fixed stateless local scenario space, not universal network or source proof.';
  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-formal-local-dependency-policy',implementation:'backend/src/formal-fixed-dependency-simulation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/formal-fixed-dependency-simulation.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
