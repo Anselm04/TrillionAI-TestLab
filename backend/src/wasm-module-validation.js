@@ -67,6 +67,55 @@ function binarySections(binary) {
   return offset === binary.length ? sections : null;
 }
 
+// Decode only the explicitly enrolled numeric core function types from
+// already engine-validated bytes. Do not guess proposal/reference types,
+// imported memories/tables/globals, or instantiate customer modules.
+function observeNumericFunctionSignatures(binary,sections,imports,exports) {
+  const unavailable = reason => ({status:'UNASSESSED',reason,imports:[],exports:[]});
+  if(!sections||imports.some(entry=>entry.kind!=='function'))return unavailable('UNSUPPORTED_SECTION_OR_IMPORT_KIND');
+  const valueTypes=new Map([[0x7f,'i32'],[0x7e,'i64'],[0x7d,'f32'],[0x7c,'f64']]);
+  function readSection(id,read){
+    const section=sections.find(s=>s.id===id);if(!section)return [];
+    const length=readLeb(binary,section.startByte+1);
+    let cursor=length.next;const end=section.endByte;
+    function byte(){if(cursor>=end)throw Error('Section end');return binary[cursor++];}
+    function u32(){
+      const n=readLeb(binary,cursor);
+      if(!n||n.next>end||n.value<0||n.value>MAX_BINARY_BYTES)throw Error('Bounded integer');
+      cursor=n.next;return n.value;
+    }
+    function vector(get){const n=u32();if(n>MAX_SYMBOLS)throw Error('Vector budget');return Array.from({length:n},get);}
+    function name(){const size=u32();if(size>1024||cursor+size>end)throw Error('Name budget');const value=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(binary.subarray(cursor,cursor+size));cursor+=size;return value;}
+    const result=read({byte,u32,vector,name});
+    if(cursor!==end)throw Error('Unconsumed section');
+    return result;
+  }
+  try{
+    const types=readSection(1,({byte,vector})=>vector(()=>{
+      if(byte()!==0x60)throw Error('Not core function type');
+      const val=()=>{const type=valueTypes.get(byte());if(!type)throw Error('Unsupported value type');return type;};
+      return {parameters:vector(val),results:vector(val)};
+    }));
+    const imported=readSection(2,({byte,u32,vector,name})=>vector(()=>{
+      const module=name(),field=name();if(byte()!==0)throw Error('Unsupported import kind');
+      const index=u32();if(!types[index])throw Error('Unknown type');
+      return {module,name:field,signature:types[index],typeIndex:index};
+    }));
+    const defined=readSection(3,({u32,vector})=>vector(()=>{const index=u32();if(!types[index])throw Error('Unknown type');return index;}));
+    const functionTypes=[...imported.map(entry=>entry.typeIndex),...defined];
+    if(functionTypes.length>MAX_SYMBOLS||imported.length!==imports.length||imported.some((entry,i)=>entry.module!==imports[i].module||entry.name!==imports[i].name))throw Error('Engine import mismatch');
+    const exported=readSection(7,({byte,u32,vector,name})=>vector(()=>{
+      const field=name(),kind=byte(),index=u32();
+      if(kind!==0)return {name:field,kind};
+      if(functionTypes[index]===undefined)throw Error('Unknown function index');
+      return {name:field,kind,signature:types[functionTypes[index]],functionIndex:index};
+    }));
+    const kinds=['function','table','memory','global','tag'];
+    if(exported.length!==exports.length||exported.some((entry,i)=>entry.name!==exports[i].name||kinds[entry.kind]!==exports[i].kind))throw Error('Engine export mismatch');
+    return {status:'NUMERIC_FUNCTION_SIGNATURES_OBSERVED',imports:imported,exports:exported.filter(x=>x.kind===0).map(({kind,...rest})=>rest)};
+  }catch{return unavailable('UNSUPPORTED_OR_BUDGET_EXCEEDED');}
+}
+
 export async function validateWasmModule(path, source) {
   if (!(source instanceof Uint8Array) || source.length > MAX_SOURCE_BYTES) {
     throw new TypeError('Bounded WebAssembly module bytes required');
@@ -139,6 +188,7 @@ export async function validateWasmModule(path, source) {
   return {
     ...base, status: 'VALIDATED', binaryVersion: 1, binarySha256: digest(binary),
     diagnostics: [], imports, exports,
+    functionSignatures: observeNumericFunctionSignatures(binary,sections,imports,exports),
     sections: sections ?? [],
     declarationRanges: (sections ?? []).filter(section => section.id === 2 || section.id === 7),
     rangeBasis: sections
@@ -192,6 +242,27 @@ export async function compareSubmittedWasmInterfaces({modules, revisionSha256} =
     modules: [...declarations.values()].map(({name, report}) => ({name, ...report})),
     references, signatures: 'NOT_CHECKED', instantiated: false, executed: false,
   };
+}
+
+/** A separate opt-in signature comparison preserves the older name/kind
+ * interface contract. Numeric parameter/result vectors are ordered, including
+ * imported-function reexports and multiple results. Never link or execute. */
+export async function compareSubmittedWasmFunctionSignatures(input){
+  const base=await compareSubmittedWasmInterfaces(input);
+  const modules=new Map(base.modules.map(module=>[module.name,module]));
+  const counters=new Map();
+  const references=base.references.map(reference=>{
+    const i=counters.get(reference.consumer)??0;counters.set(reference.consumer,i+1);
+    if(reference.status!=='NAME_AND_KIND_MATCH')return reference;
+    const consumer=modules.get(reference.consumer),provider=modules.get(reference.module);
+    const left=consumer.functionSignatures?.imports[i]?.signature;
+    const right=provider.functionSignatures?.exports.find(item=>item.name===reference.name)?.signature;
+    if(reference.kind!=='function'||!left||!right)return {...reference,status:'SIGNATURE_UNASSESSED'};
+    const same=JSON.stringify(left)===JSON.stringify(right);
+    return {...reference,consumerSignature:left,providerSignature:right,status:same?'FUNCTION_SIGNATURE_MATCH':'FUNCTION_SIGNATURE_MISMATCH'};
+  });
+  return {...base,scope:'SUBMITTED_NUMERIC_FUNCTION_SIGNATURES',references,
+    signatures:'BOUNDED_NUMERIC_CORE_FUNCTION_TYPES',status:base.modules.every(module=>module.status==='VALIDATED'&&module.functionSignatures?.status==='NUMERIC_FUNCTION_SIGNATURES_OBSERVED')&&references.every(r=>r.status==='FUNCTION_SIGNATURE_MATCH')?'DECLARED_FUNCTION_SIGNATURES_MATCH':'UNRESOLVED'};
 }
 
 export const wasmLanguageCatalogProfile = {

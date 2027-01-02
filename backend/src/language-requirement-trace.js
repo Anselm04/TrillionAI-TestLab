@@ -465,6 +465,12 @@ function withConfigRuntimeEvidence(language,row){
   return row;
 }
 
+function withWasmFunctionEvidence(language,row){
+  if(language.id!=='webassembly'||!['LANG-05','LANG-06','LANG-20'].includes(row.id))return row;
+  const scope='Numeric core WebAssembly function signature and import/export binding comparison of engine-validated submitted module bytes, including ordered parameters/results, reexports, mismatch, unsupported types and independent fixed fixture link controls. No submitted module instantiation, arbitrary proposal, or general semantic qualification.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'wasm-numeric-function-signatures',implementation:'backend/src/wasm-module-validation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/wasm-module-validation.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 // These are exact successful fixture jobs, not independent production or
 // language-wide qualification. Retain the original evidence and row status.
 const hostedFixtureRuns = new Map([
@@ -479,13 +485,16 @@ const hostedFixtureRuns = new Map([
   ['registered-java-compiler-bindings', {revision:'3d8f53b9bdbf579fb62c98507a7e59087b610ce7',runId:'53256429410',job:'systems-language-frontends',jobId:'164925276058'}],
 ]);
 function withHostedFixtureEvidence(row,languageId) {
+  const configGroup=languageId==='terraform'?['config-terraform-plan','164943851991']:languageId==='yaml'?['backend-tests','164943852033']:languageId==='dockerfile'?['docker-end-to-end','164943852336']:['solidity','vyper'].includes(languageId)?['config-in-memory-evm','164943851962']:null;
   const specializedGroup=['zig','kotlin'].includes(languageId)?['specialized-zig-kotlin','164941298108']:['swift','objective-c'].includes(languageId)?['specialized-native-apple-languages','164941298149']:languageId==='julia'?['specialized-julia','164941298178']:languageId==='matlab'?['specialized-octave','164941298195']:null;
   const managedGroup=languageId==='scala'?['systems-language-frontends','164940984916']:languageId==='dart'?['managed-dart-runtime','164940984758']:['csharp','fsharp'].includes(languageId)?['managed-dotnet-runtime','164940984699']:['powershell','clojure'].includes(languageId)?['managed-script-runtimes','164940984486']:null;
   const group=['fortran','ada','cobol'].includes(languageId)?['compiled','164937353406']:
     ['haskell','ocaml','r','elixir','erlang'].includes(languageId)?['functional','164937353358']:
     ['verilog','systemverilog','vhdl'].includes(languageId)?['hardware','164937353451']:null;
   return {...row, evidence:row.evidence.map(profile=>{
-    const run=profile.profileId==='registered-specialized-runtime'&&specializedGroup?
+    const run=profile.profileId==='registered-config-runtime'&&configGroup?
+      {revision:'72b8ea57444bf30b95f7c576ab6eece116198386',runId:'53262293275',job:configGroup[0],jobId:configGroup[1]}:
+      profile.profileId==='registered-specialized-runtime'&&specializedGroup?
       {revision:'7496341d5a1534ae4641def55a889a922d4eca06',runId:'53261482194',job:specializedGroup[0],jobId:specializedGroup[1]}:
       profile.profileId==='registered-managed-runtime'&&managedGroup?
       {revision:'8d0041e86b515103a816ce98070cc4436c13e590',runId:'53261377930',job:managedGroup[0],jobId:managedGroup[1]}:
@@ -524,7 +533,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',

@@ -1,5 +1,25 @@
 # Language evidence at the integrated source revision
 
+## Deeper core WebAssembly function signature semantics (candidate)
+
+Decode numeric function type vectors and map function indices to import and
+export signatures on already WABT/V8-validated module bytes. The separate
+comparison preserves the previous name/kind API; checks ordered parameter and
+result vectors, imported-function reexports, and multi-results. Unsupported
+reference/proposal types, non-function imports, absent providers, invalid
+modules and limits fail closed. The public adapter never instantiates an
+input. Independent V8 link success and mismatch rejection use only trusted
+test-authored fixture modules. LANG-05, LANG-06 and LANG-20 gain scoped
+partial evidence; no general semantic qualification.
+
+All five final configuration/EVM runtime fixtures have passed their actual
+hosted core jobs on #434 head 72b8ea57444bf30b95f7c576ab6eece116198386,
+run 53262293275 (30 successful jobs). The exact Terraform, local EVM,
+Docker and YAML fixture job IDs are now linked in the trace, and VM
+qualification is separate. Candidate 713 partial, 123 missing, 1,514
+unassessed, 836 assessed of 2,350, zero fully verified. No arbitrary customer
+execution or public launch claim.
+
 ## Final registered format runtime/interpretation coverage (candidate)
 
 Add actual fixed closed-schema YAML interpretation, provider-free Terraform
