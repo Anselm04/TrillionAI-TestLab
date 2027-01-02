@@ -2,6 +2,7 @@ import {maximumGuestMilliseconds, validCreditQuantity as quantity} from './execu
 import {readPreparedExecution} from './api-resources.js';
 import {readInactiveDatabase} from './interrupted-recovery.js';
 import {compareReviewedProviderCredits} from './provider-credit-statement.js';
+import {inspectSandboxLifecyclePairing} from './sandbox-provider-lifecycle.js';
 
 const tenantPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const jobStates = new Map([
@@ -121,8 +122,8 @@ function inspect(database, tenantId, snapshotSha256) {
 
 export async function reconcileInactiveExecutionCredits({database, workspaceRoot, tenantId, providerEvidence} = {}) {
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId)) throw Error('Valid tenant required');
-  const {credits, entitlements, ...report} = await readInactiveDatabase(database, workspaceRoot,
-    (snapshot, sha256) => inspect(snapshot, tenantId, sha256), {temporarySnapshot: true});
+  const {credits, entitlements, sandboxPairing, ...report} = await readInactiveDatabase(database, workspaceRoot,
+    (snapshot, sha256) => ({...inspect(snapshot, tenantId, sha256),sandboxPairing:inspectSandboxLifecyclePairing(snapshot,{tenantId,providerEvidence})}), {temporarySnapshot: true});
   if (providerEvidence === undefined || !credits) return report;
   const provider = compareReviewedProviderCredits(providerEvidence, {
     tenantId, snapshotSha256: report.snapshotSha256, credits, entitlements
@@ -130,6 +131,14 @@ export async function reconcileInactiveExecutionCredits({database, workspaceRoot
   if (provider.status !== 'MATCHED_REVIEWED_NORMALIZED_STATEMENT') {
     report.issues.push('PROVIDER_STATEMENT_MISMATCH');
     report.status = 'MISMATCH';
+  }
+  if(sandboxPairing!==undefined){
+    provider.sandboxTransactionEvidence=sandboxPairing;
+    if(sandboxPairing.status!=='MATCHED_ATOMIC_SANDBOX_TRANSACTION_JOURNAL'){
+      report.issues.push('SANDBOX_TRANSACTION_PAIRING_MISMATCH');report.status='MISMATCH';
+    }else if(provider.status==='MATCHED_REVIEWED_NORMALIZED_STATEMENT'){
+      provider.transactionPairing='MATCHED_ATOMIC_SANDBOX_JOURNAL';
+    }
   }
   return {...report, provider};
 }

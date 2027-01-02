@@ -188,7 +188,12 @@ arbitrary customer source or physical custody. [#476](https://github.com/Anselm0
 is qualifying. [Native semantic whole-system cycles](WHOLE_SYSTEM_NATIVE_SEMANTIC_CYCLES.md)
 bind canonical test/environment identity and revalidate newly collected
 static evidence at the assessment boundary. 42 focused and 1,467 integrated
-passed, 78 gated, zero failed.
+passed, 78 gated, zero failed. [#477](https://github.com/Anselm04/TrillionAI-TestLab/pull/477)
+is qualifying. [Atomic disposable provider lifecycle](SANDBOX_PROVIDER_ATOMIC_LIFECYCLE.md)
+adds signed paired renewal transaction identity, actual local ledger rollback,
+concurrent duplicate delivery protection and exact inactive snapshot pairing.
+17 focused and 1,472 integrated passed, 78 gated, zero failed. No live provider
+or payment connection; ordinary databases remain unchanged.
 
 ## Outstanding engineering workstreams
 
