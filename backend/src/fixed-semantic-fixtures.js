@@ -63,3 +63,39 @@ export function fixedSemanticFixture(languageId){
  if(typeof languageId!=='string'||!Object.hasOwn(entries,languageId))throw Error('Unknown fixed semantic fixture');
  return structuredClone(entries[languageId]);
 }
+
+// The negative controls are separate immutable native fixtures. They are
+// enrolled independently from the positive adapter and never execute the
+// submitted source. Expected diagnostics come from the existing actual
+// compiler regression controls, not language heuristics.
+const negative={
+ php:{path:'fixture.php',source:'<?php\nfunction probe(int $a): void { return $a + 1; }\n',status:'NATIVE_REJECTED'},
+ ruby:{path:'fixture.rb',source:'def fixture(a)\n  whole = 7 8\n  total = whole + a\n  total\nend\n',status:'NATIVE_REJECTED',criterion:'LANG-02'},
+ lua:{path:'fixture.lua',source:'local a = \nreturn a\n',status:'NATIVE_REJECTED',criterion:'LANG-02'},
+ matlab:{path:'fixture.m',source:'function y = fixture(a,b)\n  total = ;\n  y = total + 1;\nendfunction\n',status:'NATIVE_REJECTED',criterion:'LANG-02'},
+ ada:{path:'fixture.adb',source:entries.ada.fixture.source.replace('function Run (X : Integer)','function Run (X : Long_Integer)'),status:'COMPILER_REJECTED'},
+ fortran:{path:'fixture.f90',source:entries.fortran.fixture.source.replace('integer function run(x) result(y)\ninteger, intent(in) :: x','integer function run(x) result(y)\nreal, intent(in) :: x'),status:'COMPILER_REJECTED'},
+ cobol:{path:'fixture.cob',source:entries.cobol.fixture.source.replace('compute total-value','compute flag-value'),status:'COMPILER_REJECTED'},
+ assembly:{path:'fixture.s',source:entries.assembly.fixture.source.replace('movl input_value(%rip), %eax','movl input_value(%rip), %rax'),status:'ASSEMBLER_REJECTED'},
+ ocaml:{path:'fixture.ml',source:entries.ocaml.fixture.source.replace('a + b','a + "bad"'),status:'COMPILER_REJECTED'},
+ haskell:{path:'Fixture.hs',source:entries.haskell.fixture.source.replace('a + b','a + "bad"'),status:'COMPILER_REJECTED'},
+ elixir:{path:'fixture.ex',source:entries.elixir.fixture.source.replace('total + 1','missing + 1'),status:'COMPILER_REJECTED',criterion:'LANG-06'},
+ erlang:{path:'fixture.erl',source:entries.erlang.fixture.source.replace('Total + 1','Missing + 1'),status:'COMPILER_REJECTED',criterion:'LANG-06'},
+ systemverilog:{path:'fixture.sv',source:entries.systemverilog.fixture.source.replace('assign y = total;','assign y = total;\nassign y = b;'),status:'COMPILER_REJECTED',criterion:'LANG-06'},
+ vhdl:{path:'fixture.vhd',source:entries.vhdl.fixture.source.replace('port(a,b: in integer;','port(a: in boolean; b: in integer;'),status:'COMPILER_REJECTED'},
+ csharp:{files:[entries.csharp.fixture.files[0],{path:'src/Runner.cs',source:'namespace Calc; public static class Runner { public static int Run() { return Math.Twice(true); } }'}],status:'COMPILER_REJECTED',diagnostic:'CS1503'},
+ dart:{files:[entries.dart.fixture.files[0],{path:'main.dart',source:"import 'lib/math.dart';\nint run() => twice(true);\n"}],status:'COMPILER_REJECTED',diagnostic:'ARGUMENT_TYPE_NOT_ASSIGNABLE'},
+ java:{files:[entries.java.fixture.files[0],{path:'src/demo/Runner.java',source:'package demo; public class Runner { static int run(){return Util.twice(true);} }'}],status:'COMPILER_REJECTED'},
+ kotlin:{files:[{path:'src/Bad.kt',source:'package fixture\nfun bad(v: Int?): Int = v\n'}],status:'COMPILER_REJECTED',diagnostic:'TYPE_MISMATCH'},
+ fsharp:{files:[entries.fsharp.fixture.files[0],{path:'src/Runner.fs',source:'module Fixture.Runner\nlet run () = Fixture.Util.twice true\n'}],status:'COMPILER_REJECTED',diagnostic:'FS'},
+ rust:{source:'struct Token { value: i32 }\npub fn probe() -> i32 { let first = Token { value: 7 }; let second = first; first.value + second.value }',status:'OWNERSHIP_REJECTED',diagnostic:'E0382'},
+ swift:{path:'fixture.swift',source:entries.swift.fixture.source.replace('a + b','a + "bad"'),status:'COMPILER_REJECTED'},
+ zig:{path:'fixture.zig',source:'export fn bad(x: i64) i32 { return x; }',status:'COMPILER_REJECTED'},
+};
+export const fixedNegativeSemanticFixtureIds=Object.freeze(Object.keys(negative).sort());
+export function fixedNegativeSemanticFixture(languageId){
+ if(!Object.hasOwn(negative,languageId))throw Error('Unknown fixed negative semantic fixture');
+ const base=fixedSemanticFixture(languageId),{status,diagnostic,criterion='LANG-05',...fixture}=negative[languageId];
+ return {...base,adapterId:'registered-native-negative-control',fixture:structuredClone(fixture),positiveStatus:base.expectedStatus,expectedStatus:status,
+  rejection:base.rejection,negative:true,criterion,...(diagnostic?{diagnostic}:{})};
+}

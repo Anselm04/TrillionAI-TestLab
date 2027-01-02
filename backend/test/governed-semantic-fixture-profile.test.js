@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {DurableExecution} from '../src/durable-execution.js';
-import {fixedSemanticFixtureIds,fixedSemanticFixture} from '../src/fixed-semantic-fixtures.js';
+import {fixedSemanticFixtureIds,fixedSemanticFixture,fixedNegativeSemanticFixtureIds,fixedNegativeSemanticFixture} from '../src/fixed-semantic-fixtures.js';
 import {adapterGovernancePayload,openLanguageAdapterGovernance} from '../src/language-adapter-governance.js';
 import {prepareGovernedSemanticFixture,createGovernedSemanticFixtureProfile} from '../src/governed-semantic-fixture-profile.js';
 import {languageReferenceCorpusSha256,retrieveReviewedLanguageReference} from '../src/language-reference-corpus.js';
@@ -55,12 +55,12 @@ const launch=(config,request,signal)=>new Promise((resolve,reject)=>{
  child.on('error',reject);child.stdin.on('error',reject);child.on('close',code=>{if(code!==0)return reject(Error(error||'Reviewer refused'));try{resolve(JSON.parse(data));}catch(e){reject(e);}});
  child.stdin.end(JSON.stringify(request));
 });
-async function setup(t,languageId){
+async function setup(t,languageId,suiteId){
  const root=await mkdtemp(join(tmpdir(),'testlab-governed-fixture-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const workspaceRoot=join(root,'sources');await mkdir(workspaceRoot,{mode:0o700});
  const options={path:join(root,'governance.sqlite'),workspaceRoot,operatorPublicKey:operator.publicKey,reviewerPublicKey:reviewer.publicKey};
  const governance=await openLanguageAdapterGovernance(options);
- const enrollment=await prepareGovernedSemanticFixture({languageId,revisionSha256,generation:1,scope,reviewerPublicKey:reviewer.publicKey});
+ const enrollment=await prepareGovernedSemanticFixture({languageId,revisionSha256,generation:1,scope,reviewerPublicKey:reviewer.publicKey,...(suiteId?{suiteId}:{})});
  const config=join(root,'reviewer.json');
  await writeFile(config,JSON.stringify({enrollment,privateKeyPem:reviewer.privateKey.export({type:'pkcs8',format:'pem'})}),{mode:0o600});
  const review=({context,manifestSha256},signal)=>launch(config,{context,manifestSha256},signal);
@@ -94,7 +94,7 @@ for(const languageId of fixedSemanticFixtureIds)test('governed native fixed '+la
   assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:changed}),false);
   {
    const measured=await calibrateStaticSemanticCorpus({scope,revisionSha256,entries:[{languageId,runId:run.runId}]},{journal});
-   assert.equal(measured.status,'SCOPED_BENCHMARK_MATCHED',JSON.stringify(measured));assert.equal(measured.observedLanguageCount,1);assert.equal(measured.registeredLanguageCount,47);assert.equal(measured.detailedControlLanguageCount,13);assert.equal(measured.positiveOnlyLanguageCount,34);assert.equal(measured.expected,measured.matched);assert.ok(measured.expected>=(independentStaticCorpusIds.includes(languageId)?2:1));assert.equal(measured.fullyQualified,false);
+   assert.equal(measured.status,'SCOPED_BENCHMARK_MATCHED',JSON.stringify(measured));assert.equal(measured.observedLanguageCount,1);assert.equal(measured.registeredLanguageCount,47);assert.equal(measured.detailedControlLanguageCount,13);assert.equal(measured.positiveOnlyLanguageCount,12);assert.equal(measured.standaloneNegativeLanguageCount,22);assert.equal(measured.expected,measured.matched);assert.ok(measured.expected>=(independentStaticCorpusIds.includes(languageId)?2:1));assert.equal(measured.fullyQualified,false);
    if(!independentStaticCorpusIds.includes(languageId)){assert.equal(measured.rows[0].controlScope,'REGISTERED_POSITIVE_FIXTURE_ONLY');assert.deepEqual(measured.rows[0].missingControlKinds,['NEGATIVE','UNRESOLVED']);assert.equal(measured.counters.negative.expected,0);}
   }
  }finally{journal.close();governance.close();}
@@ -157,4 +157,43 @@ test('calibration aggregates current independent SQL and YAML controls and withh
   assert.equal((await calibrateStaticSemanticCorpus(input,{journal})).reason,'CURRENT_SIGNED_CONTROL_EVIDENCE_REQUIRED');
   assert.equal((await retrieveReviewedLanguageReference(referenceInput,{journal})).reason,'CURRENT_REFERENCE_FIXTURE_REVIEW_REQUIRED');
  }finally{journal.close();a.governance.close();b.governance.close();}
+});
+
+for(const languageId of fixedNegativeSemanticFixtureIds)test('governed native negative '+languageId+' fixture verifies actual rejection independently without executing',{skip:!enabled[languageId],timeout:240000},async t=>{
+ const f=await setup(t,languageId,'negative'),p=f.profile(),fixture=fixedNegativeSemanticFixture(languageId),journal=new DurableExecution(f.journalPath,{profiles:[p],scope});
+ try{
+  f.governance.apply(signed(f.enrollment.manifest));
+  const run=journal.submit({profileId:p.id,revisionSha256});const result=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});
+  assert.equal(result.state,'VERIFIED',JSON.stringify(result));const o=result.result.observation;
+  assert.equal(o.status,'PASSED');assert.equal(o.report.status,fixture.expectedStatus);assert.equal(o.runId,run.runId);assert.equal(o.executedCustomerSource,false);
+  assert.ok((o.report.diagnostics??o.report.observation?.diagnostics).length);
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();f.governance.close();}
+});
+test('negative controls have independent enrollment identities and cannot replace positive fixture definitions',()=>{
+ for(const l of languageRequirementTrace().languages){const fixture=fixedSemanticFixture(l.id),negative=fixedNegativeSemanticFixtureIds.includes(l.id);
+  const row=l.requirements.find(r=>r.id==='LANG-42');assert.equal(row.evidence.some(e=>e.profileId==='registered-native-negative-control'),negative);
+  if(negative){const f=fixedNegativeSemanticFixture(l.id);assert.notEqual(f.adapterId,fixture.adapterId);assert.notDeepEqual(f.fixture,fixture.fixture);}
+ }
+});
+
+test('separate positive and native negative receipts calibrate together and either revocation invalidates the benchmark',{skip:!enabled.java,timeout:240000},async t=>{
+ const positive=await setup(t,'java'),negative=await setup(t,'java','negative');
+ // Both authorities are the same enrolled keys; distinct manifest profile
+ // IDs must coexist in one protected governance ledger.
+ const a=positive.profile(),b=negative.profile({governance:positive.governance}),journal=new DurableExecution(positive.journalPath,{profiles:[a,b],scope});
+ try{
+  positive.governance.apply(signed(positive.enrollment.manifest));positive.governance.apply(signed(negative.enrollment.manifest));
+  const p=journal.submit({profileId:a.id,revisionSha256}),n=journal.submit({profileId:b.id,revisionSha256});
+  for(const runId of [p.runId,n.runId])assert.equal((await journal.runNext({expectedRunId:runId,checkCapacity:()=>true})).state,'VERIFIED');
+  const input={scope,revisionSha256,entries:[{languageId:'java',runId:p.runId,negativeRunId:n.runId}]};
+  const result=await calibrateStaticSemanticCorpus(input,{journal});assert.equal(result.status,'SCOPED_BENCHMARK_MATCHED',JSON.stringify(result));assert.equal(result.expected,2);
+  assert.deepEqual(result.counters,{positive:{expected:1,matched:1},negative:{expected:1,matched:1},unresolved:{expected:0,matched:0}});
+  assert.equal(result.rows[0].controlScope,'SEPARATE_SIGNED_POSITIVE_AND_NEGATIVE');assert.deepEqual(result.rows[0].missingControlKinds,['UNRESOLVED']);
+  assert.equal((await calibrateStaticSemanticCorpus({...input,entries:[{...input.entries[0],negativeRunId:p.runId}]},{journal})).reason,'INVALID_OR_DUPLICATE_CONTROL_RUN');
+  positive.governance.apply(signed({...negative.enrollment.manifest,generation:2,state:'REVOKED'}));
+  assert.equal((await calibrateStaticSemanticCorpus(input,{journal})).reason,'CURRENT_SIGNED_NEGATIVE_CONTROL_REQUIRED');
+  assert.equal((await calibrateStaticSemanticCorpus({...input,entries:[{languageId:'java',runId:p.runId}]},{journal})).status,'SCOPED_BENCHMARK_MATCHED');
+ }finally{journal.close();positive.governance.close();negative.governance.close();}
 });

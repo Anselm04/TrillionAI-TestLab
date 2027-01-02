@@ -3,7 +3,7 @@ import {nativeNumericalLanguages} from './fixed-native-numerical-contract.js';
 import {fixedDependencySimulationLanguages} from './fixed-dependency-simulation.js';
 import {frameworkManifestLanguageIds} from './framework-manifest-inventory.js';
 import {languageReferenceCorpusIds} from './language-reference-corpus.js';
-import {fixedSemanticFixtureIds,fixedSemanticFixture} from './fixed-semantic-fixtures.js';
+import {fixedSemanticFixtureIds,fixedSemanticFixture,fixedNegativeSemanticFixtureIds,fixedNegativeSemanticFixture} from './fixed-semantic-fixtures.js';
 import {configRuntimeLanguages,configTypeLanguages} from './registered-config-runtime.js';
 import {specializedRuntimeLanguages,specializedTypeLanguages} from './registered-specialized-runtime.js';
 import {managedRuntimeLanguages,managedRuntimeTypeLanguages} from './registered-managed-runtime.js';
@@ -539,6 +539,10 @@ function withRustCAbiEvidence(language,row){
 
 
 function withIndependentSemanticReviewCoverage(language,row){
+ if(fixedNegativeSemanticFixtureIds.includes(language.id)&&[fixedNegativeSemanticFixture(language.id).criterion,'LANG-42'].includes(row.id)){
+ const scope='Separate signed native negative compiler fixture independently reproduces the expected type, binding, syntax or ownership error for an immutable source, without execution. Positive and negative IDs and manifests remain distinct. Scope limited to the explicitly registered control.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-native-negative-control',implementation:'backend/src/governed-semantic-fixture-profile.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/governed-semantic-fixture-profile.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(['verilog','systemverilog','vhdl'].includes(language.id)&&['LANG-16','LANG-37'].includes(row.id)){
  const scope='Actual pinned Icarus/GHDL compile/elaboration and simulation of the same ten-cycle fixed request/completion behavior, independent arrival/completion arithmetic and a deliberately delayed implementation that misses both deadlines. Exact artifact digest within each run and fresh trace reproduction. Simulation only, no physical hardware, firmware, external device or timing closure.';
  row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-hdl-cycle-deadline',implementation:'backend/src/fixed-hdl-deadline.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-hdl-deadline.test.js'],independentQualification:'NOT_QUALIFIED'}}]};

@@ -70,3 +70,24 @@ aggregation. Reference retrieval can attach these narrow verified
 fixtures without changing the meaning of the source citation.
 No unobserved negative or unresolved control is counted as passed,
 and no arbitrary semantic accuracy or production claim is made.
+
+## Separate independently signed native rejection controls
+
+Twenty-two previously positive-only language adapters now have their
+own immutable enrolled negative fixture. These controls exercise native
+type incompatibility, ownership violations, invalid language syntax,
+unbound declarations or multiple drivers as applicable. The actual
+compiler/parser diagnostic is required; ordinary infrastructure refusal
+does not count as a successful rejection. Their profile and manifest
+are distinct from the positive adapter, with separate review receipts.
+Both may coexist in the same authority and project ledger.
+
+The calibration API optionally accepts a separate negative run ID for
+each enrolled language. Both exact current receipts must verify, both
+are rechecked after aggregation, and revocation of the negative does
+not revoke the independent positive adapter. A positive-only result
+explicitly leaves negative/unresolved controls absent. The 13 original
+multi-control corpora are preserved, 22 languages have separate
+positive/negative review enrollment, and 12 still have positive-only
+enrollment. This is benchmark coverage, not broad language accuracy
+or arbitrary code qualification.

@@ -434,3 +434,16 @@ negative/unresolved classes absent. Full exact native regression:
 1,625 passed, 78 gated, zero failures. Strict 1,158 scoped partial,
 1,192 unassessed, zero fully qualified. No external service, live
 payment, physical device or production deployment.
+
+### Independent native rejection benchmark candidate
+
+#497 merged as `200a089a63361750b917486510e37e89ced1ed84`, tree
+`3b6c6baf711b84e9288f63adb72b1e3f1b57e356`; all 33 hosted checks passed.
+This candidate adds 22 distinct independently signed native negative
+controls for previously positive-only languages and optional paired
+positive/negative calibration with exact current receipts and
+revocation checks. The 13 original detailed corpora remain; 12
+language registrations still have only positive fixture controls
+in this revision. Exact actual local native regression: 1,649 passed,
+78 gated, zero failures. No customer execution, production or
+language-wide accuracy claim.
