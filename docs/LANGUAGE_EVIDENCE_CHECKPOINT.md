@@ -1,5 +1,16 @@
 # Language evidence at the integrated source revision
 
+## C# Task intelligence (candidate)
+
+[Actual pinned Roslyn Task observations](CSHARP_ASYNC_INTELLIGENCE.md)
+bind Task and Task<T> to the framework reference, direct submitted targets
+and exact ASCII/UTF-8 ranges. Compiler errors, CS4014 warning, forwarding,
+awaited/floating/local consumption and external/conditional refusal were
+tested using actual SDK. The previous scalar semantics tests remain green.
+Integrated real Go/SDK/solver regression: 1,353 passed, 78 gated, zero
+failed (1,431 tests). Candidate 821 partial, 117 missing, 1,412 unassessed,
+938 assessed; zero fully verified. Exact hosted qualification pending.
+
 ## Go typed concurrency (candidate)
 
 [Native Go channel observations](GO_CHANNEL_INTELLIGENCE.md) use the actual

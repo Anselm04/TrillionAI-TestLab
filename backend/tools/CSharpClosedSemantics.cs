@@ -41,7 +41,13 @@ static class ClosedSemantics
         or SyntaxKind.LessThanExpression or SyntaxKind.LessThanOrEqualExpression
         or SyntaxKind.GreaterThanExpression or SyntaxKind.GreaterThanOrEqualExpression
         or SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression;
-    static void Validate(SyntaxNode root)
+    static bool AsyncTypeSyntax(TypeSyntax n)=>
+        n is IdentifierNameSyntax id && id.Identifier.ValueText=="Task" ||
+        n is GenericNameSyntax g && g.Identifier.ValueText=="Task" && g.TypeArgumentList.Arguments.Count==1 &&
+        TypeSyntax(g.TypeArgumentList.Arguments[0]);
+    static bool AsyncUsing(UsingDirectiveSyntax u)=>u.Alias==null&&u.StaticKeyword.RawKind==0&&
+        u.GlobalKeyword.RawKind==0&&u.Name?.ToString()=="System.Threading.Tasks";
+    static void Validate(SyntaxNode root,bool asyncProfile=false)
     {
         Require(root.DescendantNodesAndSelf().Count()<=2048);
         Require(!root.DescendantTrivia(descendIntoTrivia:true).Any(t=>t.IsDirective));
@@ -50,7 +56,7 @@ static class ClosedSemantics
             switch(n)
             {
                 case CompilationUnitSyntax x:
-                    Require(x.Usings.Count==0&&x.Externs.Count==0&&x.AttributeLists.Count==0&&
+                    Require((x.Usings.Count==0||asyncProfile&&x.Usings.All(AsyncUsing))&&x.Externs.Count==0&&x.AttributeLists.Count==0&&
                         x.Members.All(m=>m is BaseNamespaceDeclarationSyntax or ClassDeclarationSyntax));break;
                 case BaseNamespaceDeclarationSyntax x:
                     Require(x.Usings.Count==0&&x.Externs.Count==0&&x.Members.All(m=>m is ClassDeclarationSyntax));break;
@@ -60,14 +66,14 @@ static class ClosedSemantics
                         x.Members.All(m=>m is MethodDeclarationSyntax));break;
                 case MethodDeclarationSyntax x:
                     Require(x.AttributeLists.Count==0&&x.ExplicitInterfaceSpecifier==null&&x.TypeParameterList==null&&x.ConstraintClauses.Count==0&&
-                        x.Modifiers.Any(t=>t.IsKind(SyntaxKind.StaticKeyword))&&Mods(x.Modifiers,SyntaxKind.PublicKeyword,SyntaxKind.InternalKeyword,SyntaxKind.PrivateKeyword,SyntaxKind.StaticKeyword)&&
-                        TypeSyntax(x.ReturnType,allowVoid:true)&&((x.Body!=null) != (x.ExpressionBody!=null)));break;
+                        x.Modifiers.Any(t=>t.IsKind(SyntaxKind.StaticKeyword))&&(asyncProfile?Mods(x.Modifiers,SyntaxKind.PublicKeyword,SyntaxKind.InternalKeyword,SyntaxKind.PrivateKeyword,SyntaxKind.StaticKeyword,SyntaxKind.AsyncKeyword):Mods(x.Modifiers,SyntaxKind.PublicKeyword,SyntaxKind.InternalKeyword,SyntaxKind.PrivateKeyword,SyntaxKind.StaticKeyword))&&
+                        (TypeSyntax(x.ReturnType,allowVoid:true)||asyncProfile&&AsyncTypeSyntax(x.ReturnType))&&((x.Body!=null) != (x.ExpressionBody!=null)));break;
                 case ParameterSyntax x:
                     Require(x.Type!=null&&TypeSyntax(x.Type)&&x.Modifiers.Count==0&&x.AttributeLists.Count==0&&x.Default==null);break;
                 case LocalDeclarationStatementSyntax x:
                     Require(x.Modifiers.Count==0&&x.AttributeLists.Count==0&&x.UsingKeyword.RawKind==0&&x.AwaitKeyword.RawKind==0);break;
                 case VariableDeclarationSyntax x:
-                    Require(x.Parent is LocalDeclarationStatementSyntax&&TypeSyntax(x.Type,allowVar:true)&&x.Variables.All(v=>v.Initializer!=null));break;
+                    Require(x.Parent is LocalDeclarationStatementSyntax&&(TypeSyntax(x.Type,allowVar:true)||asyncProfile&&AsyncTypeSyntax(x.Type))&&x.Variables.All(v=>v.Initializer!=null));break;
                 case InvocationExpressionSyntax x:
                     Require(x.Expression is IdentifierNameSyntax or MemberAccessExpressionSyntax);break;
                 case ArgumentSyntax x:
@@ -77,7 +83,11 @@ static class ClosedSemantics
                     Require(x.Kind() is SyntaxKind.UnaryMinusExpression or SyntaxKind.LogicalNotExpression);break;
                 case LiteralExpressionSyntax x:
                     Require(x.Kind() is SyntaxKind.NumericLiteralExpression or SyntaxKind.TrueLiteralExpression or SyntaxKind.FalseLiteralExpression);break;
-                case ExpressionStatementSyntax x: Require(x.Expression is InvocationExpressionSyntax);break;
+                case ExpressionStatementSyntax x: Require(x.Expression is InvocationExpressionSyntax||asyncProfile&&x.Expression is AwaitExpressionSyntax);break;
+                case UsingDirectiveSyntax x: Require(asyncProfile&&AsyncUsing(x));break;
+                case GenericNameSyntax x: Require(asyncProfile&&AsyncTypeSyntax(x));break;
+                case TypeArgumentListSyntax: Require(asyncProfile);break;
+                case AwaitExpressionSyntax: Require(asyncProfile);break;
                 case ParameterListSyntax or PredefinedTypeSyntax or BlockSyntax or VariableDeclaratorSyntax
                     or EqualsValueClauseSyntax or ReturnStatementSyntax or IfStatementSyntax or ElseClauseSyntax
                     or IdentifierNameSyntax or QualifiedNameSyntax or ArgumentListSyntax or MemberAccessExpressionSyntax
@@ -181,13 +191,100 @@ static class ClosedSemantics
             references=refs.OrderBy(r=>r.range.path,StringComparer.Ordinal).ThenBy(r=>r.range.startByte).ToArray(),
             calls=calls.OrderBy(c=>c.range.path,StringComparer.Ordinal).ThenBy(c=>c.range.startByte).ToArray(),dependencies};
     }
+    record AsyncCall(string callee,string taskType,string disposition,Location range,Location targetRange,Location? consumerRange);
+    record AsyncFinding(string code,Location range);
+    static SyntaxNode Unwrap(SyntaxNode n)
+    {
+        while(n.Parent is ParenthesizedExpressionSyntax p&&p.Expression==n)n=p;
+        return n;
+    }
+    static string Consumption(SyntaxNode original)
+    {
+        var n=Unwrap(original);
+        return n.Parent switch {
+            AwaitExpressionSyntax a when a.Expression==n => "AWAITED",
+            ReturnStatementSyntax r when r.Expression==n => "FORWARDED",
+            ExpressionStatementSyntax => "FLOATING",
+            EqualsValueClauseSyntax {Parent:VariableDeclaratorSyntax} => "STORED_UNRESOLVED",
+            _=>"UNRESOLVED_CONSUMPTION"
+        };
+    }
+    static object ObserveAsync(SourceFile[] files,string reference)
+    {
+        Require(files.Length>=1&&files.Length<=8);
+        var trees=files.Select(f=>CSharpSyntaxTree.ParseText(f.source,
+            new CSharpParseOptions(LanguageVersion.CSharp12,DocumentationMode.None,SourceCodeKind.Regular),f.path)).ToArray();
+        foreach(var t in trees)Validate(t.GetRoot(),true);
+        var compilation=CSharpCompilation.Create("TestLabClosedAsync",trees,
+            new[]{MetadataReference.CreateFromFile(reference)},new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+                allowUnsafe:false,concurrentBuild:false,checkOverflow:true,deterministic:true));
+        var diagnostics=compilation.GetDiagnostics();
+        var errors=diagnostics.Where(d=>d.Severity==DiagnosticSeverity.Error).ToArray();
+        if(errors.Length>0)
+        {
+            Require(errors.Length<=64&&errors.All(d=>d.Location.IsInSource&&d.Location.SourceTree!=null));
+            return new {status="COMPILER_REJECTED",diagnostics=errors.Select(d=>new Error(d.Id,new Location(d.Location.SourceTree!.FilePath,
+                d.Location.SourceSpan.Start,d.Location.SourceSpan.End))).OrderBy(d=>d.range.path,StringComparer.Ordinal).ThenBy(d=>d.range.startByte).ToArray()};
+        }
+        var task=compilation.GetTypeByMetadataName("System.Threading.Tasks.Task");
+        var generic=compilation.GetTypeByMetadataName("System.Threading.Tasks.Task`1");
+        Require(task!=null&&generic!=null&&task.DeclaringSyntaxReferences.Length==0&&generic.DeclaringSyntaxReferences.Length==0);
+        bool IsTask(ITypeSymbol? type)=>type is INamedTypeSymbol named&&
+            (SymbolEqualityComparer.Default.Equals(named,task)||SymbolEqualityComparer.Default.Equals(named.OriginalDefinition,generic));
+        var calls=new List<AsyncCall>();var findings=new List<AsyncFinding>();var incomplete=false;
+        foreach(var tree in trees)
+        {
+            var model=compilation.GetSemanticModel(tree);
+            var nodes=tree.GetRoot().DescendantNodes().ToArray();
+            var knownAwait=new HashSet<SyntaxNode>();
+            foreach(var member in nodes.OfType<MemberAccessExpressionSyntax>())
+            {
+                var symbol=model.GetSymbolInfo(member).Symbol;
+                Require(symbol is INamespaceSymbol||symbol!=null&&symbol.DeclaringSyntaxReferences.Any(r=>trees.Contains(r.SyntaxTree)));
+            }
+            foreach(var invocation in nodes.OfType<InvocationExpressionSyntax>())
+            {
+                var target=model.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
+                Require(target!=null&&target.IsStatic&&target.MethodKind==MethodKind.Ordinary&&target.DeclaringSyntaxReferences.Length==1);
+                var declaration=target!.DeclaringSyntaxReferences[0].GetSyntax() as MethodDeclarationSyntax;
+                Require(declaration!=null&&trees.Contains(declaration.SyntaxTree));
+                if(!IsTask(target.ReturnType))continue;
+                Require(calls.Count<128);
+                var disposition=Consumption(invocation);Location? consumerRange=null;
+                if(disposition=="AWAITED")knownAwait.Add(Unwrap(invocation).Parent!);
+                if(disposition=="STORED_UNRESOLVED"&&Unwrap(invocation).Parent is EqualsValueClauseSyntax {Parent:VariableDeclaratorSyntax variable})
+                {
+                    var sym=model.GetDeclaredSymbol(variable);
+                    Require(sym is ILocalSymbol);
+                    var refs=nodes.OfType<IdentifierNameSyntax>().Where(n=>SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(n).Symbol,sym)).ToArray();
+                    if(refs.Length==1&&Consumption(refs[0])=="AWAITED"&&variable.Parent?.Parent is LocalDeclarationStatementSyntax declarationStmt&&
+                        declarationStmt.Parent is BlockSyntax block&&Unwrap(refs[0]).Parent is AwaitExpressionSyntax awaitExpr&&
+                        awaitExpr.Parent is ExpressionStatementSyntax consumer&&consumer.Parent==block&&
+                        block.Statements.IndexOf(consumer)==block.Statements.IndexOf(declarationStmt)+1)
+                    {
+                        disposition="STORED_AND_AWAITED";consumerRange=Range(refs[0]);knownAwait.Add(awaitExpr);
+                    }
+                }
+                var range=Range(invocation);
+                if(disposition=="FLOATING")findings.Add(new AsyncFinding("FLOATING_TASK",range));
+                if(disposition.Contains("UNRESOLVED"))incomplete=true;
+                calls.Add(new AsyncCall(target.Name,target.ReturnType.ToDisplayString(),disposition,range,Range(declaration!.Identifier),consumerRange));
+            }
+            if(nodes.OfType<AwaitExpressionSyntax>().Any(a=>!knownAwait.Contains(a)))incomplete=true;
+        }
+        var codes=diagnostics.Where(d=>d.Severity==DiagnosticSeverity.Warning).Select(d=>d.Id).Distinct().OrderBy(d=>d,StringComparer.Ordinal).ToArray();
+        Require(codes.Length<=64);
+        return new {status=incomplete||calls.Count==0?"ASYNC_PARTIAL":"ASYNC_OBSERVED",
+            calls=calls.OrderBy(c=>c.range.path,StringComparer.Ordinal).ThenBy(c=>c.range.startByte).ToArray(),
+            findings=findings.OrderBy(c=>c.range.path,StringComparer.Ordinal).ThenBy(c=>c.range.startByte).ToArray(),diagnosticCodes=codes};
+    }
     static void Main(string[] args)
     {
         try
         {
-            Require(args.Length==2);
+            Require(args.Length==2||args.Length==3&&args[2]=="--async");
             var files=JsonSerializer.Deserialize<SourceFile[]>(File.ReadAllText(args[0]))!;
-            Console.WriteLine(JsonSerializer.Serialize(Observe(files,args[1])));
+            Console.WriteLine(JsonSerializer.Serialize(args.Length==3?ObserveAsync(files,args[1]):Observe(files,args[1])));
         }
         catch(Unsupported){Console.WriteLine("{\"status\":\"UNSUPPORTED_SOURCE\"}");}
         catch(Exception){Console.WriteLine("{\"status\":\"OBSERVATION_UNCONFIRMED\"}");}

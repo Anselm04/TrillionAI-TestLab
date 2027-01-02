@@ -92,7 +92,27 @@ function validated(report,files){
  if(actualEdges.size!==report.dependencies.length||actualEdges.size!==expectedEdges.size||[...expectedEdges].some(e=>!actualEdges.has(e)))throw Error('Invalid dependency projection');
  return report;
 }
-export async function observeClosedCSharpSemantics(input={}){
+function validatedAsync(report,files){
+ const sources=new Map(files.map(f=>[f.path,f.source]));
+ const range=r=>r&&sources.has(r.path)&&Number.isSafeInteger(r.startByte)&&Number.isSafeInteger(r.endByte)&&r.startByte>=0&&r.endByte>=r.startByte&&r.endByte<=sources.get(r.path).length;
+ if(['UNSUPPORTED_SOURCE','COMPILER_REJECTED'].includes(report.status))return validated(report,files);
+ if(!['ASYNC_OBSERVED','ASYNC_PARTIAL'].includes(report.status)||!Array.isArray(report.calls)||report.calls.length>128||
+    !Array.isArray(report.findings)||report.findings.length>128||!Array.isArray(report.diagnosticCodes)||report.diagnosticCodes.length>64||
+    report.diagnosticCodes.some(c=>!/^CS\d{4}$/.test(c)))throw Error('Unexpected async report');
+ for(const c of report.calls){
+  if(!range(c.range)||!range(c.targetRange)||typeof c.callee!=='string'||sources.get(c.targetRange.path).slice(c.targetRange.startByte,c.targetRange.endByte)!==c.callee||
+     !/^System\.Threading\.Tasks\.Task(?:<(?:int|long|bool)>)?$/.test(c.taskType)||
+     !['AWAITED','FORWARDED','FLOATING','STORED_UNRESOLVED','STORED_AND_AWAITED','UNRESOLVED_CONSUMPTION'].includes(c.disposition)||
+     (c.disposition==='STORED_AND_AWAITED'?!range(c.consumerRange)||c.consumerRange.path!==c.range.path:c.consumerRange!==null))throw Error('Invalid async observation');
+ }
+ const floating=report.calls.filter(c=>c.disposition==='FLOATING').map(c=>JSON.stringify({code:'FLOATING_TASK',range:c.range}));
+ if(report.findings.length!==floating.length||report.findings.some((f,i)=>JSON.stringify(f)!==floating[i]))throw Error('Invalid floating observations');
+ if(report.status==='ASYNC_OBSERVED'&&(!report.calls.length||report.calls.some(c=>c.disposition.includes('UNRESOLVED'))))throw Error('Unresolved async observation');
+ return report;
+}
+export async function observeClosedCSharpSemantics(input={}){return observeClosed(input,false);}
+export async function observeClosedCSharpAsyncSemantics(input={}){return observeClosed(input,true);}
+async function observeClosed(input,asyncProfile){
  if(!input||Object.keys(input).some(k=>!keys.has(k))||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||typeof input.expectedToolchainSha256!=='string'||!sha.test(input.expectedToolchainSha256))return blocked('UNREGISTERED_INPUT');
  const {revisionSha256,expectedToolchainSha256,signal}=input,files=admitted(input.files);
  if(!files)return blocked('SOURCE_ADMISSION_REJECTED');
@@ -100,7 +120,7 @@ export async function observeClosedCSharpSemantics(input={}){
  let tool;try{tool=await registerCSharpSemanticToolchain({signal});}catch{return blocked(signal?.aborted?'CANCELLED':'TOOLCHAIN_UNAVAILABLE');}
  if(tool.toolchainSha256!==expectedToolchainSha256)return blocked('TOOLCHAIN_MISMATCH');
  const manifest=files.map(f=>({path:f.path,sourceSha256:hash(f.source),bytes:f.source.length})),serialized=JSON.stringify(files);
- const scope={revisionSha256,manifest,manifestSha256:hash(JSON.stringify(manifest)),configurationSha256:hash(JSON.stringify({languageVersion:'CSharp12',outputKind:'DynamicallyLinkedLibrary',allowUnsafe:false,emit:false,admission:'closed-ascii-static-scalar-v1'})),toolchainSha256:expectedToolchainSha256};
+ const scope={revisionSha256,manifest,manifestSha256:hash(JSON.stringify(manifest)),configurationSha256:hash(JSON.stringify({languageVersion:'CSharp12',outputKind:'DynamicallyLinkedLibrary',allowUnsafe:false,emit:false,admission:asyncProfile?'closed-ascii-static-async-task-v1':'closed-ascii-static-scalar-v1'})),toolchainSha256:expectedToolchainSha256};
  const cwd=await mkdtemp(join(tmpdir(),'testlab-csharp-closed-'));
  try{
   const projectDir=join(cwd,'tool');await mkdir(projectDir,{mode:0o700});
@@ -117,14 +137,14 @@ export async function observeClosedCSharpSemantics(input={}){
   const built=await run(tool.binary.path,['build','Probe.csproj','--no-restore','--disable-build-servers','-c','Release'],projectDir,signal);
   if(!good(built))return blocked('TRUSTED_HELPER_BUILD_UNCONFIRMED');
   const dll=join(projectDir,'bin','Release','net8.0','Probe.dll');
-  const result=await run(tool.binary.path,[dll,requestPath,tool.reference.path],projectDir,signal,15000,262144);
+  const result=await run(tool.binary.path,[dll,requestPath,tool.reference.path,...(asyncProfile?['--async']:[])],projectDir,signal,15000,262144);
   if(signal?.aborted)return blocked('CANCELLED');
   if(!good(result))return blocked('OBSERVATION_UNCONFIRMED');
   if(hash(await readFile(requestPath))!==hash(serialized)||(await registerCSharpSemanticToolchain({signal})).toolchainSha256!==expectedToolchainSha256)return blocked('EVIDENCE_CHANGED');
-  const observation=validated(JSON.parse(result.output),files);
+  const observation=(asyncProfile?validatedAsync:validated)(JSON.parse(result.output),files);
   if(observation.status==='UNSUPPORTED_SOURCE')return blocked('UNSUPPORTED_SOURCE');
   return {status:observation.status,scope,observation,observationSha256:hash(JSON.stringify(observation)),...flags,
-    limitations:['Bounded ASCII closed static C# methods; no external project, imports, packages, generators or customer assembly emission/execution','Local SDK and selected compiler/reference artifact pins; not full independent host qualification or proof']};
+    limitations:[asyncProfile?'Bounded ASCII closed static Task calls including direct await/forwarding; no scheduling or race proof, submitted emission or execution':'Bounded ASCII closed static C# methods; no external project, imports, packages, generators or customer assembly emission/execution','Local SDK and selected compiler/reference artifact pins; not full independent host qualification or proof']};
  }catch{return blocked(signal?.aborted?'CANCELLED':'OBSERVATION_UNCONFIRMED');}
  finally{await rm(cwd,{recursive:true,force:true});}
 }
