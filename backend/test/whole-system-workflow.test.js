@@ -371,3 +371,98 @@ test('registered HTTP and SQLite assurance is bound to tenant and project before
     assert.equal(journal.historyPage().entries.length,2);
   }finally{journal.close();other.close();unscoped.close();}
 });
+
+test('read-only scoped cross-component retest binds both revisions to their enrolled durable cycles',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'testlab-scoped-retest-'));
+  const workspaceRoot=join(root,'submissions');await mkdir(workspaceRoot,{mode:0o700});
+  const admission=new SubmissionAdmission(join(root,'intake.sqlite'));
+  t.after(async()=>{admission.close();await rm(root,{recursive:true,force:true});});
+  const scope={tenantId:'tenant-a',projectId:'project-a'};
+  const principal={local:false,tenantId:scope.tenantId,userId:'fixture-user',projects:[scope.projectId],permissions:['runs:read','runs:submit']};
+  const reader={...principal,permissions:['runs:read']};
+  const original=await fixtureCycle(root,workspaceRoot,admission,false,false,scope);
+  const corrected=await fixtureCycle(root,workspaceRoot,admission,true,false,scope);
+  const beforeJournal=new DurableExecution(join(root,'before-cycle.sqlite'),{scope,profiles:original.registry.profiles});
+  const afterJournal=new DurableExecution(join(root,'after-cycle.sqlite'),{scope,profiles:corrected.registry.profiles});
+  const foreignScope={tenantId:'foreign',projectId:scope.projectId};
+  const foreignJournal=new DurableExecution(join(root,'foreign.sqlite'),{scope:foreignScope,
+    profiles:corrected.registry.profiles.map(profile=>({...profile,scope:foreignScope}))});
+  const run=(fixture,journal,cycleId)=>runWholeSystemAssurance(fixture.input,{
+    journal,cycleId,registry:fixture.registry,requirements:fixture.requirements,principal,checkCapacity:capacity,
+  });
+  try{
+    const before=await run(original,beforeJournal,'faulty'),after=await run(corrected,afterJournal,'corrected');
+    const entry=(fixture,journal,report,cycleId)=>({report,journal,cycleId,registry:fixture.registry,
+      requirements:fixture.requirements,propertyManifest:fixture.input.propertyManifest});
+    const left=entry(original,beforeJournal,before,'faulty'),right=entry(corrected,afterJournal,after,'corrected');
+    const bindings=[{kind:'http',testId:'api'},{kind:'sqlite',testId:'storage'}];
+    const options={before:left,after:right,principal:reader,bindings,checkCapacity:capacity};
+    const compare=overrides=>compareWholeSystemRetest({...options,...overrides});
+    const propertyOf=result=>result.properties.find(property=>property.id===requirementId);
+    const result=await compare();
+    assert.equal(result.comparisonScope,'REVIEWED_RUNTIME_ONLY');
+    assert.equal(result.formalEvidenceCompared,false);
+    assert.deepEqual(result.projectScope,scope);
+    assert.equal(propertyOf(result).status,'REVIEWED_COMPARISON');
+    assert.deepEqual(propertyOf(result).checks.map(check=>check.checks),[
+      [{checkId:'owner',status:'OBSERVED_FAILURE_CLEARED'}],
+      [{checkId:'owner-reference',status:'OBSERVED_FAILURE_CLEARED'}],
+    ]);
+    assert.equal(result.productionReady,false);assert.equal(result.deploymentAuthorized,false);
+
+    let prohibitedReads=0;
+    const guardJournal={scope:()=>scope,get(){prohibitedReads++;throw Error('should not read');},
+      findPlanRun(){prohibitedReads++;throw Error('should not read');}};
+    for(const denied of [undefined,{...reader,local:true},{...reader,tenantId:'foreign'},
+      {...reader,projects:['other']},{...reader,permissions:['runs:submit']}]){
+      await assert.rejects(compare({principal:denied,before:{...left,journal:guardJournal}}),/ACCESS_DENIED/);
+    }
+    assert.equal(prohibitedReads,0);
+    await assert.rejects(compare({after:{...right,journal:foreignJournal}}),/project scope mismatch/);
+    await assert.rejects(compare({after:{...right,registry:undefined}}),/Registered project retest cycle/);
+    await assert.rejects(compare({bindings:[{...bindings[0],afterProfile:corrected.http},bindings[1]]}),/registered cycles/);
+
+    const changed=structuredClone(after);
+    changed.propertyTrace.properties.find(p=>p.id===requirementId).reviewedRuntime.tests[0].componentId='storage';
+    await assert.rejects(compare({after:{...right,report:changed}}),/check mapping mismatch/);
+    const omitted=structuredClone(after);
+    omitted.propertyTrace.properties.find(p=>p.id===requirementId).reviewedRuntime.tests.pop();
+    await assert.rejects(compare({after:{...right,report:omitted}}),/check mapping mismatch/);
+    const changedAssumption=structuredClone(after);
+    changedAssumption.propertyTrace.properties.find(p=>p.id===requirementId).assumptions.push('caller introduced assumption');
+    await assert.rejects(compare({after:{...right,report:changedAssumption}}),/property manifest scope mismatch/);
+    const forgedPlan=structuredClone(after);forgedPlan.propertyTrace.runtimePlanSha256='a'.repeat(64);
+    await assert.rejects(compare({after:{...right,report:forgedPlan}}),/plan scope mismatch/);
+
+    // Generate a second fully verified same-revision cycle. Its receipts
+    // are valid observations, but cannot stand in for the original cycle.
+    const another=await run(corrected,afterJournal,'alternate');
+    const substituted=structuredClone(after);
+    const alternateCheck=another.propertyTrace.properties.find(p=>p.id===requirementId).reviewedRuntime.tests[0];
+    substituted.propertyTrace.properties.find(p=>p.id===requirementId).reviewedRuntime.tests[0]=alternateCheck;
+    const rejected=propertyOf(await compare({after:{...right,report:substituted}}));
+    assert.equal(rejected.status,'UNRESOLVED');assert.equal(rejected.checks[0].status,'UNVERIFIED_EVIDENCE');
+    const mismatch=propertyOf(await compare({after:{...right,cycleId:'alternate'}}));
+    assert.equal(mismatch.status,'UNRESOLVED');
+    assert.ok(mismatch.checks.every(check=>check.status==='UNVERIFIED_EVIDENCE'));
+    assert.equal(propertyOf(await compare({after:{...right,report:another,cycleId:'alternate'}})).status,'REVIEWED_COMPARISON');
+
+    // Even when the provided report and enrollment agree with a changed
+    // assumption, the retained cycle was not approved under that scope.
+    const alteredManifest=structuredClone(right.propertyManifest);
+    alteredManifest.properties.find(p=>p.id===requirementId).assumptions.push('caller introduced assumption');
+    const alteredBeforeManifest=structuredClone(left.propertyManifest);
+    alteredBeforeManifest.properties.find(p=>p.id===requirementId).assumptions.push('caller introduced assumption');
+    const alteredBefore=structuredClone(before);
+    alteredBefore.propertyTrace.properties.find(p=>p.id===requirementId).assumptions.push('caller introduced assumption');
+    const invalidScope=propertyOf(await compare({
+      before:{...left,propertyManifest:alteredBeforeManifest,report:alteredBefore},
+      after:{...right,propertyManifest:alteredManifest,report:changedAssumption},
+    }));
+    assert.equal(invalidScope.status,'UNRESOLVED');
+    assert.ok(invalidScope.checks.every(check=>check.status==='UNVERIFIED_EVIDENCE'));
+    assert.equal(beforeJournal.historyPage().entries.length,2);
+    assert.equal(afterJournal.historyPage().entries.length,4);
+    assert.equal(foreignJournal.historyPage().entries.length,0);
+  }finally{beforeJournal.close();afterJournal.close();foreignJournal.close();}
+});

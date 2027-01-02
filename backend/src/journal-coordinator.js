@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {journalPlanScopeDigest} from './whole-system-cycle-scope.js';
 import {createTraceabilityPlan} from './requirement-traceability.js';
 import {coordinateSeniorTests} from './senior-test-coordinator.js';
 import {recoverReviewedNodeRun} from './node-review-recovery.js';
@@ -23,10 +23,7 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
   profiles.set(t.id,b.profileId);
  }
  const revisionSha256=canonical.revisionSha256;
- const scopeDigest=createHash('sha256').update(JSON.stringify({
-  plan:canonical.planSha256,profiles:[...profiles].sort(),
-  ...(scopeContextSha256===undefined?{}:{context:scopeContextSha256})
- })).digest('hex');
+ const scopeDigest=journalPlanScopeDigest(canonical.planSha256,profiles,scopeContextSha256);
  const resumedRuns=new Set();
  const available=async()=>!signal?.aborted&&await checkCapacity()===true&&!signal?.aborted;
  let recoveryAttempts=0;

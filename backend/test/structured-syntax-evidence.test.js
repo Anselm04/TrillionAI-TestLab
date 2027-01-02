@@ -83,7 +83,8 @@ test('the language trace keeps this evidence partial and unverified', () => {
   for (const language of structuredSyntaxLanguageIds) {
     const row = trace.languages.find(item => item.id === language).requirements.find(item => item.id === 'LANG-21');
     assert.equal(row.status, 'PARTIALLY_IMPLEMENTED', language);
-    assert.equal(row.evidence.at(-1).implementation, 'backend/src/structured-syntax-evidence.js', language);
-    assert.equal(row.evidence.at(-1).evidence.independentQualification, 'NOT_QUALIFIED', language);
+    const structured = row.evidence.find(profile => profile.implementation === 'backend/src/structured-syntax-evidence.js');
+    assert.ok(structured, language);
+    assert.equal(structured.evidence.independentQualification, 'NOT_QUALIFIED', language);
   }
 });

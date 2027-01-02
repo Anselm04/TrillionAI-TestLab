@@ -393,3 +393,13 @@ test('Vyper annotated AST evidence augments runtime without claiming customer ex
  }
  assert.equal(language.customerRunStatus,'NOT_EXECUTED');
 });
+
+test('C# Roslyn closed submitted source evidence augments relevant cells without general qualification',()=>{
+ const [language]=languageRequirementTrace({languageId:'csharp'}).languages;
+ for(const id of ['LANG-05','LANG-06','LANG-08','LANG-21']){
+  const cell=language.requirements.find(row=>row.id===id);
+  assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
+  assert.equal(cell.evidence.find(e=>e.profileId==='submitted-csharp-roslyn-closed-semantic').qualification,'PARTIAL');
+ }
+ assert.equal(language.customerRunStatus,'NOT_EXECUTED');
+});
