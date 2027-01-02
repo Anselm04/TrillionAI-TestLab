@@ -508,7 +508,10 @@ test('script plan selects only approved analyses for immutable admitted componen
   assert.throws(() => prepareSubmittedScriptCheck({...input, files}), /integrity mismatch/);
 });
 
-test('distinct accounts isolate keys and reproduce registered source observations', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 120000}, async t => {
+// This suite serially replays many native compiler/toolchain specimens under
+// two isolated OS accounts. Individual role deadlines are unchanged. The
+// aggregate bound leaves time for all those independently bounded checks.
+test('distinct accounts isolate keys and reproduce registered source observations', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 300000}, async t => {
   assert.equal(process.getuid(), 0);
   const root = await mkdtemp(join(tmpdir(), 'isolated-sample-'));
   t.after(() => rm(root, {recursive: true, force: true}));
@@ -543,6 +546,7 @@ test('distinct accounts isolate keys and reproduce registered source observation
   const workerKeyId = digestOfKey(workerKeys.publicKey);
   const reviewerKeyId = digestOfKey(reviewerKeys.publicKey);
   async function runAdapter(adapter, adapterName, options, input, outcome = {}) {
+    const started=Date.now();t.diagnostic('Starting isolated adapter '+adapterName);
     const observationStatus = outcome.observationStatus ?? 'PASSED';
     const workerConfig = await config(workerDir, identities.workerUid, {
       ...identities, adapter: adapterName, adapterOptions: options, workerPrivateKey: workerPrivate, workerKeyId
@@ -629,7 +633,7 @@ test('distinct accounts isolate keys and reproduce registered source observation
       const original = await readFile(join(bundleRoot, queued.runId + '.json'));
       await writeFile(join(bundleRoot, queued.runId + '.json'), original.toString('utf8').replace('ACCEPTED', 'ALTERED'));
       assert.equal(await runtime.verifyStored(completed.result.observation, queued), false);
-    } finally { journal.close(); }
+    } finally { journal.close();t.diagnostic('Finished isolated adapter '+adapterName+' after '+(Date.now()-started)+'ms'); }
   }
   await runAdapter(typeScriptSyntaxSampleAdapter(), 'typescript-syntax', {}, {
     path: 'sample.ts', revisionSha256: digest('typescript-sample'),
