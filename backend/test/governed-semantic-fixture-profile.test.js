@@ -92,9 +92,10 @@ for(const languageId of fixedSemanticFixtureIds)test('governed native fixed '+la
   assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
   const changed=structuredClone(o);changed.receipt.signature='A'.repeat(86)+'==';
   assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:changed}),false);
-  if(independentStaticCorpusIds.includes(languageId)){
+  {
    const measured=await calibrateStaticSemanticCorpus({scope,revisionSha256,entries:[{languageId,runId:run.runId}]},{journal});
-   assert.equal(measured.status,'SCOPED_BENCHMARK_MATCHED',JSON.stringify(measured));assert.equal(measured.observedLanguageCount,1);assert.equal(measured.registeredLanguageCount,13);assert.equal(measured.expected,measured.matched);assert.ok(measured.expected>=2);assert.equal(measured.fullyQualified,false);
+   assert.equal(measured.status,'SCOPED_BENCHMARK_MATCHED',JSON.stringify(measured));assert.equal(measured.observedLanguageCount,1);assert.equal(measured.registeredLanguageCount,47);assert.equal(measured.detailedControlLanguageCount,13);assert.equal(measured.positiveOnlyLanguageCount,34);assert.equal(measured.expected,measured.matched);assert.ok(measured.expected>=(independentStaticCorpusIds.includes(languageId)?2:1));assert.equal(measured.fullyQualified,false);
+   if(!independentStaticCorpusIds.includes(languageId)){assert.equal(measured.rows[0].controlScope,'REGISTERED_POSITIVE_FIXTURE_ONLY');assert.deepEqual(measured.rows[0].missingControlKinds,['NEGATIVE','UNRESOLVED']);assert.equal(measured.counters.negative.expected,0);}
   }
  }finally{journal.close();governance.close();}
 });
@@ -143,7 +144,7 @@ test('calibration aggregates current independent SQL and YAML controls and withh
    const run=journal.submit({profileId:profiles[i].id,revisionSha256});assert.equal((await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true})).state,'VERIFIED');entries.push({languageId,runId:run.runId});
   }
   const input={scope,revisionSha256,entries},result=await calibrateStaticSemanticCorpus(input,{journal});
-  assert.equal(result.status,'SCOPED_BENCHMARK_MATCHED');assert.equal(result.observedLanguageCount,2);assert.equal(result.missingLanguages.length,11);
+  assert.equal(result.status,'SCOPED_BENCHMARK_MATCHED');assert.equal(result.observedLanguageCount,2);assert.equal(result.missingLanguages.length,45);
   assert.deepEqual(result.counters,{positive:{expected:2,matched:2},negative:{expected:3,matched:3},unresolved:{expected:0,matched:0}});assert.equal(result.fullyQualified,false);
   const referenceInput={languageId:'sql',edition:'sqlite-c-api-reference-2027-01-02',expectedCorpusSha256:languageReferenceCorpusSha256,scope,revisionSha256,runId:entries[0].runId};
   const linked=await retrieveReviewedLanguageReference(referenceInput,{journal});assert.equal(linked.status,'REFERENCE_WITH_SCOPED_NATIVE_REVIEW');assert.equal(linked.benchmark.scope,'LANGUAGE_FIXTURE_ONLY_NOT_RULE_PROOF');assert.equal(linked.sourceProved,false);assert.equal(linked.referenceOnly,true);

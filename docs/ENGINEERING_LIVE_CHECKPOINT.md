@@ -419,3 +419,18 @@ to the actual bounded temporal fixture. Exact full local rerun:
 1,615 passed, 78 gated, zero failures. Strict candidate 1,121 partial /
 1,229 unassessed / zero fully verified. No live financial, hardware or
 deployment operation.
+
+### Declarative dialect, native trust, simulated deadlines and calibration
+
+#496 exact 1,615 local successful tests and 78 gated, hosted pending.
+This candidate adds protected dual-signed static custom dialect
+onboarding without promoting matrix cells, actual C/C++ compiler
+dynamic library closure rechecks, native Icarus Verilog/SystemVerilog
+and GHDL VHDL fixed cycle deadline observations and a deliberately
+delayed implementation, and signed positive fixture calibration across
+all 47 registered languages. The original 13 multi-control corpora
+retain detailed classes; 34 positive-only fixtures explicitly leave
+negative/unresolved classes absent. Full exact native regression:
+1,625 passed, 78 gated, zero failures. Strict 1,158 scoped partial,
+1,192 unassessed, zero fully qualified. No external service, live
+payment, physical device or production deployment.

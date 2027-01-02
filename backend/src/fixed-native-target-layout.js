@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {mkdtemp,lstat,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {registerNativeCompilerLoadedClosure} from './native-compiler-loaded-closure.js';
 import {registerNativeObjectToolchain} from './native-object-replay.js';
 import {inspectElfArtifact} from './elf-artifact.js';
 import {runBoundedProcess} from './bounded-process.js';
@@ -32,7 +33,8 @@ function readLayout(bytes,bits){
 export async function registerNativeTargetLayoutToolchain({language,signal}={}){
  if(!Object.hasOwn(profiles,language)||process.platform!=='linux'||process.arch!=='x64'||signal?.aborted)throw Error('Target layout unavailable');
  const native=await registerNativeObjectToolchain(language,{signal});if(native.target!=='x86_64-linux-gnu')throw Error('Expected SysV x86 GNU target');
- const body={language,native,sourceSha256:hash(source(language)),configurationSha256:configDigest(language)};
+ const loadedClosure=await registerNativeCompilerLoadedClosure({language,signal});if(loadedClosure.toolchainSha256!==native.toolchainSha256)throw Error('Compiler and loader enrollment mismatch');
+ const body={language,native,loadedClosure,sourceSha256:hash(source(language)),configurationSha256:configDigest(language)};
  return {...body,toolchainSha256:hash(JSON.stringify(body))};
 }
 export async function observeFixedNativeTargetLayout(input={}){
