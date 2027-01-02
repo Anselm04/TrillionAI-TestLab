@@ -968,3 +968,18 @@ The trace reports assessed, implemented and verified counts with explicit denomi
 ## Vyper statement successors (LANG-07)
 
 The Vyper projection consumes verified native parser bundles for function-only modules. It records function entry, branches, assignment and pass continuations, and terminal returns and raises. Unsupported statements prevent publication of the entire graph. Review checks the source bundle again and binds the projection digest. This is partial syntax evidence. Expression evaluation, loops, reachability, runtime behaviour and independent language qualification remain open.
+
+### Recovery replay journal concurrent-sidecar regression (candidate)
+
+The hosted backend suite on #436 reported a private replay journal sidecar
+check failure during two independent receipt-binding processes (job
+164946332841, run 53263089254), prior to opening the database. The error
+does not identify the precise stat field. Local repeated real-process tests
+did not reproduce the intermittent failure. A deterministic separate-process
+regression models a private rollback-journal inode unlinked between pathname
+resolution and stat; the old code rejects this state. Re-observe only that
+narrow zero-link private regular rollback sidecar and require its replacement
+to satisfy the original safety checks. The test also proves a symlink
+replacement is refused. Main database, hardlinks, public files, WAL and SHM
+remain strict. Local recovery suite passes; exact hosted requalification
+remains required.
