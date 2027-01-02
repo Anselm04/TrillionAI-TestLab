@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native Zig compiler symbol and type observations (candidate)
+
+[Actual pinned Zig LLVM IR](ZIG_CLOSED_IR.md) confirms scalar ABI
+parameter/result types, native function targets, retained debug locals
+and actual declaration/call coordinates under a fixed target. Closed
+grammar refuses imports/compile-time mechanisms and missing declarations;
+native type errors remain separate and optimized-away evidence partial.
+Thirty-one actual focused Zig/trace tests passed. Local real Zig/F#/SDK/
+GCC/Kotlin/Java/Go/solver regression: 1,381 passed, 78 gated, zero failed
+(1,459). Zig LANG-06 moves from
+missing to scoped partial. Candidate 832 partial, 114 missing, 1,404
+unassessed, 946 assessed of 2,350, zero fully verified.
+
 ## F# native ordered multi-file semantics (candidate)
 
 [Actual FSharp Compiler Service](FSHARP_CLOSED_SEMANTICS.md) checks
