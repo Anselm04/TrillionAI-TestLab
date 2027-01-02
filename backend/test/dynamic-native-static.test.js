@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {registerDynamicNativeStaticToolchain,observeDynamicNativeStatic} from '../src/dynamic-native-static.js';
+import {registerDynamicNativeStaticToolchain,observeDynamicNativeStatic,observeFixedOctaveTypeFixture} from '../src/dynamic-native-static.js';
 import {languageRequirementTrace} from '../src/language-requirement-trace.js';
 const hash=v=>createHash('sha256').update(v).digest('hex'),revisionSha256='a'.repeat(64);
 const enabled={
@@ -51,3 +51,15 @@ test('native dynamic literal/signature evidence advances only exact scoped langu
   if(e){assert.equal(row.status,'PARTIALLY_IMPLEMENTED');assert.equal(e.qualification,'PARTIAL');}
  }
 });
+
+test('actual GNU Octave native classes and dimensions match fixed trusted scalar oracle and reject a wrong oracle',{skip:!enabled.matlab},async()=>{
+ const pin=await registerDynamicNativeStaticToolchain({language:'matlab'});const input={fixtureId:'scalar-types-v1',revisionSha256,expectedToolchainSha256:pin.toolchainSha256};
+ const r=await observeFixedOctaveTypeFixture(input);assert.equal(r.status,'FIXED_TYPE_ORACLE_MATCHED',JSON.stringify(r));assert.equal(r.executedTrustedFixture,true);assert.equal(r.executed,true);assert.equal(r.executedCustomerSource,false);
+ assert.deepEqual(r.observation.observations.map(x=>x.nativeType),['double','int32','single','logical','char','double']);
+ assert.deepEqual(await observeFixedOctaveTypeFixture(input),r);
+ const wrong=await observeFixedOctaveTypeFixture({...input,fixtureId:'wrong-oracle-v1'});assert.equal(wrong.status,'FIXED_TYPE_ORACLE_MISMATCH');
+ assert.deepEqual(wrong.observation,r.observation);assert.notEqual(wrong.scope.oracleSha256,r.scope.oracleSha256);
+ assert.equal((await observeFixedOctaveTypeFixture({...input,source:'system(\"x\")'})).reason,'INVALID_FIXED_FIXTURE');
+});
+
+test('fixed native Octave runtime type evidence advances scoped MATLAB-compatible type and reporting rows only',()=>{for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(p=>p.profileId==='registered-octave-native-types');assert.equal(Boolean(e),l.id==='matlab'&&['LANG-05','LANG-21'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}});
