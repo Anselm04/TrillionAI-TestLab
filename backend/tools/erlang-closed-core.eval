@@ -1,0 +1,75 @@
+try
+ {ok, Bytes} = file:read_file("fixture.erl"),
+ {ok, Tokens, _} = erl_scan:string(binary_to_list(Bytes), {1,1}, [text]),
+ Parse = fun P([], [], Acc) -> lists:reverse(Acc);
+             P([Tok|Rest], Cur, Acc) ->
+               case element(1, Tok) of
+                 dot -> {ok, Form} = erl_parse:parse_form(lists:reverse([Tok|Cur])),
+                        P(Rest, [], [Form|Acc]);
+                 _ -> P(Rest, [Tok|Cur], Acc)
+               end
+         end,
+ Forms = Parse(Tokens, [], []),
+ case erl_lint:module(Forms, "fixture.erl") of
+   {error, Errors, _} ->
+     io:format("REJECTED~n"),
+     lists:foreach(fun({_, Ds}) ->
+       lists:foreach(fun({Loc, erl_lint, {unbound_var, Var}}) ->
+         {L,C} = Loc, io:format("ERROR\t~B\t~B\t~s\tUNBOUND_VARIABLE~n",[L,C,atom_to_list(Var)]);
+       (_) -> throw(unsupported_diagnostic) end, Ds)
+     end, Errors),
+     halt(0);
+   {ok, []} -> ok;
+   _ -> throw(lint_unconfirmed)
+ end,
+ {ok, fixture, Core, []} = compile:forms(Forms,[to_core,binary,return_errors,return_warnings]),
+ {c_module,_,{c_literal,_,fixture},_,_,Definitions} = Core,
+ Emit = fun(Tag, Owner, Name, Arity, A) ->
+   {Line, Column} = erl_anno:location(A),
+   io:format("~s\t~s\t~s\t~B\t~B\t~B~n",[Tag,atom_to_list(Owner),atom_to_list(Name),Arity,Line,Column])
+ end,
+ Ref = fun R({var,A,Name}, Owner) -> Emit("REF",Owner,Name,0,A);
+           R({integer,_,_}, _) -> ok;
+           R({op,_,Op,X,Y}, Owner) when Op =:= '+'; Op =:= '-' -> R(X,Owner), R(Y,Owner);
+           R({call,A,{atom,_,Name},Args}, Owner) ->
+             Emit("CALL",Owner,Name,length(Args),A), lists:foreach(fun(X)->R(X,Owner) end,Args);
+           R({match,_,{var,A,Name},Value}, Owner) ->
+             R(Value,Owner), Emit("LOCAL",Owner,Name,0,A);
+           R(_,_) -> throw(outside_ast)
+       end,
+ io:format("OBSERVED~n"),
+ lists:foreach(fun({attribute,_,module,fixture}) -> ok;
+   ({attribute,_,export,_}) -> ok;
+   ({attribute,A,spec,{{Name,N},[{type,_,'fun',[{type,_,product,ParamTypes},Ret]}]}}) ->
+     true = length(ParamTypes) =:= N,
+     true = lists:all(fun({type,_,integer,[]}) -> true; (_) -> false end,ParamTypes),
+     {type,_,integer,[]} = Ret, Emit("SPEC",Name,Name,N,A);
+   ({function,A,Name,N,[{clause,_,Args,[],Body}]}) ->
+     Emit("FUNCTION",Name,Name,N,A),
+     lists:foreach(fun({var,P,V})->Emit("PARAM",Name,V,0,P) end,Args),
+     lists:foreach(fun(X)->Ref(X,Name) end,Body);
+   (_) -> throw(outside_form)
+ end,Forms),
+ CoreWalk = fun W({c_apply,Anno,{c_var,_,{Name,N}},Args}, Owner) ->
+                   true = length(Args) =:= N,
+                   case [Loc || Loc={L,C} <- Anno, is_integer(L), is_integer(C)] of
+                     [{L,C}|_] -> io:format("CORECALL\t~s\t~s\t~B\t~B\t~B~n",[atom_to_list(Owner),atom_to_list(Name),N,L,C]);
+                     _ -> throw(core_location)
+                   end,
+                   lists:foreach(fun(X)->W(X,Owner) end,Args);
+                W({c_let,_,_,Value,Body}, Owner) -> W(Value,Owner),W(Body,Owner);
+                W({c_call,_,{c_literal,_,erlang},{c_literal,_,Op},Args}, Owner) when Op =:= '+'; Op =:= '-' ->
+                   lists:foreach(fun(X)->W(X,Owner) end,Args);
+                W({c_var,_,_},_) -> ok;
+                W({c_literal,_,V},_) when is_integer(V) -> ok;
+                W(_,_) -> throw(outside_core)
+            end,
+ lists:foreach(fun({{c_var,_,{module_info,_}},_})->ok;
+   ({{c_var,_,{Name,N}},{c_fun,_,Args,Body}}) ->
+     true = length(Args) =:= N,
+     io:format("COREFUNCTION\t~s\t~B~n",[atom_to_list(Name),N]),
+     CoreWalk(Body,Name)
+ end,Definitions),
+ io:format("END~n"), halt(0)
+catch _:_ -> io:format("UNCONFIRMED~n"),halt(1)
+end.

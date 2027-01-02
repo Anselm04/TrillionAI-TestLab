@@ -1,5 +1,19 @@
 # Language evidence at the integrated source revision
 
+## Native Erlang Core compiler scope intelligence (candidate)
+
+[Actual Erlang parser, lint and Core compiler](ERLANG_CLOSED_COMPILER.md)
+bind scoped clause variables, direct local calls and physical token
+ranges; native declared integer spec syntax is not inferred type checking.
+Actual OTP 25 and 27 controls pass, including native unbound variable
+rejection and foreign/transform/recursive admission refusal. 39 focused
+trace/closure/strategy/native tests passed; integrated real OTP/Clang/
+GHC/OCaml/Terraform/Icarus/GHDL/COBOL/GNAT/Fortran/Zig/F#/SDK/GCC/
+Kotlin/Java/Go/solver regression: 1,412 passed, 78 gated, zero failed
+(1,490). Erlang LANG-06 advances to scoped partial while LANG-05 stays
+missing. Candidate 846 partial, 100 missing, 1,404 unassessed, 946
+assessed, zero fully verified.
+
 ## Native Objective-C semantic AST intelligence (candidate)
 
 [Actual Clang Objective-C semantic AST](OBJECTIVE_C_CLOSED_AST.md) links

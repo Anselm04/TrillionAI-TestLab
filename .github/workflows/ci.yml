@@ -310,7 +310,7 @@ jobs:
       - name: Run actual fixed language fixture execution and rejection controls
         env:
           TESTLAB_ADDITIONAL_NATIVE_LANGUAGES: ${{ matrix.languages }}
-        run: node --test backend/test/registered-additional-runtime.test.js backend/test/fortran-closed-symbols.test.js backend/test/ada-closed-xref.test.js backend/test/cobol-native-symbols.test.js backend/test/vhdl-closed-semantics.test.js backend/test/hdl-closed-netlist.test.js backend/test/ocaml-closed-typedtree.test.js backend/test/haskell-closed-renamer.test.js
+        run: node --test backend/test/registered-additional-runtime.test.js backend/test/fortran-closed-symbols.test.js backend/test/ada-closed-xref.test.js backend/test/cobol-native-symbols.test.js backend/test/vhdl-closed-semantics.test.js backend/test/hdl-closed-netlist.test.js backend/test/ocaml-closed-typedtree.test.js backend/test/haskell-closed-renamer.test.js backend/test/erlang-closed-compiler.test.js
   tlc-formal-verifier:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
