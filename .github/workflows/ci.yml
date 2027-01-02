@@ -577,6 +577,7 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
+      - run: npm ci --ignore-scripts --prefix backend
       - name: Qualify syntax, evidence binding and physical source positions
         env:
           GO111MODULE: 'off'
@@ -592,7 +593,6 @@ jobs:
         run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test backend/test/go-sample-assurance.test.js backend/test/go-channel-intelligence.test.js
       - name: Isolate sample worker and reviewer on distinct accounts
         run: |
-          npm ci --ignore-scripts --prefix backend
           stage=/tmp/testlab-sample-${GITHUB_RUN_ID}
           sudo rm -rf "$stage"
           sudo install -d -m 0755 "$stage"
