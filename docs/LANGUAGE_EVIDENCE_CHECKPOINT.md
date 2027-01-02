@@ -1,5 +1,26 @@
 # Language evidence at the integrated source revision
 
+## Final registered format runtime/interpretation coverage (candidate)
+
+Add actual fixed closed-schema YAML interpretation, provider-free Terraform
+local plan/output (never apply), scratch-only Dockerfile COPY/build inspection
+(no started container), and Solidity/Vyper compiler bytecode executed in an
+in-memory EVM with synthetic accounts only, no real blockchain or RPC. The
+trusted fixture IDs bind source, observed tools, alternative output, incorrect
+oracle and rejection controls. No arbitrary input, deployment, charge or
+customer execution. Native tools are required in hosted CI; local YAML alone
+does not qualify the other four. Terraform archive and solc binary pinned to
+official release digests; Vyper and EVM package versions observed with their
+installed distribution list, not a claim of complete dependency custody.
+
+Candidate counts: 710 partial, 126 missing, 1,514 unassessed, 836 assessed
+of 2,350, zero fully verified. LANG-04/16 partial implementations now cover
+47/47 registered IDs; LANG-05 26/47, LANG-06 18/47. Configuration formats are
+interpreted as configuration rather than general executables. Published
+managed and specialized native fixture jobs are linked by their exact
+successful job IDs; cell status remains partial. Next: actual deeper type and
+binding analysis, dependencies, isolation, evidence and remaining matrix cells.
+
 ## Specialized compiler and numerical runtime follow-on (candidate)
 
 Fixed trusted scalar execution profiles added for Zig, Kotlin, Julia, Swift,

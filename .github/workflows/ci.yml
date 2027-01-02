@@ -114,6 +114,47 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SCRIPT_INTERPRETERS=1
           node --test backend/test/scripting-language-frontends.test.js backend/test/script-native-runtime.test.js
+  config-terraform-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Qualify fixed provider-free Terraform plan, never apply
+        run: |
+          mkdir -p "$RUNNER_TEMP/testlab-terraform"
+          curl -fsSL --retry 3 https://releases.hashicorp.com/terraform/1.13.5/terraform_1.13.5_linux_amd64.zip -o "$RUNNER_TEMP/testlab-terraform/terraform.zip"
+          echo "0dbe3fcc268eb670801af6a6456799d1ae26e72e73797f6c6167e18aafd1fd9a  $RUNNER_TEMP/testlab-terraform/terraform.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/testlab-terraform/terraform.zip" -d "$RUNNER_TEMP/testlab-terraform"
+          export TESTLAB_TERRAFORM_BIN="$RUNNER_TEMP/testlab-terraform/terraform"
+          export TESTLAB_TERRAFORM_BINARY_SHA256="$(sha256sum "$TESTLAB_TERRAFORM_BIN" | cut -d ' ' -f1)"
+          npm ci --prefix backend --ignore-scripts
+          TESTLAB_CONFIG_LANGUAGES=terraform node --test backend/test/registered-config-runtime.test.js
+  config-in-memory-evm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile fixed Solidity and Vyper contracts, call in memory
+        run: |
+          python -m venv "$RUNNER_TEMP/testlab-evm"
+          export TESTLAB_EVM_PYTHON="$RUNNER_TEMP/testlab-evm/bin/python"
+          "$TESTLAB_EVM_PYTHON" -m pip install --disable-pip-version-check vyper==0.4.3 eth-tester==0.13.0b1 py-evm==0.12.1b1
+          export TESTLAB_VYPER_BIN="$RUNNER_TEMP/testlab-evm/bin/vyper"
+          export TESTLAB_SOLC_BIN="$RUNNER_TEMP/testlab-evm/solc"
+          curl -fsSL --retry 3 'https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v0.8.30+commit.73712a01' -o "$TESTLAB_SOLC_BIN"
+          echo "f3e987dc6ecebd4bd350c48edcbc320b46cf9e3109bd3fc3d88f1acaf4c428f7  $TESTLAB_SOLC_BIN" | sha256sum -c -
+          chmod 700 "$TESTLAB_SOLC_BIN"
+          npm ci --prefix backend --ignore-scripts
+          TESTLAB_CONFIG_LANGUAGES=solidity,vyper node --test backend/test/registered-config-runtime.test.js
   specialized-zig-kotlin:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -497,6 +538,10 @@ jobs:
       - run: TESTLAB_TOKEN=$(openssl rand -hex 32) node backend/test/e2e.mjs
       - name: Qualify actual Identity API, immutable Docker input and tenant ownership
         run: cd backend && TESTLAB_IDENTITY_DOCKER_E2E=1 node --test test/api-identity-integration.test.js
+      - name: Build fixed scratch COPY context, inspect bytes without starting a container
+        run: |
+          npm ci --prefix backend --ignore-scripts
+          TESTLAB_CONFIG_LANGUAGES=dockerfile node --test backend/test/registered-config-runtime.test.js
   flutter-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10

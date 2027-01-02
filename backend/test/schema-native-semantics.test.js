@@ -68,5 +68,9 @@ test('new data/configuration semantic profiles are scoped; no fake config execut
  for(const id of ['LANG-05','LANG-06'])assert.ok(get('yaml',id).evidence.some(e=>e.profileId==='yaml-declared-schema'));
  for(const id of ['LANG-06','LANG-08'])assert.ok(get('dockerfile',id).evidence.some(e=>e.profileId==='dockerfile-declared-context'));
  for(const id of ['LANG-04','LANG-16','LANG-47'])assert.ok(get('protobuf',id).evidence.some(e=>e.profileId==='protobuf-wire-fixture'));
- for(const language of ['yaml','dockerfile'])assert.notEqual(get(language,'LANG-16').status,'PARTIALLY_IMPLEMENTED');
+ for(const language of ['yaml','dockerfile']){
+  const row=get(language,'LANG-16');assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
+  assert.ok(row.evidence.some(e=>e.profileId==='registered-config-runtime'&&e.qualification==='PARTIAL'));
+  assert.match(row.scope,/No customer source/);
+ }
 });

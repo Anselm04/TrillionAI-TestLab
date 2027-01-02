@@ -1,3 +1,4 @@
+import {configRuntimeLanguages,configTypeLanguages} from './registered-config-runtime.js';
 import {specializedRuntimeLanguages,specializedTypeLanguages} from './registered-specialized-runtime.js';
 import {managedRuntimeLanguages,managedRuntimeTypeLanguages} from './registered-managed-runtime.js';
 import {additionalNativeLanguages,additionalNativeTypeLanguages} from './registered-additional-runtime.js';
@@ -355,6 +356,7 @@ const pythonReviewScope = new Map([
 ]);
 
 function withReviewEvidence(language, row) {
+
   if(specializedRuntimeLanguages.includes(language.id)&&(['LANG-04','LANG-16','LANG-47'].includes(row.id)||row.id==='LANG-05'&&specializedTypeLanguages.includes(language.id))){
     const scope='Fixed trusted scalar compiler/runtime fixture with alternate result, incorrect oracle and invalid source'+(language.id==='matlab'?' in GNU Octave MATLAB-compatible numerical subset only, not proprietary MATLAB qualification':'; selected static type-error negative controls')+'. No customer host execution, arbitrary dependency, independent production host or universal semantic qualification.';
     return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-specialized-runtime',implementation:'backend/src/registered-specialized-runtime.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/registered-specialized-runtime.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
@@ -454,6 +456,15 @@ function withReviewEvidence(language, row) {
   }]};
 }
 
+function withConfigRuntimeEvidence(language,row){
+  if(configRuntimeLanguages.includes(language.id)&&(['LANG-04','LANG-16','LANG-47'].includes(row.id)||row.id==='LANG-05'&&configTypeLanguages.includes(language.id))){
+    const scope='Fixed trusted configuration interpretation (closed YAML schema, provider-free Terraform plan without apply, scratch Dockerfile COPY without container start) or in-memory EVM Solidity/Vyper fixture, with actual alternate result and incorrect oracle. No customer source, real blockchain, infrastructure or general language qualification.';
+    return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-config-runtime',implementation:'backend/src/registered-config-runtime.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/registered-config-runtime.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+  }
+
+  return row;
+}
+
 // These are exact successful fixture jobs, not independent production or
 // language-wide qualification. Retain the original evidence and row status.
 const hostedFixtureRuns = new Map([
@@ -468,11 +479,17 @@ const hostedFixtureRuns = new Map([
   ['registered-java-compiler-bindings', {revision:'3d8f53b9bdbf579fb62c98507a7e59087b610ce7',runId:'53256429410',job:'systems-language-frontends',jobId:'164925276058'}],
 ]);
 function withHostedFixtureEvidence(row,languageId) {
+  const specializedGroup=['zig','kotlin'].includes(languageId)?['specialized-zig-kotlin','164941298108']:['swift','objective-c'].includes(languageId)?['specialized-native-apple-languages','164941298149']:languageId==='julia'?['specialized-julia','164941298178']:languageId==='matlab'?['specialized-octave','164941298195']:null;
+  const managedGroup=languageId==='scala'?['systems-language-frontends','164940984916']:languageId==='dart'?['managed-dart-runtime','164940984758']:['csharp','fsharp'].includes(languageId)?['managed-dotnet-runtime','164940984699']:['powershell','clojure'].includes(languageId)?['managed-script-runtimes','164940984486']:null;
   const group=['fortran','ada','cobol'].includes(languageId)?['compiled','164937353406']:
     ['haskell','ocaml','r','elixir','erlang'].includes(languageId)?['functional','164937353358']:
     ['verilog','systemverilog','vhdl'].includes(languageId)?['hardware','164937353451']:null;
   return {...row, evidence:row.evidence.map(profile=>{
-    const run=profile.profileId==='registered-additional-runtime'&&group?
+    const run=profile.profileId==='registered-specialized-runtime'&&specializedGroup?
+      {revision:'7496341d5a1534ae4641def55a889a922d4eca06',runId:'53261482194',job:specializedGroup[0],jobId:specializedGroup[1]}:
+      profile.profileId==='registered-managed-runtime'&&managedGroup?
+      {revision:'8d0041e86b515103a816ce98070cc4436c13e590',runId:'53261377930',job:managedGroup[0],jobId:managedGroup[1]}:
+      profile.profileId==='registered-additional-runtime'&&group?
       {revision:'1184c680797678fcc1ff0e6be8441f7cdbbf73a5',runId:'53260229739',job:'additional-language-runtimes ('+group[0]+')',jobId:group[1]}:
       hostedFixtureRuns.get(profile.profileId);
     return run ? {...profile,qualification:'FIXTURE_QUALIFIED',evidence:{...profile.evidence,workflow:'.github/workflows/ci.yml',...run}} : profile;
@@ -507,7 +524,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withReviewEvidence(language, requirementRow(language, id)),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',
