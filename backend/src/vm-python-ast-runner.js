@@ -120,6 +120,7 @@ export function parsePythonProjectGuestResult(processResult,{challenge,toolchain
   const prefix='TESTLAB_PYTHON_PROJECT_RESULT:',lines=processResult.stdout.split(/\r?\n/).filter(line=>line.startsWith(prefix));
   if(lines.length!==1)throw Error('Missing or duplicate project result');
   const report=JSON.parse(decodeBase64(lines[0].slice(prefix.length),768*1024).toString('utf8'));
+  if(report.challenge===challenge&&report.revisionSha256===runtimeProject.revisionSha256&&report.inputVerified===false&&typeof report.error==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,95}$/.test(report.error))throw Error('Guest supervisor: '+report.error);
   if(report.schemaVersion!==3||report.challenge!==challenge||report.revisionSha256!==runtimeProject.revisionSha256||report.inventoryDigest!==runtimeProject.inventoryDigest||report.testModule!==runtimeProject.testModule||
      report.inputVerified!==true||report.toolchainVerified!==true||report.runtimeSha256!==toolchainManifest.runtimeSha256||report.childUid!==1000||report.childGid!==1000||report.cleanupVerified!==true||report.timedOut!==false||report.truncated!==false||![0,1].includes(report.workerExitCode))throw Error('Project guest scope or cleanup mismatch');
   const stdout=decodeBase64(report.stdoutBase64,MAX_WORKER_OUTPUT),stderr=decodeBase64(report.stderrBase64,MAX_WORKER_ERROR);
@@ -521,14 +522,20 @@ export async function executeVmPythonAst({
   const sourceRoot=join(temporary,'source');
   await mkdir(sourceRoot,{mode:projectInput?0o755:0o700});
   if(projectInput){
+   await chmod(sourceRoot,0o755);
    // The enclosing temporary directory stays private on the host. Guest
    // uid 1000 needs read permission on ISO files regardless of host uid.
    for(const file of projectInput.files){
     const parts=file.path.split('/'),name=parts.pop();
     const directory=join(sourceRoot,...parts);
     await mkdir(directory,{recursive:true,mode:0o755});
-    const path=join(directory,name),handle=await open(path,'wx',0o444);
+    // Explicit modes, not umask-dependent: the ISO is read-only and the
+    // private enclosing host directory prevents other host users accessing it.
+    let ancestor=sourceRoot;
+    for(const part of parts){ancestor=join(ancestor,part);await chmod(ancestor,0o755);}
+    const path=join(directory,name),handle=await open(path,'wx',0o400);
     try{await handle.writeFile(file.source);await handle.sync();}finally{await handle.close();}
+    await chmod(path,0o444);
     const info=await lstat(path);
     if(!info.isFile()||(info.mode&0o222)!==0||hash(await readFile(path))!==file.sha256)throw Error('Python project source staging mismatch');
    }

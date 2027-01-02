@@ -9,12 +9,13 @@ async function bounded(stream){
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 function reply(res,status,body){if(res.destroyed||res.writableEnded)return;res.writeHead(status,{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(body));}
-export function createNodeWorkerService({token,execute,lookup}={}){
+export function createNodeWorkerService({token,execute,lookup,endpoint='/node-worker'}={}){
+ if(!['/node-worker','/python-runtime-role'].includes(endpoint))throw Error('Unsupported protected worker endpoint');
  if(!tokenValid(token)||typeof execute!=='function'||(lookup!==undefined&&typeof lookup!=='function'))throw Error('Protected controller credential required');
  const credential=hash(token);let active=false;
  const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:8192},async(req,res)=>{
-  const receipt=req.url==='/node-worker/receipt'&&lookup!==undefined;
-  if((req.url!=='/node-worker'&&!receipt)||req.method!=='POST')return reply(res,404,{error:'NOT_FOUND'});
+  const receipt=req.url===endpoint+'/receipt'&&lookup!==undefined;
+  if((req.url!==endpoint&&!receipt)||req.method!=='POST')return reply(res,404,{error:'NOT_FOUND'});
   const auth=req.headers.authorization;
   if(typeof auth!=='string'||!auth.startsWith('Bearer ')||!tokenValid(auth.slice(7))||!timingSafeEqual(hash(auth.slice(7)),credential))return reply(res,401,{error:'UNAUTHORIZED'});
   if(req.headers['content-type']!=='application/json')return reply(res,415,{error:'JSON_REQUIRED'});
@@ -33,7 +34,8 @@ export function createNodeWorkerService({token,execute,lookup}={}){
  server.maxConnections=16;server.keepAliveTimeout=1000;
  return {server,listen(port=0){return new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>{server.off('error',reject);resolve(server.address());});});}};
 }
-export function createNodeWorkerClient({port,token,request=fetch}={}){
+export function createNodeWorkerClient({port,token,request=fetch,endpoint='/node-worker'}={}){
+ if(!['/node-worker','/python-runtime-role'].includes(endpoint))throw Error('Unsupported protected worker endpoint');
  if(!Number.isInteger(port)||port<1||port>65535||!tokenValid(token)||typeof request!=='function')throw Error('Invalid protected worker endpoint');
  async function send(path,payload,signal,timeout){
   const body=JSON.stringify(payload);if(Buffer.byteLength(body)>limit)throw Error('Worker request limit');
@@ -42,7 +44,7 @@ export function createNodeWorkerClient({port,token,request=fetch}={}){
   if(!res.ok||!res.body){await res.body?.cancel();throw Error('Independent worker unavailable');}
   return bounded(res.body);
  }
- const execute=(payload,signal)=>send('/node-worker',payload,signal,300000);
- execute.lookup=(payload,signal)=>send('/node-worker/receipt',payload,signal,10000);
+ const execute=(payload,signal)=>send(endpoint,payload,signal,300000);
+ execute.lookup=(payload,signal)=>send(endpoint+'/receipt',payload,signal,10000);
  return execute;
 }

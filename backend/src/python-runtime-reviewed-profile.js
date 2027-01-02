@@ -98,7 +98,7 @@ export function createPythonRuntimeEvidenceRole(options={}){
   const reg=registration(options),{role,privateKey,execute,readReport}=options;
   if(!['worker','reviewer'].includes(role)||privateKey?.type!=='private'||privateKey.asymmetricKeyType!=='ed25519'||typeof execute!=='function'||typeof readReport!=='function')throw Error('Python runtime evidence role required');
   const signer=keyId(createPublicKey(privateKey));
-  return async (context,signal)=>{
+  const perform=async (context,signal)=>{
     scope(reg,context);signal?.throwIfAborted();
     const result=await execute({request:Buffer.from(reg.request),signal});
     signal?.throwIfAborted();const report=await readReport(result?.reportId);
@@ -106,6 +106,7 @@ export function createPythonRuntimeEvidenceRole(options={}){
     signal?.throwIfAborted();const body=roleBody(reg,context,role,signer,report.id,report.integrity.digest,behavior,report.execution.guestMilliseconds);
     return {body,signature:sign(null,Buffer.from(JSON.stringify(body)),privateKey).toString('base64')};
   };
+  return Object.freeze(Object.assign(perform,{profileId:reg.profileId,definitionSha256:reg.definitionSha256,revisionSha256:reg.fixture.revisionSha256,scope:reg.projectScope??null,role,validateContext:context=>scope(reg,context)}));
 }
 function authenticated(reg,context,envelope,role,key){
   const b=envelope?.body;

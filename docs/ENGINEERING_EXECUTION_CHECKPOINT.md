@@ -756,3 +756,36 @@ endpoint is enabled. Earlier unscoped fixture definitions and receipts remain
 compatible. The hosted project VM fixture now goes through real scoped
 registry/coordinator authorization and persistent journal verification for
 both passing and failing suites.
+
+## Protected, durable Python runtime worker and reviewer roles
+
+The scoped approved Python project profile can now be executed through separate
+protected worker and reviewer role services. Each owner-only configuration
+loads immutable approved project request files, exact scope/inventory and a
+signed guest toolchain approval; no source, command, arbitrary paths or meter
+values arrive from the controller. Each role enforces a distinct non-root OS
+identity, private signing key, dedicated state roots, capacity gate and
+loopback-only authenticated credential. The existing bounded worker transport
+retains its original Node endpoint and also supports a dedicated Python role
+endpoint. The durable receipt journal returns a completed exact request
+without running a second guest, refuses replaced context and never reruns an
+interrupted/uncertain receipt. The controller still independently verifies
+both signed receipts and meters; no customer charging/public route is enabled.
+
+The hosted fixture provisions distinct worker, reviewer and controller UIDs,
+checks private-key access denial, runs the actual approved two-module project
+in two guest roles, verifies the scoped journal and signed meter, and reads
+and replays exact recorded receipts without another VM. Ordinary protected
+configuration retains the original 64 KiB limit; only the bounded, privately
+owned approved source request reader can opt into the 1 MiB maximum.
+
+The first hosted multi-file VM qualification blocked rather than returning a
+verified result. A red/green regression identified umask-dependent staging
+permissions: under the protected service's 077 umask, an intended 0444
+source file became 0400, so guest uid 1000 could not reliably import it on
+another service account. Project files and directories now have explicit
+0444/0755 modes beneath the existing private host directory and read-only ISO.
+The original fixture failure is not called qualified; the corrected hosted
+pipeline also emits bounded synthetic-fixture-only diagnostics for any
+supervisor refusal to identify any remaining issue. No customer bytes are
+logged by the runtime service.

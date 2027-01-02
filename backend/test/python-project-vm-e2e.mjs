@@ -32,7 +32,13 @@ try{
   function role(name,privateKey){
    const workspaceRoot=join(root,revisionSha256+'-'+name+'-workspace'),reportRoot=join(root,revisionSha256+'-'+name+'-reports');
    const execute=createPythonProjectFixtureExecutor({kernel,initrd,toolchainManifest,toolchainApproval,toolchainTrust:{publicKey},runtimeProject,workspaceRoot,reportRoot});
-   return createPythonRuntimeEvidenceRole({...testOptions,role:name,privateKey,execute,readReport:id=>readStoredReport(reportRoot,id)});
+   const observe=createPythonRuntimeEvidenceRole({...testOptions,role:name,privateKey,execute:async input=>{
+    const result=await execute(input);
+    // Synthetic qualification fixture diagnostics only; never log customer source.
+    if(result.exitCode===null||result.error){const report=await readStoredReport(reportRoot,result.reportId);console.error(JSON.stringify({role:name,error:result.error,guestTail:report.evidence.serialStdout?.slice(-3000),stderr:report.evidence.serialStderr?.slice(-1000)}));}
+    return result;
+   },readReport:id=>readStoredReport(reportRoot,id)});
+   return async(context,signal)=>{try{return await observe(context,signal);}catch(error){console.error('Project fixture role '+name+': '+error.message);throw error;}};
   }
   const profile=createReviewedPythonRuntimeProfile({...testOptions,workerPublicKey:a.publicKey,reviewerPublicKey:b.publicKey,collect:role('worker',a.privateKey),review:role('reviewer',b.privateKey),checkCapacity:()=>true});
   const registry=createReviewedCapabilityRegistry({scope,revisionSha256,registrations:[{scope,revisionSha256,profile,testId:'project-suite',environmentId:'qemu-python-ast-v1',componentId:'python',domain:'functional',requirementIds:['project-tests']}]});

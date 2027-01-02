@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import {createHash,generateKeyPairSync,randomBytes} from 'node:crypto';
+import {mkdtemp,mkdir,writeFile,readFile,chmod,chown,rm} from 'node:fs/promises';
+import {spawn,spawnSync} from 'node:child_process';
+import {once} from 'node:events';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {readProtectedConfig} from '../src/protected-config.js';
+import {loadServiceKey} from '../src/service-keys.js';
+import {requireSeparatedServiceIdentity} from '../src/service-identity.js';
+import {registerPythonProjectFixture} from '../src/vm-python-ast-runner.js';
+import {signPythonToolchainApproval} from '../src/python-toolchain-trust.js';
+import {createReviewedPythonRuntimeProfile} from '../src/python-runtime-reviewed-profile.js';
+import {createPythonRuntimeRoleClient} from '../src/python-runtime-role-service.js';
+import {createReviewedCapabilityRegistry} from '../src/capability-registry.js';
+import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
+import {DurableExecution} from '../src/durable-execution.js';
+const hash=value=>createHash('sha256').update(value).digest('hex');
+const fingerprint=key=>hash(key.export({type:'spki',format:'der'}));
+const keyBytes=key=>key.export({type:key.type==='private'?'pkcs8':'spki',format:'pem'});
+const token=()=>randomBytes(32).toString('hex');
+const clientOptions=(role,port,controllerToken)=>({role,port,token:controllerToken});
+const identities={controllerUid:21003,workerUid:21001,reviewerUid:21002};
+
+async function controller(path){
+ const config=await readProtectedConfig(path);requireSeparatedServiceIdentity(config,'controller');
+ const projectRequest=Buffer.from(JSON.stringify(config.projectRequest));
+ const collect=createPythonRuntimeRoleClient(config.worker),review=createPythonRuntimeRoleClient(config.reviewer);
+ assert.notEqual(config.worker.token,config.reviewer.token);
+ const profile=createReviewedPythonRuntimeProfile({...config.profile,projectRequest,toolchainManifest:config.toolchainManifest,
+  workerPublicKey:await loadServiceKey(config.workerPublicKey,{expectedKeyId:config.workerKeyId}),reviewerPublicKey:await loadServiceKey(config.reviewerPublicKey,{expectedKeyId:config.reviewerKeyId}),collect,review,checkCapacity:()=>true});
+ const {scope,revisionSha256}=config,registry=createReviewedCapabilityRegistry({scope,revisionSha256,registrations:[{scope,revisionSha256,profile,testId:config.profile.testId,environmentId:config.profile.environmentId,componentId:'python',domain:'functional',requirementIds:['project-tests']}]});
+ const principal={local:false,tenantId:scope.tenantId,userId:'controller-fixture',projects:[scope.projectId],permissions:['runs:read','runs:submit']};
+ const journal=new DurableExecution(config.database,{profiles:registry.profiles,scope});
+ try{
+  const input={catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[{id:'python',revisionSha256,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',runStatus:'NOT_EXECUTED'}],propertyManifest:{revisionSha256,properties:[{id:'project-tests',componentIds:['python'],assumptions:['Approved scoped project fixture']}]}};
+  const result=await runWholeSystemAssurance(input,{registry,journal,requirements:[{id:'project-tests',title:'Approved project tests'}],principal,cycleId:'role-service-test',checkCapacity:()=>true});
+  const test=result.propertyTrace.properties[0].reviewedRuntime.tests[0];assert.equal(test.status,'PASSED',JSON.stringify(result));
+  const job=journal.get(test.evidence.runId),observation=job.result.observation;
+  assert.equal(job.state,'VERIFIED');assert.equal(observation.report.behavior.testSummary.testsRun,2);
+  assert.equal(observation.report.meter.billingAuthorized,false);assert.ok(observation.report.meter.workerGuestMilliseconds>0);
+  const context={runId:job.runId,profileId:job.profileId,definitionSha256:job.definitionSha256,revisionSha256:job.revisionSha256};
+  assert.deepEqual(await collect.lookup(context),{status:'RECORDED',result:observation.report.worker});
+  assert.deepEqual(await review.lookup(context),{status:'RECORDED',result:observation.report.reviewer});
+  assert.deepEqual(await collect(context),observation.report.worker);
+  assert.deepEqual(await review(context),observation.report.reviewer);
+  assert.equal(await journal.verifyStoredObservation({runId:job.runId,observation}),true);
+  await assert.rejects(createPythonRuntimeRoleClient({port:config.worker.port,token:config.reviewer.token})(context),/unavailable/);
+  await assert.rejects(collect({...context,source:'not approved'}),/unavailable/);
+  console.log('SEPARATED_PYTHON_PROJECT_ROLES_VERIFIED');
+ }finally{journal.close();}
+}
+if(process.argv[2]==='--controller'){
+ await controller(process.argv[3]);
+}else{
+ if(process.getuid()!==0)throw Error('Separated account qualification requires root setup harness');
+ const kernel=process.env.TESTLAB_PYTHON_KERNEL,initrd=process.env.TESTLAB_PYTHON_INITRD,manifestPath=process.env.TESTLAB_PYTHON_TOOLCHAIN_MANIFEST;
+ if(!kernel||!initrd||!manifestPath)throw Error('Python VM artifacts required');
+ const toolchainManifest=JSON.parse(await readFile(manifestPath,'utf8'));
+ const root=await mkdtemp(join(tmpdir(),'testlab-python-separated-roles-'));await chmod(root,0o755);
+ const children=[];
+ try{
+  const authority=generateKeyPairSync('ed25519'),worker=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519'),now=Date.now();
+  const toolchainApproval=signPythonToolchainApproval({manifest:toolchainManifest,privateKey:authority.privateKey,approvalId:'python-separated-role-fixture',notBefore:now-1000,notAfter:now+600000});
+  const sharedKey=join(root,'toolchain.pub'),workerPublicKey=join(root,'worker.pub'),reviewerPublicKey=join(root,'reviewer.pub');
+  for(const [path,key] of [[sharedKey,authority.publicKey],[workerPublicKey,worker.publicKey],[reviewerPublicKey,reviewer.publicKey]]){await writeFile(path,keyBytes(key),{mode:0o444});await chmod(path,0o444);}
+  const revisionSha256=hash('separated-python-project');
+  const file=(path,text)=>({path,sourceSha256:hash(text),sourceBase64:Buffer.from(text).toString('base64')});
+  const projectRequest={schemaVersion:1,revisionSha256,testModule:'tests.test_maths',files:[file('maths.py','def double(x): return x*2\n'),file('tests/__init__.py',''),file('tests/test_maths.py','from unittest import TestCase\nfrom maths import double\nclass Tests(TestCase):\n def test_one(self): self.assertEqual(double(2),4)\n def test_two(self): self.assertEqual(double(0),0)\n')]};
+  const scope={tenantId:'separated-tenant',projectId:'separated-python'};
+  const runtimeProject=registerPythonProjectFixture(Buffer.from(JSON.stringify(projectRequest)),{expectedTests:2});
+  const profile={profileId:'python-remote-project',testId:'project-suite',environmentId:'qemu-python-ast-v1',scope,runtimeProject};
+  const workerToken=token(),reviewerToken=token();
+  async function privateDir(path,uid){await mkdir(path,{mode:0o700});await chown(path,uid,uid);return path;}
+  async function privateFile(path,data,uid){await writeFile(path,data,{mode:0o600});await chown(path,uid,uid);return path;}
+  async function launch(role,key,controllerToken){
+   const uid=identities[role+'Uid'],dir=await privateDir(join(root,role),uid),sourceRoot=await privateDir(join(dir,'source'),uid);
+   const workspaceRoot=await privateDir(join(dir,'workspace'),uid),reportRoot=await privateDir(join(dir,'reports'),uid);
+   const privateKey=await privateFile(join(dir,'role.pem'),keyBytes(key.privateKey),uid);
+   const requestFile=await privateFile(join(sourceRoot,'approved.json'),JSON.stringify(projectRequest),uid);
+   const config=await privateFile(join(dir,'config.json'),JSON.stringify({...identities,role,sourceRoot,workspaceRoot,reportRoot,database:join(dir,'journal.sqlite'),privateKey,roleKeyId:fingerprint(key.publicKey),toolchainPublicKey:sharedKey,toolchainKeyId:fingerprint(authority.publicKey),toolchainManifest,toolchainApproval,kernel,initrd,controllerToken,profiles:[{...profile,requestFile}]}),uid);
+   const child=spawn(process.execPath,[fileURLToPath(new URL('../src/python-runtime-role-main.js',import.meta.url))],{uid,gid:uid,env:{...process.env,TESTLAB_PYTHON_RUNTIME_ROLE_CONFIG:config},stdio:['ignore','pipe','pipe']});children.push(child);
+   let stderr='';child.stderr.on('data',chunk=>stderr+=chunk.toString());
+   const address=await new Promise((yes,no)=>{let output='';const timer=setTimeout(()=>no(Error('Role service timeout: '+stderr)),20000);child.once('exit',()=>{clearTimeout(timer);no(Error('Role service exited: '+stderr));});child.stdout.on('data',chunk=>{output+=chunk.toString();const line=output.split('\n').slice(0,-1).find(row=>row.includes('testlab-python-runtime-role'));if(line){clearTimeout(timer);yes(JSON.parse(line));}});});
+   assert.equal(address.role,role);assert.equal(address.roleKeyId,fingerprint(key.publicKey));return {address,privateKey};
+  }
+  const left=await launch('worker',worker,workerToken),right=await launch('reviewer',reviewer,reviewerToken);
+  for(const [uid,path] of [[identities.workerUid,right.privateKey],[identities.reviewerUid,left.privateKey],[identities.controllerUid,left.privateKey],[identities.controllerUid,right.privateKey]]){
+   const denied=spawnSync(process.execPath,['--input-type=module','-e','import {readFile} from "node:fs/promises";try{await readFile(process.argv.at(-1))}catch(e){process.stdout.write(e.code);process.exit(1)}',path],{uid,gid:uid,encoding:'utf8'});
+   assert.equal(denied.status,1);assert.match(denied.stdout,/EACCES/);
+  }
+  const controllerDir=await privateDir(join(root,'controller'),identities.controllerUid);
+  const controllerConfig=await privateFile(join(controllerDir,'config.json'),JSON.stringify({...identities,profile,projectRequest,toolchainManifest,scope,revisionSha256,worker:clientOptions('worker',left.address.port,workerToken),reviewer:clientOptions('reviewer',right.address.port,reviewerToken),workerPublicKey,reviewerPublicKey,workerKeyId:fingerprint(worker.publicKey),reviewerKeyId:fingerprint(reviewer.publicKey),database:join(controllerDir,'execution.sqlite')}),identities.controllerUid);
+  const child=spawn(process.execPath,[fileURLToPath(import.meta.url),'--controller',controllerConfig],{uid:identities.controllerUid,gid:identities.controllerUid,stdio:['ignore','pipe','pipe']});children.push(child);
+  let out='',err='';child.stdout.on('data',b=>out+=b.toString());child.stderr.on('data',b=>err+=b.toString());
+  const timer=setTimeout(()=>child.kill('SIGKILL'),360000);const [code]=await once(child,'exit');clearTimeout(timer);
+  assert.equal(code,0,err);assert.match(out,/SEPARATED_PYTHON_PROJECT_ROLES_VERIFIED/);
+ }finally{
+  await Promise.all(children.filter(child=>child.exitCode===null&&child.signalCode===null).map(async child=>{const finished=once(child,'exit');child.kill('SIGTERM');const timer=setTimeout(()=>child.kill('SIGKILL'),10000);try{await finished;}finally{clearTimeout(timer);}}));
+  await rm(root,{recursive:true,force:true});
+ }
+}

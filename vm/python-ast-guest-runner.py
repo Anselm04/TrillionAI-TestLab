@@ -453,10 +453,12 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as error:
+        project = argument("testlab_profile=") == "runtime-project"
+        reason = str(error) if project and re.fullmatch(r"[A-Z][A-Z0-9_]{0,95}", str(error)) else type(error).__name__
         failure = {
-            "schemaVersion": 2, "challenge": argument("testlab_challenge="),
+            "schemaVersion": 3 if project else 2, "challenge": argument("testlab_challenge="),
             "revisionSha256": argument("testlab_revision="),
-            "inputVerified": False, "error": type(error).__name__,
+            "inputVerified": False, "error": reason,
             "cleanupVerified": str(error) != "CLEANUP_UNVERIFIED", "timedOut": False, "truncated": False
         }
         encoded = base64.b64encode(json.dumps(failure, separators=(",", ":")).encode("utf-8")).decode("ascii")

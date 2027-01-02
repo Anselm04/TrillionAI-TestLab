@@ -45,6 +45,7 @@ test('Python multi-file suite requires expected test count, actual result and ve
 });
 
 test('host stages the exact multi-file inventory, selects only approved no-network guest, and retains bounded evidence',async t=>{
+ const originalUmask=process.umask(0o077);t.after(()=>process.umask(originalUmask));
  const root=await mkdtemp(join(tmpdir(),'testlab-python-project-host-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const kernel=join(root,'kernel'),initrd=join(root,'initrd'),workspaceRoot=join(root,'workspace'),reportRoot=join(root,'reports');
  await writeFile(kernel,'kernel');await chmod(kernel,0o444);await writeFile(initrd,'initrd');await chmod(initrd,0o444);
@@ -59,7 +60,8 @@ test('host stages the exact multi-file inventory, selects only approved no-netwo
   assert.equal(manifest.version,3);assert.equal(manifest.inventoryDigest,runtimeProject.inventoryDigest);assert.equal(manifest.testModule,runtimeProject.testModule);
   assert.deepEqual(manifest.entries.map(row=>row.path),['maths.py','tests/test_maths.py']);
   for(const entry of manifest.entries){const path=join(sourceDir,entry.path);assert.equal(hash(await readFile(path)),entry.sha256);assert.equal((await lstat(path)).mode&0o777,0o444);}
-  assert.ok((await lstat(sourceDir)).mode&0o005);
+  assert.equal((await lstat(sourceDir)).mode&0o777,0o755);
+  assert.equal((await lstat(join(sourceDir,'tests'))).mode&0o777,0o755);
   await writeFile(args[args.indexOf('-o')+1],'synthetic read-only iso');
   return {exitCode:0,cleanupVerified:true};
  };
