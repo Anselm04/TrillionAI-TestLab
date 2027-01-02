@@ -40,6 +40,32 @@ function inspect(database, tenantId, snapshotSha256) {
   }
 
   const issues = new Set();
+  // Reconstruct both directions of the active admission relationship. A
+  // missing credit row otherwise disappears from the counter sum; changing
+  // the held counter to match would incorrectly qualify the snapshot.
+  // Completed historical jobs may predate credit enforcement, so only
+  // active states require a concurrent credit/owner/reservation binding.
+  const active = database.prepare(`
+    WITH candidates AS (
+      SELECT id AS job_id FROM api_ownership WHERE kind='execution' AND tenant=?
+      UNION
+      SELECT j.job_id FROM api_run_reservations r JOIN api_execution_jobs j ON j.reservation_id=r.id WHERE r.tenant=?
+      UNION
+      SELECT job_id FROM api_credit_jobs WHERE tenant=?
+    )
+    SELECT j.state AS executionState,c.state AS creditState,c.tenant AS creditTenant,
+           o.tenant AS owner,r.tenant AS reservationTenant,r.state AS reservationState
+      FROM candidates q JOIN api_execution_jobs j ON j.job_id=q.job_id
+      LEFT JOIN api_credit_jobs c ON c.job_id=j.job_id
+      LEFT JOIN api_ownership o ON o.kind='execution' AND o.id=j.job_id
+      LEFT JOIN api_run_reservations r ON r.id=j.reservation_id
+      WHERE j.state IN ('PREPARED','PENDING','NEEDS_RECONCILIATION')
+      LIMIT ?
+  `).all(tenantId,tenantId,tenantId,maximumLedgerRows+1);
+  if(active.length>maximumLedgerRows)return {...report,status:'BUDGET_EXCEEDED'};
+  if(active.some(row=>row.creditTenant!==tenantId||row.owner!==tenantId||row.reservationTenant!==tenantId||
+      row.reservationState!=='RESERVED'||row.creditState!==(row.executionState==='NEEDS_RECONCILIATION'?'RECONCILIATION':'HELD')))
+    issues.add('ACTIVE_EXECUTION_CREDIT_BINDING_MISMATCH');
   const expected = {balance: 0n, held: 0n, spent: 0n};
   const byJob = new Map(jobs.map(job => [job.id, job]));
   const refunds = new Map();
