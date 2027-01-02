@@ -228,6 +228,12 @@ pass, 78 gated, zero failed; candidate 873 partial, 74 missing, 1,403
 unassessed, zero fully verified. All 47 scoped partial LANG-05; 34 signed
 review fixtures. Next expand actual cross-language interoperability and resource
 properties rather than reimplementing existing parser or type evidence.
+[#482](https://github.com/Anselm04/TrillionAI-TestLab/pull/482) qualifying.
+[Actual cross-runtime native ABI](NATIVE_CROSS_RUNTIME_ABI.md) verifies
+fixed C aggregate layout/readback/by-value calls with Python, Dart, C# and
+Java JNI generated header/descriptor and primitive call. Real native
+negative layout/signature, missing-export and wrong-oracle controls.
+1,510 integrated passed, 78 gated, zero failed. No universal ABI claim.
 
 ## Outstanding engineering workstreams
 
