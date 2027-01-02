@@ -1,5 +1,39 @@
 # Language evidence at the integrated source revision
 
+## 2027-01-02 language execution coverage — active priority
+
+The owner directed full language understanding and execution coverage. This
+candidate extends the actual runtime layer, not just detection or source
+classification:
+
+- C, C++ and GNU x86-64 assembly: static, no-library fixed scalar ELF
+  build and execution with exact source, linker and compiler pins; both
+  branch outcomes, incorrect result oracle and rejected invalid source.
+- Java, Rust and POSIX shell: operator-installed pinned compiler/interpreter
+  launches or builds only fixed sources. Actual Java and shell passed locally;
+  Rust must qualify with the pinned hosted compiler.
+- TypeScript, WebAssembly, SQL and GraphQL: real checker/emitter and Node,
+  import-free WABT/V8, disposable SQLite query, and local GraphQL resolver;
+  alternate inputs, invalid input and incorrect independent oracle.
+- Go and HTML/CSS: reconciled already tested pinned Go discovery and type
+  binding, and sandboxed Chromium declaration/CSS/keyboard observations. No
+  duplicate engine or fixture was introduced; exact prior job IDs retained.
+
+Current executable candidate counts: 605 partial, 202 missing registered
+capabilities, 1,543 unassessed across 2,350 applicable combinations, zero fully
+verified. LANG-04 and LANG-16 have scoped partial evidence for 18/47
+language IDs, LANG-05 for 10/47 and LANG-06 for 16/47. These figures are
+not percentages of language completeness; fixture scope is deliberately
+limited and hosted qualification remains required.
+
+Next priority: remaining eligible compiled/interpreted toolchains (Dart,
+Kotlin, Scala, C#, Zig, Ada, Swift, numerical, functional and hardware languages)
+and configuration/schema interpretation with actual tools where applicable.
+Reuse existing source and positive/negative compiler fixtures, preserve all
+50 requirements, then deepen types, symbols, dependency resolution, runtime
+and independent isolation evidence across each supported language. Customer
+programs may never execute on the host fixture runner.
+
 ## 2027-01-02 source-reconciled accounting
 
 The exact merged #427 tree recorded 561 partial, 228 missing registered

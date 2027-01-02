@@ -50,7 +50,9 @@ test('native execution and binary validation map only to their registered langua
   assert.equal(row('python', 'LANG-04').evidence[0].profileId, 'python-runtime-fixture');
   assert.equal(row('webassembly', 'LANG-26').evidence[0].profileId, 'webassembly-core-module-validation');
   assert.equal(row('webassembly', 'LANG-26').status, 'PARTIALLY_IMPLEMENTED');
-  assert.equal(row('webassembly', 'LANG-04').status, 'NOT_IMPLEMENTED');
+  assert.equal(row('webassembly', 'LANG-04').status, 'PARTIALLY_IMPLEMENTED');
+  assert.ok(row('webassembly', 'LANG-04').evidence.some(item=>item.profileId==='registered-engine-runtime'));
+  assert.equal(languageRequirementTrace({languageId:'webassembly'}).languages[0].customerRunStatus,'NOT_EXECUTED');
   assert.equal(row('dart', 'LANG-26').status, 'UNASSESSED');
 });
 
@@ -350,4 +352,15 @@ test('qualified compiler and query fixtures are tied to exact successful jobs wi
      assert.equal(profile.evidence.independentQualification,'NOT_QUALIFIED');
    }
  }
+});
+
+test('reconciled existing Go and browser runtime evidence preserves scoped native qualification',()=>{
+ const matrix=languageRequirementTrace();
+ const get=(language,id)=>matrix.languages.find(l=>l.id===language).requirements.find(r=>r.id===id);
+ for(const language of ['html','css'])for(const id of ['LANG-04','LANG-16','LANG-47']){
+  const row=get(language,id);assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
+  assert.ok(row.evidence.some(e=>e.profileId==='registered-chromium-web-fixture'&&e.qualification==='FIXTURE_QUALIFIED'));
+ }
+ assert.ok(get('go','LANG-06').evidence.some(e=>e.profileId==='go-1.27.5-submitted-bindings'));
+ for(const id of ['LANG-04','LANG-16'])assert.ok(get('go',id).evidence.some(e=>e.profileId==='registered-go-discovery-runtime'));
 });
