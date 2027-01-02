@@ -67,8 +67,8 @@ export function prepareSubmittedIntegerPipelineCheck({admission,tenantId,submiss
 // Select the precise staged source for a separate independently approved
 // finite specification. The source/requirement authority must be bound
 // after selection; this step authorizes neither proof nor execution.
-export function prepareSubmittedFiniteSourceSpecification({admission,tenantId,submissionId,files,componentPath,approvedAdapters,expectedToolchainSha256,specification}={}){
- if(typeof componentPath!=='string'||!Array.isArray(approvedAdapters)||!specification||typeof expectedToolchainSha256!=='string'||!/^[a-f0-9]{64}$/.test(expectedToolchainSha256))throw Error('Approved staged finite source specification required');
+export function prepareSubmittedFiniteSourceSpecification({admission,tenantId,submissionId,files,componentPath,approvedAdapters,expectedToolchainSha256,expectedSolverIdentitySha256,specification}={}){
+ if(expectedSolverIdentitySha256!==undefined&&(typeof expectedSolverIdentitySha256!=='string'||!/^[a-f0-9]{64}$/.test(expectedSolverIdentitySha256))||typeof componentPath!=='string'||!Array.isArray(approvedAdapters)||!specification||typeof expectedToolchainSha256!=='string'||!/^[a-f0-9]{64}$/.test(expectedToolchainSha256))throw Error('Approved staged finite source specification required');
  const {row,byPath}=boundStagedFiles({admission,tenantId,submissionId,files}),revisionSha256=row.revisionSha256;
  if(!approvedAdapters.includes('closed-finite-source-specification'))return {status:'NO_APPROVED_ADAPTER',revisionSha256};
  if(specification.revisionSha256!==revisionSha256)throw Error('Finite specification revision mismatch');
@@ -76,5 +76,5 @@ export function prepareSubmittedFiniteSourceSpecification({admission,tenantId,su
  const found=identifySourceLanguage({path:componentPath,bytes});
  if(found.status!=='IDENTIFIED'||!Object.hasOwn(suffixes,found.language)||!componentPath.endsWith(suffixes[found.language])||bytes.length<1||bytes.length>32768)return {status:'UNSUPPORTED_COMPONENT',revisionSha256};
  let source;try{source=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);}catch{return {status:'UNSUPPORTED_COMPONENT',revisionSha256};}
- return {status:'SELECTED',revisionSha256,authorityRequired:true,executionAuthorized:false,input:{language:found.language,path:componentPath,source,sourceSha256:hash(bytes),revisionSha256,expectedToolchainSha256,specification:structuredClone(specification)}};
+ return {status:'SELECTED',revisionSha256,authorityRequired:true,executionAuthorized:false,input:{language:found.language,path:componentPath,source,sourceSha256:hash(bytes),revisionSha256,expectedToolchainSha256,specification:structuredClone(specification),...(expectedSolverIdentitySha256?{expectedSolverIdentitySha256}:{})}};
 }

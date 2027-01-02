@@ -34,3 +34,23 @@ two disposable temporary paths despite matching observed behavior.
 The fixed module identity, private per-run cache, trimpath and
 explicit build-ID removal make the actual independent builds byte
 identical; the signed report does not discard this discrepancy.
+
+The fixed .NET 8 C# client now independently exercises all eight
+registered loopback cases. It is compiled with pinned Roslyn and the
+exact framework/runtime inventory. The actual HttpClient refuses
+redirects, disables proxies, uses one bounded cancellation token for
+headers and body reads, and reads at most 1,025 bytes before classifying
+oversized content. It validates exact JSON schema and declared revision,
+and the fixture observes exactly one request. Independent signed replay
+and the existing finite eight-action policy check retain the real
+C# results, never contacting an external service or granting production
+access.
+
+The pinned PHP native client uses one strictly bounded local HTTP/1.0
+socket request, no redirect following or retry, and a monotonic
+deadline across header/body reads. It refuses oversized headers,
+unadmitted transfer encoding and body bytes beyond the fixed limit.
+The eight existing fault cases produce exact schema/revision,
+unavailable, redirect and timeout classifications, independently
+replayed and tied to the same finite formal policy. Its raw HTTP profile
+is a fixed synthetic loopback fixture, not a general HTTP implementation.

@@ -210,6 +210,8 @@ jobs:
           sudo chmod -R a+rX "$stage"
           (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_LUAC_STATIC_BIN="$TESTLAB_LUAC_STATIC_BIN" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for lua" test/finite-source-specification.test.js)
           export TESTLAB_PHP_STATIC_BIN="$(realpath "$(command -v php)")"
+          node --test --test-name-pattern="actual trusted php local dependency faults" backend/test/governed-native-runtime-fixture.test.js
+          node --test --test-name-pattern="actual php local dependency response policy" backend/test/formal-fixed-dependency-simulation.test.js
           node --test backend/test/php-interval-analysis.test.js
           node --test --test-name-pattern="actual independently reviewed finite source specification for php" backend/test/finite-source-specification.test.js
           (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_PHP_STATIC_BIN="$TESTLAB_PHP_STATIC_BIN" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for php" test/finite-source-specification.test.js)
@@ -864,12 +866,13 @@ jobs:
           export TESTLAB_OBJC_CLANG_BIN=/usr/bin/clang
           export TESTLAB_JAVA_BIN="$(realpath "$(command -v java)")"
           export TESTLAB_DOTNET_BIN="$(realpath "$(command -v dotnet)")"
-          node --test backend/test/native-c-interval-analysis.test.js backend/test/java-interval-analysis.test.js backend/test/csharp-interval-analysis.test.js backend/test/csharp-security-intelligence.test.js
+          node --test backend/test/native-c-interval-analysis.test.js backend/test/java-interval-analysis.test.js backend/test/csharp-interval-analysis.test.js backend/test/csharp-security-intelligence.test.js backend/test/csharp-privacy-flow.test.js
           node --test --test-name-pattern="actual pinned Z3 independently checks submitted Go" backend/test/go-interval-analysis.test.js
           node --test backend/test/closed-integer-pipeline.test.js backend/test/closed-integer-loop-progress.test.js backend/test/finite-source-specification.test.js
           export TESTLAB_GO_DEPENDENCY_BIN="$(realpath "$(command -v go)")"
           node --test --test-name-pattern="actual native four-language fixed pipeline|actual trusted four-language integer pipeline" backend/test/fixed-integer-pipeline-runtime.test.js backend/test/governed-native-runtime-fixture.test.js
           node --test backend/test/fixed-go-python-privacy-boundary.test.js backend/test/formal-fixed-go-python-privacy.test.js
+          node --test --test-name-pattern="actual csharp local dependency response policy" backend/test/formal-fixed-dependency-simulation.test.js
           node --test --test-name-pattern="actual trusted Go-Python privacy boundary" backend/test/governed-native-runtime-fixture.test.js
       - name: Independently review the native Go semantic corpus
         run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test --test-name-pattern="governed native fixed go fixture" backend/test/governed-semantic-fixture-profile.test.js

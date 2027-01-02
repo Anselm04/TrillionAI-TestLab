@@ -67,3 +67,24 @@ disposable provider sandbox; no live settlement, customer data or
 permission to activate payments follows. Complete authenticated
 rollback of a sandbox to older valid bytes still requires a separately
 retained current authority checkpoint.
+
+## Versioned source and solver approval
+
+The source authority supports an explicit `expectedSolverIdentitySha256`
+for new reviewed finite source specifications. It is the SHA-256 of
+the canonical Z3 name, version and library byte digest (not the local
+file path), computed with `finiteSourceSolverIdentitySha256`.
+Author and reviewer sign a separate version-2 domain covering that
+digest and the already-bound language toolchain and source/specification
+identities. The staged selector and protected finite sample adapter
+carry the same value, reject a mismatched configured solver and refuse
+reuse of a v2 signed approval with the legacy field omitted.
+
+Existing v1 signed source authority retains its exact payload and
+does not imply signer-approved solver identity. Both versions now copy
+the solver configuration before asynchronous checks and require the
+reviewed finite specification and each singleton model to identify
+exactly the same solver version/library digest. Actual native
+qualification across the enrolled languages, including separate hosted
+reviewer roles, uses the v2 format. This is scoped provenance and
+authority, not a general compiler correctness or hardware trust claim.

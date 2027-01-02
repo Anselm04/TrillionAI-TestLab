@@ -1,3 +1,4 @@
+import {createCSharpPrivacySampleAdapter} from './csharp-privacy-flow.js';
 import {createJavaPrivacySampleAdapter} from './java-privacy-flow.js';
 import {createGoPrivacySampleAdapter} from './go-privacy-flow.js';
 import {integerModelLanguages} from './integer-model-language-registry.js';
@@ -1565,6 +1566,7 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if(id==='fixed-java-classfile-provenance') return createFixedJavaClassfileSampleAdapter(options);
   if(id==='csharp-native-security-api-review') return createCSharpSecuritySampleAdapter(options);
   if(id==='java-native-security-api-review') return createJavaSecuritySampleAdapter(options);
+  if(id==='csharp-native-privacy-flow') return createCSharpPrivacySampleAdapter(options);
   if(id==='java-native-privacy-flow') return createJavaPrivacySampleAdapter(options);
   if(id==='go-native-privacy-flow') return createGoPrivacySampleAdapter(options);
   if(id==='go-enrolled-security-api-review') return createGoSecuritySampleAdapter(options);

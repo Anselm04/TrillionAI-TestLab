@@ -1,3 +1,5 @@
+import {registerDynamicNativeStaticToolchain} from './dynamic-native-static.js';
+import {registerCSharpIntervalToolchain} from './csharp-interval-analysis.js';
 import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
@@ -106,8 +108,68 @@ func main(){
  if version!="fixture-v1"{fmt.Println("STALE_REVISION");return};fmt.Println("ACCEPTED")
 }
 `;
+const csharpSource=`
+using System;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+static class Fixture {
+ static async Task Main(string[] args) {
+  string result;
+  using var handler=new HttpClientHandler {AllowAutoRedirect=false,UseProxy=false};
+  using var client=new HttpClient(handler){Timeout=Timeout.InfiniteTimeSpan};
+  using var timeout=new CancellationTokenSource(1300);
+  try {
+   using var response=await client.GetAsync("http://127.0.0.1:"+int.Parse(args[0])+"/fixture",HttpCompletionOption.ResponseHeadersRead,timeout.Token);
+   int code=(int)response.StatusCode;
+   if(code>=300&&code<400)result="REDIRECT_REFUSED";
+   else if(code!=200)result="UPSTREAM_UNAVAILABLE";
+   else {
+    using var stream=await response.Content.ReadAsStreamAsync(timeout.Token);
+    byte[] data=new byte[1025];int n=0;
+    while(n<data.Length){int count=await stream.ReadAsync(data.AsMemory(n),timeout.Token);if(count==0)break;n+=count;}
+    if(n>1024)result="BODY_LIMIT";
+    else{
+     try{
+      using var doc=JsonDocument.Parse(data.AsMemory(0,n));var x=doc.RootElement;
+      if(x.ValueKind!=JsonValueKind.Object||x.EnumerateObject().Count()!=2||!x.TryGetProperty("version",out var version)||version.ValueKind!=JsonValueKind.String||!x.TryGetProperty("value",out var value)||value.ValueKind!=JsonValueKind.Number||!value.TryGetInt64(out long v)||v < -9007199254740991L||v > 9007199254740991L)result="INVALID_SCHEMA";
+      else if(version.GetString()!="fixture-v1")result="STALE_REVISION";else result="ACCEPTED";
+     }catch(JsonException){result="INVALID_JSON";}
+    }
+   }
+  }catch(OperationCanceledException){result="TIMEOUT";}catch(HttpRequestException){result="TRANSPORT_ERROR";}catch(IOException){result="TRANSPORT_ERROR";}
+  Console.WriteLine(result);
+ }
+}
+`;
+const csharpRuntime=JSON.stringify({runtimeOptions:{tfm:'net8.0',framework:{name:'Microsoft.NETCore.App',version:'8.0.15'},rollForward:'Disable'}});
+const dotnetEnvironment=(binary,cwd)=>['DOTNET_CLI_TELEMETRY_OPTOUT=1','DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1','DOTNET_NOLOGO=1','DOTNET_MULTILEVEL_LOOKUP=0','DOTNET_ROOT='+dirname(binary),'DOTNET_CLI_HOME='+cwd,'HOME='+cwd,'TMPDIR='+cwd,'TMP='+cwd,'TEMP='+cwd,'XDG_CACHE_HOME='+join(cwd,'cache')];
+const phpSource=`<?php
+declare(strict_types=1);
+function result(string $r): never {echo $r,"\\n";exit(0);}
+function remaining($s,int $deadline): void { $left=$deadline-hrtime(true);if($left<=0)result("TIMEOUT");stream_set_timeout($s,intdiv($left,1000000000),intdiv($left%1000000000,1000));}
+if($argc!==2||!preg_match('/^[0-9]+$/D',$argv[1]))exit(2);
+$port=(int)$argv[1];if($port<1||$port>65535)exit(2);
+$deadline=hrtime(true)+1300000000;
+$s=@stream_socket_client("tcp://127.0.0.1:".$port,$errno,$errstr,1.3,STREAM_CLIENT_CONNECT);if($s===false)result("TRANSPORT_ERROR");
+$request="GET /fixture HTTP/1.0\\r\\nHost: 127.0.0.1:".$port."\\r\\nConnection: close\\r\\n\\r\\n";
+remaining($s,$deadline);if(fwrite($s,$request)!==strlen($request))result("TRANSPORT_ERROR");
+remaining($s,$deadline);$line=fgets($s,1025);
+if($line===false)result(stream_get_meta_data($s)["timed_out"]?"TIMEOUT":"TRANSPORT_ERROR");
+if(!preg_match('/^HTTP\\/1\\.[01] ([0-9]{3}) [^\\r\\n]*\\r\\n$/D',$line,$m))result("TRANSPORT_ERROR");$status=(int)$m[1];$headers=strlen($line);
+while(true){remaining($s,$deadline);$line=fgets($s,1025);if($line===false)result(stream_get_meta_data($s)["timed_out"]?"TIMEOUT":"TRANSPORT_ERROR");$headers+=strlen($line);if($headers>4096||!str_ends_with($line,"\\r\\n"))result("TRANSPORT_ERROR");if($line==="\\r\\n")break;if(str_starts_with(strtolower($line),"transfer-encoding:"))result("TRANSPORT_ERROR");}
+if($status>=300&&$status<400)result("REDIRECT_REFUSED");if($status!==200)result("UPSTREAM_UNAVAILABLE");
+$body="";while(!feof($s)&&strlen($body)<1025){remaining($s,$deadline);$b=fread($s,1025-strlen($body));if($b===false||stream_get_meta_data($s)["timed_out"])result(stream_get_meta_data($s)["timed_out"]?"TIMEOUT":"TRANSPORT_ERROR");$body.=$b;}
+fclose($s);if(strlen($body)>1024)result("BODY_LIMIT");
+try{$x=json_decode($body,false,512,JSON_THROW_ON_ERROR);}catch(JsonException $e){result("INVALID_JSON");}
+if(!is_object($x)||count(get_object_vars($x))!==2||!isset($x->version,$x->value)||!is_string($x->version)||!is_int($x->value)||abs($x->value)>9007199254740991)result("INVALID_SCHEMA");
+result($x->version==="fixture-v1"?"ACCEPTED":"STALE_REVISION");
+`;
 const goModule='module testlab.local/fixed-dependency-simulation\n\ngo 1.27.5\n';
-const sources={javascript:{name:'client.mjs',source:nodeSource},python:{name:'client.py',source:pythonSource},java:{name:'Fixture.java',source:javaSource},go:{name:'client.go',source:goSource}};
+const sources={javascript:{name:'client.mjs',source:nodeSource},python:{name:'client.py',source:pythonSource},java:{name:'Fixture.java',source:javaSource},go:{name:'client.go',source:goSource},csharp:{name:'Fixture.cs',source:csharpSource},php:{name:'client.php',source:phpSource}};
 export const fixedDependencySimulationLanguages=Object.freeze(Object.keys(sources).sort());
 const okay=r=>r.status==='COMMAND_SUCCEEDED'&&r.exitCode===0&&r.terminationConfirmed&&!r.outputTruncated;
 async function pin(path,max=512*1024*1024){
@@ -118,6 +180,14 @@ async function pin(path,max=512*1024*1024){
 }
 export async function registerFixedDependencyToolchain({language,signal}={}){
  if(!Object.hasOwn(sources,language)||signal?.aborted)throw Error('Unregistered local dependency toolchain');
+ if(language==='php'){
+  const php=await registerDynamicNativeStaticToolchain({language:'php',signal}),body={language,binary:php.binary,extra:[],version:php.version,sourceSha256:hash(phpSource),fixtureSha256:hash(JSON.stringify(fixtures)),php};
+  return {...body,toolchainSha256:hash(JSON.stringify(body))};
+ }
+ if(language==='csharp'){
+  const csharp=await registerCSharpIntervalToolchain({signal}),body={language,binary:csharp.native.binary,extra:[],version:csharp.native.sdk,sourceSha256:hash(csharpSource),fixtureSha256:hash(JSON.stringify(fixtures)),csharp,configurationSha256:hash(csharpRuntime)};
+  return {...body,toolchainSha256:hash(JSON.stringify(body))};
+ }
  const binary=await pin(language==='javascript'?process.execPath:language==='python'?(process.env.TESTLAB_PYTHON_SCALAR_BIN??'/usr/bin/python3'):language==='java'?process.env.TESTLAB_JAVA_BIN:process.env.TESTLAB_GO_DEPENDENCY_BIN);
  const version=await runBoundedProcess({binary:binary.path,args:language==='go'?['version']:['--version'],timeoutMs:10000,signal});
  if(!okay(version))throw Error('Native tool version unconfirmed');
@@ -154,10 +224,15 @@ export async function runFixedDependencySimulation(input={}){
  const cwd=await mkdtemp(join(tmpdir(),'testlab-local-dependency-'));
  try{
   const file=join(cwd,source.name);await writeFile(file,source.source,{mode:0o600,flag:'wx'});
-  let command=tool.binary.path,args=language==='python'?['-I','-B',file]:[file],artifact=null;
+  let command=tool.binary.path,args=language==='python'?['-I','-B',file]:language==='php'?['-n',file]:[file],artifact=null;
   if(language==='java'){
    const c=await runBoundedProcess({binary:tool.extra[0].path,args:['-d',cwd,file],cwd,timeoutMs:30000,signal});if(!okay(c))return block('FIXED_CLIENT_COMPILE_UNCONFIRMED');
    args=['-classpath',cwd,'Fixture'];artifact=await pin(join(cwd,'Fixture.class'));
+  }else if(language==='csharp'){
+   const native=tool.csharp.native,runtime=join(cwd,'Fixture.runtimeconfig.json'),output=join(cwd,'Fixture.dll');await writeFile(runtime,csharpRuntime,{mode:0o600,flag:'wx'});
+   const c=await runBoundedProcess({binary:'/usr/bin/env',args:[...dotnetEnvironment(tool.binary.path,cwd),tool.binary.path,'exec','--runtimeconfig',runtime,'--depsfile',native.cscDeps.path,native.csc.path,'-nologo','-target:exe','-out:'+output,'-nostdlib+','-deterministic+','-nullable:enable','-langversion:12',...native.references.map(r=>'-reference:'+r.path),file],cwd,timeoutMs:30000,signal});
+   if(!okay(c))return block('FIXED_CLIENT_COMPILE_UNCONFIRMED');
+   args=['exec','--runtimeconfig',runtime,output];artifact=await pin(output);
   }else if(language==='go'){
    const cache=join(cwd,'cache');await mkdir(cache,{mode:0o700});await writeFile(join(cwd,'go.mod'),goModule,{mode:0o600,flag:'wx'});const c=await runBoundedProcess({binary:'/usr/bin/env',args:['GO111MODULE=on','GOWORK=off','GOTOOLCHAIN=local','GOENV=off','GOFLAGS=','GOPROXY=off','GOSUMDB=off','GOCACHE='+cache,tool.binary.path,'build','-trimpath','-buildvcs=false','-ldflags=-buildid=','-o',join(cwd,'client'),'.'],cwd,timeoutMs:120000,signal});if(!okay(c))return block('FIXED_CLIENT_COMPILE_UNCONFIRMED');
    command=join(cwd,'client');args=[];artifact=await pin(command);
@@ -165,10 +240,10 @@ export async function runFixedDependencySimulation(input={}){
   const reports=[];
   for(const [fixtureId,fixture] of Object.entries(fixtures)){
    if(signal?.aborted)return block('CANCELLED');
-   const observed=await observeEndpoint(fixture,port=>runBoundedProcess({binary:'/usr/bin/env',args:['HTTP_PROXY=','HTTPS_PROXY=','ALL_PROXY=','NO_PROXY=127.0.0.1','NODE_USE_ENV_PROXY=0',command,...args,String(port)],cwd,timeoutMs:15000,outputLimit:4096,signal}));
+   const observed=await observeEndpoint(fixture,port=>runBoundedProcess({binary:'/usr/bin/env',args:['HTTP_PROXY=','HTTPS_PROXY=','ALL_PROXY=','NO_PROXY=127.0.0.1','NODE_USE_ENV_PROXY=0',...(language==='csharp'?dotnetEnvironment(command,cwd):language==='php'?tool.php.environment.map(x=>x.replaceAll('<private-fixture>',cwd)):[]),command,...args,String(port)],cwd,timeoutMs:15000,outputLimit:4096,signal}));
    reports.push({fixtureId,expectedStatus:fixture.expected,...observed,matched:observed.status===fixture.expected&&observed.requests===1&&observed.unexpected===0});
   }
-  if(signal?.aborted||hash(await readFile(file))!==tool.sourceSha256||(language==='go'&&hash(await readFile(join(cwd,'go.mod')))!==tool.moduleSha256)||(artifact&&(await pin(artifact.path)).sha256!==artifact.sha256)||(await registerFixedDependencyToolchain({language,signal})).toolchainSha256!==tool.toolchainSha256)return block('SIMULATION_EVIDENCE_CHANGED');
+  if(signal?.aborted||hash(await readFile(file))!==tool.sourceSha256||(language==='go'&&hash(await readFile(join(cwd,'go.mod')))!==tool.moduleSha256)||(language==='csharp'&&hash(await readFile(join(cwd,'Fixture.runtimeconfig.json')))!==tool.configurationSha256)||(artifact&&(await pin(artifact.path)).sha256!==artifact.sha256)||(await registerFixedDependencyToolchain({language,signal})).toolchainSha256!==tool.toolchainSha256)return block('SIMULATION_EVIDENCE_CHANGED');
   return {status:reports.every(r=>r.matched)?'FIXED_DEPENDENCY_SIMULATION_MATCHED':'FIXED_DEPENDENCY_SIMULATION_MISMATCH',language,revisionSha256,toolchainSha256:tool.toolchainSha256,fixtureSha256:tool.fixtureSha256,artifactSha256:artifact?.sha256??null,scope:{fixtureId:'fixed-local-dependency-suite',revisionSha256,toolchainSha256:tool.toolchainSha256,sourceSha256:tool.sourceSha256,configurationSha256:tool.fixtureSha256},reports,simulationScope:'DISPOSABLE_LOCAL_LOOPBACK_ONLY',...flags};
  }catch{return block('SIMULATION_UNCONFIRMED');}finally{await rm(cwd,{recursive:true,force:true});}
 }
@@ -177,7 +252,7 @@ export function validateFixedDependencySimulationReport(report,language,revision
  if(!report||!Object.hasOwn(sources,language)||report.language!==language||report.revisionSha256!==revisionSha256||report.toolchainSha256!==toolchainSha256||
  report.fixtureSha256!==hash(JSON.stringify(fixtures))||report.simulationScope!=='DISPOSABLE_LOCAL_LOOPBACK_ONLY'||report.executedCustomerSource!==false||report.externalServiceCalled!==false||
  report.deploymentAuthorized!==false||report.productionReady!==false||report.scope?.sourceSha256!==hash(sources[language].source)||report.scope.configurationSha256!==report.fixtureSha256||
- (['java','go'].includes(language)?typeof report.artifactSha256!=='string'||!sha.test(report.artifactSha256):report.artifactSha256!==null)||!Array.isArray(report.reports)||report.reports.length!==Object.keys(fixtures).length)return false;
+ (['java','go','csharp'].includes(language)?typeof report.artifactSha256!=='string'||!sha.test(report.artifactSha256):report.artifactSha256!==null)||!Array.isArray(report.reports)||report.reports.length!==Object.keys(fixtures).length)return false;
  const expected=Object.entries(fixtures);
  for(const [i,row] of report.reports.entries()){
   const [fixtureId,fixture]=expected[i];if(!row||Object.keys(row).sort().join(',')!=='expectedStatus,fixtureId,matched,requests,status,unexpected'||row.fixtureId!==fixtureId||row.expectedStatus!==fixture.expected||

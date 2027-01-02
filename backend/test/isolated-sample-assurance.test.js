@@ -721,6 +721,14 @@ test('distinct accounts isolate keys and reproduce registered source observation
     await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.cs',revisionSha256:digest('csharp-closed-interval-separated'),source},{reportStatus:'INTERVAL_BOUND_CONFIRMED'});
   }
   if(process.env.TESTLAB_DOTNET_BIN){
+    const binary=process.env.TESTLAB_DOTNET_BIN,{registerCSharpPrivacyToolchain}=await import('../src/csharp-privacy-flow.js'),pin=await registerCSharpPrivacyToolchain({dotnetPath:binary});
+    const id='csharp-native-privacy-flow',source=Buffer.from('static class Fixture {static string Relay(string x){return x+"!";} static void Publish(string x){} static void Entry(string secret,string label){string local=Relay(secret);Publish(local);Publish(label);}}');
+    for(const authorized of [true,false]){
+      const options={binary,expectedToolchainSha256:pin.toolchainSha256,policy:{entryFunction:'Entry',sensitiveParameters:[0],sinks:[{function:'Publish',authorized}]}};
+      await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.cs',revisionSha256:digest('csharp-native-privacy-role-'+authorized),source},{reportStatus:authorized?'SCOPED_FLOW_RECORDED':'LEAK_OBSERVED',observationStatus:authorized?'PASSED':'FAILED'});
+    }
+  }
+  if(process.env.TESTLAB_DOTNET_BIN){
     const binary=process.env.TESTLAB_DOTNET_BIN,{registerCSharpSecurityToolchain}=await import('../src/csharp-security-intelligence.js'),pin=await registerCSharpSecurityToolchain({dotnetPath:binary});
     const id='csharp-native-security-api-review',options={binary,expectedToolchainSha256:pin.toolchainSha256},source=Buffer.from('using System.Diagnostics;class Fixture {void F(string input){Process.Start(input);}}');
     await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.cs',revisionSha256:digest('csharp-security-api-role'),source},{reportStatus:'OBSERVED'});
