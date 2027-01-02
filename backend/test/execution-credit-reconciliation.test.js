@@ -8,6 +8,10 @@ import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {ApiResources} from '../src/api-resources.js';
+import {normalizeFormalModel,checkReachability} from '../src/formal-model.js';
+import {checkFormalTransitionWitnesses} from '../src/formal-transition-witnesses.js';
+import {createRegisteredFormalVerifier} from '../src/registered-formal-verifier.js';
+import {TLC_SHA256} from '../src/tlc-formal-verification.js';
 import {providerCreditStatementPayload} from '../src/provider-credit-statement.js';
 import {reconcileInactiveExecutionCredits} from '../src/execution-credit-reconciliation.js';
 
@@ -391,4 +395,61 @@ test('inactive reconciliation also refuses a stripped credit enforcement schema'
  try{db.exec('DROP TABLE api_credit_mode');}finally{db.close();}
  const report=await reconcileInactiveExecutionCredits(options);
  assert.equal(report.status,'MISMATCH');assert.ok(report.issues.includes('CREDIT_ENFORCEMENT_MODE_MISSING'));assert.equal(report.settlementAuthorized,false);
+});
+
+const mutations = [
+    ["duplicate account", "CREATE TABLE new_accounts AS SELECT * FROM api_credit_accounts; INSERT INTO new_accounts SELECT * FROM api_credit_accounts WHERE tenant='tenant-a'; DROP TABLE api_credit_accounts; ALTER TABLE new_accounts RENAME TO api_credit_accounts;"],
+    ["duplicated credit event and coherent balance", "CREATE TABLE new_events AS SELECT * FROM api_credit_events; INSERT INTO new_events SELECT * FROM api_credit_events WHERE id='tenant-a-topup'; DROP TABLE api_credit_events; ALTER TABLE new_events RENAME TO api_credit_events; UPDATE api_credit_accounts SET balance=balance+900000 WHERE tenant='tenant-a';"],
+    ["credit event identity shared across tenants", "CREATE TABLE new_events AS SELECT * FROM api_credit_events; UPDATE new_events SET id='tenant-a-topup' WHERE id='tenant-b-topup'; DROP TABLE api_credit_events; ALTER TABLE new_events RENAME TO api_credit_events;"],
+    ["duplicate request identity", "CREATE TABLE new_jobs AS SELECT * FROM api_credit_jobs; UPDATE new_jobs SET request_id='pending' WHERE job_id='uncertain'; DROP TABLE api_credit_jobs; ALTER TABLE new_jobs RENAME TO api_credit_jobs;"],
+    ["duplicate credit job and coherent held counter", "CREATE TABLE new_jobs AS SELECT * FROM api_credit_jobs; INSERT INTO new_jobs SELECT * FROM api_credit_jobs WHERE job_id='pending'; DROP TABLE api_credit_jobs; ALTER TABLE new_jobs RENAME TO api_credit_jobs; UPDATE api_credit_accounts SET held=held+180000 WHERE tenant='tenant-a';"],
+    ["duplicate owner", "CREATE TABLE new_ownership AS SELECT * FROM api_ownership; INSERT INTO new_ownership SELECT * FROM api_ownership WHERE id='pending' AND kind='execution'; DROP TABLE api_ownership; ALTER TABLE new_ownership RENAME TO api_ownership; UPDATE api_credit_accounts SET held=held+180000 WHERE tenant='tenant-a';"],
+    ["duplicate reservation identity", "CREATE TABLE new_reservations AS SELECT * FROM api_run_reservations; INSERT INTO new_reservations SELECT * FROM api_run_reservations WHERE id=(SELECT reservation_id FROM api_execution_jobs WHERE job_id='pending'); DROP TABLE api_run_reservations; ALTER TABLE new_reservations RENAME TO api_run_reservations;"],
+    ["duplicate execution identity", "CREATE TABLE new_jobs AS SELECT * FROM api_execution_jobs; INSERT INTO new_jobs SELECT * FROM api_execution_jobs WHERE job_id='pending'; DROP TABLE api_execution_jobs; ALTER TABLE new_jobs RENAME TO api_execution_jobs; UPDATE api_credit_accounts SET held=held+180000 WHERE tenant='tenant-a';"],
+    ["shared active execution reservation", "CREATE TABLE new_jobs AS SELECT * FROM api_execution_jobs; UPDATE new_jobs SET reservation_id=(SELECT reservation_id FROM new_jobs WHERE job_id='pending') WHERE job_id='uncertain'; DROP TABLE api_execution_jobs; ALTER TABLE new_jobs RENAME TO api_execution_jobs;"],
+    ["duplicate credit mode marker", "DROP TABLE api_credit_mode; CREATE TABLE api_credit_mode(id INTEGER); INSERT INTO api_credit_mode VALUES(1),(1);"]
+  ];
+test('coherently adjusted restored credit counter cannot hide duplicate or ambiguous ledger identity', async t => {
+  for (const [label,sql] of mutations) await t.test(label,async sub=>{
+    const options=await snapshot(sub),db=new DatabaseSync(options.database);
+    try{db.exec(sql);}finally{db.close();}
+    const before=await readFile(options.database),report=await reconcileInactiveExecutionCredits(options);
+    assert.equal(report.status,'MISMATCH',JSON.stringify(report));assert.ok(report.issues.includes('AMBIGUOUS_CREDIT_LEDGER_IDENTITY'));assert.equal(report.settlementAuthorized,false);assert.doesNotMatch(JSON.stringify(report),/tenant-b|777777/);
+    assert.deepEqual(await readFile(options.database),before);
+  });
+});
+
+test('finite independently projected restored ledger identities reject ambiguity even when counters match',async t=>{
+  const digest=x=>createHash('sha256').update(x).digest('hex');
+  const rev=digest(JSON.stringify(await Promise.all(['execution-credit-reconciliation.js','execution-credits.js','api-resources.js'].map(async file=>[file,digest(await readFile(new URL('../src/'+file,import.meta.url)))]))));
+  const fixtureCases=[
+   ['valid',null,"SELECT COUNT(*) AS total,COUNT(DISTINCT tenant) AS uniqueRows FROM api_credit_accounts WHERE tenant='tenant-a'"],
+   ['account',mutations[0][1],"SELECT COUNT(*) AS total,COUNT(DISTINCT tenant) AS uniqueRows FROM api_credit_accounts WHERE tenant='tenant-a'"],
+   ['event',mutations[1][1],"SELECT COUNT(*) AS total,COUNT(DISTINCT id) AS uniqueRows FROM api_credit_events"],
+   ['crossTenantEvent',mutations[2][1],"SELECT COUNT(*) AS total,COUNT(DISTINCT id) AS uniqueRows FROM api_credit_events"],
+   ['request',mutations[3][1],"SELECT COUNT(*) AS total,COUNT(DISTINCT request_id) AS uniqueRows FROM api_credit_jobs WHERE tenant='tenant-a'"],
+   ['sharedReservation',mutations[8][1],"SELECT COUNT(*) AS total,COUNT(DISTINCT reservation_id) AS uniqueRows FROM api_execution_jobs"],
+   ['ownership',mutations[5][1],"SELECT COUNT(*) AS total,COUNT(DISTINCT id) AS uniqueRows FROM api_ownership WHERE kind='execution'"],
+   ['mode',mutations[9][1],"SELECT COUNT(*) AS total,COUNT(DISTINCT id) AS uniqueRows FROM api_credit_mode"]
+  ];
+  const variables=['inspected','accepted','unique'];
+  const model=mutation=>({version:1,id:'restored-credit-identity-ambiguity',revisionSha256:rev,requirements:['FV-03','FV-06','TL-VM-CREDITS'],steps:2,variables,
+   initial:['and',['not','inspected'],['and',['not','accepted'],['not','unique']]],invariant:['equals','accepted',['and','inspected','unique']],
+   actions:fixtureCases.map(([id])=>({id,when:['not','inspected'],set:{inspected:true,unique:id==='valid',accepted:id==='valid'||id===mutation}}))});
+  const observed=new Map(),blank={inspected:false,accepted:false,unique:false};
+  for(const [id,mutation,independentQuery] of fixtureCases){
+   const options=await snapshot(t),db=new DatabaseSync(options.database);
+   let unique;try{if(mutation)db.exec(mutation);const row=db.prepare(independentQuery).get();unique=row.total===row.uniqueRows;}finally{db.close();}
+   const r=await reconcileInactiveExecutionCredits(options),state={inspected:true,accepted:r.status==='MATCHED',unique};
+   assert.deepEqual(state,{inspected:true,accepted:id==='valid',unique:id==='valid'},id);assert.equal(r.settlementAuthorized,false);observed.set(id,state);
+  }
+  const projection={id:'independent-restored-credit-identity',definitionSha256:digest(JSON.stringify([rev,digest(await readFile(new URL(import.meta.url)))])),maxTransitions:64,
+   async observe({trace,action,revisionSha256}){assert.equal(revisionSha256,rev);const before=trace.length===1?blank:observed.get(trace.at(-1).action);return {before,enabled:!before.inspected,state:before.inspected?before:observed.get(action)};}};
+  const checked=await checkFormalTransitionWitnesses(normalizeFormalModel(model()),projection);
+  assert.equal(checked.checked.status,'FIXED_POINT');assert.equal(checked.implementation.transitionsChecked,24);
+  for(const [id] of fixtureCases.slice(1)){assert.equal(checkReachability(normalizeFormalModel(model(id))).status,'COUNTEREXAMPLE');assert.equal((await checkFormalTransitionWitnesses(normalizeFormalModel(model(id)),projection)).reason,'IMPLEMENTATION_TRANSITION_MISMATCH');}
+  for(const config of [{kind:'z3',library:process.env.TESTLAB_Z3_LIBRARY,librarySha256:process.env.TESTLAB_Z3_SHA256,version:process.env.TESTLAB_Z3_VERSION},{kind:'tlc',library:process.env.TESTLAB_TLC_LIBRARY,java:process.env.TESTLAB_TLC_JAVA,librarySha256:TLC_SHA256,version:'1.7.4'}])if(config.library){
+   const proof=await createRegisteredFormalVerifier(config,projection).evaluate(model());assert.equal(proof.status,'PROVEN_WITHIN_STATED_ASSUMPTIONS',JSON.stringify(proof));assert.equal(proof.implementation.transitionsChecked,24);
+   for(const id of ['event','sharedReservation','mode'])assert.equal((await createRegisteredFormalVerifier(config).evaluate(model(id))).status,'DISPROVEN_WITH_COUNTEREXAMPLE');
+  }
 });
