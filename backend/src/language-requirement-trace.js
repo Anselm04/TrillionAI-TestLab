@@ -539,6 +539,18 @@ function withRustCAbiEvidence(language,row){
 
 
 function withIndependentSemanticReviewCoverage(language,row){
+ if(language.id==='javascript'&&row.id==='LANG-34'){
+ const scope='Composed declared finite Boolean API mode models require exact independently signed component evidence and optionally a separately signed target integration witness; actual Node/SQLite interleavings, Z3/TLC fixed points, declared dependency roots and current source links, scope and revocation checks. No completeness of external dependencies, universal source proof or cache reuse.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-integrated-formal-composition',implementation:'backend/src/formal-proof-composition.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/formal-proof-composition.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(['c','cpp'].includes(language.id)&&['LANG-16','LANG-23'].includes(row.id)){
+ const scope='Actual native GNU C/C++ preprocessor expansion of closed token-paste and nested function-like macros, exact invocation-line attribution, compiled preprocessed artifact and eight fixed inputs, including changed macro definition. Independently signed replay; no general macro expansion support or token-to-definition proof.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-macro-origin',implementation:'backend/src/fixed-native-macro-origin.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-macro-origin.test.js','backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(language.id==='typescript'&&['LANG-16','LANG-23','LANG-24','LANG-45'].includes(row.id)){
+ const scope='Actual pinned TypeScript ES2017 and ES2022 emit with exact decoded source-map anchors, explicit unmapped generated helper, separate syntax check and native Node observation of the fixed nullish/optional-access controls. Exact two-target artifacts and source map digests independently signed; no general generated-code or architecture qualification.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-generated-typescript',implementation:'backend/src/fixed-generated-typescript.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-generated-typescript.test.js','backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(language.id==='c'&&row.id==='LANG-17'){
  const scope='Pinned native Z3 QF_BV solver proves equivalence of the declared unsigned recurrence and independent closed form for the fixed finite input domain; actual C artifacts exhaustively reproduce the same 256 outputs and known mutation. This is a fixed model, not general source or compiler correctness.';
  row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-translation-model',implementation:'backend/src/formal-fixed-native-translation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-translation-validation.test.js'],independentQualification:'NOT_QUALIFIED'}}]};

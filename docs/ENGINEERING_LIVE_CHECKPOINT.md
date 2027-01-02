@@ -389,3 +389,16 @@ journal structural corruption false local match before external review,
 with 26 SQLite-focused tests passed. Full actual native regression:
 1,599 passed, 78 gated, zero failures. Strict 1,112 partial, 1,238
 unassessed, zero fully qualified. No live provider or production operation.
+
+### Generated code and integrated proof candidate
+
+#493 merged as `32155626510bc1888573200caed0b865481176b1`, tree
+`cafc47a653623e31f466f4a162ad8284b34118fe`; all 33 hosted checks passed.
+#494 exact local 1,599 passing tests, 78 gated, zero failures, undergoing hosted checks.
+Actual generated ES2017/ES2022 TypeScript code with exact source-map
+anchors, explicit unmapped downlevel helper, C/C++ nested and token-paste
+macro native expansion and execution, plus separately signed actual
+twenty-transition integration witness for formerly component-only formal
+composition. Full local native regression: 1,608 passed, 78 gated,
+zero failures. Strict 1,118 partial / 1,232 unassessed / zero fully
+qualified. No general source proof or production execution.

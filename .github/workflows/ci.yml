@@ -80,7 +80,7 @@ jobs:
           node --test backend/test/governed-semantic-fixture-profile.test.js
           TESTLAB_PYTHON_FFI_BIN=/usr/bin/python3 node --test backend/test/native-cross-runtime-abi.test.js backend/test/native-jni-abi.test.js backend/test/native-cross-runtime-resource.test.js
           TESTLAB_PYTHON_FFI_BIN=/usr/bin/python3 node --test backend/test/governed-native-runtime-fixture.test.js
-          node --test backend/test/fixed-native-translation-validation.test.js
+          node --test backend/test/fixed-native-translation-validation.test.js backend/test/fixed-native-macro-origin.test.js
           node --test --test-name-pattern="actual java local dependency response policy" backend/test/formal-fixed-dependency-simulation.test.js
       - name: Qualify native protobuf wire compatibility across Java Python and Node
         run: |

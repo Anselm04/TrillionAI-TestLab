@@ -105,9 +105,21 @@ export function prepareFormalComposition(input){
    mapping:c.mapping,projectionSha256:c.projectionSha256,roots,
    manifestSha256:formalDigest({revisionSha256:target.revisionSha256,roots,analysisSha256})};
  });
+ let integration;
+ if(input.integration!==undefined){
+  const candidate=input.integration;
+  if(!candidate||Object.keys(candidate).sort().join(',')!=='componentId,projectionSha256,roots'||
+     !matches(candidate.componentId,id)||manifestComponents.some(c=>c.componentId===candidate.componentId||c.modelId===target.id)||
+     !matches(candidate.projectionSha256,sha)||!Array.isArray(candidate.roots)||candidate.roots.length<1||candidate.roots.length>32||
+     new Set(candidate.roots).size!==candidate.roots.length||candidate.roots.some(path=>!paths.has(path))||
+     !manifestComponents.every(c=>c.roots.every(root=>candidate.roots.includes(root))))throw Error('Invalid integration witness enrollment');
+  const roots=[...candidate.roots].sort();
+  integration={componentId:candidate.componentId,modelId:target.id,modelSha256:formalDigest(target),projectionSha256:candidate.projectionSha256,roots,
+   manifestSha256:formalDigest({revisionSha256:target.revisionSha256,roots,analysisSha256})};
+ }
  const plan={schemaVersion:1,source:{kind:source.kind,tenantId:source.tenantId,recordId:source.recordId,
   revisionSha256:source.revisionSha256},projectId:input.projectId,targetModelSha256:formalDigest(target),
-  analysisSha256,dependencyStatus:analysis.status,components:manifestComponents};
+  analysisSha256,dependencyStatus:analysis.status,components:manifestComponents,...(integration?{integration}:{})};
  return {...plan,cycleSha256:formalDigest(plan)};
 }
 
@@ -120,7 +132,7 @@ function pending(reason,extra={}){
 // source-link store and enrolled authority keys must come from trusted custody.
 // No cached verdict is itself authority: every call checks source links,
 // pinned manifests, signed proof context, and mathematical obligations anew.
-export function assessFormalComposition(input,{links,cycleSha256,enrollments}={}){
+export function assessFormalComposition(input,{links,cycleSha256,enrollments,targetEnrollment}={}){
  const plan=prepareFormalComposition(input);
  if(plan.cycleSha256!==cycleSha256)return pending('COMPOSITION_CYCLE_MISMATCH');
  if(typeof links?.assessVerified!=='function'||typeof links.bindDependencyRoots!=='function'||
@@ -161,6 +173,31 @@ export function assessFormalComposition(input,{links,cycleSha256,enrollments}={}
    evidenceSha256:linked.evidenceSha256,manifestSha256:manifest.manifestSha256,
    projectionSha256:witness.projectionSha256,witnessesSha256:witness.witnessesSha256});
  }
+ let integration;
+ if(plan.integration){
+  const target=plan.integration,scope=targetEnrollment?.scope;
+  if(targetEnrollment?.componentId!==target.componentId||scope?.tenantId!==plan.source.tenantId||
+     scope.assurance?.projectId!==plan.projectId||scope.assurance?.componentId!==target.componentId||
+     scope.assurance?.cycleSha256!==cycleSha256||runIds.has(scope.runId))return pending('INTEGRATION_SCOPE_MISMATCH');
+  const checked=inspectFormalEvidence({...targetEnrollment,model:input.target});
+  if(checked?.status!=='PROVEN_WITHIN_STATED_ASSUMPTIONS'||checked.review!=='INDEPENDENTLY_REPRODUCED')
+   return pending('INTEGRATION_FIXED_POINT_EVIDENCE_REQUIRED');
+  const witness=checked.report.implementation;
+  if(witness?.status!=='MATCHED_BOUNDED_TRANSITION_WITNESSES'||witness.scope!=='REACHABLE_MODEL_TRANSITIONS_INSPECTED'||
+     witness.projectionSha256!==target.projectionSha256||!matches(witness.witnessesSha256,sha)||
+     !Number.isSafeInteger(witness.transitionsChecked)||witness.transitionsChecked<1||witness.transitionsChecked>64)
+   return pending('INTEGRATION_IMPLEMENTATION_WITNESSES_REQUIRED');
+  const linked=links.assessVerified(input.target,plan.source,targetEnrollment);
+  if(linked.status!=='CURRENT'||linked.formalStatus!==checked.status||linked.evidenceCurrent!==true||linked.evidenceSha256!==formalDigest(targetEnrollment.bundle))
+   return pending('INTEGRATION_SOURCE_LINK_NOT_CURRENT');
+  let manifest;
+  try{manifest=links.bindDependencyRoots(input.target,plan.source,{snapshot:input.snapshot,roots:target.roots});}
+  catch{return pending('INTEGRATION_DEPENDENCY_BINDING_MISMATCH');}
+  if(manifest.manifestSha256!==target.manifestSha256||manifest.analysisSha256!==plan.analysisSha256)return pending('INTEGRATION_DEPENDENCY_BINDING_MISMATCH');
+  integration={componentId:target.componentId,modelSha256:target.modelSha256,evidenceSha256:linked.evidenceSha256,
+   manifestSha256:manifest.manifestSha256,projectionSha256:witness.projectionSha256,witnessesSha256:witness.witnessesSha256,
+   transitionsChecked:witness.transitionsChecked};
+ }
  // Source links can be retired while other components are being assessed.
  // Recheck all bindings before returning the snapshot; this is not an atomic
  // deployment authorization or a guarantee that they remain current later.
@@ -169,8 +206,13 @@ export function assessFormalComposition(input,{links,cycleSha256,enrollments}={}
   if(current.status!=='CURRENT'||current.evidenceCurrent!==true||current.evidenceSha256!==evidence.find(e=>e.componentId===component.componentId).evidenceSha256)
    return pending('COMPONENT_SOURCE_LINK_NOT_CURRENT',{componentId:component.componentId});
  }
+ if(integration){
+  const current=links.assessVerified(input.target,plan.source,targetEnrollment);
+  if(current.status!=='CURRENT'||current.evidenceCurrent!==true||current.evidenceSha256!==integration.evidenceSha256)
+   return pending('INTEGRATION_SOURCE_LINK_NOT_CURRENT');
+ }
  return {status:'COMPOSED_DECLARED_MODEL_INVARIANT',cycleSha256,revisionSha256:plan.source.revisionSha256,
   targetModelSha256:plan.targetModelSha256,analysisSha256:plan.analysisSha256,dependencyStatus:plan.dependencyStatus,
-  discharged,components:evidence,sourceProved:false,implementationLinked:'COMPONENT_WITNESSES_ONLY',
+  discharged,components:evidence,...(integration?{integration}:{}),sourceProved:false,implementationLinked:integration?'COMPONENT_AND_INTEGRATION_WITNESSES':'COMPONENT_WITNESSES_ONLY',
   productionReady:false,deploymentAuthorized:false,cacheReuseAuthorized:false};
 }
