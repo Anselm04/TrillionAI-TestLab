@@ -148,7 +148,7 @@ export function observeSubmittedAsyncSemantics(input={}){
    }
   }
   const findings=observed.filter(c=>c.disposition==='FLOATING').map(c=>({code:'FLOATING_PROMISE',callId:c.id,range:c.callRange}));
-  const incomplete=observed.some(c=>c.kind==='UNRESOLVED_PROMISE_CALL'||['STORED_UNRESOLVED','UNRESOLVED_CONSUMPTION','GROUPED_UNRESOLVED'].includes(c.disposition));
+  const incomplete=observed.length===0||observed.some(c=>c.kind==='UNRESOLVED_PROMISE_CALL'||['STORED_UNRESOLVED','UNRESOLVED_CONSUMPTION','GROUPED_UNRESOLVED'].includes(c.disposition));
   return {status:incomplete?'PARTIAL':'ANALYZED',scope,calls:observed,findings,diagnostics:[],...flags,
    limitations:['Direct submitted promise calls and unshadowed pinned Promise.all literal groups only','Static call shape only; no runtime schedule, rejection handling, arbitrary alias/control-flow or concurrency safety proof']};
  }catch{return blocked('ANALYSIS_UNCONFIRMED');}

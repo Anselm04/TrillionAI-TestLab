@@ -33,6 +33,7 @@ test('actual JavaScript compiler recognizes only pinned Promise.all as a joined 
 test('unsupported source, compiler type errors, unknown stored consumers and changed identity cannot become an assurance verdict',()=>{
  const invalid=run('async function load(x: number): Promise<number>{return x;} async function go(){ await load(true); }');
  assert.equal(invalid.status,'COMPILER_REJECTED');assert.equal(invalid.calls.length,0);assert.ok(invalid.diagnostics.some(d=>d.code===2345));
+ assert.equal(run('async function noCalls(){return 1;}').status,'PARTIAL');
  const pending=run('async function load(){return 7;} async function go(){const p=load();}');
  assert.equal(pending.status,'PARTIAL');assert.equal(pending.calls[0].disposition,'STORED_UNRESOLVED');
  for(const text of ["import {foo} from './remote'; async function a(){ await foo(); }","// @ts-nocheck\nasync function a(){ return 1; }","/// <reference path='elsewhere.ts' />\nasync function a(){return 1;}","const top=7; async function a(){return top;}"]){

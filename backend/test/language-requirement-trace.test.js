@@ -432,3 +432,17 @@ test('C/Rust aggregate ABI evidence is limited to the two native interoperabilit
   }
  }
 });
+
+test('native Python coroutine compiler and symbol-table evidence only advances its scoped concurrency cell',()=>{
+  const matrix=languageRequirementTrace();
+  for(const language of matrix.languages){
+    const row=language.requirements.find(r=>r.id==='LANG-11');
+    const profile=row.evidence.find(e=>e.profileId==='submitted-python-coroutine-semantics');
+    assert.equal(Boolean(profile),language.id==='python');
+    if(profile){
+      assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
+      assert.equal(profile.qualification,'PARTIAL');
+      assert.equal(profile.evidence.independentQualification,'NOT_QUALIFIED');
+    }
+  }
+});

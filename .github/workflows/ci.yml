@@ -530,6 +530,8 @@ jobs:
       - run: python backend/test/python_structured_definitions_test.py
       - name: Check closed scalar Python annotations without source execution
         run: python -B backend/test/python_scalar_types_test.py
+      - name: Check closed Python coroutine semantics with pinned compiler and symbol table
+        run: python -B backend/test/python_async_intelligence_test.py
   docker-end-to-end:
     runs-on: ubuntu-latest
     timeout-minutes: 10
