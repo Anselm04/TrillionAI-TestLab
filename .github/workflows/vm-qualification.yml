@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci --ignore-scripts --prefix backend
       - name: Install free VM qualification tools
         run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 genisoimage cpio
       - name: Build pinned local guest files from reviewed source
