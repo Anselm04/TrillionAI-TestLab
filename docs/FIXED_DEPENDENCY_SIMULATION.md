@@ -54,3 +54,16 @@ The eight existing fault cases produce exact schema/revision,
 unavailable, redirect and timeout classifications, independently
 replayed and tied to the same finite formal policy. Its raw HTTP profile
 is a fixed synthetic loopback fixture, not a general HTTP implementation.
+
+The fixed C11 and C++17 native clients now connect only to the disposable
+loopback fixture port using bounded POSIX sockets. Requests, header and
+exact body lengths, response bytes and timeout are bounded; a redirect is
+not followed. The synthetic server explicitly advertises its body length
+for every non-timeout response. The native clients classify the exact
+eight registered response controls, not an arbitrary HTTP or JSON
+implementation. Independent signed replay pins the compiled executable
+and one-request/zero-unexpected-request evidence. The same observed
+response policy also supplies the finite 40-transition Z3/TLC model
+and deliberate stale acceptance, retry, redirect and oversize
+counterexamples. No external provider, customer source or production
+network qualification is claimed.

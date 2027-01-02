@@ -104,12 +104,12 @@ function parseReport(output,files){
  const order=(a,b)=>a.range.path.localeCompare(b.range.path)||a.range.startByte-b.range.startByte;
  return {status:'SEMANTICS_OBSERVED',declarations:declarations.sort(order),references:references.sort(order),calls:calls.sort(order),dependencies:[...deps.values()].sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))};
 }
-export async function observeClosedJavaSemantics(input={}){
+export async function observeClosedJavaSemantics(input={},options={}){
  if(!input||Object.keys(input).some(k=>!keys.has(k))||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||typeof input.expectedToolchainSha256!=='string'||!sha.test(input.expectedToolchainSha256))return blocked('UNREGISTERED_INPUT');
  const {revisionSha256,expectedToolchainSha256,signal}=input,files=admitted(input.files);
  if(!files)return blocked('SOURCE_ADMISSION_REJECTED');
  if(signal?.aborted)return blocked('CANCELLED');
- let tool;try{tool=await registerJavaClosedToolchain({signal});}catch{return blocked('TOOLCHAIN_UNAVAILABLE');}
+ let tool;try{tool=await registerJavaClosedToolchain({...options,signal});}catch{return blocked('TOOLCHAIN_UNAVAILABLE');}
  if(tool.toolchainSha256!==expectedToolchainSha256)return blocked('TOOLCHAIN_MISMATCH');
  const manifest=files.map(f=>({path:f.path,sourceSha256:hash(f.source),bytes:f.source.length}));
  const scope={revisionSha256,manifest,manifestSha256:hash(JSON.stringify(manifest)),toolchainSha256:expectedToolchainSha256,
@@ -123,7 +123,7 @@ export async function observeClosedJavaSemantics(input={}){
   if(signal?.aborted)return blocked('CANCELLED');
   if(!good(r))return blocked('OBSERVATION_UNCONFIRMED');
   for(const f of files)if(hash(await readFile(join(cwd,f.path)))!==hash(f.source))return blocked('EVIDENCE_CHANGED');
-  if(hash(await readFile(join(cwd,'JavaClosedBindingProbe.java')))!==hash(probe)||(await registerJavaClosedToolchain({signal})).toolchainSha256!==expectedToolchainSha256)return blocked('EVIDENCE_CHANGED');
+  if(hash(await readFile(join(cwd,'JavaClosedBindingProbe.java')))!==hash(probe)||(await registerJavaClosedToolchain({...options,signal})).toolchainSha256!==expectedToolchainSha256)return blocked('EVIDENCE_CHANGED');
   const observation=parseReport(r.output,files);
   if(observation.status==='UNSUPPORTED_SOURCE')return blocked('UNSUPPORTED_SOURCE');
   return {status:observation.status,scope,observation,observationSha256:hash(JSON.stringify(observation)),...flags,limitations:['Closed submitted scalar static methods; compiler attribution only; no imports, class generation, annotation processing or customer execution','Not arbitrary Java semantics or production qualification']};

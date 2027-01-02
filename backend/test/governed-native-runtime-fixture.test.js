@@ -77,7 +77,7 @@ test('runtime resource evidence attaches only to exact scoped language criteria'
 });
 
 const dependencyEnabled={javascript:true,python:true,java:env.TESTLAB_JAVA_BIN,go:env.TESTLAB_GO_DEPENDENCY_BIN};
-const dependencyClients={...dependencyEnabled,csharp:env.TESTLAB_DOTNET_BIN,php:env.TESTLAB_PHP_STATIC_BIN};
+const dependencyClients={...dependencyEnabled,csharp:env.TESTLAB_DOTNET_BIN,php:env.TESTLAB_PHP_STATIC_BIN,c:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS,cpp:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS};
 for(const languageId of Object.keys(dependencyClients))test('actual trusted '+languageId+' local dependency faults independently replay and retain signed evidence',{skip:!dependencyClients[languageId],timeout:450000},async t=>{
  const f=await setup(t,languageId,'local-dependency'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{
@@ -100,8 +100,8 @@ test('local dependency fixture joins a scoped whole-system property with no cust
  }finally{journal.close();}
 });
 
-test('local dependency environment evidence stays within six participating native languages',()=>{
- for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-dependency-simulation');assert.equal(Boolean(e),['javascript','python','java','go','csharp','php'].includes(l.id)&&['LANG-16','LANG-40'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
+test('local dependency environment evidence stays within eight participating native languages',()=>{
+ for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-dependency-simulation');assert.equal(Boolean(e),['javascript','python','java','go','csharp','php','c','cpp'].includes(l.id)&&['LANG-16','LANG-40'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
 });
 
 test('actual trusted JS/CPython sensitive packet flow independently replays and retains signed evidence',{skip:!env.TESTLAB_PYTHON_SCALAR_BIN,timeout:120000},async t=>{
@@ -211,7 +211,8 @@ test('actual trusted Verilog HDL cycle deadline whole-system check remains scope
  }finally{journal.close();}
 });
 
-for(const languageId of Object.keys(dependencyEnabled))test('actual trusted '+languageId+' concurrency independently replays guarded and lost-update controls',{skip:!dependencyEnabled[languageId],timeout:240000},async t=>{
+const concurrencyEnabled={...dependencyEnabled,c:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS,cpp:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS};
+for(const languageId of Object.keys(concurrencyEnabled))test('actual trusted '+languageId+' concurrency independently replays guarded and lost-update controls',{skip:!concurrencyEnabled[languageId],timeout:240000},async t=>{
  const f=await setup(t,languageId,'native-concurrency'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{
   f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});
