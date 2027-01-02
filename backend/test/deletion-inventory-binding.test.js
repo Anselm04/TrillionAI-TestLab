@@ -242,3 +242,61 @@ test('both retention signers bind restored HCIE quota mismatch to pending reques
  const changed=new DatabaseSync(f.stores.hcie);changed.exec('UPDATE hcie_run_storage SET bytes=700');changed.close();
  await assert.rejects(bindAccountDeletionInventory({resources,principal,workspaceRoot:f.workspaceRoot,stores:f.stores,review}),/did not match/);
 });
+
+test('deletion review binds separately retained current credit checkpoint and refuses authentic rollback without writing a binding',async t=>{
+ const {attestInactiveCreditCheckpoint}=await import('../src/execution-credit-reconciliation.js');
+ const {creditCheckpointDigest}=await import('../src/execution-credit-checkpoint.js');
+ const {inventoryAccountRetention}=await import('../src/retention-inventory.js');
+ const {attestAccountRetentionInventory}=await import('../src/deletion-inventory-binding.js');
+ const {readFile}=await import('node:fs/promises');
+ const f=await layout(t),options={database:f.stores.api,workspaceRoot:f.workspaceRoot,tenantId:principal.tenantId},
+  inventoryOptions={tenantId:principal.tenantId,subjectId,workspaceRoot:f.workspaceRoot,stores:f.stores};
+ const inactive=new ApiResources(f.stores.api);try{
+  inactive.configureExecutionCredits(true);
+  inactive.applyExecutionCreditEvent({id:'plan',tenant:principal.tenantId,kind:'ENTITLEMENT',generation:1,expires:Date.now()+300000,spendLimit:500000,simultaneous:1});
+  inactive.applyExecutionCreditEvent({id:'credit',tenant:principal.tenantId,kind:'CREDIT',units:500000});
+ }finally{inactive.close();}
+ await settle(f.stores.api);await chmod(f.stores.api,0o600);
+ const c=generateKeyPairSync('ed25519'),r=generateKeyPairSync('ed25519'),keys={collectorPublicKey:c.publicKey,reviewerPublicKey:r.publicKey},pub=k=>k.export({type:'spki',format:'pem'});
+ async function capture(generation){
+  const first=await attestInactiveCreditCheckpoint({...options,generation,role:'collector',privateKey:c.privateKey,...keys}),
+   second=await attestInactiveCreditCheckpoint({...options,generation,role:'reviewer',privateKey:r.privateKey,...keys});
+  assert.deepEqual(first.body,second.body);
+  return {collectorPublicKeyPem:pub(c.publicKey),reviewerPublicKeyPem:pub(r.publicKey),expectedGeneration:generation,expectedCheckpointSha256:creditCheckpointDigest(first.body),envelope:{body:first.body,collectorSignature:first.signature,reviewerSignature:second.signature}};
+ }
+ const oldBytes=await readFile(f.stores.api),old=await capture(1);
+ const newer=new ApiResources(f.stores.api);try{newer.configureExecutionCredits(true);newer.applyExecutionCreditEvent({id:'new-credit',tenant:principal.tenantId,kind:'CREDIT',units:20});}finally{newer.close();}
+ await settle(f.stores.api);const latest=await capture(2),newBytes=await readFile(f.stores.api);
+ const current=await inventoryAccountRetention({...inventoryOptions,currentCreditEvidence:latest});
+ assert.equal(current.stores.api.creditReconciliation.currentCreditCheckpoint.status,'EXTERNAL_CURRENT_CREDIT_CHECKPOINT_MATCHED');assert.equal(current.deletionAuthorized,false);
+ const legacy=await inventoryAccountRetention(inventoryOptions);assert.equal(legacy.stores.api.creditReconciliation.currentCreditCheckpoint,undefined);
+ const resources=new ApiResources(f.requestDatabase);try{
+  const request=resources.requestAccountDeletion(principal,'current-credit-review');
+  const reviewKeys={collectorKey:c.publicKey,reviewerKey:r.publicKey},attest=(role,key,currentCreditEvidence)=>attestAccountRetentionInventory({...inventoryOptions,role,privateKey:key,requestId:request.id,currentCreditEvidence});
+  const review={...reviewKeys,collector:await attest('collector',c.privateKey,latest),reviewer:await attest('reviewer',r.privateKey,latest)};
+  const bindingOptions={resources,principal,workspaceRoot:f.workspaceRoot,stores:f.stores,expectedRequestId:request.id,review,currentCreditEvidence:latest};
+  await assert.rejects(bindAccountDeletionInventory({...bindingOptions,currentCreditEvidence:{...latest,envelope:old.envelope}}),/Current credit retention checkpoint not confirmed/);
+  await writeFile(f.stores.api,oldBytes);
+  assert.equal((await inventoryAccountRetention(inventoryOptions)).stores.api.creditReconciliation.status,'MATCHED');
+  await assert.rejects(attest('collector',c.privateKey,latest),/Current credit retention checkpoint not confirmed/);
+  await assert.rejects(bindAccountDeletionInventory(bindingOptions),/Current credit retention checkpoint not confirmed/);
+  assert.deepEqual(await readFile(f.stores.api),oldBytes);
+  const read=new DatabaseSync(f.requestDatabase,{readOnly:true});try{assert.equal(read.prepare('SELECT COUNT(*) AS n FROM api_account_deletion_bindings').get().n,0);}finally{read.close();}
+  await writeFile(f.stores.api,newBytes);
+  const result=await bindAccountDeletionInventory(bindingOptions);
+  assert.equal(result.deletionAuthorized,false);assert.equal(result.erasureExecuted,false);
+  assert.equal(result.summary.creditReconciliation.currentCreditCheckpoint.generation,2);
+  assert.deepEqual(await bindAccountDeletionInventory(bindingOptions),result);
+  assert.deepEqual(await readFile(f.stores.api),newBytes);
+  assert.equal(resources.getAccountDeletion(principal).status,'REQUESTED');
+  // The existing protected CLI must retain the same authority, not silently omit it.
+  const configPath=join(f.root,'current-retention.json'),base={...inventoryOptions,requestDatabase:f.requestDatabase,currentCreditEvidence:latest,
+    review:{collectorPublicKeyPem:pub(c.publicKey),reviewerPublicKeyPem:pub(r.publicKey),collector:review.collector,reviewer:review.reviewer}};
+  resources.close();await chmod(f.requestDatabase,0o600);
+  const cli=fileURLToPath(new URL('../../scripts/testlab-deletion-binding.mjs',import.meta.url));
+  await writeFile(configPath,JSON.stringify(base),{mode:0o600});
+  const ok=spawnSync(process.execPath,[cli,configPath,request.id],{encoding:'utf8',timeout:10000});assert.equal(ok.status,0,ok.stderr);assert.deepEqual(JSON.parse(ok.stdout),result);
+  await writeFile(configPath,JSON.stringify({...base,currentCreditEvidence:{...latest,expectedGeneration:1}}),{mode:0o600});
+  const bad=spawnSync(process.execPath,[cli,configPath,request.id],{encoding:'utf8',timeout:10000});assert.equal(bad.status,1);assert.match(bad.stderr,/Current credit retention checkpoint not confirmed/);
+ }finally{try{resources.close();}catch{}}
+});

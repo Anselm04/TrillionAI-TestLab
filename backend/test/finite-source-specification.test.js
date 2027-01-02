@@ -1,3 +1,4 @@
+import {registerRubyIntervalToolchain} from '../src/ruby-interval-analysis.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync} from 'node:crypto';
@@ -11,6 +12,11 @@ import {registerJavaIntervalToolchain} from '../src/java-interval-analysis.js';
 import {registerCSharpIntervalToolchain} from '../src/csharp-interval-analysis.js';
 import {registerDartIntervalToolchain} from '../src/dart-interval-analysis.js';
 import {registerRustIntervalToolchain} from '../src/rust-interval-analysis.js';
+import {registerPhpIntervalToolchain} from '../src/php-interval-analysis.js';
+import {registerLuaIntervalToolchain} from '../src/lua-interval-analysis.js';
+import {registerNativeSingleIntegerToolchain} from '../src/native-single-integer-interval.js';
+import {registerScalaIntervalToolchain} from '../src/scala-interval-analysis.js';
+import {registerKotlinIntervalToolchain} from '../src/kotlin-interval-analysis.js';
 import {registerSwiftIntervalToolchain} from '../src/swift-interval-analysis.js';
 const env=process.env,solver={library:env.TESTLAB_Z3_LIBRARY,librarySha256:env.TESTLAB_Z3_SHA256,version:env.TESTLAB_Z3_VERSION},hash=x=>createHash('sha256').update(x).digest('hex'),rev='a'.repeat(64);
 const author=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519'),keys={authorPublicKey:author.publicKey,reviewerPublicKey:reviewer.publicKey};
@@ -31,6 +37,13 @@ const profiles={
  csharp:{enabled:env.TESTLAB_DOTNET_BIN,path:'Fixture.cs',source:'static class Fixture { static long F(long x){return x+2L;} }',pin:async()=>{const t=await registerCSharpIntervalToolchain();return {binary:t.native.binary.path,toolchainSha256:t.toolchainSha256};}},
  dart:{enabled:env.TESTLAB_DART_BIN,path:'fixture.dart',source:'int f(int x){return x+2;}',pin:async()=>{const t=await registerDartIntervalToolchain();return {binary:t.native.components.binary.path,toolchainSha256:t.toolchainSha256};}},
  rust:{enabled:env.TESTLAB_RUSTC,path:'fixture.rs',source:'pub fn f(x:i64)->i64 {return x+2;}',pin:async()=>{const t=await registerRustIntervalToolchain();return {binary:t.native.components[0].path,toolchainSha256:t.toolchainSha256};}},
+ php:{enabled:env.TESTLAB_PHP_STATIC_BIN,path:'fixture.php',source:'<?php\ndeclare(strict_types=1);\nfunction f(int $x): int {\n    return $x + 2;\n}\n',pin:async()=>{const t=await registerPhpIntervalToolchain();return {binary:t.native.binary.path,toolchainSha256:t.toolchainSha256};}},
+ ruby:{enabled:env.TESTLAB_RUBY_STATIC_BIN,path:'fixture.rb',source:'def f(x)\n  x + 2\nend\n',pin:async()=>{const t=await registerRubyIntervalToolchain();return {binary:t.native.binary.path,toolchainSha256:t.toolchainSha256};}},
+ lua:{enabled:env.TESTLAB_LUAC_STATIC_BIN,path:'fixture.lua',source:'local function f(x)\n    return x + 2\nend\nreturn f\n',pin:async()=>{const t=await registerLuaIntervalToolchain();return {binary:t.native.binary.path,toolchainSha256:t.toolchainSha256};}},
+ zig:{enabled:env.TESTLAB_ZIG_BIN,path:'fixture.zig',source:'export fn f(x: i64) i64 {\n    return x + 2;\n}\n',pin:async()=>{const t=await registerNativeSingleIntegerToolchain({language:'zig'});return {binary:t.native.tool.path,toolchainSha256:t.toolchainSha256};}},
+ fortran:{enabled:env.TESTLAB_FORTRAN_BIN,path:'fixture.f90',source:'module fixture\nimplicit none\ncontains\ninteger(kind=8) function f(x) result(y)\ninteger(kind=8), intent(in) :: x\ny = x + 2_8\nend function f\nend module fixture\n',pin:async()=>{const t=await registerNativeSingleIntegerToolchain({language:'fortran'});return {binary:t.native.driver.path,toolchainSha256:t.toolchainSha256};}},
+ scala:{enabled:env.TESTLAB_SCALA_DISTRIBUTION&&env.TESTLAB_SCALA_JAVA,path:'fixture.scala',source:'package fixture\ndef f(x: Long): Long = {\n x + 2L\n}\n',pin:async()=>{const t=await registerScalaIntervalToolchain();return {binary:env.TESTLAB_SCALA_DISTRIBUTION,javaBinary:t.native.java.path,toolchainSha256:t.toolchainSha256};}},
+ kotlin:{enabled:env.TESTLAB_KOTLIN_BIN&&env.TESTLAB_KOTLIN_JAVA,path:'fixture.kt',source:'package fixture\nfun f(x: Long): Long {\n return x + 2L\n}\n',pin:async()=>{const t=await registerKotlinIntervalToolchain();return {binary:t.native.script.path,javaBinary:t.native.java.path,toolchainSha256:t.toolchainSha256};}},
  swift:{enabled:env.TESTLAB_SWIFT_BIN,path:'fixture.swift',source:'func f(_ x: Int) -> Int {\n    return x + 2\n}\n',pin:async()=>{const t=await registerSwiftIntervalToolchain();return {binary:t.native.launcher,toolchainSha256:t.toolchainSha256};}}
 };
 for(const [language,p] of Object.entries(profiles))test('actual independently reviewed finite source specification for '+language,{skip:!solver.library||!p.enabled,timeout:180000},async()=>{

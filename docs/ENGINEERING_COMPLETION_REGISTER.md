@@ -1,6 +1,61 @@
 # TestLab engineering completion register
 
 
+## 2027-01-03 NZDT qualification checkpoint after #509
+
+The exact tree `395dd6ebd5d012ea6373b27158bceee32f5131b5`
+was merged into main [3d5cb1a](https://github.com/Anselm04/TrillionAI-TestLab/commit/3d5cb1a8a268504f5730f87982f94427891b0132)
+after 1,831 local native passes, 89 gated tests, zero failures,
+[30 hosted checks](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53329356280)
+and [three isolated VM checks](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53329356165).
+This includes Java artifact and C# typed-security evidence plus actual
+credit ledger identity reconciliation and finite recovery witnesses.
+The next [#510](https://github.com/Anselm04/TrillionAI-TestLab/pull/510)
+candidate passed 1,843 local native tests with zero failures; hosted
+qualification was in progress at this checkpoint.
+
+The next integrated candidate stack contains Dart, managed C# and JVM
+Kotlin/Scala compiled artifact custody, broader native source models
+through Zig, Fortran, Lua, PHP and Ruby, and actual fixed PHP/Ruby/Lua
+process transport with independent reviewed durable evidence. The
+eighteen-component declared pipeline passed the explicit full-enrollment
+local test, but the complete stack must pass exact integrated regression
+and hosted qualification before being described as merged. No source
+proof, arbitrary customer execution, production readiness or deployment
+authority is inferred. Physical device and intended-host acceptance,
+live providers, independent operational custody and ecosystem
+acceptance remain separate.
+
+## 2027-01-03 NZDT qualified main after #508
+
+Verified main [e955a17](https://github.com/Anselm04/TrillionAI-TestLab/commit/e955a173838e26c7f976e57656cce1bb229d4451)
+matches tree `618423bfe17db91b0df7bba27684b42bbc2e0ef4`.
+The corrected integrated #508 batch passed 1,812 native local tests,
+89 explicitly gated and zero failures, plus all
+[30 standard CI](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53326562004)
+and [three isolated VM](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53326562007)
+jobs. The originally failing distinct-account Rust specimen passed
+after the compiler and matching sysroot were staged outside the
+runner's private home. The original home permissions were not changed.
+
+| Qualified merge | Local passing / hosted passing | Scope |
+| --- | --- | --- |
+| [#507](https://github.com/Anselm04/TrillionAI-TestLab/pull/507) | 1,778 / 33 | Native Rust and Swift bounded models, actual fixed C/C++/Java/Rust process transfer and independent model witnesses. |
+| [#508](https://github.com/Anselm04/TrillionAI-TestLab/pull/508) | 1,812 / 33 | Signed finite source clauses, exact component proof identity, paired and current reservation custody, native Go/Java typed security and C/C++ binary64 controls. |
+
+The exact #508 matrix reports 1,230 partial, 1,120 unassessed and
+zero fully verified of 2,350 applicable cells. That is not the
+product's completion percentage. The next [#509](https://github.com/Anselm04/TrillionAI-TestLab/pull/509)
+candidate passed 1,831 local native tests and requires all exact hosted
+qualification before merging. Subsequent engineering adds current
+credit recovery authority, native artifact provenance and bounded
+compiler-linked models for more languages. These remain candidate
+evidence until the exact integrated trees pass. Physical device,
+intended-host, live provider, operational custody and ecosystem
+acceptance remain distinct.
+
+
+
 ## 2027-01-03 NZDT continuation: exact qualified main after #506
 
 Main [dbe2673](https://github.com/Anselm04/TrillionAI-TestLab/commit/dbe2673e5b67af0c183d767219d2b93350de53cf)

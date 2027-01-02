@@ -8,11 +8,14 @@ import {sampleAssuranceAdapter} from '../src/sample-assurance-adapters.js';
 import {createIsolatedSampleRuntime,sampleKeyId} from '../src/isolated-sample-assurance.js';
 import {DurableExecution} from '../src/durable-execution.js';
 import {registerFixedDartAotToolchain,FIXED_DART_AOT_SOURCE} from '../src/fixed-dart-aot-provenance.js';
+import {registerFixedJvmLanguageArtifactToolchain,fixedJvmLanguageFixtures} from '../src/fixed-jvm-language-artifact.js';
 import {registerFixedRustObjectToolchain,FIXED_RUST_OBJECT_SOURCE} from '../src/fixed-rust-object-provenance.js';
 import {createTraceabilityPlan} from '../src/requirement-traceability.js';
 import {runWholeSystemAssurance} from '../src/whole-system-assurance.js';
 const enabled=process.env.TESTLAB_FIXED_ARTIFACT_SEPARATED_E2E==='1',rev='a'.repeat(64);
 const profiles={
+ scala:{binary:process.env.TESTLAB_SCALA_DISTRIBUTION&&process.env.TESTLAB_SCALA_JAVA?process.env.TESTLAB_SCALA_DISTRIBUTION:null,register:binary=>registerFixedJvmLanguageArtifactToolchain({language:'scala',scalaDistribution:binary,javaPath:process.env.TESTLAB_SCALA_JAVA}),options:(binary,pin)=>({language:'scala',compilerPath:binary,javaPath:process.env.TESTLAB_SCALA_JAVA,expectedToolchainSha256:pin.toolchainSha256}),id:'fixed-jvm-language-artifact',source:fixedJvmLanguageFixtures.scala.source,path:fixedJvmLanguageFixtures.scala.path,status:'JVM_ARTIFACT_PROVENANCE_MATCHED'},
+ kotlin:{binary:process.env.TESTLAB_KOTLIN_BIN&&process.env.TESTLAB_KOTLIN_JAVA?process.env.TESTLAB_KOTLIN_BIN:null,register:binary=>registerFixedJvmLanguageArtifactToolchain({language:'kotlin',kotlinPath:binary,javaPath:process.env.TESTLAB_KOTLIN_JAVA}),options:(binary,pin)=>({language:'kotlin',compilerPath:binary,javaPath:process.env.TESTLAB_KOTLIN_JAVA,expectedToolchainSha256:pin.toolchainSha256}),id:'fixed-jvm-language-artifact',source:fixedJvmLanguageFixtures.kotlin.source,path:fixedJvmLanguageFixtures.kotlin.path,status:'JVM_ARTIFACT_PROVENANCE_MATCHED'},
  rust:{binary:process.env.TESTLAB_RUSTC,register:binary=>registerFixedRustObjectToolchain({rustcPath:binary}),id:'fixed-rust-object-provenance',source:FIXED_RUST_OBJECT_SOURCE,path:'fixture.rs',status:'RUST_OBJECT_PROVENANCE_MATCHED'},
  dart:{binary:process.env.TESTLAB_DART_BIN,register:binary=>registerFixedDartAotToolchain({dartPath:binary}),id:'fixed-dart-aot-provenance',source:FIXED_DART_AOT_SOURCE,path:'fixture.dart',status:'DART_AOT_PROVENANCE_MATCHED'}
 };
@@ -20,7 +23,7 @@ for(const [language,p] of Object.entries(profiles))test('separate OS roles revie
  assert.equal(process.getuid(),0);
  const root=await mkdtemp(join(tmpdir(),'testlab-artifact-roles-'));t.after(()=>rm(root,{recursive:true,force:true}));await chmod(root,0o755);
  const identities={controllerUid:21021,workerUid:21022,reviewerUid:21023},worker=generateKeyPairSync('ed25519'),reviewer=generateKeyPairSync('ed25519');
- const pin=await p.register(p.binary),options={binary:p.binary,expectedToolchainSha256:pin.toolchainSha256},adapter=sampleAssuranceAdapter(p.id,options),sample={path:p.path,revisionSha256:rev,source:Buffer.from(p.source)};
+ const pin=await p.register(p.binary),options=p.options?p.options(p.binary,pin):{binary:p.binary,expectedToolchainSha256:pin.toolchainSha256},adapter=sampleAssuranceAdapter(p.id,options),sample={path:p.path,revisionSha256:rev,source:Buffer.from(p.source)};
  const workerDirectory=join(root,'worker'),reviewerDirectory=join(root,'reviewer'),bundleRoot=join(root,'bundle');
  for(const [dir,uid] of [[workerDirectory,identities.workerUid],[reviewerDirectory,identities.reviewerUid]]){await mkdir(dir,{mode:0o700});await chown(dir,uid,uid);}
  async function privateFile(dir,name,content,uid){const path=join(dir,name);await writeFile(path,content,{mode:0o600});await chown(path,uid,uid);return path;}

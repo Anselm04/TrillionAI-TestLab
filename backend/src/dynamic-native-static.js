@@ -36,11 +36,11 @@ function environment(language,cwd){
 function run(language,binary,args,cwd,signal,outputLimit=131072){
  return runBoundedProcess({binary:'/usr/bin/env',args:[...environment(language,cwd),binary,...args],cwd,signal,timeoutMs:30000,outputLimit});
 }
-export async function registerDynamicNativeStaticToolchain({language,signal}={}){
+export async function registerDynamicNativeStaticToolchain({language,signal,binaryPath}={}){
  const c=Object.hasOwn(configs,language)?configs[language]:null;if(!c||process.platform!=='linux'||process.arch!=='x64'||signal?.aborted)throw Error('Native toolchain unavailable');
  const cwd=await mkdtemp(join(tmpdir(),'testlab-dynamic-enroll-'));
  try{
-  const binary=await pin(process.env[c.env]??c.bin),q=await run(language,binary.path,c.version,cwd,signal,8192);
+  const binary=await pin(binaryPath??process.env[c.env]??c.bin),q=await run(language,binary.path,c.version,cwd,signal,8192);
   if(!good(q)||!c.match.test(q.output))throw Error('Unsupported native version');
   let opcache=null;
   if(language==='php'){

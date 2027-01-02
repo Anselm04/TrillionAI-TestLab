@@ -136,6 +136,26 @@ jobs:
           node backend/test/scala-compiler-qualification.mjs
           node --test --test-name-pattern="governed native fixed scala fixture" backend/test/governed-semantic-fixture-profile.test.js
           TESTLAB_MANAGED_NATIVE_LANGUAGES=scala node --test backend/test/registered-managed-runtime.test.js backend/test/fixed-jvm-language-artifact.test.js
+          export TESTLAB_Z3_LIBRARY="$(realpath /usr/lib/x86_64-linux-gnu/libz3.so.4)"
+          export TESTLAB_Z3_SHA256="$(sha256sum "$TESTLAB_Z3_LIBRARY" | cut -d ' ' -f 1)"
+          export TESTLAB_Z3_VERSION="$(python3 - "$TESTLAB_Z3_LIBRARY" <<'PY'
+          import ctypes
+          import sys
+          lib=ctypes.CDLL(sys.argv[1])
+          v=[ctypes.c_uint() for _ in range(4)]
+          lib.Z3_get_version(*[ctypes.byref(x) for x in v])
+          print('.'.join(str(x.value) for x in v))
+          PY
+          )"
+          node --test backend/test/scala-interval-analysis.test.js
+          node --test --test-name-pattern="actual independently reviewed finite source specification for scala" backend/test/finite-source-specification.test.js
+          stage=/tmp/testlab-finite-source-${GITHUB_RUN_ID}-scala
+          sudo install -d -m 0755 "$stage"
+          sudo cp -a backend "$stage/backend"
+          sudo cp -a "$TESTLAB_SCALA_DISTRIBUTION" "$stage/scala"
+          sudo chmod -R a+rX "$stage"
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_SCALA_DISTRIBUTION="$stage/scala" TESTLAB_SCALA_JAVA="$TESTLAB_SCALA_JAVA" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for scala" test/finite-source-specification.test.js)
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FIXED_ARTIFACT_SEPARATED_E2E=1 TESTLAB_SCALA_DISTRIBUTION="$stage/scala" TESTLAB_SCALA_JAVA="$TESTLAB_SCALA_JAVA" "$(command -v node)" --test test/fixed-artifact-separated.test.js)
       - name: Verify byte ranges and recovery for the native grammar catalogue
         run: |
           toolchain="$RUNNER_TEMP/testlab-native-grammars"
@@ -167,6 +187,39 @@ jobs:
           export TESTLAB_SHELLCHECK_BIN="$(command -v shellcheck)"
           node --test backend/test/scripting-language-frontends.test.js backend/test/script-native-runtime.test.js backend/test/dynamic-native-static.test.js backend/test/config-shell-static-types.test.js
           node --test backend/test/governed-semantic-fixture-profile.test.js
+          if ! test -e /usr/lib/x86_64-linux-gnu/libz3.so.4; then
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends libz3-4
+          fi
+          export TESTLAB_LUAC_STATIC_BIN="$(realpath "$(command -v luac5.4)")"
+          export TESTLAB_Z3_LIBRARY="$(realpath /usr/lib/x86_64-linux-gnu/libz3.so.4)"
+          export TESTLAB_Z3_SHA256="$(sha256sum "$TESTLAB_Z3_LIBRARY" | cut -d ' ' -f 1)"
+          export TESTLAB_Z3_VERSION="$(python3 - "$TESTLAB_Z3_LIBRARY" <<'PY'
+          import ctypes
+          import sys
+          lib=ctypes.CDLL(sys.argv[1])
+          v=[ctypes.c_uint() for _ in range(4)]
+          lib.Z3_get_version(*[ctypes.byref(x) for x in v])
+          print('.'.join(str(x.value) for x in v))
+          PY
+          )"
+          node --test backend/test/lua-interval-analysis.test.js
+          node --test --test-name-pattern="actual independently reviewed finite source specification for lua" backend/test/finite-source-specification.test.js
+          stage=/tmp/testlab-finite-source-${GITHUB_RUN_ID}-lua
+          sudo install -d -m 0755 "$stage"
+          sudo cp -a backend "$stage/backend"
+          sudo chmod -R a+rX "$stage"
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_LUAC_STATIC_BIN="$TESTLAB_LUAC_STATIC_BIN" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for lua" test/finite-source-specification.test.js)
+          export TESTLAB_PHP_STATIC_BIN="$(realpath "$(command -v php)")"
+          node --test backend/test/php-interval-analysis.test.js
+          node --test --test-name-pattern="actual independently reviewed finite source specification for php" backend/test/finite-source-specification.test.js
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_PHP_STATIC_BIN="$TESTLAB_PHP_STATIC_BIN" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for php" test/finite-source-specification.test.js)
+          export TESTLAB_RUBY_STATIC_BIN="$(realpath "$(command -v ruby)")"
+          node --test backend/test/ruby-interval-analysis.test.js
+          node --test --test-name-pattern="actual independently reviewed finite source specification for ruby" backend/test/finite-source-specification.test.js
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_RUBY_STATIC_BIN="$TESTLAB_RUBY_STATIC_BIN" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for ruby" test/finite-source-specification.test.js)
+          export TESTLAB_LUA_RUNTIME_BIN="$(realpath "$(command -v lua5.4)")"
+          node --test backend/test/fixed-script-integer-pipeline.test.js
+          node --test --test-name-pattern="actual fixed script integer pipeline|actual trusted script integer pipeline" backend/test/governed-native-runtime-fixture.test.js
   config-terraform-plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -242,6 +295,34 @@ jobs:
           export TESTLAB_KOTLIN_JAVA="$(realpath "$(command -v java)")"
           TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/registered-specialized-runtime.test.js backend/test/kotlin-closed-ir.test.js backend/test/zig-closed-ir.test.js backend/test/fixed-jvm-language-artifact.test.js
           TESTLAB_SPECIALIZED_LANGUAGES=zig,kotlin node --test backend/test/governed-semantic-fixture-profile.test.js
+          if ! test -e /usr/lib/x86_64-linux-gnu/libz3.so.4; then
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends libz3-4
+          fi
+          export TESTLAB_Z3_LIBRARY="$(realpath /usr/lib/x86_64-linux-gnu/libz3.so.4)"
+          export TESTLAB_Z3_SHA256="$(sha256sum "$TESTLAB_Z3_LIBRARY" | cut -d ' ' -f 1)"
+          export TESTLAB_Z3_VERSION="$(python3 - "$TESTLAB_Z3_LIBRARY" <<'PY'
+          import ctypes
+          import sys
+          lib=ctypes.CDLL(sys.argv[1])
+          v=[ctypes.c_uint() for _ in range(4)]
+          lib.Z3_get_version(*[ctypes.byref(x) for x in v])
+          print('.'.join(str(x.value) for x in v))
+          PY
+          )"
+          node --test backend/test/kotlin-interval-analysis.test.js
+          node --test --test-name-pattern="actual independently reviewed finite source specification for kotlin" backend/test/finite-source-specification.test.js
+          stage=/tmp/testlab-finite-source-${GITHUB_RUN_ID}-kotlin
+          sudo install -d -m 0755 "$stage"
+          sudo cp -a backend "$stage/backend"
+          sudo cp -a "$(dirname "$(dirname "$TESTLAB_KOTLIN_BIN")")" "$stage/kotlinc"
+          sudo chmod -R a+rX "$stage"
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_KOTLIN_BIN="$stage/kotlinc/bin/kotlinc" TESTLAB_KOTLIN_JAVA="$TESTLAB_KOTLIN_JAVA" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for kotlin" test/finite-source-specification.test.js)
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FIXED_ARTIFACT_SEPARATED_E2E=1 TESTLAB_KOTLIN_BIN="$stage/kotlinc/bin/kotlinc" TESTLAB_KOTLIN_JAVA="$TESTLAB_KOTLIN_JAVA" "$(command -v node)" --test test/fixed-artifact-separated.test.js)
+          node --test backend/test/native-single-integer-interval.test.js
+          node --test --test-name-pattern="actual independently reviewed finite source specification for zig" backend/test/finite-source-specification.test.js
+          sudo cp -a "$(dirname "$TESTLAB_ZIG_BIN")" "$stage/zig-x86_64-linux-0.15.2"
+          sudo chmod -R a+rX "$stage/zig-x86_64-linux-0.15.2"
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_ZIG_BIN="$stage/zig-x86_64-linux-0.15.2/zig" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for zig" test/finite-source-specification.test.js)
   specialized-julia:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -417,6 +498,31 @@ jobs:
         env:
           TESTLAB_ADDITIONAL_NATIVE_LANGUAGES: ${{ matrix.languages }}
         run: node --test backend/test/registered-additional-runtime.test.js backend/test/fortran-closed-symbols.test.js backend/test/ada-closed-xref.test.js backend/test/cobol-native-symbols.test.js backend/test/vhdl-closed-semantics.test.js backend/test/hdl-closed-netlist.test.js backend/test/fixed-hdl-deadline.test.js backend/test/ocaml-closed-typedtree.test.js backend/test/haskell-closed-renamer.test.js backend/test/erlang-closed-compiler.test.js backend/test/elixir-closed-compiler.test.js backend/test/r-closed-bytecode.test.js
+      - name: Review native Fortran integer source models
+        if: matrix.family == 'compiled'
+        run: |
+          if ! test -e /usr/lib/x86_64-linux-gnu/libz3.so.4; then
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends libz3-4
+          fi
+          export TESTLAB_FORTRAN_BIN="$(realpath "$(command -v gfortran)")"
+          export TESTLAB_Z3_LIBRARY="$(realpath /usr/lib/x86_64-linux-gnu/libz3.so.4)"
+          export TESTLAB_Z3_SHA256="$(sha256sum "$TESTLAB_Z3_LIBRARY" | cut -d ' ' -f 1)"
+          export TESTLAB_Z3_VERSION="$(python3 - "$TESTLAB_Z3_LIBRARY" <<'PY'
+          import ctypes
+          import sys
+          lib=ctypes.CDLL(sys.argv[1])
+          v=[ctypes.c_uint() for _ in range(4)]
+          lib.Z3_get_version(*[ctypes.byref(x) for x in v])
+          print('.'.join(str(x.value) for x in v))
+          PY
+          )"
+          node --test backend/test/native-single-integer-interval.test.js
+          node --test --test-name-pattern="actual independently reviewed finite source specification for fortran" backend/test/finite-source-specification.test.js
+          stage=/tmp/testlab-finite-source-${GITHUB_RUN_ID}-fortran
+          sudo install -d -m 0755 "$stage"
+          sudo cp -a backend "$stage/backend"
+          sudo chmod -R a+rX "$stage"
+          (cd "$stage/backend" && sudo env PATH="$PATH" TESTLAB_FINITE_SOURCE_SEPARATED_E2E=1 TESTLAB_FORTRAN_BIN="$TESTLAB_FORTRAN_BIN" TESTLAB_Z3_LIBRARY="$TESTLAB_Z3_LIBRARY" TESTLAB_Z3_SHA256="$TESTLAB_Z3_SHA256" TESTLAB_Z3_VERSION="$TESTLAB_Z3_VERSION" "$(command -v node)" --test --test-name-pattern="distinct account finite source specification for fortran" test/finite-source-specification.test.js)
       - name: Independently review fixed native HDL cycle deadline traces
         if: matrix.family == 'hardware'
         env:

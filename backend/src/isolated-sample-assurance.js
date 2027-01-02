@@ -1,3 +1,4 @@
+import {integerModelLanguages} from './integer-model-language-registry.js';
 import {createHash, createPublicKey, randomUUID, sign, verify} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {constants} from 'node:fs';
@@ -289,10 +290,10 @@ export async function createIsolatedSampleRuntime({
 } = {}) {
   const active = adapterShape(adapter);
   const submittedTypeTrace=active.mode==='submitted-set-types'&&['typescript','javascript-typescript'].includes(active.language);
-  const intervalTrace=active.mode==='closed-integer-interval'&&['javascript','typescript','go','python','c','cpp','java','csharp','dart','rust','swift'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-integer-interval'&&active.passingStatuses.includes('INTERVAL_BOUND_CONFIRMED');
+  const intervalTrace=active.mode==='closed-integer-interval'&&integerModelLanguages.includes(active.language)&&active.id==='isolated-'+active.language+'-closed-integer-interval'&&active.passingStatuses.includes('INTERVAL_BOUND_CONFIRMED');
   const pipelineTrace=active.mode==='declared-integer-model-composition'&&active.language==='closed-integer-pipeline'&&active.id==='isolated-closed-integer-pipeline-model'&&active.passingStatuses.includes('PIPELINE_MODELS_COMPOSED');
   const loopTrace=active.mode==='closed-monotone-loop-progress'&&['javascript','typescript','go','python','c','cpp','java','csharp','dart','rust'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-loop-progress'&&active.passingStatuses.includes('LOOP_BOUND_CONFIRMED');
-  const finiteTrace=active.mode==='finite-source-specification'&&['javascript','typescript','go','python','c','cpp','java','csharp','dart','rust','swift'].includes(active.language)&&active.id==='isolated-finite-source-specification:'+active.language&&active.passingStatuses.includes('FINITE_SOURCE_SPEC_MATCHED');
+  const finiteTrace=active.mode==='finite-source-specification'&&integerModelLanguages.includes(active.language)&&active.id==='isolated-finite-source-specification:'+active.language&&active.passingStatuses.includes('FINITE_SOURCE_SPEC_MATCHED');
   const artifactProfiles={
     kotlin:{id:'isolated-fixed-jvm-kotlin-artifact',mode:'fixed-jvm-language-artifact',status:'JVM_ARTIFACT_PROVENANCE_MATCHED'},
     scala:{id:'isolated-fixed-jvm-scala-artifact',mode:'fixed-jvm-language-artifact',status:'JVM_ARTIFACT_PROVENANCE_MATCHED'},

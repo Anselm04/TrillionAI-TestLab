@@ -21,9 +21,9 @@ async function pin(path){
  if(size!==before.size||['dev','ino','size','mtimeMs','ctimeMs'].some(k=>before[k]!==after[k]))throw Error('Artifact changed');
  return {path:resolved,sha256:h.digest('hex')};
 }
-export async function registerFortranClosedToolchain({signal}={}){
+export async function registerFortranClosedToolchain({signal,compilerPath=process.env.TESTLAB_FORTRAN_BIN??'/usr/bin/gfortran'}={}){
  if(process.platform!=='linux'||signal?.aborted)throw Error('Native unavailable');
- const driver=await pin(process.env.TESTLAB_FORTRAN_BIN??'/usr/bin/gfortran');
+ const driver=await pin(compilerPath);
  const ask=async args=>{const r=await runBoundedProcess({binary:driver.path,args,signal,timeoutMs:5000,outputLimit:8000});if(!good(r))throw Error('Compiler query failed');return r.output.trim();};
  const version=await ask(['--version']),target=await ask(['-dumpmachine']);
  if(!/^GNU Fortran/.test(version)||target!=='x86_64-linux-gnu')throw Error('Unregistered compiler');

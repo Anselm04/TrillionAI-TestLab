@@ -1,3 +1,4 @@
+import {nativeIntegerModelLanguages} from './integer-model-language-registry.js';
 import {createHash} from 'node:crypto';
 import {isAbsolute} from 'node:path';
 import {canonicalClosedIntegerPipeline,verifyClosedIntegerPipeline,closedScriptModelToolchainSha256,integerComponentProofIdentity,integerPipelineProofIdentity} from './closed-integer-pipeline.js';
@@ -12,8 +13,8 @@ export function createIntegerPipelineSampleAdapter(options={}){
  if(!exact(options,'solver,toolchains')||!exact(options.solver,'library,librarySha256,version')||!allowedPath(options.solver.library)||!sha.test(options.solver.librarySha256??'')||typeof options.solver.version!=='string'||!/^4\.\d{1,3}\.\d{1,3}\.\d{1,5}$/.test(options.solver.version)||!options.toolchains||typeof options.toolchains!=='object'||Array.isArray(options.toolchains))throw Error('Pinned configured pipeline solver required');
  const solver=structuredClone(options.solver),toolchains={};
  for(const l of Object.keys(options.toolchains).sort()){
-  const v=options.toolchains[l];if(!['go','python','c','cpp','java','csharp','dart','rust','swift'].includes(l)||!(exact(v,'binary,toolchainSha256')||['c','cpp'].includes(l)&&exact(v,'binary,library,toolchainSha256')&&allowedPath(v.library))||!allowedPath(v.binary)||!sha.test(v.toolchainSha256??''))throw Error('Pinned configured pipeline native tool required');
-  toolchains[l]={binary:v.binary,toolchainSha256:v.toolchainSha256,...(v.library?{library:v.library}:{})};
+  const v=options.toolchains[l];if(!nativeIntegerModelLanguages.includes(l)||!((!['kotlin','scala'].includes(l)&&exact(v,'binary,toolchainSha256')||['kotlin','scala'].includes(l)&&exact(v,'binary,javaBinary,toolchainSha256')&&allowedPath(v.javaBinary))||['c','cpp'].includes(l)&&exact(v,'binary,library,toolchainSha256')&&allowedPath(v.library))||!allowedPath(v.binary)||!sha.test(v.toolchainSha256??''))throw Error('Pinned configured pipeline native tool required');
+  toolchains[l]={binary:v.binary,toolchainSha256:v.toolchainSha256,...(v.library?{library:v.library}:{}),...(['kotlin','scala'].includes(l)?{javaBinary:v.javaBinary}:{})};
  }
  const configurationSha256=digest({solver,toolchains});
  const bind=sample=>{
@@ -32,10 +33,10 @@ export function createIntegerPipelineSampleAdapter(options={}){
   const checks=[];
   for(let i=0;i<components.length;i++){
    const c=components[i],r=report.observations[i];
-   if(!r||r.id!==c.id||r.language!==c.language||r.path!==c.path||r.sourceSha256!==c.sourceSha256||!same(r.inputs,c.inputs)||!interval(r.returnInterval)||!sha.test(r.querySha256??'')||r.solver?.name!=='Z3'||r.solver.version!==solver.version||r.solver.librarySha256!==solver.librarySha256||r.solver.status!=='unsat'||(['go','python','c','cpp','java','csharp','dart','rust','swift'].includes(c.language)?!sha.test(r.normalizationSha256??''):r.normalizationSha256!==undefined))return null;
+   if(!r||r.id!==c.id||r.language!==c.language||r.path!==c.path||r.sourceSha256!==c.sourceSha256||!same(r.inputs,c.inputs)||!interval(r.returnInterval)||!sha.test(r.querySha256??'')||r.solver?.name!=='Z3'||r.solver.version!==solver.version||r.solver.librarySha256!==solver.librarySha256||r.solver.status!=='unsat'||(nativeIntegerModelLanguages.includes(c.language)?!sha.test(r.normalizationSha256??''):r.normalizationSha256!==undefined))return null;
    const toolchainSha256=['javascript','typescript'].includes(c.language)?closedScriptModelToolchainSha256:toolchains[c.language]?.toolchainSha256;
    if(!toolchainSha256||r.toolchainSha256!==toolchainSha256)return null;
-   const check={id:c.id,language:c.language,path:c.path,sourceSha256:c.sourceSha256,inputs:c.inputs,returnInterval:r.returnInterval,querySha256:r.querySha256,solver:{name:'Z3',version:solver.version,librarySha256:solver.librarySha256,status:'unsat'},toolchainSha256,...(['go','python','c','cpp','java','csharp','dart','rust','swift'].includes(c.language)?{normalizationSha256:r.normalizationSha256}:{})};
+   const check={id:c.id,language:c.language,path:c.path,sourceSha256:c.sourceSha256,inputs:c.inputs,returnInterval:r.returnInterval,querySha256:r.querySha256,solver:{name:'Z3',version:solver.version,librarySha256:solver.librarySha256,status:'unsat'},toolchainSha256,...(nativeIntegerModelLanguages.includes(c.language)?{normalizationSha256:r.normalizationSha256}:{})};
    check.proofIdentitySha256=integerComponentProofIdentity(model.revisionSha256,check);if(r.proofIdentitySha256!==check.proofIdentitySha256)return null;checks.push(check);
   }
   if(!same(report.returnInterval,checks.at(-1).returnInterval))return null;

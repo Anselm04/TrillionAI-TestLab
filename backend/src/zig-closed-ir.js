@@ -12,8 +12,8 @@ const keys=new Set(['path','source','sourceSha256','revisionSha256','expectedToo
 const types=new Set(['i32','i64']);
 const identifiers=/^[A-Za-z_][A-Za-z0-9_]*$/;
 const reserved=new Set(['export','noinline','fn','const','return','i32','i64']);
-export async function registerZigClosedToolchain({signal}={}){
- const enrolled=await registerSpecializedRuntime('zig',{signal});
+export async function registerZigClosedToolchain({signal,zigPath}={}){
+ const enrolled=await registerSpecializedRuntime('zig',{signal,zigPath});
  const tool=enrolled.components.find(c=>c.role==='launcher');
  const root=dirname(tool.path),headers=[];
  for(const relative of ['lib/std/std.zig','lib/std/builtin.zig','lib/compiler_rt.zig']){

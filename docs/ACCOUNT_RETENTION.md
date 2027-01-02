@@ -227,3 +227,35 @@ checkpoint still matches its own older restoration if deliberately
 selected; the external independently retained current pin is
 essential. No live authority enrollment or physical custody is
 claimed.
+
+## Bind a retention decision to current execution-credit custody
+
+The inventory, both independent retention signers and the protected
+deletion-binding command accept the same optional
+`currentCreditEvidence` object documented in
+[external current execution-credit restoration authority](CURRENT_EXECUTION_CREDIT_CHECKPOINT.md).
+This contains only enrolled public keys, the separately retained expected
+generation and checkpoint digest, and dual signed envelope; it contains
+no signing private keys. If supplied, the same inactive API snapshot
+must match the independently retained logical credit fingerprint and
+pass the existing reconciliation. An authentic older restore, altered
+current envelope, or missing credit ledger blocks collection, signing
+and request binding. An existing historical inventory without the
+optional authority retains its earlier digest and is not represented as
+current. The reviewed binding includes the current checkpoint generation
+and digest, but never grants deletion, activation, settlement or
+deployment authority. The protected command rejects a wrong generation
+without mutating the restored database or recording a new binding.
+
+For the dedicated disposable sandbox, `sandboxReview` can additionally
+contain the existing reviewed version-2 `providerEvidence` (public PEM
+keys, signatures, and the exact snapshot-bound statement body) and the
+independently retained `sandboxCheckpoint` envelope described in
+[SANDBOX_PROVIDER_RESTORE.md](SANDBOX_PROVIDER_RESTORE.md).
+A matched current provider statement, transaction journal and external
+checkpoint are all required on the same inactive restore. Retention and
+pending-request binding preserve only canonical digests and the aggregate
+review result. An authentic older copy with a superseded external anchor,
+or mismatched snapshot statement, is refused before a binding is recorded.
+The synthetic provider path has no live payment, entitlement, or erasure
+authority.
