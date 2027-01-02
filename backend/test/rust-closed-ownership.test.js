@@ -37,6 +37,8 @@ test('real Rust compiler distinguishes nonlexical borrow success, move/reborrow/
  assert.equal(changed.status,'COMPILER_ACCEPTED');
  const replay=await observeClosedRustOwnership({...input,source:accepted});
  assert.equal(replay.status,'COMPILER_ACCEPTED');
+ const original=await observeClosedRustOwnership({...input,source:accepted});
+ assert.deepEqual(replay,original,'native metadata and configuration must reproduce across distinct private source directories');
  assert.notEqual(changed.scope.sourceSha256,replay.scope.sourceSha256);
  assert.equal((await observeClosedRustOwnership({...input,source:accepted,expectedToolchainSha256:wrong})).reason,'TOOLCHAIN_MISMATCH');
 });
