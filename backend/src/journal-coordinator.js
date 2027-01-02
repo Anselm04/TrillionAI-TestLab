@@ -75,7 +75,11 @@ export async function coordinateJournalTests({plan,journal,bindings,verifyObserv
   ...(priorityTestIds===undefined?{}:{proposeOrder:()=>[...priorityTestIds]}),
   verifyObservation:async (observation,...args)=>{
    if(signal?.aborted||(cycleId!==undefined&&!await available()))return false;
-   if(cycleId!==undefined&&resumedRuns.has(observation.runId)&&
+   // Signed static-native manifests can be revoked while a later component
+   // runs. Recheck these even when fresh; keep existing runtime review
+   // semantics (and avoid duplicate reviewer executions) for other profiles.
+   if(cycleId!==undefined&&(resumedRuns.has(observation.runId)||
+      observation.evidenceKind==='STATIC_NATIVE_SEMANTIC_FIXTURE')&&
       !await journal.verifyStoredObservation({runId:observation.runId,observation,signal}))return false;
    return !signal?.aborted&&await verifyObservation(observation,...args)===true&&!signal?.aborted;
   }

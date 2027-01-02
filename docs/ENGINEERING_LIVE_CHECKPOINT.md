@@ -176,12 +176,19 @@ connects 14 fixed language scopes to signed adapter governance, independently
 reproduced native evidence and durable project journals. Local 17/17 focused
 and 1,457 integrated passed, 78 gated, zero failed. Same-host separate-process
 qualification only; no arbitrary public execution, no trace promotion.
-[#475](https://github.com/Anselm04/TrillionAI-TestLab/pull/475) is in hosted
-qualification. [Formal semantic lifecycle](FORMAL_SEMANTIC_GOVERNANCE.md)
+[#475](https://github.com/Anselm04/TrillionAI-TestLab/pull/475) merged at
+`bd0bafed27e16652b6901c2d3fb096158f9f4338`, exact qualified tree
+`853ad996f2f6304120a99660447fc5268f02aa24`; all 33 hosted checks. Swift #474
+merged at `ea5aeb80843bee18fd4c7329e025cd8c542653a9`, exact tree
+`6e9f1625172ac15d86570ea77cbaa83a22d64d88`; all 33 checks. [Formal semantic lifecycle](FORMAL_SEMANTIC_GOVERNANCE.md)
 adds 28 actual governance and 48 independently signed native review
 transition witnesses, six negative controls and actual Z3/TLC checking.
 Seven focused, 1,464 integrated passed, 78 gated, zero failed; no proof of
-arbitrary customer source or physical custody.
+arbitrary customer source or physical custody. [#476](https://github.com/Anselm04/TrillionAI-TestLab/pull/476)
+is qualifying. [Native semantic whole-system cycles](WHOLE_SYSTEM_NATIVE_SEMANTIC_CYCLES.md)
+bind canonical test/environment identity and revalidate newly collected
+static evidence at the assessment boundary. 42 focused and 1,467 integrated
+passed, 78 gated, zero failed.
 
 ## Outstanding engineering workstreams
 
