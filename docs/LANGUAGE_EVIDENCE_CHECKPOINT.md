@@ -1,5 +1,17 @@
 # Language evidence at the integrated source revision
 
+## Native GHDL VHDL scalar type and binding intelligence (candidate)
+
+[Actual GHDL compiler semantic XML](VHDL_CLOSED_SEMANTICS.md) binds
+entity ports, function parameters, actual calls and native reference
+identities with scalar types and exact physical source spans. Native
+incompatible argument errors and foreign dependency controls passed.
+31 focused tests passed; integrated real GHDL/COBOL/GNAT/Fortran/Zig/F#/
+SDK/GCC/Kotlin/Java/Go/solver regression: 1,393 passed, 78 gated, zero
+failed (1,471). VHDL LANG-06 advances from missing to scoped partial;
+candidate 837 partial, 109 missing, 1,404 unassessed, 946 assessed of
+2,350, zero fully verified.
+
 ## Native COBOL compiler field/type and reference intelligence (candidate)
 
 [Actual native GnuCOBOL symbol/xref listing](COBOL_NATIVE_SYMBOLS.md)
