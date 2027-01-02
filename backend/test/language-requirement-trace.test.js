@@ -272,7 +272,9 @@ test('native object and Go build receipts remain scoped to exercised languages a
     assert.equal(row('go', id).evidence[0].implementation, 'backend/src/reproducible-build-evidence.js');
   }
   for (const id of ['LANG-26', 'LANG-27', 'LANG-28', 'LANG-38']) {
-    assert.equal(row('rust', id).status, 'UNASSESSED');
+    const rust=row('rust',id);
+    assert.equal(rust.status,id==='LANG-38'?'UNASSESSED':'PARTIALLY_IMPLEMENTED');
+    if(id!=='LANG-38')assert.equal(rust.evidence.find(e=>e.profileId==='registered-fixed-rust-object-provenance').evidence.independentQualification,'NOT_QUALIFIED');
     assert.equal(row('typescript', id).status, 'UNASSESSED');
   }
   assert.equal(matrix.summary.verified.numerator, 0);

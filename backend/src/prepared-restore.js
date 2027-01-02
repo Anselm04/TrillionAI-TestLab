@@ -146,7 +146,7 @@ async function identity(path) {
   return [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join('/');
 }
 
-async function inspectPair({apiDatabase, journalDatabase, workspaceRoot, tenantId, userId, jobId}, capture) {
+async function inspectPair({apiDatabase, journalDatabase, workspaceRoot, tenantId, userId, jobId, currentCreditEvidence}, capture) {
   if (!valid(tenantId, id) || !valid(userId, id) || !valid(jobId, uuid) ||
       !apiDatabase || !journalDatabase || apiDatabase === journalDatabase) {
     throw Error('Distinct stores and the original prepared job owner are required');
@@ -158,8 +158,8 @@ async function inspectPair({apiDatabase, journalDatabase, workspaceRoot, tenantI
       const intent = admission(db, {tenantId, userId, jobId});
       return {intent, raw, sha256: capture ? archivedDigest(db) : raw};
     }, checks);
-    const credit = await reconcileInactiveExecutionCredits({database: apiDatabase, workspaceRoot, tenantId});
-    if (credit.snapshotSha256 !== api.raw || credit.status !== 'MATCHED' || !credit.preparedHolds) {
+    const credit = await reconcileInactiveExecutionCredits({database: apiDatabase, workspaceRoot, tenantId,currentCreditEvidence});
+    if (credit.snapshotSha256 !== api.raw || credit.status !== 'MATCHED' || !credit.preparedHolds || currentCreditEvidence!==undefined&&credit.currentCreditCheckpoint?.status!=='EXTERNAL_CURRENT_CREDIT_CHECKPOINT_MATCHED') {
       throw Error('Prepared credit ledger mismatch');
     }
     const journal = await readInactiveDatabase(journalDatabase, workspaceRoot, (db, raw) => {
@@ -173,6 +173,7 @@ async function inspectPair({apiDatabase, journalDatabase, workspaceRoot, tenantI
       api.sha256, journal.sha256]));
     return {schemaVersion: 1, scope: 'ONE_PREPARED_METERED_JOB', pairSha256,
       apiSha256: api.sha256, journalSha256: journal.sha256, journalState: journal.state,
+      ...(currentCreditEvidence===undefined?{}:{currentCreditCheckpoint:credit.currentCreditCheckpoint}),
       activationAuthorized: false, settlementAuthorized: false, reexecutionAuthorized: false,
       dispatchAuthorized: false, holdReleaseAuthorized: false, productionReady: false};
   } finally { release(); }
@@ -196,7 +197,7 @@ export async function capturePreparedRestorePoint(options = {}) {
 }
 
 export async function inspectPreparedRestore({restorePath, workspaceRoot, tenantId, userId, jobId,
-  expectedPairSha256, expectedManifestSha256, expectedBackupId} = {}) {
+  expectedPairSha256, expectedManifestSha256, expectedBackupId,currentCreditEvidence} = {}) {
   if (!valid(expectedPairSha256, sha) || !valid(expectedManifestSha256, sha) || !valid(expectedBackupId, uuid) ||
       typeof restorePath !== 'string' || !valid(basename(restorePath), uuid)) {
     throw Error('Published inactive restoration and independent backup and source receipts required');
@@ -215,7 +216,7 @@ export async function inspectPreparedRestore({restorePath, workspaceRoot, tenant
   }
   const apiDatabase = join(restorePath, 'state', 'api.sqlite');
   const journalDatabase = join(restorePath, 'state', 'execution.sqlite');
-  const pair = await inspectPair({apiDatabase, journalDatabase, workspaceRoot, tenantId, userId, jobId}, false);
+  const pair = await inspectPair({apiDatabase, journalDatabase, workspaceRoot, tenantId, userId, jobId,currentCreditEvidence}, false);
   const bytes = (await lstat(apiDatabase)).size + (await lstat(journalDatabase)).size;
   if (bytes > receipt.totalBytes || (receipt.restoredFiles === 2 && bytes !== receipt.totalBytes) ||
       pair.pairSha256 !== expectedPairSha256 ||

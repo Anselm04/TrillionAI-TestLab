@@ -293,15 +293,22 @@ export async function createIsolatedSampleRuntime({
   const pipelineTrace=active.mode==='declared-integer-model-composition'&&active.language==='closed-integer-pipeline'&&active.id==='isolated-closed-integer-pipeline-model'&&active.passingStatuses.includes('PIPELINE_MODELS_COMPOSED');
   const loopTrace=active.mode==='closed-monotone-loop-progress'&&['javascript','typescript','go','python','c','cpp','java','csharp','dart','rust'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-loop-progress'&&active.passingStatuses.includes('LOOP_BOUND_CONFIRMED');
   const finiteTrace=active.mode==='finite-source-specification'&&['javascript','typescript','go','python','c','cpp','java','csharp','dart','rust','swift'].includes(active.language)&&active.id==='isolated-finite-source-specification:'+active.language&&active.passingStatuses.includes('FINITE_SOURCE_SPEC_MATCHED');
+  const artifactProfiles={
+    java:{id:'isolated-fixed-java-classfile-provenance',mode:'fixed-classfile-provenance',status:'CLASSFILE_PROVENANCE_MATCHED'},
+    python:{id:'isolated-fixed-python-bytecode',mode:'fixed-bytecode-provenance',status:'PYTHON_BYTECODE_MATCHED'},
+    rust:{id:'isolated-fixed-rust-object-provenance',mode:'fixed-elf-object-provenance',status:'RUST_OBJECT_PROVENANCE_MATCHED'}
+  };
+  const artifactProfile=Object.hasOwn(artifactProfiles,active.language)?artifactProfiles[active.language]:null;
+  const artifactTrace=artifactProfile&&active.id===artifactProfile.id&&active.mode===artifactProfile.mode&&active.passingStatuses.length===1&&active.passingStatuses[0]===artifactProfile.status;
   if (traceTestId !== undefined && (typeof traceTestId !== 'string' ||
-      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(traceTestId) || !(submittedTypeTrace||intervalTrace||pipelineTrace||loopTrace||finiteTrace))) {
-    throw Error('Invalid trace registration for a submitted-set type, closed integer interval or declared pipeline check');
+      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(traceTestId) || !(submittedTypeTrace||intervalTrace||pipelineTrace||loopTrace||finiteTrace||artifactTrace))) {
+    throw Error('Invalid trace registration for a registered static evidence check');
   }
   const trace = traceTestId === undefined ? null : Object.freeze({
     testId: traceTestId, environmentId: executionEnvironment(active),
   });
-  const traceEligible = report => !trace || (intervalTrace?report?.status==='INTERVAL_BOUND_CONFIRMED':pipelineTrace?report?.status==='PIPELINE_MODELS_COMPOSED':loopTrace?report?.status==='LOOP_BOUND_CONFIRMED':finiteTrace?['FINITE_SOURCE_SPEC_MATCHED','FINITE_SOURCE_SPEC_MISMATCH'].includes(report?.status):['CHECKED','FAILED'].includes(report?.status));
-  const intervalEvidence=trace&&(intervalTrace||pipelineTrace||loopTrace||finiteTrace)?{evidenceKind:intervalTrace?'STATIC_REVIEWED_INTEGER_INTERVAL':pipelineTrace?'STATIC_REVIEWED_INTEGER_PIPELINE_MODELS':loopTrace?'STATIC_REVIEWED_MONOTONE_LOOP_BOUND':'STATIC_REVIEWED_FINITE_SOURCE_SPECIFICATION',executedCustomerSource:false}:null;
+  const traceEligible = report => !trace || (intervalTrace?report?.status==='INTERVAL_BOUND_CONFIRMED':pipelineTrace?report?.status==='PIPELINE_MODELS_COMPOSED':loopTrace?report?.status==='LOOP_BOUND_CONFIRMED':finiteTrace?['FINITE_SOURCE_SPEC_MATCHED','FINITE_SOURCE_SPEC_MISMATCH'].includes(report?.status):artifactTrace?report?.status===artifactProfile.status:['CHECKED','FAILED'].includes(report?.status));
+  const intervalEvidence=trace&&(intervalTrace||pipelineTrace||loopTrace||finiteTrace||artifactTrace)?{evidenceKind:intervalTrace?'STATIC_REVIEWED_INTEGER_INTERVAL':pipelineTrace?'STATIC_REVIEWED_INTEGER_PIPELINE_MODELS':loopTrace?'STATIC_REVIEWED_MONOTONE_LOOP_BOUND':finiteTrace?'STATIC_REVIEWED_FINITE_SOURCE_SPECIFICATION':'STATIC_REVIEWED_FIXED_ARTIFACT_PROVENANCE',executedCustomerSource:false}:null;
   if (!Number.isSafeInteger(roleTimeoutMs) || roleTimeoutMs < 1000 || roleTimeoutMs > 180000) {
     throw Error('Invalid sample role timeout');
   }

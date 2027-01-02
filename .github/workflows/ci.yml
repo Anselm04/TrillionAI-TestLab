@@ -77,7 +77,7 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SYSTEMS_COMPILERS=1
           export TESTLAB_JAVA_BIN="$(command -v java)"
-          node --test backend/test/systems-language-frontends.test.js backend/test/native-interface-link.test.js backend/test/native-compiler-binding-evidence.test.js backend/test/java-compiler-bindings.test.js backend/test/java-closed-semantics.test.js backend/test/java-security-intelligence.test.js backend/test/fixed-java-classfile.test.js backend/test/registered-compiled-runtime.test.js backend/test/rust-mir-type-observation.test.js backend/test/rust-closed-ownership.test.js backend/test/rust-c-abi-layout.test.js backend/test/native-memory-analyzer.test.js backend/test/assembly-closed-relocations.test.js
+          node --test backend/test/systems-language-frontends.test.js backend/test/native-interface-link.test.js backend/test/native-compiler-binding-evidence.test.js backend/test/java-compiler-bindings.test.js backend/test/java-closed-semantics.test.js backend/test/java-security-intelligence.test.js backend/test/fixed-java-classfile.test.js backend/test/registered-compiled-runtime.test.js backend/test/rust-mir-type-observation.test.js backend/test/fixed-rust-object-provenance.test.js backend/test/rust-closed-ownership.test.js backend/test/rust-c-abi-layout.test.js backend/test/native-memory-analyzer.test.js backend/test/assembly-closed-relocations.test.js
           node --test backend/test/governed-semantic-fixture-profile.test.js
           TESTLAB_PYTHON_FFI_BIN=/usr/bin/python3 node --test backend/test/native-cross-runtime-abi.test.js backend/test/native-jni-abi.test.js backend/test/native-cross-runtime-resource.test.js
           TESTLAB_PYTHON_FFI_BIN=/usr/bin/python3 node --test backend/test/governed-native-runtime-fixture.test.js
@@ -649,7 +649,7 @@ jobs:
           export TESTLAB_PYTHON_SCALAR_BIN="$(realpath "$(command -v python)")"
           node --test --test-name-pattern="governed native fixed python fixture" backend/test/governed-semantic-fixture-profile.test.js
           python -B backend/test/python_information_flow_test.py
-          node --test backend/test/fixed-cross-language-information-flow.test.js backend/test/python-interval-analysis.test.js backend/test/integer-interval-sample-adapter.test.js
+          node --test backend/test/fixed-cross-language-information-flow.test.js backend/test/python-interval-analysis.test.js backend/test/integer-interval-sample-adapter.test.js backend/test/fixed-python-bytecode.test.js
           node --test --test-name-pattern="actual trusted JS/CPython sensitive packet flow" backend/test/governed-native-runtime-fixture.test.js
       - run: python backend/test/python_same_scope_loads_test.py
       - run: python backend/test/python_straight_line_definitions_test.py
