@@ -1,3 +1,4 @@
+import {registerNativeInterfaceToolchain} from './native-object-replay.js';
 import {registerDynamicNativeStaticToolchain} from './dynamic-native-static.js';
 import {registerCSharpIntervalToolchain} from './csharp-interval-analysis.js';
 import {createServer} from 'node:http';
@@ -168,8 +169,56 @@ try{$x=json_decode($body,false,512,JSON_THROW_ON_ERROR);}catch(JsonException $e)
 if(!is_object($x)||count(get_object_vars($x))!==2||!isset($x->version,$x->value)||!is_string($x->version)||!is_int($x->value)||abs($x->value)>9007199254740991)result("INVALID_SCHEMA");
 result($x->version==="fixture-v1"?"ACCEPTED":"STALE_REVISION");
 `;
+const nativeSocketSource=`#define _POSIX_C_SOURCE 200809L
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static int emit(int fd,const char *status){if(fd>=0)close(fd);puts(status);return 0;}
+int main(int argc,char **argv){
+ if(argc!=2)return 2;
+ char *end=NULL;long port=strtol(argv[1],&end,10);if(!end||*end||port<1||port>65535)return 2;
+ int fd=socket(AF_INET,SOCK_STREAM,0);if(fd<0)return emit(-1,"TRANSPORT_ERROR");
+ struct timeval deadline;deadline.tv_sec=1;deadline.tv_usec=300000;
+ if(setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&deadline,sizeof(deadline))||setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&deadline,sizeof(deadline)))return emit(fd,"TRANSPORT_ERROR");
+ struct sockaddr_in addr;memset(&addr,0,sizeof(addr));addr.sin_family=AF_INET;addr.sin_port=htons((unsigned short)port);addr.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+ if(connect(fd,(const struct sockaddr *)&addr,sizeof(addr)))return emit(fd,"TRANSPORT_ERROR");
+ const char req[]="GET /fixture HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n\\r\\n";
+ size_t sent=0;while(sent<sizeof(req)-1){ssize_t n=send(fd,req+sent,sizeof(req)-1-sent,0);if(n<=0)return emit(fd,"TRANSPORT_ERROR");sent+=(size_t)n;}
+ char buffer[4097];size_t len=0;
+ for(;;){
+  if(len==sizeof(buffer)-1)return emit(fd,"BODY_LIMIT");
+  ssize_t n=recv(fd,buffer+len,sizeof(buffer)-1-len,0);
+  if(n<0)return emit(fd,(errno==EAGAIN||errno==EWOULDBLOCK||errno==ETIMEDOUT)?"TIMEOUT":"TRANSPORT_ERROR");
+  if(n==0)break;
+  len+=(size_t)n;
+ }
+ buffer[len]=0;
+ char *body=strstr(buffer,"\\r\\n\\r\\n");if(!body)return emit(fd,"TRANSPORT_ERROR");
+ int code=0;if(sscanf(buffer,"HTTP/1.1 %d",&code)!=1)return emit(fd,"TRANSPORT_ERROR");
+ if(code>=300&&code<400)return emit(fd,"REDIRECT_REFUSED");
+ if(code!=200)return emit(fd,"UPSTREAM_UNAVAILABLE");
+ char *length=strstr(buffer,"content-length: ");
+ if(!length||length>=body)return emit(fd,"TRANSPORT_ERROR");
+ length+=16;char *lengthEnd=NULL;long declared=strtol(length,&lengthEnd,10);
+ if(!lengthEnd||lengthEnd==length||declared<0||lengthEnd[0]!='\\r'||lengthEnd[1]!='\\n')return emit(fd,"TRANSPORT_ERROR");
+ body+=4;size_t bytes=len-(size_t)(body-buffer);
+ if((unsigned long)declared!=bytes||strlen(body)!=bytes)return emit(fd,"TRANSPORT_ERROR");
+ if(bytes>1024)return emit(fd,"BODY_LIMIT");
+ // Exact fixed response grammar, not an arbitrary JSON parser.
+ if(strcmp(body,"{\\"version\\":\\"fixture-v1\\",\\"value\\":7}")==0)return emit(fd,"ACCEPTED");
+ if(strcmp(body,"{\\"version\\":\\"fixture-v0\\",\\"value\\":7}")==0)return emit(fd,"STALE_REVISION");
+ if(strcmp(body,"{\\"version\\":\\"fixture-v1\\",\\"value\\":\\"bad\\"}")==0)return emit(fd,"INVALID_SCHEMA");
+ return emit(fd,"INVALID_JSON");
+}
+`;
 const goModule='module testlab.local/fixed-dependency-simulation\n\ngo 1.27.5\n';
-const sources={javascript:{name:'client.mjs',source:nodeSource},python:{name:'client.py',source:pythonSource},java:{name:'Fixture.java',source:javaSource},go:{name:'client.go',source:goSource},csharp:{name:'Fixture.cs',source:csharpSource},php:{name:'client.php',source:phpSource}};
+const sources={javascript:{name:'client.mjs',source:nodeSource},python:{name:'client.py',source:pythonSource},java:{name:'Fixture.java',source:javaSource},go:{name:'client.go',source:goSource},csharp:{name:'Fixture.cs',source:csharpSource},php:{name:'client.php',source:phpSource},c:{name:'client.c',source:nativeSocketSource},cpp:{name:'client.cpp',source:nativeSocketSource}};
 export const fixedDependencySimulationLanguages=Object.freeze(Object.keys(sources).sort());
 const okay=r=>r.status==='COMMAND_SUCCEEDED'&&r.exitCode===0&&r.terminationConfirmed&&!r.outputTruncated;
 async function pin(path,max=512*1024*1024){
@@ -180,6 +229,10 @@ async function pin(path,max=512*1024*1024){
 }
 export async function registerFixedDependencyToolchain({language,signal}={}){
  if(!Object.hasOwn(sources,language)||signal?.aborted)throw Error('Unregistered local dependency toolchain');
+ if(['c','cpp'].includes(language)){
+  const native=await registerNativeInterfaceToolchain({signal}),compiler=native.compilers.find(x=>x.language===language),body={language,binary:compiler.components[0],extra:[],native,sourceSha256:hash(nativeSocketSource),fixtureSha256:hash(JSON.stringify(fixtures)),configurationSha256:hash(JSON.stringify(['-std='+(language==='c'?'c11':'c++17'),'-O2','-g0','-Wall','-Wextra','-Werror','-fno-ident','-Wl,--build-id=none','FIXED_LOOPBACK_CONTENT_LENGTH']))};
+  return {...body,toolchainSha256:hash(JSON.stringify(body))};
+ }
  if(language==='php'){
   const php=await registerDynamicNativeStaticToolchain({language:'php',signal}),body={language,binary:php.binary,extra:[],version:php.version,sourceSha256:hash(phpSource),fixtureSha256:hash(JSON.stringify(fixtures)),php};
   return {...body,toolchainSha256:hash(JSON.stringify(body))};
@@ -203,7 +256,7 @@ async function observeEndpoint(fixture,invoke){
   requests++;if(req.method!=='GET'||req.url!=='/fixture'){unexpected++;res.writeHead(400);res.end();return;}
   if(requests!==1){unexpected++;res.writeHead(409);res.end();return;}
   if(fixture.expected==='TIMEOUT')return; // closed by the bounded fixture supervisor after native timeout.
-  const headers={'content-type':'application/json','connection':'close'};
+  const headers={'content-type':'application/json','connection':'close','content-length':Buffer.byteLength(fixture.body)};
   if(fixture.expected==='REDIRECT_REFUSED')headers.location='/refused';
   res.writeHead(fixture.status,headers);res.end(fixture.body);
  });
@@ -225,7 +278,11 @@ export async function runFixedDependencySimulation(input={}){
  try{
   const file=join(cwd,source.name);await writeFile(file,source.source,{mode:0o600,flag:'wx'});
   let command=tool.binary.path,args=language==='python'?['-I','-B',file]:language==='php'?['-n',file]:[file],artifact=null;
-  if(language==='java'){
+  if(['c','cpp'].includes(language)){
+   command=join(cwd,'client');args=[];
+   const c=await runBoundedProcess({binary:tool.binary.path,args:['-std='+(language==='c'?'c11':'c++17'),'-O2','-g0','-Wall','-Wextra','-Werror','-fno-ident','-Wl,--build-id=none','-o',command,source.name],cwd,timeoutMs:30000,signal});
+   if(!okay(c))return block('FIXED_CLIENT_COMPILE_UNCONFIRMED');artifact=await pin(command);
+  }else if(language==='java'){
    const c=await runBoundedProcess({binary:tool.extra[0].path,args:['-d',cwd,file],cwd,timeoutMs:30000,signal});if(!okay(c))return block('FIXED_CLIENT_COMPILE_UNCONFIRMED');
    args=['-classpath',cwd,'Fixture'];artifact=await pin(join(cwd,'Fixture.class'));
   }else if(language==='csharp'){
@@ -252,7 +309,7 @@ export function validateFixedDependencySimulationReport(report,language,revision
  if(!report||!Object.hasOwn(sources,language)||report.language!==language||report.revisionSha256!==revisionSha256||report.toolchainSha256!==toolchainSha256||
  report.fixtureSha256!==hash(JSON.stringify(fixtures))||report.simulationScope!=='DISPOSABLE_LOCAL_LOOPBACK_ONLY'||report.executedCustomerSource!==false||report.externalServiceCalled!==false||
  report.deploymentAuthorized!==false||report.productionReady!==false||report.scope?.sourceSha256!==hash(sources[language].source)||report.scope.configurationSha256!==report.fixtureSha256||
- (['java','go','csharp'].includes(language)?typeof report.artifactSha256!=='string'||!sha.test(report.artifactSha256):report.artifactSha256!==null)||!Array.isArray(report.reports)||report.reports.length!==Object.keys(fixtures).length)return false;
+ (['java','go','csharp','c','cpp'].includes(language)?typeof report.artifactSha256!=='string'||!sha.test(report.artifactSha256):report.artifactSha256!==null)||!Array.isArray(report.reports)||report.reports.length!==Object.keys(fixtures).length)return false;
  const expected=Object.entries(fixtures);
  for(const [i,row] of report.reports.entries()){
   const [fixtureId,fixture]=expected[i];if(!row||Object.keys(row).sort().join(',')!=='expectedStatus,fixtureId,matched,requests,status,unexpected'||row.fixtureId!==fixtureId||row.expectedStatus!==fixture.expected||

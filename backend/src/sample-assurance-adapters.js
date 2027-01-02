@@ -1,3 +1,6 @@
+import {createJavaDependencySampleAdapter} from './java-dependency-review.js';
+import {createNativeCDependencySampleAdapter} from './native-c-dependency-review.js';
+import {createNativeCPrivacyFlowSampleAdapter} from './native-c-privacy-flow.js';
 import {createFixedNativeCPrivacySampleAdapter} from './fixed-native-c-privacy.js';
 import {createFixedPythonGeneratedSampleAdapter} from './fixed-python-generated-ast.js';
 import {createFixedSystemsObjectSampleAdapter} from './fixed-systems-object-provenance.js';
@@ -1566,9 +1569,12 @@ export function sampleAssuranceAdapter(id, options = {}) {
   if(id==='fixed-dart-aot-provenance') return createFixedDartAotSampleAdapter(options);
   for(const language of ['zig','fortran'])if(id==='fixed-'+language+'-object-provenance')return createFixedSystemsObjectSampleAdapter(language,options);
   if(id==='fixed-rust-object-provenance') return createFixedRustObjectSampleAdapter(options);
+  for(const language of ['c','cpp'])if(id===language+'-native-include-closure')return createNativeCDependencySampleAdapter(language,options);
+  for(const language of ['c','cpp'])if(id===language+'-native-privacy-flow')return createNativeCPrivacyFlowSampleAdapter(language,options);
   for(const language of ['c','cpp'])if(id==='fixed-'+language+'-privacy')return createFixedNativeCPrivacySampleAdapter(language,options);
   if(id==='fixed-python-generated-ast') return createFixedPythonGeneratedSampleAdapter(options);
   if(id==='fixed-python-bytecode-provenance') return createFixedPythonBytecodeSampleAdapter(options);
+  if(id==='java-native-dependency-review') return createJavaDependencySampleAdapter(options);
   if(id==='fixed-java-classfile-provenance') return createFixedJavaClassfileSampleAdapter(options);
   if(id==='csharp-native-security-api-review') return createCSharpSecuritySampleAdapter(options);
   if(id==='java-native-security-api-review') return createJavaSecuritySampleAdapter(options);

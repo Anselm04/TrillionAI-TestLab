@@ -125,3 +125,23 @@ aggregation. A too-narrow bound is inconclusive rather than a false counterexamp
 An interval observation without an enrolled expected bound cannot
 be registered as a whole-system reviewed check, and no correctness
 claim follows.
+
+The native C11 and C++17 fixed profiles execute two actual POSIX threads
+against an atomic counter. Both the passing atomic increment and the
+deliberate lost-update control use atomic operations; a barrier ensures
+that both loads occur before either store, so the negative control does
+not introduce an undefined native data race. Both threads must join.
+The exact executable, enrolled compiler arguments and loaded-library
+component digests are bound to independent signed replay; runtime library
+identity is checked before and after execution. This does not claim a
+race-detector result, arbitrary concurrency correctness, isolation of
+hostile source, or production-real-time qualification.
+
+The separate finite completed-outcome model uses the two actual C/C++
+thread observations as transition witnesses, checks the complete
+six-transition reachable projection, and independently checks the
+declared invariant with the pinned Z3 and TLC engines. Three mutations
+(guarded update lost, lost update hidden, worker completion missing)
+produce counterexamples and fail implementation comparison. This models
+completed fixed outcomes rather than arbitrary interleavings or
+scheduler behavior; no proof of native race freedom is inferred.
