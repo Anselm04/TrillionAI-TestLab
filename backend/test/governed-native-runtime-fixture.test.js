@@ -233,7 +233,7 @@ test('actual trusted Go race detector independently reproduces the native diagno
  }finally{journal.close();}
 });
 
-for(const languageId of ['javascript','python','c','cpp'])test('actual trusted '+languageId+' native coverage-guided mutation independently reproduces complete cases and coverage',{skip:['c','cpp'].includes(languageId)&&env.TESTLAB_C_BINDINGS_NATIVE!=='1'&&env.TESTLAB_SYSTEMS_COMPILERS!=='1',timeout:180000},async t=>{
+for(const languageId of ['javascript','python','c','cpp','go'])test('actual trusted '+languageId+' native coverage-guided mutation independently reproduces complete cases and coverage',{skip:languageId==='go'&&!env.TESTLAB_GO_DEPENDENCY_BIN||['c','cpp'].includes(languageId)&&env.TESTLAB_C_BINDINGS_NATIVE!=='1'&&env.TESTLAB_SYSTEMS_COMPILERS!=='1',timeout:240000},async t=>{
  const f=await setup(t,languageId,'native-coverage-fuzz'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{
   f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});
@@ -244,10 +244,10 @@ for(const languageId of ['javascript','python','c','cpp'])test('actual trusted '
  }finally{journal.close();}
 });
 
-test('native coverage-guided fixture evidence is limited to four registered languages and requirements',()=>{
+test('native coverage-guided fixture evidence is limited to five registered languages and requirements',()=>{
  for(const l of languageRequirementTrace().languages)for(const row of l.requirements){
   const e=row.evidence.find(x=>x.profileId==='registered-fixed-native-coverage-fuzz');
-  assert.equal(Boolean(e),['javascript','python','c','cpp'].includes(l.id)&&['LANG-31','LANG-32'].includes(row.id));
+  assert.equal(Boolean(e),['javascript','python','c','cpp','go'].includes(l.id)&&['LANG-31','LANG-32'].includes(row.id));
   if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
  }
 });

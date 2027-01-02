@@ -20,13 +20,19 @@ function boundStagedFiles({admission,tenantId,submissionId,files}){
  if(manifest.revisionSha256!==row.revisionSha256||manifest.totalBytes!==row.totalBytes)throw Error('Submission source integrity mismatch');
  return {row,byPath};
 }
-export function prepareSubmittedIntegerIntervalCheck({admission,tenantId,submissionId,files,componentPath,approvedAdapters,adapterOptions}={}){
+export function prepareSubmittedIntegerIntervalCheck(input={}){
+ return prepareSingleClosedCheck(input,'closed-integer-interval');
+}
+export function prepareSubmittedLoopProgressCheck(input={}){
+ return prepareSingleClosedCheck(input,'closed-loop-progress');
+}
+function prepareSingleClosedCheck({admission,tenantId,submissionId,files,componentPath,approvedAdapters,adapterOptions}={},mode){
  if(typeof componentPath!=='string'||!Array.isArray(approvedAdapters)||!adapterOptions)throw Error('Staged submission and approved interval component required');
  const {row,byPath}=boundStagedFiles({admission,tenantId,submissionId,files});
  const selected=byPath.get(componentPath);if(!selected)throw Error('Interval component missing from submission');
  const language=identifySourceLanguage({path:componentPath,bytes:selected}),{revisionSha256}=row;
  if(language.status!=='IDENTIFIED'||!Object.hasOwn(suffixes,language.language)||!componentPath.endsWith(suffixes[language.language])||selected.length<1||selected.length>32768)return {status:'UNSUPPORTED_COMPONENT',revisionSha256};
- const adapterName=language.language+'-closed-integer-interval';
+ const adapterName=language.language+'-'+mode;
  if(!approvedAdapters.includes(adapterName))return {status:'NO_APPROVED_ADAPTER',revisionSha256};
  const adapter=sampleAssuranceAdapter(adapterName,adapterOptions),sample={path:componentPath,revisionSha256,source:selected};
  try{adapter.bind(sample);}catch{return {status:'UNSUPPORTED_COMPONENT',revisionSha256};}

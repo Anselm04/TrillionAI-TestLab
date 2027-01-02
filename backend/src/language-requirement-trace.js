@@ -544,8 +544,8 @@ function withIndependentSemanticReviewCoverage(language,row){
  row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-integer-pipeline-runtime',implementation:'backend/src/fixed-integer-pipeline-runtime.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-integer-pipeline-runtime.test.js','backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
  }
 
- if(['javascript','python','c','cpp'].includes(language.id)&&['LANG-31','LANG-32'].includes(row.id)){
- const scope='Two deterministic native coverage-guided mutation campaigns on fixed bounded data parser, V8 precise block-derived source positions, CPython native line tracing or actual GCC gcov line/branch counts, coverage-based seed retention, independent declarative oracle for all generated positive and rejection controls, independently signed exact replay. No submitted source execution, general fuzzing or full coverage claim.';
+ if(['javascript','python','c','cpp','go'].includes(language.id)&&['LANG-31','LANG-32'].includes(row.id)){
+ const scope='Two deterministic native coverage-guided mutation campaigns on fixed bounded data parser, V8 precise block-derived source positions, CPython native line tracing actual GCC gcov line/branch counts or native Go covdata block counts, coverage-based seed retention, independent declarative oracle for all generated positive and rejection controls, independently signed exact replay. No submitted source execution, general fuzzing or full coverage claim.';
  row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-coverage-fuzz',implementation:'backend/src/fixed-native-coverage-fuzz.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-coverage-fuzz.test.js','backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
  }
 
@@ -589,6 +589,10 @@ function withIndependentSemanticReviewCoverage(language,row){
  if(['c','cpp'].includes(language.id)&&['LANG-21','LANG-24'].includes(row.id)){
  const scope='Actual pinned GNU C/C++ freestanding SysV x86 -m32 and -m64 compiler artifacts expose different pointer, long, long double, struct size/alignment and field offsets in an exact bounded ELF section; independent fresh compiler runs match bytes. Neither object is linked or executed and no physical target or cross-architecture runtime is qualified.';
  row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-target-layout',implementation:'backend/src/fixed-native-target-layout.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-target-layout.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(['javascript','typescript','python','go'].includes(language.id)&&row.id==='LANG-35'){
+ const scope='Actual closed submitted single monotone integer loop, constant unconditional update and guarded safe domain; pinned Z3 checks a bounded natural ranking decreases each iteration, reports maximum iterations and distinguishes unreachable guard. Native AST-normalized Python/Go original spans. No general termination, fairness, deadlock or arbitrary source proof.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-closed-monotone-loop-progress',implementation:'backend/src/closed-integer-loop-progress.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/closed-integer-loop-progress.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
  }
  if(language.id==='javascript'&&row.id==='LANG-35'){
  const scope='Pinned TLC checks eventual completion of the fixed two-job durable execution model under explicit weak fairness, with independent finite monotonic graph lasso checking and 12 actual Node/SQLite admission, pause, completion and disabled transition witnesses. Counterexamples without fairness or when a job is disabled. No general scheduler liveness guarantee.';

@@ -55,3 +55,26 @@ facility; revocation invalidates stored evidence. The fixed case
 does not authorize customer-source execution or establish a general
 foreign-language ABI. LANG-16/34/49 remain partial for these four
 languages only.
+
+## Monotone loop progress (LANG-35)
+
+The actual submitted AST can now admit exactly one bounded closed
+integer while/conditional Go loop whose sole body statement
+unconditionally moves the guard variable by a positive constant in
+the correct direction. The analyzer derives an integer iteration
+bound; the independently pinned Z3 model checks a positive bounded
+natural ranking strictly decreases on every guarded step and the next
+state remains inside the conservative safe integer envelope. A guard
+that cannot be entered is recorded separately. Nonprogress,
+conditional updates, arbitrary loops and possible unsafe overflow
+remain inconclusive. Actual CPython and Go native normalizers retain
+original UTF-8 loop ranges; trusted finite concrete controls bound
+the observed iterations.
+
+An approved maximum iteration count, input domain, frontend and
+solver identity enter the signed sample definition. A weaker or
+changed bound cannot reuse an attestation, and a too-small approved
+bound remains inconclusive. Protected staged intake and the existing
+independent-review trace can record the scoped confirmed loop bound,
+not a general source or termination proof. No arbitrary code
+execution, deadlock/fairness or distributed liveness claim follows.

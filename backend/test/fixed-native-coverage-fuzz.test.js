@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {registerNativeCoverageFuzzToolchain,observeFixedNativeCoverageFuzz,validateNativeCoverageFuzzReport} from '../src/fixed-native-coverage-fuzz.js';
-for(const language of ['javascript','python','c','cpp'])test('actual '+language+' native coverage-guided mutation campaign and independent oracle',{skip:['c','cpp'].includes(language)&&process.env.TESTLAB_C_BINDINGS_NATIVE!=='1'&&process.env.TESTLAB_SYSTEMS_COMPILERS!=='1',timeout:90000},async()=>{
+for(const language of ['javascript','python','c','cpp','go'])test('actual '+language+' native coverage-guided mutation campaign and independent oracle',{skip:language==='go'&&!process.env.TESTLAB_GO_DEPENDENCY_BIN||['c','cpp'].includes(language)&&process.env.TESTLAB_C_BINDINGS_NATIVE!=='1'&&process.env.TESTLAB_SYSTEMS_COMPILERS!=='1',timeout:180000},async()=>{
  const tool=await registerNativeCoverageFuzzToolchain({language}),input={language,revisionSha256:'a'.repeat(64),expectedToolchainSha256:tool.toolchainSha256};
  const r=await observeFixedNativeCoverageFuzz(input);assert.equal(r.status,'FIXED_NATIVE_FUZZ_MATCHED',JSON.stringify(r));
  assert.equal(validateNativeCoverageFuzzReport(r,language,input.revisionSha256,input.expectedToolchainSha256),true);

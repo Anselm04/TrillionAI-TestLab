@@ -1,5 +1,7 @@
+import {hcieMapReviewerKeySha256,verifySignedHcieMapReview} from './hcie-review-evidence.js';
 import {createHash} from 'node:crypto';
-import {stat} from 'node:fs/promises';
+import {resolve,relative,isAbsolute,sep} from 'node:path';
+import {observeHcieStorageIdentity} from './hcie-storage-identity.js';
 import {isDeepStrictEqual} from 'node:util';
 import {deriveSchedulingManifest} from './hcie-scheduling-manifest.js';
 import {createHcieDistributedRun} from './hcie-distributed-run.js';
@@ -51,8 +53,8 @@ export function createHcieCoverageProfile({
       ![scope.revisionSha256, scope.policySha256, scope.expectedInventoryDigest].every(value => sha.test(value ?? '')) ||
       typeof collector.coordinatorPath !== 'string' || typeof reviewer?.coordinatorPath !== 'string' ||
       typeof scope.reductionPath !== 'string' || typeof reviewer.options.reductionPath !== 'string' ||
-      collector.coordinatorPath === reviewer.coordinatorPath || scope.reductionPath === reviewer.options.reductionPath ||
-      collector.runId === reviewer.runId || collector.queue === reviewer.queue || collector.chunks === reviewer.chunks ||
+      resolve(collector.coordinatorPath) === resolve(reviewer.coordinatorPath) || resolve(scope.reductionPath) === resolve(reviewer.options.reductionPath) ||
+      collector.runId === reviewer.runId || ['queue','chunks','inventory','store'].some(key=>collector[key]===reviewer[key]||typeof collector[key]?.storageIdentity!=='function'||typeof reviewer[key]?.storageIdentity!=='function') ||
       typeof driveWorker !== 'function' || typeof checkCapacity !== 'function' ||
       !Number.isSafeInteger(scope.maxTasks) || scope.maxTasks < 1 || scope.maxTasks > 100000 ||
       !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 100000 ||
@@ -67,14 +69,51 @@ export function createHcieCoverageProfile({
       ...(configuration.options.grammarEvidence ? {grammarEvidence: {...configuration.options.grammarEvidence}} : {})},
     ...(configuration.reviewedGrammar ? {reviewedGrammar: {...configuration.reviewedGrammar}} : {}),
   }));
+  const signedAuthorities=registered.map(configuration=>configuration.mapReviewAuthority);
+  const signedMode=signedAuthorities.some(a=>a!==undefined);
+  if(signedMode){
+    if(signedAuthorities.some(a=>!a||typeof a.reviewerId!=='string'||!id.test(a.reviewerId)||!sha.test(a.reviewerDefinitionSha256??'')))throw Error('Both independent map review authorities required');
+    const keyIds=signedAuthorities.map(a=>hcieMapReviewerKeySha256(a.publicKey));
+    if(new Set(keyIds).size!==2||signedAuthorities[0].reviewerId===signedAuthorities[1].reviewerId||signedAuthorities.some(a=>registered.some(cfg=>cfg.workers.some(w=>w.workerId===a.reviewerId))))throw Error('Distinct signed map reviewers required');
+    for(let i=0;i<2;i++)registered[i].mapReviewAuthority=Object.freeze({...signedAuthorities[i]});
+  }
+  const reviewAuthority=report=>signedMode?(report?.incomplete||!report?.analyzed?'SIGNED_MAP_REVIEW_INCOMPLETE':'DISTINCT_ENROLLED_MAP_SIGNATURES_VERIFIED'):undefined;
+  const reviewerPins=signedMode?signedAuthorities.map(a=>({reviewerId:a.reviewerId,reviewerDefinitionSha256:a.reviewerDefinitionSha256,keySha256:hcieMapReviewerKeySha256(a.publicKey)})):undefined;
   const roles = registered.map(configuration => configuration.workers.map(worker => worker.workerId).sort());
   const workerIds = new Set(roles.flat());
-  const definitionSha256 = hash({kind: 'hcie-coverage', version: 2, profileId, environmentId, roles, ...policy,
+  const definitionSha256 = hash({kind: 'hcie-coverage', version: 4, profileId, environmentId, roles, ...policy,...(signedMode?{reviewerPins}:{}),
     ...(grammarPolicySha256 === null ? {} : {grammarPolicySha256}), maxSteps, timeoutMs});
   const contextMatches = context => context?.profileId === profileId && id.test(context.runId ?? '') &&
     context.revisionSha256 === policy.revisionSha256 && context.definitionSha256 === definitionSha256;
   const allowed = async signal => !signal?.aborted && await checkCapacity() === true && !signal?.aborted;
   const statusOf = report => report.incomplete ? 'FAILED' : 'PASSED';
+  const enclosed=(root,path)=>{const rel=relative(root,path);return rel&&rel!=='..'&&!rel.startsWith('..'+sep)&&!isAbsolute(rel);};
+  // Independently opened wrappers can still point at the same database or
+  // source directory. Check actual backing identities, not object equality
+  // or syntactically different paths, before collection and on every review.
+  const retainedFileIdentities=new Map();
+  async function assertSeparatedStorage(requireCompleted=false){
+    const roles=[];
+    for(const configuration of registered){
+      const identities=await Promise.all(['inventory','chunks','queue','store'].map(key=>configuration[key].storageIdentity()));
+      for(const path of [configuration.coordinatorPath,configuration.options.reductionPath]){
+        const key=configuration.runId+':'+resolve(path),prior=retainedFileIdentities.get(key);
+        try{
+          const identity=observeHcieStorageIdentity(path);
+          if(identity.links!=='1'||prior&&(prior.path!==identity.path||prior.device!==identity.device||prior.inode!==identity.inode))throw Error('HCIE backing file identity changed or aliased');
+          retainedFileIdentities.set(key,identity);identities.push(identity);
+        }catch(e){if(requireCompleted||prior||e.code!=='ENOENT')throw e;identities.push({path:resolve(path),kind:'file'});}
+      }
+      roles.push(identities);
+    }
+    const flat=roles.flat();
+    for(let i=0;i<flat.length;i++)for(let j=i+1;j<flat.length;j++){
+      const a=flat[i],b=flat[j];
+      if(a.path===b.path||(a.device!==undefined&&a.device===b.device&&a.inode===b.inode)||
+       (a.kind==='directory'&&enclosed(a.path,b.path))||(b.kind==='directory'&&enclosed(b.path,a.path)))throw Error('HCIE independent evidence stores are aliased');
+    }
+  }
+
   const deadline = signal => {
     const limit = AbortSignal.timeout(timeoutMs);
     return signal ? AbortSignal.any([signal, limit]) : limit;
@@ -98,7 +137,7 @@ export function createHcieCoverageProfile({
     const enrolled = new Set(configuration.workers.map(worker => worker.workerId));
     const manifest = await deriveSchedulingManifest({
       ...policy, inventory, chunks, checkCapacity, signal,
-      verifySource: entry => store.verify(entry, {signal, checkCapacity}),
+      verifySource: entry => store.verify(entry, {signal,checkCapacity,requirePrivateLink:true}),
     });
     if (Object.keys(manifest).some(key => manifest[key] !== report[key])) {
       throw Error('HCIE coverage does not match retained scheduling evidence');
@@ -122,6 +161,7 @@ export function createHcieCoverageProfile({
         if (!configuration.incremental || result.reuseEvidence.dependencyPlanSha256 !== report.incrementalSha256) return false;
         reused++;
       } else if (result && !enrolled.has(result.workerId)) return false;
+      if(signedMode&&task.state==='ANALYZED'&&!verifySignedHcieMapReview(result?.reviewEvidence,{tenantId:policy.tenantId,runId:configuration.runId,taskId:task.taskId,revisionSha256:task.revisionSha256,policySha256:task.policySha256},configuration.mapReviewAuthority))return false;
       return (!result || result.status === task.state) &&
         (result?.summary ?? null) === node.summary &&
         !workerIds.has(node.reviewEvidence?.reviewerId) &&
@@ -152,7 +192,7 @@ export function createHcieCoverageProfile({
   }
 
   async function collect(configuration, role, signal) {
-    const run = createHcieDistributedRun({...configuration, checkCapacity});
+    const run = createHcieDistributedRun({...configuration,checkCapacity,requirePrivateObjects:true});
     try {
       const {port} = await run.service.listen();
       for (let attempt = 0; attempt < maxSteps; attempt++) {
@@ -180,23 +220,24 @@ export function createHcieCoverageProfile({
     id: profileId, definitionSha256,
     async execute(context, signal) {
       if (!contextMatches(context)) throw Error('Unregistered HCIE coverage run');
+      await assertSeparatedStorage();
       const report = await collect(registered[0], 'collector', deadline(signal));
-      return {...context, testId: profileId, environmentId, status: statusOf(report),
+      await assertSeparatedStorage();
+      return {...context, testId: profileId, environmentId, status: statusOf(report),...(signedMode?{reviewAuthority:reviewAuthority(report),evidenceKind:'STATIC_SIGNED_HCIE_MAP_COVERAGE',executedCustomerSource:false}:{}),
         evidenceId: hash({runId: context.runId, report}), report};
     },
     async verify(observation, context, signal) {
       try {
         if (!contextMatches(context) || !contextMatches(observation) || observation.runId !== context.runId ||
-            observation.testId !== profileId || observation.environmentId !== environmentId ||
+            observation.testId !== profileId || observation.environmentId !== environmentId || observation.reviewAuthority!==reviewAuthority(observation.report) || (signedMode?(observation.evidenceKind!=='STATIC_SIGNED_HCIE_MAP_COVERAGE'||observation.executedCustomerSource!==false):observation.evidenceKind!==undefined||observation.executedCustomerSource!==undefined) ||
             observation.evidenceId !== hash({runId: context.runId, report: observation.report}) ||
             observation.status !== statusOf(observation.report)) return false;
+        await assertSeparatedStorage();
         const limited = deadline(signal);
         const stored = await recheck(registered[0], observation.report, limited);
         if (stored.outcomeSha256 !== observation.report.outcomeSha256) return false;
         const reviewed = await collect(registered[1], 'reviewer', limited);
-        const [collectorStore, reviewerStore] = await Promise.all(registered.map(configuration =>
-          stat(configuration.options.reductionPath, {bigint: true})));
-        if (collectorStore.dev === reviewerStore.dev && collectorStore.ino === reviewerStore.ino) return false;
+        await assertSeparatedStorage(true);
         const keys = ['inventoryDigest', 'expectedTaskDigest', 'expectedCount', 'analyzed', 'incomplete',
           'sourceCoverageComplete', 'status', 'outcomeSha256'];
         return !limited.aborted && keys.every(key => reviewed[key] === observation.report[key]);

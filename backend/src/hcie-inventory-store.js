@@ -1,3 +1,4 @@
+import {bindHcieStorageIdentity} from './hcie-storage-identity.js';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {createInventory} from './hcie.js';
@@ -6,7 +7,7 @@ const hardEntryLimit=1000000;
 // One trusted immutable revision per database. The upstream snapshotter must
 // independently enumerate source and establish the expected inventory.
 export class HcieInventoryStore{
- #db;#revision;#maxEntries;
+ #db;#revision;#maxEntries;#storageIdentity;
  constructor(path,{revisionSha256,maxEntries}={}){
   if(typeof path!=='string'||!path||path===':memory:'||typeof revisionSha256!=='string'||!sha.test(revisionSha256))throw Error('Persistent revision-bound inventory required');
   if(maxEntries!==undefined&&(!Number.isSafeInteger(maxEntries)||maxEntries<1||maxEntries>hardEntryLimit))throw Error('Invalid inventory capacity policy');
@@ -26,8 +27,10 @@ export class HcieInventoryStore{
    this.#db.prepare('INSERT OR IGNORE INTO hcie_inventory_count(id,entries) VALUES(1,?)').run(actual);
    if(this.#db.prepare('SELECT entries FROM hcie_inventory_count WHERE id=1').get().entries!==actual)throw Error('Inventory count mismatch');
    this.#db.exec('COMMIT');
+    this.#storageIdentity=bindHcieStorageIdentity(path);
   }catch(e){this.#db.close();throw e;}
  }
+ storageIdentity(){return this.#storageIdentity();}
  append(entries){
   if(!Array.isArray(entries)||!entries.length||entries.length>256)throw Error('Invalid inventory batch');
   const canonical=createInventory(entries,this.#revision).files;

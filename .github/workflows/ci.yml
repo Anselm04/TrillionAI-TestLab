@@ -52,7 +52,7 @@ jobs:
           node --test backend/test/formal-verification.test.js backend/test/formal-evidence.test.js backend/test/formal-testkube-profile.test.js backend/test/formal-device-leases.test.js backend/test/formal-execution-credits.test.js backend/test/formal-restored-credit-admission.test.js backend/test/formal-plan-admission.test.js backend/test/formal-session-dispatch.test.js backend/test/formal-recovery-receipt.test.js backend/test/formal-entitlement-dispatch.test.js backend/test/formal-managed-grant-generation.test.js backend/test/formal-cancelled-dispatch.test.js backend/test/formal-proof-composition.test.js backend/test/mathematical-toolchain-gate.test.js backend/test/whole-system-workflow.test.js
           node --test backend/test/formal-semantic-governance.test.js backend/test/formal-semantic-review.test.js backend/test/formal-protobuf-field-flow.test.js backend/test/formal-fixed-dependency-simulation.test.js
           node --test --test-name-pattern="pinned Z3 recurrence" backend/test/fixed-native-translation-validation.test.js
-          node --test backend/test/closed-interval-symbolic.test.js backend/test/finite-specification-coverage.test.js backend/test/formal-sandbox-operational-integrity.test.js backend/test/closed-integer-pipeline.test.js
+          node --test backend/test/closed-interval-symbolic.test.js backend/test/finite-specification-coverage.test.js backend/test/formal-sandbox-operational-integrity.test.js backend/test/closed-integer-pipeline.test.js backend/test/closed-integer-loop-progress.test.js
           node --test --test-name-pattern="checks mixed static/runtime whole-system composition" backend/test/semantic-whole-system.test.js
   systems-language-frontends:
     runs-on: ubuntu-24.04
@@ -667,7 +667,7 @@ jobs:
           )"
           export TESTLAB_PYTHON_SCALAR_BIN="$(realpath "$(command -v python)")"
           node --test --test-name-pattern="actual pinned Z3 independently checks submitted Go" backend/test/go-interval-analysis.test.js
-          node --test backend/test/closed-integer-pipeline.test.js
+          node --test backend/test/closed-integer-pipeline.test.js backend/test/closed-integer-loop-progress.test.js
           export TESTLAB_GO_DEPENDENCY_BIN="$(realpath "$(command -v go)")"
           node --test --test-name-pattern="actual native four-language fixed pipeline|actual trusted four-language integer pipeline" backend/test/fixed-integer-pipeline-runtime.test.js backend/test/governed-native-runtime-fixture.test.js
       - name: Independently review the native Go semantic corpus
@@ -680,6 +680,7 @@ jobs:
           node --test --test-name-pattern="actual trusted go numeric oracle" backend/test/governed-native-runtime-fixture.test.js
           node --test --test-name-pattern="actual trusted go translation|native go translation" backend/test/governed-native-runtime-fixture.test.js backend/test/fixed-native-translation-validation.test.js
           node --test --test-name-pattern="actual trusted go concurrency|actual go concurrent" backend/test/governed-native-runtime-fixture.test.js backend/test/fixed-native-concurrency.test.js
+          node --test --test-name-pattern="actual go native coverage-guided|actual trusted go native coverage-guided" backend/test/fixed-native-coverage-fuzz.test.js backend/test/governed-native-runtime-fixture.test.js
           if ! command -v gcc || ! command -v g++; then
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends gcc g++

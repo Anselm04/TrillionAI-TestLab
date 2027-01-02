@@ -1,3 +1,4 @@
+import {bindHcieStorageIdentity} from './hcie-storage-identity.js';
 import {canonicalReviewEvidence, canonicalReuseEvidence} from './hcie-review-evidence.js';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash,randomUUID} from 'node:crypto';
@@ -9,7 +10,7 @@ const pathOK=p=>typeof p==='string'&&p.length>0&&p.length<=4096&&!p.includes('\\
 // Trusted coordinator, operator-protected DB, one revision and analysis policy.
 // Expired leases are fenced. Map output is analysis, never a test verdict.
 export class HcieMapQueue {
- #db;#revision;#policy;#attempts;#quota;#tenant;#run;
+ #db;#revision;#policy;#attempts;#quota;#tenant;#run;#storageIdentity;
  constructor(path,{revisionSha256,policySha256,maxAttempts=3,maxTasks=1000000,tenantId,runId}={}){
   if(typeof path!=='string'||!path||path===':memory:'||!valid(revisionSha256)||!valid(policySha256)||!integer(maxAttempts,1,10)||!integer(maxTasks,1,10000000))throw Error('Invalid map queue policy');
   if (tenantId !== undefined && (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(tenantId))) throw Error('Invalid map queue tenant');
@@ -45,8 +46,10 @@ export class HcieMapQueue {
    if(meta.total!==meta.entries || meta.entries!==meta.last || meta.total>this.#quota) {
     throw Error('Map quota accounting mismatch');
    }
+    this.#storageIdentity=bindHcieStorageIdentity(path);
   }catch(e){this.#db.close();throw e;}
  }
+ storageIdentity(){return this.#storageIdentity();}
  #tx(fn){this.#db.exec('BEGIN IMMEDIATE');try{const r=fn();this.#db.exec('COMMIT');return r;}catch(e){this.#db.exec('ROLLBACK');throw e;}}
  assertWorkerScope({tenantId, runId, revisionSha256, policySha256, maxTasks}) {
   if (this.#tenant === undefined || tenantId !== this.#tenant || runId !== this.#run || revisionSha256 !== this.#revision ||
