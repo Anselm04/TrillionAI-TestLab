@@ -17,9 +17,9 @@ async function pin(path){
  const after=await lstat(resolved);if(size!==before.size||['dev','ino','size','ctimeMs','mtimeMs'].some(k=>before[k]!==after[k]))throw Error('Artifact changed');return {path:resolved,sha256:h.digest('hex')};
 }
 const run=(binary,args,cwd,signal,outputLimit=262144)=>runBoundedProcess({binary:'/usr/bin/env',args:['HOME='+cwd,'XDG_CACHE_HOME='+join(cwd,'cache'),binary,...args],cwd,signal,timeoutMs:30000,outputLimit});
-export async function registerSwiftClosedToolchain({signal}={}){
+export async function registerSwiftClosedToolchain({signal,swiftPath=process.env.TESTLAB_SWIFT_BIN??'/usr/bin/swiftc'}={}){
  if(process.platform!=='linux'||process.arch!=='x64'||signal?.aborted)throw Error('Native unavailable');
- const launcher=process.env.TESTLAB_SWIFT_BIN??'/usr/bin/swiftc',driver=await pin(launcher);
+ const launcher=swiftPath,driver=await pin(launcher);
  if(!launcher.endsWith('/swiftc'))throw Error('Swift driver invocation required');
  const frontend=await pin(join(dirname(driver.path),'swift-frontend')),root=dirname(dirname(driver.path));
  const std=await pin(join(root,'lib/swift/linux/Swift.swiftmodule/x86_64-unknown-linux-gnu.swiftmodule'));
@@ -120,11 +120,11 @@ function diagnostics(raw,a){
  }
  if(!ds.length||ds.length>32)throw Error('Native rejection unconfirmed');return ds;
 }
-export async function observeClosedSwiftAst(input={}){
+export async function observeClosedSwiftAst(input={}, {swiftPath}={}){
  if(!input||Object.keys(input).some(k=>!keys.has(k))||input.path!=='fixture.swift'||typeof input.source!=='string'||input.source.length<1||input.source.length>4096||!/^([\x0a\x20-\x7e])*$/.test(input.source)||input.sourceSha256!==hash(input.source)||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||typeof input.expectedToolchainSha256!=='string'||!sha.test(input.expectedToolchainSha256))return blocked('INVALID_SOURCE_REQUEST');
  const {source,path,sourceSha256,revisionSha256,expectedToolchainSha256,signal}=input,a=admit(source);
  if(!a)return blocked('SOURCE_ADMISSION_REJECTED');
- let tool;try{tool=await registerSwiftClosedToolchain({signal});}catch{return blocked(signal?.aborted?'CANCELLED':'TOOLCHAIN_UNAVAILABLE');}
+ let tool;try{tool=await registerSwiftClosedToolchain({signal,swiftPath});}catch{return blocked(signal?.aborted?'CANCELLED':'TOOLCHAIN_UNAVAILABLE');}
  if(tool.toolchainSha256!==expectedToolchainSha256)return blocked('TOOLCHAIN_MISMATCH');
  const scope={path,sourceSha256,revisionSha256,toolchainSha256:expectedToolchainSha256,configurationSha256:hash('native-swift-fixed-module-typecheck-dump-ast-v1')};
  const cwd=await mkdtemp(join(tmpdir(),'testlab-swift-closed-'));
@@ -132,7 +132,7 @@ export async function observeClosedSwiftAst(input={}){
   await writeFile(join(cwd,path),source,{mode:0o600,flag:'wx'});
   const r=await run(tool.launcher,['-typecheck','-dump-ast','-module-name','Fixture','-module-cache-path',join(cwd,'module-cache'),'-no-color-diagnostics',path],cwd,signal,524288);
   if(signal?.aborted)return blocked('CANCELLED');
-  if(hash(await readFile(join(cwd,path)))!==sourceSha256||(await registerSwiftClosedToolchain({signal})).toolchainSha256!==expectedToolchainSha256)return blocked('EVIDENCE_CHANGED');
+  if(hash(await readFile(join(cwd,path)))!==sourceSha256||(await registerSwiftClosedToolchain({signal,swiftPath})).toolchainSha256!==expectedToolchainSha256)return blocked('EVIDENCE_CHANGED');
   if(r.status==='COMMAND_FAILED'&&r.exitCode!==null&&r.exitCode!==0&&r.terminationConfirmed&&!r.outputTruncated)return {status:'COMPILER_REJECTED',scope,diagnostics:diagnostics(r.output,a),...flags};
   if(!good(r))return blocked('NATIVE_UNCONFIRMED');
   const observation=interpret(r.output,a,source);

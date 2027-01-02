@@ -56,7 +56,7 @@ jobs:
           node --test --test-name-pattern="checks mixed static/runtime whole-system composition" backend/test/semantic-whole-system.test.js
   systems-language-frontends:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -83,6 +83,27 @@ jobs:
           TESTLAB_PYTHON_FFI_BIN=/usr/bin/python3 node --test backend/test/governed-native-runtime-fixture.test.js
           node --test backend/test/fixed-native-translation-validation.test.js backend/test/fixed-native-macro-origin.test.js backend/test/fixed-native-target-layout.test.js backend/test/native-compiler-loaded-closure.test.js backend/test/fixed-native-concurrency.test.js backend/test/fixed-native-coverage-fuzz.test.js
           node --test --test-name-pattern="actual java local dependency response policy" backend/test/formal-fixed-dependency-simulation.test.js
+          if ! test -e /usr/lib/x86_64-linux-gnu/libz3.so.4; then
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends libz3-4
+          fi
+          export TESTLAB_Z3_LIBRARY="$(realpath /usr/lib/x86_64-linux-gnu/libz3.so.4)"
+          export TESTLAB_Z3_SHA256="$(sha256sum "$TESTLAB_Z3_LIBRARY" | cut -d ' ' -f 1)"
+          export TESTLAB_Z3_VERSION="$(python3 - "$TESTLAB_Z3_LIBRARY" <<'PY'
+          import ctypes
+          import sys
+          library = ctypes.CDLL(sys.argv[1])
+          parts = [ctypes.c_uint() for _ in range(4)]
+          library.Z3_get_version(*[ctypes.byref(part) for part in parts])
+          print('.'.join(str(part.value) for part in parts))
+          PY
+          )"
+          node --test backend/test/rust-interval-analysis.test.js
+          if ! test -x /usr/bin/clang; then
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends clang
+          fi
+          export TESTLAB_OBJC_CLANG_BIN=/usr/bin/clang
+          node --test --test-name-pattern="actual compiled systems pipeline|actual trusted native systems pipeline" backend/test/fixed-native-systems-pipeline.test.js backend/test/governed-native-runtime-fixture.test.js
       - name: Qualify native protobuf wire compatibility across Java Python and Node
         run: |
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
@@ -241,6 +262,21 @@ jobs:
           "$TESTLAB_SWIFT_BIN" --version
           TESTLAB_SPECIALIZED_LANGUAGES=swift,objective-c node --test backend/test/registered-specialized-runtime.test.js backend/test/objective-c-closed-ast.test.js backend/test/fixed-cross-platform-object.test.js backend/test/swift-closed-ast.test.js
           TESTLAB_SPECIALIZED_LANGUAGES=swift,objective-c node --test backend/test/governed-semantic-fixture-profile.test.js
+          if ! test -e /usr/lib/x86_64-linux-gnu/libz3.so.4; then
+            sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends libz3-4
+          fi
+          export TESTLAB_Z3_LIBRARY="$(realpath /usr/lib/x86_64-linux-gnu/libz3.so.4)"
+          export TESTLAB_Z3_SHA256="$(sha256sum "$TESTLAB_Z3_LIBRARY" | cut -d ' ' -f 1)"
+          export TESTLAB_Z3_VERSION="$(python3 - "$TESTLAB_Z3_LIBRARY" <<'PY'
+          import ctypes
+          import sys
+          library = ctypes.CDLL(sys.argv[1])
+          parts = [ctypes.c_uint() for _ in range(4)]
+          library.Z3_get_version(*[ctypes.byref(part) for part in parts])
+          print('.'.join(str(part.value) for part in parts))
+          PY
+          )"
+          node --test backend/test/swift-interval-analysis.test.js
   specialized-octave:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -28,8 +28,8 @@ async function pin(path){
  if(count!==before.size||['dev','ino','size','mtimeMs','ctimeMs'].some(k=>before[k]!==after[k]))throw Error('Artifact changed');
  return {path:resolved,sha256:h.digest('hex')};
 }
-export async function registerRustOwnershipToolchain({signal}={}){
- const candidate=process.env.TESTLAB_RUSTC;
+export async function registerRustOwnershipToolchain({signal,rustcPath=process.env.TESTLAB_RUSTC}={}){
+ const candidate=rustcPath;
  if(process.platform!=='linux'||signal?.aborted||typeof candidate!=='string'||!isAbsolute(candidate))throw Error('Toolchain unavailable');
  const binary=await pin(candidate);
  if(!binary.path.endsWith('/bin/rustc'))throw Error('Expected enrolled Rust SDK');

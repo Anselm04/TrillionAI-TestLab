@@ -465,10 +465,10 @@ test('custom declarative onboarding is separately reported and does not promote 
  assert.equal(languageRequirementTrace({languageId:'javascript'}).crossCutting,undefined);
 });
 
-test('bounded native interval interpretation covers only the nine supported languages and LANG-33',()=>{
+test('bounded native interval interpretation covers only the eleven supported languages and LANG-33',()=>{
  for(const language of languageRequirementTrace().languages)for(const row of language.requirements){
   const entry=row.evidence.find(e=>e.profileId==='registered-closed-integer-interval-analysis');
-  assert.equal(Boolean(entry),['javascript','typescript','python','go','c','cpp','java','csharp','dart'].includes(language.id)&&row.id==='LANG-33');
+  assert.equal(Boolean(entry),['javascript','typescript','python','go','c','cpp','java','csharp','dart','rust','swift'].includes(language.id)&&row.id==='LANG-33');
   if(entry){assert.equal(row.status,'PARTIALLY_IMPLEMENTED');assert.equal(entry.qualification,'PARTIAL');}
  }
 });
