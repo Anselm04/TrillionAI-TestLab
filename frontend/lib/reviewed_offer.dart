@@ -17,6 +17,8 @@ class ReviewedOffer {
   final String project, profile, revision, definition, approval;
   final int hold, timeout;
 
+  String get requestKey => [project, profile, revision, definition, approval].join('|');
+
   static List<ReviewedOffer> catalog(Object? data) {
     if (data is! Map ||
         data['schemaVersion'] != 1 ||
@@ -27,17 +29,15 @@ class ReviewedOffer {
         (data['profiles'] as List).length > 500) {
       throw const FormatException('Invalid VM catalog');
     }
-    final projects = <String>{};
     final profiles = <String>{};
     return [
       for (final raw in data['profiles'] as List)
-        _parse(raw, projects, profiles),
+        _parse(raw, profiles),
     ];
   }
 
   static ReviewedOffer _parse(
     Object? value,
-    Set<String> projects,
     Set<String> profiles,
   ) {
     if (value is! Map ||
@@ -58,8 +58,7 @@ class ReviewedOffer {
     final profile = field('profileId', _name);
     final hold = value['maximumCreditHold'];
     final timeout = value['testTimeoutMs'];
-    if (!projects.add(project) ||
-        !profiles.add(profile) ||
+    if (!profiles.add(profile) ||
         hold is! int ||
         hold < 0 ||
         hold > 180000 ||
@@ -114,7 +113,8 @@ class ReviewedSelection extends StatelessWidget {
               for (final entry in offers)
                 DropdownMenuItem(
                   value: entry,
-                  child: Text(entry.project, overflow: TextOverflow.ellipsis),
+                  child: Text(offers.where((candidate) => candidate.project == entry.project).length > 1
+                      ? '${entry.project} (${entry.profile})' : entry.project, overflow: TextOverflow.ellipsis),
                 ),
             ],
           ),

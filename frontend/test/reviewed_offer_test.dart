@@ -65,6 +65,15 @@ void main() {
     },
   );
 
+  test('same project may expose distinct approved profiles but not duplicate identities', () {
+    final second = {...offer, 'profileId': 'suite-two', 'definitionSha256': 'd' * 64, 'approvalSha256': 'e' * 64};
+    final offers = ReviewedOffer.catalog({...catalog, 'profiles': [offer, second]});
+    expect(offers.map((entry) => entry.project), ['fixture', 'fixture']);
+    expect(offers.map((entry) => entry.profile), ['suite', 'suite-two']);
+    expect(offers.first.requestKey, isNot(offers.last.requestKey));
+    expect(() => ReviewedOffer.catalog({...catalog, 'profiles': [offer, {...second, 'profileId': 'suite'}]}), throwsFormatException);
+  });
+
   testWidgets(
     'explicit approval binds price, revision and profile through polling',
     (tester) async {
@@ -130,6 +139,7 @@ void main() {
       expect(submissions, hasLength(2));
       expect(submissions.first, submissions.last);
       expect(submissions.first['approvalSha256'], 'c' * 64);
+      expect(submissions.first['profileId'], 'suite');
       expect(submissions.first['requestId'], hasLength(32));
       expect(find.text('Job state: QUEUED'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
@@ -137,6 +147,36 @@ void main() {
       expect(find.textContaining('Job unavailable'), findsOneWidget);
     },
   );
+
+  testWidgets('switching profiles after a lost response keeps independent request IDs', (tester) async {
+    final second = {...offer, 'profileId': 'suite-two', 'definitionSha256': 'd' * 64, 'approvalSha256': 'e' * 64};
+    final submissions = <Map<String, String>>[];
+    Future<Object?> request(String path, {Map<String, String>? body, int expectedStatus = 200}) async {
+      if (path == '/capabilities/reviewed') return {...catalog, 'profiles': [offer, second]};
+      if (body != null) submissions.add(body);
+      throw StateError('lost response');
+    }
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
+      child: ReviewedJobs(request: request, useCatalog: true),
+    ))));
+    await tester.tap(find.text('Load approved VM projects'));
+    await tester.pumpAndSettle();
+    final start = find.text('Approve and start reviewed job');
+    for (final label in ['fixture (suite)', 'fixture (suite-two)', 'fixture (suite)']) {
+      await tester.ensureVisible(find.byType(DropdownButton<ReviewedOffer>));
+      await tester.tap(find.byType(DropdownButton<ReviewedOffer>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+    }
+    expect(submissions.map((body) => body['profileId']), ['suite', 'suite-two', 'suite']);
+    expect(submissions.first['requestId'], submissions.last['requestId']);
+    expect(submissions.first['requestId'], isNot(submissions[1]['requestId']));
+    expect(submissions[1]['approvalSha256'], 'e' * 64);
+  });
 
   const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   final reference = {

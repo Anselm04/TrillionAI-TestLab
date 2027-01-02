@@ -205,17 +205,18 @@ class _ReviewedJobsState extends State<ReviewedJobs> with AutomaticKeepAliveClie
       final selected = offer?.project ?? project.text.trim();
       final metered = offer != null ? offer.hold > 0 : await widget.discoverMetering?.call() ?? false;
       if (!mounted || current != generation) return;
-      final requestId = metered ? pendingRequestIds.putIfAbsent(selected, () {
+      final requestKey = offer?.requestKey ?? selected;
+      final requestId = metered ? pendingRequestIds.putIfAbsent(requestKey, () {
         final random = Random.secure();
         return List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
       }) : null;
       final value = _ReviewedJob.parse(await widget.request('/execution-jobs',
-          body: {'project': selected, if (offer != null) 'approvalSha256': offer.approval, if (requestId != null) 'requestId': requestId}, expectedStatus: 202), offer: offer);
+          body: {'project': selected, if (offer != null) 'profileId': offer.profile, if (offer != null) 'approvalSha256': offer.approval, if (requestId != null) 'requestId': requestId}, expectedStatus: 202), offer: offer);
       activeOffer = offer;
-      pendingRequestIds.remove(selected);
+      pendingRequestIds.remove(requestKey);
       if (mounted && current == generation) display(value);
     } catch (_) {
-      if (mounted && current == generation) setState(() => status = pendingRequestIds.containsKey(selectedOffer?.project ?? project.text.trim())
+      if (mounted && current == generation) setState(() => status = pendingRequestIds.containsKey(selectedOffer?.requestKey ?? project.text.trim())
           ? 'Submission unconfirmed. Retrying this project in this session reuses the same request ID.'
           : 'Submission unconfirmed. Check saved jobs before retrying.');
     } finally { if (mounted && current == generation) setState(() => busy = false); }

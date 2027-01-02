@@ -24,6 +24,8 @@ function preparedScope(db,jobId,profileId,definitionSha256){
    WHERE j.job_id=? AND j.state='PREPARED' AND c.consumed=0 AND c.refunded=0`).get(jobId);
   if(!row)throw Error('Prepared admission unavailable');
   assertCreditHolds(db,row.tenant);
+  const profileBinding=db.prepare('SELECT profile,definition FROM api_credit_profile_bindings WHERE job_id=?').get(jobId);
+  if(profileBinding&&(profileBinding.profile!==profileId||profileBinding.definition!==definitionSha256))throw Error('Prepared admission profile mismatch');
   return {...row,profileId,definitionSha256};
 }
 export function readPreparedExecution(db,jobId){
@@ -173,6 +175,7 @@ export class ApiResources {
      typeof preparation.definitionSha256!=='string'||!sha.test(preparation.definitionSha256)||
      preparation.revisionSha256!==credit.revision||preparation.runId!==jobId))
    throw Error('Invalid prepared admission');
+  if(credit&&(credit.profileId!==undefined||credit.definitionSha256!==undefined)&&(!prepared||credit.profileId!==preparation.profileId||credit.definitionSha256!==preparation.definitionSha256))throw Error('Invalid prepared admission profile');
   const deferred=createJobId!==undefined;
   const validJob=deferred
    ? typeof createJobId==='function'&&jobId===undefined&&reservationId===undefined
@@ -265,6 +268,7 @@ export class ApiResources {
    const {tenant,reservationId,created}=readPreparedExecution(this.#db,jobId);
    if(confirmAbsent(jobId)!==true)throw Error('Prepared execution not confirmed absent');
    this.#credits.finish(jobId);
+   this.#db.prepare('DELETE FROM api_credit_profile_bindings WHERE job_id=?').run(jobId);
    this.#db.prepare("DELETE FROM api_credit_jobs WHERE job_id=? AND state='RELEASED'").run(jobId);
    this.#db.prepare("DELETE FROM api_ownership WHERE id=? AND kind='execution' AND tenant=?").run(jobId,tenant);
    for(const table of ['api_execution_outbox','api_execution_session','api_execution_authority','api_execution_jobs'])

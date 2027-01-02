@@ -290,10 +290,11 @@ const server = http.createServer({requestTimeout:15000,headersTimeout:5000,maxHe
    const body=await readJsonBody(req);
    const allowed=creditMode?['project','requestId']:['project'];
    if(Object.hasOwn(body,'approvalSha256'))allowed.push('approvalSha256');
+   if(Object.hasOwn(body,'profileId'))allowed.push('profileId');
    if(Object.keys(body).length!==allowed.length||allowed.some(key=>typeof body[key]!=='string')) {
     throw new AccessError(400,creditMode?'PROJECT_AND_REQUEST_ID_REQUIRED':'PROJECT_REQUIRED');
    }
-   return send(res,202,await executionApi.submit(principal,body.project,body.requestId,body.approvalSha256));
+   return send(res,202,await executionApi.submit(principal,body.project,body.requestId,body.approvalSha256,body.profileId));
   }
   const executionMatch=/^\/execution-jobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/cancel)?$/.exec(req.url||'');
   if(executionMatch&&((req.method==='GET'&&!executionMatch[2])||(req.method==='POST'&&executionMatch[2]))){

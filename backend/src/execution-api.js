@@ -8,12 +8,15 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
  if(!journal||!runtime||!resources||!Array.isArray(profiles)||typeof checkCapacity!=='function')throw Error('Durable execution dependencies required');
  if(creditMode&&!mayDispatch)throw Error('Execution credits require managed queue authorization');
  // Bind submission profiles to their operator-approved tenant; ordinary legacy profiles retain project grants.
- const projects=new Map(profiles.map(p=>[p.project,structuredClone(p)]));
- const byId=new Map([...projects.values()].map(p=>[p.id,p]));
+ const byId=new Map(profiles.map(p=>[p.id,structuredClone(p)]));
  if(byId.size!==profiles.length)throw Error('Duplicate execution profile identity');
- for(const p of projects.values())if(p.id.startsWith('submission-')&&(!p.tenantId||p.id!=='submission-'+p.project))throw Error('Tenant-bound submission profile required');
+ const projects=new Map();
+ for(const p of byId.values()){
+  if(p.id.startsWith('submission-')&&(!p.tenantId||p.id!=='submission-'+p.project))throw Error('Tenant-bound submission profile required');
+  const group=projects.get(p.project)??[];group.push(p);projects.set(p.project,group);
+ }
  function authorizeProfile(principal,profile,permission){
-  if(profile.id.startsWith('submission-')&&profile.tenantId!==principal.tenantId)throw new AccessError(403,'ACCESS_DENIED');
+  if(profile.tenantId!==undefined&&profile.tenantId!==principal.tenantId)throw new AccessError(403,'ACCESS_DENIED');
   requirePermission(principal,permission,profile.project);
  }
  function offer(principal,profile){
@@ -31,7 +34,6 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   ])).digest('hex');
   return {...details,approvalSha256};
  }
- if(projects.size!==profiles.length)throw Error('One registered profile per project required');
  let active=false,stopping=false,pending=null,recoveryController=null,recoveryCursor=null;
  const mayStart=async()=>!stopping&&await checkCapacity()===true&&!stopping;
  // The durable API intent is committed before touching the journal. This
@@ -44,9 +46,9 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    return resources.publishPrepared(jobId,scope=>{
     const profile=byId.get(scope.profileId);
     if(!profile||profile.project!==scope.project||profile.revisionSha256!==scope.revisionSha256||
-       (profile.id.startsWith('submission-')&&profile.tenantId!==scope.tenant))throw Error('Prepared profile unavailable');
+       (profile.tenantId!==undefined&&profile.tenantId!==scope.tenant))throw Error('Prepared profile unavailable');
     if(cancelPrincipal)authorizeProfile(cancelPrincipal,profile,'runs:submit');
-    if(approved&&(approved.profileId!==scope.profileId||approved.definitionSha256!==scope.definitionSha256||
+    if(approved&&(approved.profileId!==scope.profileId||(approved.definitionSha256!==undefined&&approved.definitionSha256!==scope.definitionSha256)||
        approved.revisionSha256!==scope.revisionSha256))throw new AccessError(409,'EXECUTION_APPROVAL_CHANGED');
     const newRow=fresh&&journal.get(jobId)===null;
     let job;
@@ -141,11 +143,14 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
      try {
       outcome=await journal.runNext({expectedRunId:job.runId,signal:controller.signal,async checkCapacity(){
        if (!await mayStart()) return false;
-       const project=byId.get(job.profileId)?.project;
+       const enrolled=byId.get(job.profileId);
+       const project=enrolled?.project;
+       if(!enrolled||enrolled.revisionSha256!==job.revisionSha256||
+          (enrolled.tenantId!==undefined&&!resources.owns('execution',job.runId,enrolled.tenantId))){denied=true;return false;}
        const authority=resources.executionAuthority(job.runId);
        if (mayDispatch && (!project || !authority || await mayDispatch(authority,project)!==true ||
            (creditMode&&!resources.hasExecutionEntitlement(authority.tenantId,now(),
-             {jobId:job.runId,project,revision:job.revisionSha256})))) {
+             {jobId:job.runId,project,revision:job.revisionSha256,profileId:job.profileId,definitionSha256:job.definitionSha256})))) {
         denied=true;
         return false;
        }
@@ -182,14 +187,14 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   catalog(principal){
    requirePermission(principal,'runs:read');
    const visible=[];
-   for(const profile of projects.values()){
+   for(const profile of byId.values()){
     try{authorizeProfile(principal,profile,'runs:read');}
     catch(error){if(error instanceof AccessError&&error.status===403)continue;throw error;}
     const entry=offer(principal,profile);
     if(entry)visible.push(entry);
    }
    return {schemaVersion:1,scope:'REGISTERED_REVIEWED_NODE_PROFILES',
-    profiles:visible.sort((a,b)=>a.project.localeCompare(b.project)),
+    profiles:visible.sort((a,b)=>a.project.localeCompare(b.project)||a.profileId.localeCompare(b.profileId)),
     productionReady:false,deploymentAuthorized:false};
   },
   recent(principal){
@@ -207,9 +212,19 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    return {schemaVersion:1,scope:'RECENT_EXECUTION_REFERENCES',jobs,
     productionReady:false,deploymentAuthorized:false};
   },
-  async submit(principal,project,requestId,approvalSha256){
+  async submit(principal,project,requestId,approvalSha256,profileId){
    requirePermission(principal,'runs:submit',project);
-   const profile=projects.get(project);if(!profile)throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
+   const candidates=projects.get(project);if(!candidates)throw new AccessError(403,'IMMUTABLE_EXECUTION_REQUIRED');
+   const eligible=candidates.filter(p=>p.tenantId===undefined||p.tenantId===principal.tenantId);
+   let profile;
+   if(profileId!==undefined){
+    profile=eligible.find(p=>p.id===profileId);
+    if(!profile)throw new AccessError(403,'ACCESS_DENIED');
+    if(approvalSha256===undefined)throw new AccessError(409,'EXECUTION_APPROVAL_REQUIRED');
+   }else{
+    if(eligible.length>1)throw new AccessError(409,'EXECUTION_PROFILE_REQUIRED');
+    profile=eligible[0];if(!profile)throw new AccessError(403,'ACCESS_DENIED');
+   }
    authorizeProfile(principal,profile,'runs:submit');
    let approved;
    if(approvalSha256!==undefined){
@@ -219,10 +234,12 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
    }
    const authority=mayDispatch?{userId:principal.userId,tenantId:principal.tenantId,aal2:principal.aal2,sessionSha256:principal.sessionSha256}:undefined;
    if(mayDispatch && await mayDispatch(authority,project)!==true)throw new AccessError(403,'ACCESS_DENIED');
-   const credit=creditMode?{requestId,project,revision:profile.revisionSha256}:undefined;
+   const currentOffer=approved??offer(principal,profile);
+   const expected={profileId:profile.id,revisionSha256:profile.revisionSha256,...(currentOffer?{definitionSha256:currentOffer.definitionSha256}:{})};
+   const credit=creditMode?{requestId,project,revision:profile.revisionSha256,...(profileId!==undefined?{profileId:profile.id,definitionSha256:approved.definitionSha256}:{})}:undefined;
    if(credit){
     const prior=resources.findCreditExecution(principal.tenantId,credit);
-    if(prior)return submitted(prior,approved);
+    if(prior)return submitted(prior,expected);
    }
    if(resources.hasUnconfirmedExecution()||!await mayStart()||resources.hasUnconfirmedExecution())throw new AccessError(503,'EXECUTION_PAUSED');
    const expiresAt=Math.min(now()+240000,principal.expiresAt??Number.MAX_SAFE_INTEGER);
@@ -233,7 +250,7 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
     const jobId=resources.bindExecution({jobId:preparation.runId,tenant:principal.tenantId,
      expiresAt,authority,credit,preparation});
     // A concurrent request may have committed while capacity was checked.
-    if(jobId!==preparation.runId)return submitted(jobId,approved);
+    if(jobId!==preparation.runId)return submitted(jobId,expected);
     const job=finishPrepared(jobId,{fresh:true});
     wake();return job;
    }
@@ -287,15 +304,15 @@ export function createExecutionApi({journal,runtime,resources,profiles,checkCapa
   },
   pump
  };
- function submitted(jobId,approved){
+ function submitted(jobId,expected){
   if(resources.executionJob(jobId)?.state==='PREPARED'){
-   finishPrepared(jobId,{approved});
+   finishPrepared(jobId,{approved:expected});
    wake();
   }
   const job=journal.get(jobId);
   if(!job?.integrity)throw new AccessError(503,'EXECUTION_RECONCILIATION_REQUIRED');
-  if(approved&&(job.profileId!==approved.profileId||job.definitionSha256!==approved.definitionSha256||
-     job.revisionSha256!==approved.revisionSha256))throw new AccessError(409,'EXECUTION_APPROVAL_CHANGED');
+  if(job.profileId!==expected.profileId||(expected.definitionSha256!==undefined&&job.definitionSha256!==expected.definitionSha256)||
+     job.revisionSha256!==expected.revisionSha256)throw new AccessError(409,'EXECUTION_APPROVAL_CHANGED');
   return {...job,state:job.state==='VERIFIED'?'RUNNING':job.state,result:null};
  }
 }
