@@ -1,3 +1,4 @@
+import {independentStaticCorpusIds,independentStaticCorpusSource} from './independent-static-corpus.js';
 // Fixed repository-owned fixtures only. No caller-supplied source, path, or command.
 const single=(adapterId,module,register,observe,path,source,expectedStatus,rejection)=>({adapterId,module,register,observe,fixture:{path,source},expectedStatus,rejection});
 const web=Object.freeze({adapterId:'submitted-web-static-semantic-bindings',module:'web-closed-semantic-bindings',
@@ -53,6 +54,10 @@ const entries={
   dockerfile: single('submitted-dockerfile-static-types','dockerfile-static-types','registerDockerfileStaticTypeToolchain','observeDockerfileStaticTypes','Dockerfile',"FROM scratch\nARG PORT=8080\nENV MODE=production\nEXPOSE 8080/tcp 53/udp\nUSER 1001:1002\nWORKDIR /app\nVOLUME [\"/data\", \"/vol\"]\nSTOPSIGNAL SIGTERM\n",'STATIC_TYPES_OBSERVED','STATIC_TYPE_DIAGNOSTICS'),
   html:web,css:web,
 };
+for(const languageId of independentStaticCorpusIds){
+ const f=independentStaticCorpusSource(languageId);
+ entries[languageId]={...single('registered-independent-static-corpus','independent-static-corpus','registerIndependentStaticCorpus','observeIndependentStaticCorpus',f.path,f.source,'STATIC_CORPUS_MATCHED','STATIC_CORPUS_REJECTED'),nativeLanguage:languageId,registerLanguage:true};
+}
 export const fixedSemanticFixtureIds=Object.freeze(Object.keys(entries).sort());
 export function fixedSemanticFixture(languageId){
  if(typeof languageId!=='string'||!Object.hasOwn(entries,languageId))throw Error('Unknown fixed semantic fixture');

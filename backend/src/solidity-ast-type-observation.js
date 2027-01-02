@@ -22,6 +22,8 @@ function fixture(id){
  return '// SPDX-License-Identifier: MIT\npragma solidity 0.8.30;\ncontract Fixture {\n function pick(uint256 a) internal pure returns (uint256) { return a + 1; }\n function pick(bool flag) internal pure returns (bool) { return !flag; }\n function caller('+type+' x) external pure returns ('+type+') {\n   '+type+' local = pick('+(id==='type-error'?'false':'x')+');\n   return local;\n }\n}\n';
 }
 
+export const registeredSolidityFixtureSource=id=>fixture(id);
+
 async function pin(path){
  if(typeof path!=='string'||!isAbsolute(path))throw Error('Enrolled compiler path missing');
  const resolved=await realpath(path),before=await lstat(resolved);

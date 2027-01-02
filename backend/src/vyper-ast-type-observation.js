@@ -17,6 +17,8 @@ function fixture(id){
  const t=id==='bool'?'bool':'uint256';
  return '# pragma version 0.4.3\n\n@internal\n@pure\ndef pick(a: '+t+') -> '+t+':\n    return '+(t==='bool'?'not a':'a + 1')+'\n\n@external\n@pure\ndef caller(x: '+t+') -> '+t+':\n    local: '+t+' = self.pick('+(id==='type-error'?'True':'x')+')\n    return local\n';
 }
+export const registeredVyperFixtureSource=id=>fixture(id);
+
 async function pin(path){
  if(typeof path!=='string'||!isAbsolute(path))throw Error('Absolute enrolled Python required');
  const resolved=await realpath(path),before=await lstat(resolved);

@@ -79,7 +79,9 @@ test('missing enrolled engineering remains actionable, while unreconciled scope 
   const matrix = languageRequirementTrace();
   const row = (language, id) => matrix.languages.find(item => item.id === language)
     .requirements.find(item => item.id === id);
-  for (const [language, id] of [['python', 'LANG-20']]) {
+  assert.equal(row('python','LANG-20').status,'PARTIALLY_IMPLEMENTED');
+  assert.ok(row('python','LANG-20').evidence.some(e=>e.profileId==='governed-fixed-semantic-review'));
+  for (const [language, id] of [['protobuf', 'LANG-07']]) {
     assert.equal(row(language, id).status, 'NOT_IMPLEMENTED');
     assert.deepEqual(row(language, id).evidence, []);
   }
