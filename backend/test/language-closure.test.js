@@ -60,14 +60,34 @@ test('whole-system assessment stays not assured for every registered language', 
   assert.equal(report.executed, false);
   const matrix = languageRequirementTrace();
   assert.equal(matrix.counts?.UNASSESSED, undefined);
-  assert.equal(matrix.summary.counts.UNASSESSED, 0);
+  assert.ok(matrix.summary.counts.UNASSESSED > 0);
+  assert.equal(matrix.summary.counts.EXTERNALLY_BLOCKED, 0);
+  assert.equal(matrix.summary.counts.NOT_APPLICABLE, 0);
   assert.equal(matrix.summary.counts.FULLY_IMPLEMENTED_VERIFIED, 0);
   assert.equal(matrix.productionReady, false);
   for (const language of matrix.languages) {
     for (const id of ['LANG-18', 'LANG-41', 'LANG-48', 'LANG-50']) {
       const row = language.requirements.find(item => item.id === id);
-      assert.equal(row.status, 'IMPLEMENTED_UNVERIFIED', language.id + ' ' + id);
+      assert.equal(row.status, 'PARTIALLY_IMPLEMENTED', language.id + ' ' + id);
       assert.equal(row.evidence[0].evidence.independentQualification, 'NOT_QUALIFIED');
     }
   }
+});
+
+
+test('missing enrolled engineering remains actionable, while unreconciled scope is not waived', () => {
+  const matrix = languageRequirementTrace();
+  const row = (language, id) => matrix.languages.find(item => item.id === language)
+    .requirements.find(item => item.id === id);
+  for (const [language, id] of [['swift', 'LANG-05'], ['dart', 'LANG-04'], ['python', 'LANG-20']]) {
+    assert.equal(row(language, id).status, 'NOT_IMPLEMENTED');
+    assert.deepEqual(row(language, id).evidence, []);
+  }
+  for (const [language, id] of [['sql', 'LANG-10'], ['yaml', 'LANG-37'], ['javascript', 'LANG-35'], ['python', 'LANG-43']]) {
+    assert.equal(row(language, id).status, 'UNASSESSED');
+    assert.deepEqual(row(language, id).evidence, []);
+    assert.match(row(language, id).scope, /reconcile|reconciliation/i);
+  }
+  assert.equal(matrix.summary.applicable, 2350);
+  assert.equal(matrix.summary.verified.numerator, 0);
 });

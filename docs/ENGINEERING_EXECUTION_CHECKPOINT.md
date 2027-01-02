@@ -1,5 +1,29 @@
 # Engineering execution checkpoint
 
+## Reconciled requirement accounting for PR #408
+
+Preserve the local bounded subsets, structured syntactic records and Python
+occurrence review below. The register now separates 541 partial cells, 233
+missing registered capabilities and 1,576 unassessed cells across 2,350
+applicable combinations. Zero are fully verified, exempt or declared
+externally blocked. Missing enrollment is not proof of an external dependency,
+and limited shared guard behavior does not establish implementation closure.
+The actual intended-host/provider requirements remain in the deferred register.
+
+Reproduce:
+
+```sh
+node --test backend/test/language-closure.test.js backend/test/language-requirement-trace.test.js
+node scripts/testlab-language-trace.mjs
+```
+
+Next: continue from the existing registered language profiles, targeting actual
+semantic/type/binding and execution evidence, not new generic status assignments.
+Reconcile the unassessed cells against reusable source before adding adapters;
+add bounded positive, negative and independently reproduced fixtures. Preserve
+all current partial evidence, the tester-only boundary, exact revision binding
+and the fail-closed release state. No deployment or spending.
+
 ## Structured syntactic evidence for bounded parsers
 
 `structuredSyntaxEvidence` projects declaration spans, syntactic successors

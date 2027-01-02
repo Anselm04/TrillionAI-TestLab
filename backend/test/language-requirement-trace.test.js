@@ -29,7 +29,7 @@ test('fixture qualification stays evidence for a scoped observation', () => {
   assert.equal(query('LANG-21').evidence[0].evidence.independentQualification, 'NOT_QUALIFIED');
   assert.equal(query('LANG-39').status, 'PARTIALLY_IMPLEMENTED');
   assert.equal(query('LANG-39').evidence[0].evidence.runId, '50887674871');
-  assert.equal(query('LANG-50').status, 'IMPLEMENTED_UNVERIFIED');
+  assert.equal(query('LANG-50').status, 'PARTIALLY_IMPLEMENTED');
   assert.equal(query('LANG-50').evidence[0].evidence.independentQualification, 'NOT_QUALIFIED');
 });
 
@@ -50,8 +50,8 @@ test('native execution and binary validation map only to their registered langua
   assert.equal(row('python', 'LANG-04').evidence[0].profileId, 'python-runtime-fixture');
   assert.equal(row('webassembly', 'LANG-26').evidence[0].profileId, 'webassembly-core-module-validation');
   assert.equal(row('webassembly', 'LANG-26').status, 'PARTIALLY_IMPLEMENTED');
-  assert.equal(row('webassembly', 'LANG-04').status, 'EXTERNALLY_BLOCKED');
-  assert.equal(row('dart', 'LANG-26').status, 'EXTERNALLY_BLOCKED');
+  assert.equal(row('webassembly', 'LANG-04').status, 'NOT_IMPLEMENTED');
+  assert.equal(row('dart', 'LANG-26').status, 'UNASSESSED');
 });
 
 test('missing registered parser and unreconciled evidence remain distinct', () => {
@@ -101,7 +101,7 @@ test('missing registered parser and unreconciled evidence remain distinct', () =
     assert.equal(language.requirements[1].status, 'PARTIALLY_IMPLEMENTED');
     assert.equal(language.requirements[1].evidence[0].profileId, 'grammar-syntax:' + languageId);
     assert.equal(language.requirements[2].status, 'PARTIALLY_IMPLEMENTED');
-    assert.equal(language.requirements.find(row => row.id === 'LANG-05').status, 'EXTERNALLY_BLOCKED');
+    assert.equal(language.requirements.find(row => row.id === 'LANG-05').status, 'NOT_IMPLEMENTED');
   }
   assert.throws(() => languageRequirementTrace({languageId: 'unknown'}), /Unregistered language/);
   dart.requirements[1].scope = 'modified';
@@ -117,7 +117,11 @@ test('matrix accounting preserves all cells and does not count partial evidence 
     assert.equal(count, matrix.languages.flatMap(language => language.requirements)
       .filter(row => row.status === status).length);
   }
-  assert.equal(summary.counts.UNASSESSED, 0);
+  assert.ok(summary.counts.UNASSESSED > 0);
+  assert.ok(summary.counts.NOT_IMPLEMENTED > 0);
+  assert.equal(summary.counts.EXTERNALLY_BLOCKED, 0);
+  assert.equal(summary.counts.NOT_APPLICABLE, 0);
+  assert.equal(summary.counts.IMPLEMENTED_UNVERIFIED, 0);
   assert.equal(summary.counts.FULLY_IMPLEMENTED_VERIFIED, 0);
   assert.equal(matrix.productionReady, false);
   assert.equal(summary.applicable, 2350 - summary.counts.NOT_APPLICABLE);
@@ -224,7 +228,7 @@ test('shared evidence remains limited to the languages and observations exercise
   assert.deepEqual(enrolled('LANG-49', 'submitted-mixed-program'), []);
   const native = languages.filter(language => enrolled('LANG-19', 'grammar-syntax:' + language.id).includes(language.id));
   assert.equal(native.length, 20);
-  assert.ok(native.every(language => language.requirements.find(row => row.id === 'LANG-20').status === 'EXTERNALLY_BLOCKED'));
+  assert.ok(native.every(language => language.requirements.find(row => row.id === 'LANG-20').status === 'NOT_IMPLEMENTED'));
 });
 
 test('shared parser and execution evidence resolve to the implementing component for each observation', () => {

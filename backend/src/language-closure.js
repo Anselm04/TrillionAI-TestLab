@@ -6,18 +6,16 @@ const kinds = new Set(['programming', 'markup', 'stylesheet', 'binary', 'query',
 const extension = /^\.[A-Za-z0-9]{1,16}$/;
 const factors = ['revisionSha256', 'specificationSha256', 'dependencySha256', 'compiler', 'runtime', 'os', 'hardware', 'assumptionSha256'];
 
-const notApplicable = new Map([
-  ['LANG-10', {
-    kinds: new Set(['markup', 'stylesheet', 'query', 'configuration', 'schema']),
-    scope: 'This language class has no memory or ownership model in the registered catalog.',
-  }],
-  ['LANG-37', {
-    kinds: new Set(['markup', 'stylesheet', 'query', 'configuration', 'schema']),
-    scope: 'Real-time and embedded qualification does not apply to this language class. Physical devices remain a separate gate for applicable languages.',
-  }],
+// Absence from the reviewed capability catalog is an actionable engineering
+// gap for these specific profile requirements. For other requirements, lack
+// of a mapped profile is not a complete source audit. Never infer an external
+// blocker or a language-wide exemption merely from a missing registration.
+const missingRegisteredProfiles = new Set([
+  'LANG-03', 'LANG-04', 'LANG-05', 'LANG-06', 'LANG-07', 'LANG-08',
+  'LANG-16', 'LANG-19', 'LANG-20',
 ]);
 
-const blockers = new Map([
+const gapReasons = new Map([
   ['LANG-03', 'No exact syntax-tree range profile is registered for this language.'],
   ['LANG-04', 'No native compiler or interpreter guest is enrolled for this language.'],
   ['LANG-05', 'No type checker is enrolled for this language.'],
@@ -51,7 +49,7 @@ const blockers = new Map([
   ['LANG-34', 'No proof-composition obligations are enrolled for this language.'],
   ['LANG-35', 'No liveness model is enrolled for this language.'],
   ['LANG-36', 'No numerical tolerance corpus is enrolled for this language.'],
-  ['LANG-37', 'No physical device or timed target is in custody for this language.'],
+  ['LANG-37', 'No requirement-specific timed simulation or target evidence is enrolled for this language.'],
   ['LANG-38', 'No compiler trust pin is enrolled for this language.'],
   ['LANG-39', 'No runtime monitor is enrolled for this language.'],
   ['LANG-40', 'No environment simulator is enrolled for this language.'],
@@ -64,10 +62,10 @@ const blockers = new Map([
   ['LANG-49', 'No ABI or foreign-function fixture is enrolled for this language.'],
 ]);
 
-function implemented(id, profileId, scope, implementation = 'backend/src/language-closure.js') {
+function partial(id, profileId, scope, implementation = 'backend/src/language-closure.js') {
   return {
     id,
-    status: 'IMPLEMENTED_UNVERIFIED',
+    status: 'PARTIALLY_IMPLEMENTED',
     scope,
     evidence: [{
       profileId,
@@ -78,15 +76,15 @@ function implemented(id, profileId, scope, implementation = 'backend/src/languag
   };
 }
 
-const implementedRows = new Map([
-  ['LANG-18', implemented('LANG-18', 'registered-toolchain-selection',
+const partialRows = new Map([
+  ['LANG-18', partial('LANG-18', 'registered-toolchain-selection',
     'Selects the toolchain already pinned for the registered parser. It does not download, install or execute that toolchain.')],
-  ['LANG-41', implemented('LANG-41', 'language-onboarding-gate',
+  ['LANG-41', partial('LANG-41', 'language-onboarding-gate',
     'A proposed language is rejected without a licence or grammar id, or when its id or extension collides. An accepted language stays unqualified and is not executed.')],
-  ['LANG-48', implemented('LANG-48', 'evidence-invalidation',
+  ['LANG-48', partial('LANG-48', 'evidence-invalidation',
     'A changed source, specification, dependency, compiler, runtime, operating system, hardware or assumption value invalidates prior findings and retains them. Recheck does not run without a supplied runner. Unchanged inputs do not authorize reuse.')],
-  ['LANG-50', implemented('LANG-50', 'whole-system-not-assured',
-    'The whole-system assessment is implemented. Its result stays NOT_ASSURED and it refuses to treat partial evidence as a pass.',
+  ['LANG-50', partial('LANG-50', 'whole-system-not-assured',
+    'A bounded whole-system reporting guard refuses to treat partial evidence as a pass. Full component, dependency, property and runtime assessment remains open.',
     'backend/src/whole-system-assurance.js')],
 ]);
 
@@ -161,12 +159,17 @@ export function assessClosedWholeSystem(languageId) {
 }
 
 export function dispositionForUnassessed(language, id) {
-  if (implementedRows.has(id)) return structuredClone(implementedRows.get(id));
-  const skipped = notApplicable.get(id);
-  if (skipped?.kinds.has(language.kind)) {
-    return {id, status: 'NOT_APPLICABLE', scope: skipped.scope, evidence: []};
+  if (partialRows.has(id)) return structuredClone(partialRows.get(id));
+  const reason = gapReasons.get(id);
+  if (!reason) throw new Error('No closure disposition for ' + id);
+  if (missingRegisteredProfiles.has(id)) {
+    return {id, status: 'NOT_IMPLEMENTED', scope: reason +
+      ' Requirement-specific registered capability is missing; this is an engineering gap, not proof of an external dependency.', evidence: []};
   }
-  const blocker = blockers.get(id);
-  if (!blocker) throw new Error('No closure disposition for ' + id);
-  return {id, status: 'EXTERNALLY_BLOCKED', scope: blocker + ' This is not a pass.', evidence: []};
+  // A generic reason does not establish that no existing shared collector or
+  // implementation can satisfy this cell. Keep the outstanding requirement in
+  // the applicable denominator until source and scope are reconciled. Physical
+  // acceptance gates are recorded separately in the deferred register.
+  return {id, status: 'UNASSESSED', scope: reason +
+    ' Reconcile actual source, applicable scope and fixture evidence before assigning a disposition.', evidence: []};
 }

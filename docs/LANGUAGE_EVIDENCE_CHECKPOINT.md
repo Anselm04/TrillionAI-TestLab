@@ -1,5 +1,44 @@
 # Language evidence at the integrated source revision
 
+## Reconciled candidate accounting — PR #408
+
+The bounded parser additions and structured syntactic evidence are retained.
+The four common governance/assurance components (LANG-18, LANG-41, LANG-48
+and LANG-50) observe only a limited behavior and are **partial**, not full
+implementations. A missing requirement-specific registered parser, compiler,
+type, symbol, flow, dependency, execution or independent-review capability is
+`NOT_IMPLEMENTED` in the enrolled catalog: ordinary engineering remains. A
+generic missing-evidence reason is `UNASSESSED` until the actual language,
+source and fixture scope have been reconciled. Neither reason establishes an
+external blocker. Language kind alone does not waive memory/resource or
+embedded/timing requirements; all cells stay applicable pending justified
+case-specific evidence. Physical/provider acceptance remains separate.
+
+Reproduced from the candidate using Node 24.24.0 and the installed pinned
+backend dependencies, including the red/green trace regression:
+
+| Status | Cells |
+| --- | ---: |
+| Partial evidence | 541 |
+| Missing registered capability | 233 |
+| Unassessed | 1,576 |
+| Implemented, not independently verified | 0 |
+| Fully implemented and verified | 0 |
+| Not applicable | 0 |
+| Externally blocked | 0 |
+| Total applicable | 2,350 |
+
+All 353 previously partial candidate rows retain their exact evidence and
+scope. The 188 newly partial rows are reclassified from narrowly implemented
+common components, not newly qualified languages. This is not a completion
+percentage or an assertion that all 233 requirements lack any reusable code.
+Their required registered capabilities are absent; reconcile shared source
+against each before implementation. See the generated trace and the
+remaining source/independent/production acceptance registers.
+
+The tables below are historical observations of the previous integrated
+revision, not the current candidate counts.
+
 ## Additional Python review evidence after PR #406
 
 At [the clean review implementation](https://github.com/Anselm04/TrillionAI-TestLab/commit/516a794e5e1f3e26af52764821e5205c5b4db3c2)
