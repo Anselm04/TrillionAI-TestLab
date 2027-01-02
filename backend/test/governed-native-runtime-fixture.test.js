@@ -22,11 +22,11 @@ function independent(config,request,signal){return new Promise((resolve,reject)=
  child.on('error',reject);child.stdin.on('error',reject);child.on('close',code=>{if(code!==0)reject(Error(err));else try{resolve(JSON.parse(out));}catch(e){reject(e);}});
  child.stdin.end(JSON.stringify(request));
 });}
-async function setup(t,languageId){
+async function setup(t,languageId,suiteId){
  const root=await mkdtemp(join(tmpdir(),'testlab-native-runtime-review-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const workspaceRoot=join(root,'submitted');await mkdir(workspaceRoot,{mode:0o700});
  const governance=await openLanguageAdapterGovernance({path:join(root,'governance.sqlite'),workspaceRoot,operatorPublicKey:operator.publicKey,reviewerPublicKey:reviewer.publicKey});t.after(()=>governance.close());
- const enrollment=await prepareGovernedNativeRuntimeFixture({languageId,revisionSha256,generation:1,scope,reviewerPublicKey:reviewer.publicKey});
+ const enrollment=await prepareGovernedNativeRuntimeFixture({languageId,revisionSha256,generation:1,scope,reviewerPublicKey:reviewer.publicKey,...(suiteId?{suiteId}:{})});
  const config=join(root,'reviewer.json');await writeFile(config,JSON.stringify({enrollment,privateKeyPem:reviewer.privateKey.export({type:'pkcs8',format:'pem'})}),{mode:0o600});
  const review=({context,activeManifestSha256},signal)=>independent(config,{context,activeManifestSha256},signal);
  const profile=overrides=>createGovernedNativeRuntimeFixtureProfile({enrollment,governance,reviewerPublicKey:reviewer.publicKey,review,...overrides});
@@ -74,4 +74,31 @@ test('runtime resource evidence attaches only to exact scoped language criteria'
   const e=row.evidence.find(p=>['registered-cross-runtime-native-resource','registered-native-jni-resource'].includes(p.profileId));
   assert.equal(Boolean(e),['c','python','dart','csharp','java'].includes(l.id)&&['LANG-10','LANG-16','LANG-21'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
  }
+});
+
+const dependencyEnabled={javascript:true,python:true,java:env.TESTLAB_JAVA_BIN,go:env.TESTLAB_GO_DEPENDENCY_BIN};
+for(const languageId of Object.keys(dependencyEnabled))test('actual trusted '+languageId+' local dependency faults independently replay and retain signed evidence',{skip:!dependencyEnabled[languageId],timeout:450000},async t=>{
+ const f=await setup(t,languageId,'local-dependency'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{
+  const run=journal.submit({profileId:p.id,revisionSha256});const actual=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});
+  assert.equal(actual.state,'VERIFIED',JSON.stringify(actual));const o=actual.result.observation;assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_LOCAL_DEPENDENCY_FIXTURE');assert.equal(o.executedCustomerSource,false);
+  const reports=o.reports[0].result.reports;assert.equal(reports.length,8);assert.ok(reports.every(r=>r.matched&&r.requests===1&&r.unexpected===0));
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
+test('local dependency fixture joins a scoped whole-system property with no customer execution',async t=>{
+ const f=await setup(t,'javascript','local-dependency'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));
+ const requirementIds=['dependency-contract'],requirements=[{id:requirementIds[0],title:'Fixed local response contract'}],componentId='local-dependency';
+ const registry=createReviewedCapabilityRegistry({revisionSha256,scope,registrations:[{profile:p,testId:p.testId,environmentId:p.environmentId,componentId,domain:'testing-quality',requirementIds,revisionSha256,scope}]});
+ const journal=new DurableExecution(f.path,{profiles:registry.profiles,scope});
+ const input={catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:[{id:componentId,revisionSha256,executed:false,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',runStatus:'NOT_EXECUTED'}],propertyManifest:{revisionSha256,properties:[{id:requirementIds[0],componentIds:[componentId],formalComponentIds:[],assumptions:['Fixed local loopback responses']}]}};const principal={local:false,userId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',tenantId:scope.tenantId,projects:[scope.projectId],permissions:['runs:read','runs:submit']};
+ const run=()=>runWholeSystemAssurance(input,{registry,requirements,journal,principal,cycleId:'fixed-local-provider',checkCapacity:()=>true});
+ try{const actual=await run(),property=actual.propertyTrace.properties[0];assert.equal(property.evidenceStatus,'DECLARED_CHECKS_REVIEWED');const e=property.reviewedRuntime.tests[0].evidence;assert.equal(e.evidenceKind,'TRUSTED_LOCAL_DEPENDENCY_FIXTURE');assert.equal(e.executedTrustedFixture,true);assert.equal(e.executedCustomerSource,false);assert.equal(actual.wholeSystem,'NOT_ASSURED');
+ assert.equal((await run()).execution.attempts,0);f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal((await run()).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
+ }finally{journal.close();}
+});
+
+test('local dependency environment evidence stays within four participating native languages',()=>{
+ for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-dependency-simulation');assert.equal(Boolean(e),['javascript','python','java','go'].includes(l.id)&&['LANG-16','LANG-40'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
 });

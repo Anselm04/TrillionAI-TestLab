@@ -1,3 +1,4 @@
+import {fixedDependencySimulationLanguages} from './fixed-dependency-simulation.js';
 import {frameworkManifestLanguageIds} from './framework-manifest-inventory.js';
 import {languageReferenceCorpusIds} from './language-reference-corpus.js';
 import {fixedSemanticFixtureIds,fixedSemanticFixture} from './fixed-semantic-fixtures.js';
@@ -536,6 +537,14 @@ function withRustCAbiEvidence(language,row){
 
 
 function withIndependentSemanticReviewCoverage(language,row){
+ if(row.id==='LANG-17'&&fixedDependencySimulationLanguages.includes(language.id)){
+ const scope='Finite implementation-linked local response contract in four actual native clients; 40 reachable witness transitions for each fixed response policy, Z3/TLC and deliberate stale acceptance, retry, redirect and oversize faults. Only fixed stateless local scenario space, not universal network or source proof.';
+ return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-formal-local-dependency-policy',implementation:'backend/src/formal-fixed-dependency-simulation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/formal-fixed-dependency-simulation.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(['LANG-16','LANG-40'].includes(row.id)&&fixedDependencySimulationLanguages.includes(language.id)){
+ const scope='Actual fixed native client simulated local loopback HTTP dependency with accepted, malformed, wrong type, stale, unavailable, redirect, body limit and deadline controls; separately signed replay with exact toolchain and project. No external provider, arbitrary client or universal service fidelity.';
+ return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-dependency-simulation',implementation:'backend/src/fixed-dependency-simulation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(['LANG-01','LANG-12'].includes(row.id)&&frameworkManifestLanguageIds.includes(language.id)){
  const scope='Bounded exact-digest manifest library/framework declarations and version constraints across 11 ecosystems; direct native JS/TS AST imports bind to nearest manifest and flag undeclared or unresolved references. No resolved package versions, installation, framework runtime or full framework conformance.';
  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-framework-manifest-inventory',implementation:'backend/src/framework-manifest-inventory.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/framework-manifest-inventory.test.js'],independentQualification:'NOT_QUALIFIED'}}]};

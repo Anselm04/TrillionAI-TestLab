@@ -352,3 +352,14 @@ The [deferred production acceptance register](DEFERRED_PRODUCTION_ACCEPTANCE_REG
 separates intended physical/provider hosts, operational key custody,
 evidence retention and final ecosystem acceptance. Source engineering
 continues without requiring those external steps immediately.
+
+### Latest exact qualification
+
+- #490 merged as `47676bad0189657542fa49bf2361a75ce26492c7`, qualified tree
+  `743c71b6f6e0dfd159675d8965ec5a1a6d1f270b`; all 33 hosted checks passed.
+- #491 merged as `3afc200eb07ec8086ce042bb3b2af34895c2cdd3`, exact tree
+  `249dcef7d5de47db1cf51d214971f728b4d9f44b`; all 33 hosted checks passed.
+- This candidate adds [native local dependency fault simulation](FIXED_DEPENDENCY_SIMULATION.md)
+  and actual implementation-linked finite response policy verification.
+  Full local regression on the admitted toolchains: 1,574 passed,
+  78 gated, zero failures. Hosted qualification pending.

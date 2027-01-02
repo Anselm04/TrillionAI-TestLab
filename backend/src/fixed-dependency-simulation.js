@@ -1,0 +1,188 @@
+import {createServer} from 'node:http';
+import {createHash} from 'node:crypto';
+import {createReadStream} from 'node:fs';
+import {lstat,mkdtemp,mkdir,realpath,rm,writeFile,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {dirname,isAbsolute,join} from 'node:path';
+import {runBoundedProcess} from './bounded-process.js';
+const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
+const flags={executedCustomerSource:false,externalServiceCalled:false,productionReady:false,deploymentAuthorized:false,proof:'NOT_A_PROOF'};
+const block=reason=>({status:'BLOCKED',reason,...flags});
+const fixtures={
+ success:{status:200,body:'{"version":"fixture-v1","value":7}',expected:'ACCEPTED'},
+ malformed:{status:200,body:'{',expected:'INVALID_JSON'},
+ wrongType:{status:200,body:'{"version":"fixture-v1","value":"bad"}',expected:'INVALID_SCHEMA'},
+ stale:{status:200,body:'{"version":"fixture-v0","value":7}',expected:'STALE_REVISION'},
+ unavailable:{status:503,body:'{}',expected:'UPSTREAM_UNAVAILABLE'},
+ redirect:{status:302,body:'',expected:'REDIRECT_REFUSED'},
+ oversize:{status:200,body:'x'.repeat(2048),expected:'BODY_LIMIT'},
+ timeout:{status:200,body:'',expected:'TIMEOUT'},
+};
+const nodeSource=`
+const port=Number(process.argv[2]);let result;
+try{
+ const r=await fetch('http://127.0.0.1:'+port+'/fixture',{redirect:'manual',signal:AbortSignal.timeout(1300)});
+ if(r.status>=300&&r.status<400) result='REDIRECT_REFUSED';
+ else if(r.status!==200)result='UPSTREAM_UNAVAILABLE';
+ else {const bytes=await r.arrayBuffer();if(bytes.byteLength>1024)result='BODY_LIMIT';else{
+  let x;try{x=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{result='INVALID_JSON';}
+  if(!result)result=!x||typeof x!=='object'||Array.isArray(x)||Object.keys(x).sort().join(',')!=='value,version'||typeof x.version!=='string'||!Number.isSafeInteger(x.value)?'INVALID_SCHEMA':x.version!=='fixture-v1'?'STALE_REVISION':'ACCEPTED';
+ }}
+}catch(e){result=['TimeoutError','AbortError'].includes(e.name)?'TIMEOUT':'TRANSPORT_ERROR';}
+console.log(result);
+`;
+const pythonSource=`
+import http.client,json,socket,sys
+port=int(sys.argv[1]); connection=http.client.HTTPConnection("127.0.0.1",port,timeout=1.3)
+try:
+ connection.request("GET","/fixture"); r=connection.getresponse()
+ if 300<=r.status<400: result="REDIRECT_REFUSED"
+ elif r.status!=200: result="UPSTREAM_UNAVAILABLE"
+ else:
+  data=r.read(1025)
+  if len(data)>1024: result="BODY_LIMIT"
+  else:
+   try: x=json.loads(data.decode("utf-8"))
+   except (ValueError,UnicodeError): result="INVALID_JSON"
+   else:
+    if not isinstance(x,dict) or set(x)!=set(("version","value")) or type(x["version"]) is not str or type(x["value"]) is not int: result="INVALID_SCHEMA"
+    elif x["version"]!="fixture-v1": result="STALE_REVISION"
+    else: result="ACCEPTED"
+except (socket.timeout,TimeoutError): result="TIMEOUT"
+except OSError: result="TRANSPORT_ERROR"
+finally: connection.close()
+print(result)
+`;
+const javaSource=`import java.net.*;
+import java.net.http.*;
+import java.time.*;
+import java.nio.charset.*;
+import java.util.regex.*;
+public final class Fixture {
+ public static void main(String[] args) throws Exception {
+  String result;
+  try {
+   var client=HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).proxy(ProxySelector.of(null)).connectTimeout(Duration.ofMillis(1300)).build();
+   var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+Integer.parseInt(args[0])+"/fixture")).timeout(Duration.ofMillis(1300)).GET().build();
+   var response=client.send(request,HttpResponse.BodyHandlers.ofInputStream());
+   try(var body=response.body()){
+    int code=response.statusCode();
+    if(code>=300&&code<400)result="REDIRECT_REFUSED";
+    else if(code!=200)result="UPSTREAM_UNAVAILABLE";
+    else{
+     byte[] data=body.readNBytes(1025);
+     if(data.length>1024)result="BODY_LIMIT";
+     else {
+      String s=new String(data,StandardCharsets.UTF_8);
+      // Only the registered synthetic JSON response grammar, not a general JSON parser.
+      Matcher m=Pattern.compile("^\\\\{\\"version\\":\\"([A-Za-z0-9-]+)\\",\\"value\\":(-?[0-9]+|\\"[A-Za-z]+\\")\\\\}$").matcher(s);
+      if(!m.matches())result="INVALID_JSON";
+      else if(m.group(2).startsWith("\\""))result="INVALID_SCHEMA";
+      else if(!m.group(1).equals("fixture-v1"))result="STALE_REVISION";
+      else result="ACCEPTED";
+     }
+    }
+   }
+  }catch(HttpTimeoutException e){result="TIMEOUT";}catch(java.io.IOException e){result="TRANSPORT_ERROR";}
+  System.out.println(result);
+ }
+}
+`;
+const goSource=`package main
+import ("encoding/json";"fmt";"net/http";"io";"os";"time";"errors";"context")
+func main(){
+ client:=&http.Client{Timeout:1300*time.Millisecond,Transport:&http.Transport{Proxy:nil},CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+ defer client.CloseIdleConnections()
+ r,e:=client.Get("http://127.0.0.1:"+os.Args[1]+"/fixture")
+ if e!=nil {if errors.Is(e,context.DeadlineExceeded){fmt.Println("TIMEOUT")}else{fmt.Println("TRANSPORT_ERROR")};return}
+ defer r.Body.Close()
+ if r.StatusCode>=300&&r.StatusCode<400{fmt.Println("REDIRECT_REFUSED");return}
+ if r.StatusCode!=200{fmt.Println("UPSTREAM_UNAVAILABLE");return}
+ b,e:=io.ReadAll(io.LimitReader(r.Body,1025));if e!=nil{fmt.Println("TRANSPORT_ERROR");return};if len(b)>1024{fmt.Println("BODY_LIMIT");return}
+ var m map[string]json.RawMessage
+ if json.Unmarshal(b,&m)!=nil{fmt.Println("INVALID_JSON");return}
+ var version string;var value int
+ if len(m)!=2||json.Unmarshal(m["version"],&version)!=nil||json.Unmarshal(m["value"],&value)!=nil{fmt.Println("INVALID_SCHEMA");return}
+ if version!="fixture-v1"{fmt.Println("STALE_REVISION");return};fmt.Println("ACCEPTED")
+}
+`;
+const goModule='module testlab.local/fixed-dependency-simulation\n\ngo 1.27.5\n';
+const sources={javascript:{name:'client.mjs',source:nodeSource},python:{name:'client.py',source:pythonSource},java:{name:'Fixture.java',source:javaSource},go:{name:'client.go',source:goSource}};
+export const fixedDependencySimulationLanguages=Object.freeze(Object.keys(sources).sort());
+const okay=r=>r.status==='COMMAND_SUCCEEDED'&&r.exitCode===0&&r.terminationConfirmed&&!r.outputTruncated;
+async function pin(path,max=512*1024*1024){
+ if(typeof path!=='string'||!isAbsolute(path))throw Error('Pinned native executable required');
+ const resolved=await realpath(path),before=await lstat(resolved);if(!before.isFile()||before.size<1||before.size>max)throw Error('Toolchain artifact budget');
+ let n=0;const h=createHash('sha256');for await(const chunk of createReadStream(resolved)){n+=chunk.length;if(n>max)throw Error('Toolchain budget');h.update(chunk);}
+ const after=await lstat(resolved);if(n!==before.size||['dev','ino','size','mtimeMs','ctimeMs'].some(k=>before[k]!==after[k]))throw Error('Toolchain changed');return {path:resolved,sha256:h.digest('hex')};
+}
+export async function registerFixedDependencyToolchain({language,signal}={}){
+ if(!Object.hasOwn(sources,language)||signal?.aborted)throw Error('Unregistered local dependency toolchain');
+ const binary=await pin(language==='javascript'?process.execPath:language==='python'?(process.env.TESTLAB_PYTHON_SCALAR_BIN??'/usr/bin/python3'):language==='java'?process.env.TESTLAB_JAVA_BIN:process.env.TESTLAB_GO_DEPENDENCY_BIN);
+ const version=await runBoundedProcess({binary:binary.path,args:language==='go'?['version']:['--version'],timeoutMs:10000,signal});
+ if(!okay(version))throw Error('Native tool version unconfirmed');
+ const extra=[];
+ if(language==='java'){
+  const jdk=dirname(dirname(binary.path));extra.push(await pin(join(jdk,'bin/javac')),await pin(join(jdk,'lib/modules')),await pin(join(jdk,'lib/server/libjvm.so')));
+ }else if(language==='go'&&!/go version go1\.27\.5\b/.test(version.output))throw Error('Go version unregistered');
+ const body={language,binary,extra,version:version.output.trim(),sourceSha256:hash(sources[language].source),...(language==='go'?{moduleSha256:hash(goModule)}:{}),fixtureSha256:hash(JSON.stringify(fixtures))};return {...body,toolchainSha256:hash(JSON.stringify(body))};
+}
+async function observeEndpoint(fixture,invoke){
+ let requests=0,unexpected=0;
+ const server=createServer((req,res)=>{
+  requests++;if(req.method!=='GET'||req.url!=='/fixture'){unexpected++;res.writeHead(400);res.end();return;}
+  if(requests!==1){unexpected++;res.writeHead(409);res.end();return;}
+  if(fixture.expected==='TIMEOUT')return; // closed by the bounded fixture supervisor after native timeout.
+  const headers={'content-type':'application/json','connection':'close'};
+  if(fixture.expected==='REDIRECT_REFUSED')headers.location='/refused';
+  res.writeHead(fixture.status,headers);res.end(fixture.body);
+ });
+ server.requestTimeout=3000;server.headersTimeout=3000;server.maxConnections=2;
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ try{
+  const result=await invoke(server.address().port);
+  return {status:okay(result)?result.output.trim():'CLIENT_UNCONFIRMED',requests,unexpected};
+ }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+}
+// Exactly built-in client and provider fixtures, ephemeral disposable local
+// endpoint only. No user code, URL, API key or external dependency access.
+export async function runFixedDependencySimulation(input={}){
+ if(!input||Object.keys(input).some(k=>!['language','revisionSha256','expectedToolchainSha256','signal'].includes(k))||!Object.hasOwn(sources,input.language)||typeof input.revisionSha256!=='string'||!sha.test(input.revisionSha256)||input.signal?.aborted)return block('UNREGISTERED_SIMULATION_INPUT');
+ const {language,revisionSha256,signal}=input,source=sources[language];let tool;
+ try{tool=await registerFixedDependencyToolchain({language,signal});}catch{return block('TOOLCHAIN_UNAVAILABLE');}
+ if(input.expectedToolchainSha256!==undefined&&input.expectedToolchainSha256!==tool.toolchainSha256)return block('TOOLCHAIN_MISMATCH');
+ const cwd=await mkdtemp(join(tmpdir(),'testlab-local-dependency-'));
+ try{
+  const file=join(cwd,source.name);await writeFile(file,source.source,{mode:0o600,flag:'wx'});
+  let command=tool.binary.path,args=language==='python'?['-I','-B',file]:[file],artifact=null;
+  if(language==='java'){
+   const c=await runBoundedProcess({binary:tool.extra[0].path,args:['-d',cwd,file],cwd,timeoutMs:30000,signal});if(!okay(c))return block('FIXED_CLIENT_COMPILE_UNCONFIRMED');
+   args=['-classpath',cwd,'Fixture'];artifact=await pin(join(cwd,'Fixture.class'));
+  }else if(language==='go'){
+   const cache=join(cwd,'cache');await mkdir(cache,{mode:0o700});await writeFile(join(cwd,'go.mod'),goModule,{mode:0o600,flag:'wx'});const c=await runBoundedProcess({binary:'/usr/bin/env',args:['GO111MODULE=on','GOWORK=off','GOTOOLCHAIN=local','GOENV=off','GOFLAGS=','GOPROXY=off','GOSUMDB=off','GOCACHE='+cache,tool.binary.path,'build','-trimpath','-buildvcs=false','-ldflags=-buildid=','-o',join(cwd,'client'),'.'],cwd,timeoutMs:120000,signal});if(!okay(c))return block('FIXED_CLIENT_COMPILE_UNCONFIRMED');
+   command=join(cwd,'client');args=[];artifact=await pin(command);
+  }
+  const reports=[];
+  for(const [fixtureId,fixture] of Object.entries(fixtures)){
+   if(signal?.aborted)return block('CANCELLED');
+   const observed=await observeEndpoint(fixture,port=>runBoundedProcess({binary:'/usr/bin/env',args:['HTTP_PROXY=','HTTPS_PROXY=','ALL_PROXY=','NO_PROXY=127.0.0.1','NODE_USE_ENV_PROXY=0',command,...args,String(port)],cwd,timeoutMs:15000,outputLimit:4096,signal}));
+   reports.push({fixtureId,expectedStatus:fixture.expected,...observed,matched:observed.status===fixture.expected&&observed.requests===1&&observed.unexpected===0});
+  }
+  if(signal?.aborted||hash(await readFile(file))!==tool.sourceSha256||(language==='go'&&hash(await readFile(join(cwd,'go.mod')))!==tool.moduleSha256)||(artifact&&(await pin(artifact.path)).sha256!==artifact.sha256)||(await registerFixedDependencyToolchain({language,signal})).toolchainSha256!==tool.toolchainSha256)return block('SIMULATION_EVIDENCE_CHANGED');
+  return {status:reports.every(r=>r.matched)?'FIXED_DEPENDENCY_SIMULATION_MATCHED':'FIXED_DEPENDENCY_SIMULATION_MISMATCH',language,revisionSha256,toolchainSha256:tool.toolchainSha256,fixtureSha256:tool.fixtureSha256,artifactSha256:artifact?.sha256??null,scope:{fixtureId:'fixed-local-dependency-suite',revisionSha256,toolchainSha256:tool.toolchainSha256,sourceSha256:tool.sourceSha256,configurationSha256:tool.fixtureSha256},reports,simulationScope:'DISPOSABLE_LOCAL_LOOPBACK_ONLY',...flags};
+ }catch{return block('SIMULATION_UNCONFIRMED');}finally{await rm(cwd,{recursive:true,force:true});}
+}
+
+export function validateFixedDependencySimulationReport(report,language,revisionSha256,toolchainSha256){
+ if(!report||!Object.hasOwn(sources,language)||report.language!==language||report.revisionSha256!==revisionSha256||report.toolchainSha256!==toolchainSha256||
+ report.fixtureSha256!==hash(JSON.stringify(fixtures))||report.simulationScope!=='DISPOSABLE_LOCAL_LOOPBACK_ONLY'||report.executedCustomerSource!==false||report.externalServiceCalled!==false||
+ report.deploymentAuthorized!==false||report.productionReady!==false||report.scope?.sourceSha256!==hash(sources[language].source)||report.scope.configurationSha256!==report.fixtureSha256||
+ (['java','go'].includes(language)?typeof report.artifactSha256!=='string'||!sha.test(report.artifactSha256):report.artifactSha256!==null)||!Array.isArray(report.reports)||report.reports.length!==Object.keys(fixtures).length)return false;
+ const expected=Object.entries(fixtures);
+ for(const [i,row] of report.reports.entries()){
+  const [fixtureId,fixture]=expected[i];if(!row||Object.keys(row).sort().join(',')!=='expectedStatus,fixtureId,matched,requests,status,unexpected'||row.fixtureId!==fixtureId||row.expectedStatus!==fixture.expected||
+   ![...Object.values(fixtures).map(x=>x.expected),'TRANSPORT_ERROR','CLIENT_UNCONFIRMED'].includes(row.status)||!Number.isSafeInteger(row.requests)||row.requests<0||!Number.isSafeInteger(row.unexpected)||row.unexpected<0||
+   row.matched!==(row.status===fixture.expected&&row.requests===1&&row.unexpected===0))return false;
+ }
+ return report.status===(report.reports.every(r=>r.matched)?'FIXED_DEPENDENCY_SIMULATION_MATCHED':'FIXED_DEPENDENCY_SIMULATION_MISMATCH');
+}
