@@ -1,5 +1,19 @@
 # Language evidence at the integrated source revision
 
+## Native Fortran submitted namespace intelligence (candidate)
+
+[Actual GNU Fortran original frontend namespace](FORTRAN_CLOSED_SYMBOLS.md)
+records real integer/real procedure, parameter, result and local symbol
+types, direct procedure calls and scoped assignment references. Native
+incompatible argument diagnostics retain source coordinates. Explicit
+closed module grammar refuses foreign dependencies and unregistered
+mechanisms. Thirty-one focused native/trace tests passed. Integrated real
+Fortran/Zig/F#/SDK/GCC/Kotlin/Java/Go/solver regression: 1,384 passed,
+78 gated, zero failed (1,462); previous local storage exhaustion corrected
+without weakening existing backup tests. Fortran LANG-06
+moves from missing to scoped partial; candidate 833 partial, 113 missing,
+1,404 unassessed, 946 assessed of 2,350, zero fully verified.
+
 ## Native Zig compiler symbol and type observations (candidate)
 
 [Actual pinned Zig LLVM IR](ZIG_CLOSED_IR.md) confirms scalar ABI

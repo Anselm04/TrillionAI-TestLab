@@ -527,6 +527,12 @@ function withRustCAbiEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-rust-c-aggregate-abi',implementation:'backend/src/rust-c-abi-layout.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/rust-c-abi-layout.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withFortranClosedEvidence(language,row){
+  if(language.id!=='fortran'||!['LANG-05','LANG-06','LANG-08','LANG-21'].includes(row.id))return row;
+  const scope='Actual native gfortran frontend namespace dump on closed submitted scalar module, actual integer/real result/parameter/local symbols, scoped references and direct procedure calls, incompatible argument diagnostic source coordinates. No invented source spans, external modules, linking or execution.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-fortran-native-symbols',implementation:'backend/src/fortran-closed-symbols.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fortran-closed-symbols.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 function withZigClosedIrEvidence(language,row){
   if(language.id!=='zig'||!['LANG-05','LANG-06','LANG-21'].includes(row.id))return row;
   const scope='Actual pinned Zig compiler LLVM IR closed scalar submitted functions and debug local types, direct function target and argument/return signatures, actual compiler declaration and call coordinates, incompatible native type errors. Closed grammar excludes arbitrary imports and compile-time mechanisms; optimized-away evidence partial, no customer execution or complete language proof.';
@@ -662,7 +668,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withZigClosedIrEvidence(language,withFSharpClosedEvidence(language,withPythonSecurityEvidence(language,withScriptSecurityEvidence(language,withNativeMemoryAnalyzerEvidence(language,withKotlinClosedIrEvidence(language,withJavaClosedEvidence(language,withDartFutureEvidence(language,withCSharpAsyncEvidence(language,withGoConcurrencyEvidence(language,withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))))))))))))))))))))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withFortranClosedEvidence(language,withZigClosedIrEvidence(language,withFSharpClosedEvidence(language,withPythonSecurityEvidence(language,withScriptSecurityEvidence(language,withNativeMemoryAnalyzerEvidence(language,withKotlinClosedIrEvidence(language,withJavaClosedEvidence(language,withDartFutureEvidence(language,withCSharpAsyncEvidence(language,withGoConcurrencyEvidence(language,withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))))))))))))))))))))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',
