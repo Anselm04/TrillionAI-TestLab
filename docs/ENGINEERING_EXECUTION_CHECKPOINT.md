@@ -634,3 +634,24 @@ rejection from absent and mangled export failures. Signed independent fixture
 reproduction checks the linked artifact, which is never executed. Runtime ABI,
 arbitrary FFI, and general cross-language semantics remain open. The
 systems-language CI job runs `backend/test/native-interface-link.test.js`.
+
+## Source-linked signed formal evidence and historical fencing
+
+Source-link assessment and registration now operate under one SQLite immediate
+transaction. Historical source revisions and superseded model registrations
+cannot invalidate or overwrite the current binding. A genuine changed
+recorded source still invalidates prior results. The trusted coordinator can
+use `assessVerified` to authenticate the current model/revision/tenant scope
+with the existing separate formal worker and reviewer keys and retain a
+signed counterexample as a counterexample. The legacy digest-only assessment
+remains metadata comparison, not signature verification. Scope and trust keys
+must be independently enrolled; source record authority remains outside this
+library. Superseded registrations cannot be resurrected by a replay.
+
+The actual finite credit model is evaluated using pinned Z3 and 48 concrete
+SQLite transition witnesses in separate worker and reviewer fixture stores.
+Signed evidence is current only for the enrolled source revision and is
+invalidated after that source changes. This is bounded implementation-linked
+witness evidence, not arbitrary source proof or release qualification. The
+formal solver CI suite runs this integration alongside the existing credit
+projection and mutation tests.
