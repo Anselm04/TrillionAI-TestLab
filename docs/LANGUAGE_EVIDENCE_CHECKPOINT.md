@@ -1,5 +1,19 @@
 # Language evidence at the integrated source revision
 
+## Closed scalar Python type checks (candidate)
+
+Add CPython AST static checking of annotated assignments and terminal
+function returns with closed scalar parameter types, literal/name expressions,
+bounded scalar arithmetic and explicit numeric widening. Each verdict has
+an exact UTF-8 expression range; unsupported calls, imports, control flow,
+shadowing, redefinitions and unknown statements return no partial checks.
+No submitted source or annotations executed. Local CPython 3.12.16 pure
+analysis tests pass; the executable worker requires 3.12.8 exactly and
+its protocol refuses other versions. The existing hosted pinned 3.12.8
+job must qualify the worker. LANG-05 gains partial evidence, not general
+Python typing or production qualification. Candidate 714 partial, 122
+missing, 1,514 unassessed, 836 assessed, zero fully verified.
+
 ## Deeper core WebAssembly function signature semantics (candidate)
 
 Decode numeric function type vectors and map function indices to import and
