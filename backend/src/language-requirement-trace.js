@@ -1,3 +1,4 @@
+import {nativeTranslationLanguages} from './fixed-native-translation-validation.js';
 import {nativeNumericalLanguages} from './fixed-native-numerical-contract.js';
 import {fixedDependencySimulationLanguages} from './fixed-dependency-simulation.js';
 import {frameworkManifestLanguageIds} from './framework-manifest-inventory.js';
@@ -538,6 +539,14 @@ function withRustCAbiEvidence(language,row){
 
 
 function withIndependentSemanticReviewCoverage(language,row){
+ if(language.id==='c'&&row.id==='LANG-17'){
+ const scope='Pinned native Z3 QF_BV solver proves equivalence of the declared unsigned recurrence and independent closed form for the fixed finite input domain; actual C artifacts exhaustively reproduce the same 256 outputs and known mutation. This is a fixed model, not general source or compiler correctness.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-translation-model',implementation:'backend/src/formal-fixed-native-translation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-translation-validation.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
+ if(nativeTranslationLanguages.includes(language.id)&&['LANG-16','LANG-45'].includes(row.id)){
+ const scope='Actual baseline and optimized native compiler artifacts evaluated over all 256 inputs of the fixed finite two-parameter integer domain; independent closed-form exact arithmetic and one deliberately changed source output test sensitivity. Separate signed replay pins the artifact digests, not a general compiler correctness proof.';
+ row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-translation-validation',implementation:'backend/src/fixed-native-translation-validation.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-translation-validation.test.js','backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+ }
  if(nativeNumericalLanguages.includes(language.id)&&['LANG-16','LANG-30','LANG-31','LANG-36'].includes(row.id)){
  const scope='Actual fixed native numerical operations compare independently specified binary64 bit patterns, exact integer values, expected rounding, cancellation, overflow/underflow, signed zero and language-specific exception or NaN outcomes. Separate signed replay of the immutable suite, no arbitrary execution or general numerical correctness proof.';
  row={...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-fixed-native-numerical-contract',implementation:'backend/src/fixed-native-numerical-contract.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/fixed-native-numerical-contract.test.js','backend/test/governed-native-runtime-fixture.test.js'],independentQualification:'NOT_QUALIFIED'}}]};

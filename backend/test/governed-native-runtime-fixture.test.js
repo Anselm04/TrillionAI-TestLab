@@ -118,3 +118,36 @@ for(const languageId of Object.keys(dependencyEnabled))test('actual trusted '+la
   assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
  }finally{journal.close();}
 });
+
+const translationEnabled={c:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS,cpp:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS,go:env.TESTLAB_GO_DEPENDENCY_BIN};
+for(const languageId of Object.keys(translationEnabled))test('actual trusted '+languageId+' translation independently replays exact finite-domain artifacts',{skip:!translationEnabled[languageId],timeout:450000},async t=>{
+ const f=await setup(t,languageId,'translation-validation'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
+  assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_NATIVE_TRANSLATION_FIXTURE');assert.equal(o.executedCustomerSource,false);assert.deepEqual(o.reports[0].result.variants.map(v=>v.mismatchCount),[0,0,1]);
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
+
+test('translation evidence is limited to enrolled native compilers and LANG-16/45',()=>{
+ for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-native-translation-validation');assert.equal(Boolean(e),['c','cpp','go'].includes(l.id)&&['LANG-16','LANG-45'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
+});
+
+test('mixed independently reviewed numeric and native translation components cannot mask a revoked component',{skip:!translationEnabled.c,timeout:240000},async t=>{
+ const numeric=await setup(t,'javascript','numerical-contract'),translation=await setup(t,'c','translation-validation');
+ const profiles=[numeric.profile(),translation.profile()],components=['numerical','translation'];
+ numeric.governance.apply(signed(numeric.enrollment.manifest));translation.governance.apply(signed(translation.enrollment.manifest));
+ const requirementIds=['mixed-numeric-translation'],requirements=[{id:requirementIds[0],title:'Finite numerical correctness and translation agreement'}];
+ const registry=createReviewedCapabilityRegistry({revisionSha256,scope,registrations:profiles.map((profile,i)=>({profile,testId:profile.testId,environmentId:profile.environmentId,componentId:components[i],domain:'testing-quality',requirementIds,revisionSha256,scope}))});
+ const journal=new DurableExecution(numeric.path,{profiles:registry.profiles,scope});
+ const input={catalogSemanticAnalysis:'NOT_IMPLEMENTED',components:components.map(id=>({id,revisionSha256,executed:false,semanticAnalysis:'NOT_IMPLEMENTED',proof:'NOT_A_PROOF',wholeSystem:'NOT_ASSURED',runStatus:'NOT_EXECUTED'})),propertyManifest:{revisionSha256,properties:[{id:requirementIds[0],componentIds:components,formalComponentIds:[],assumptions:['Fixed finite native fixture domains only'] }]}};
+ const principal={local:false,userId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',tenantId:scope.tenantId,projects:[scope.projectId],permissions:['runs:read','runs:submit']};
+ const run=()=>runWholeSystemAssurance(input,{registry,requirements,journal,principal,cycleId:'mixed-native-numeric-translation',checkCapacity:()=>true});
+ try{
+  const first=await run(),property=first.propertyTrace.properties[0];assert.equal(property.evidenceStatus,'DECLARED_CHECKS_REVIEWED');assert.equal(first.wholeSystem,'NOT_ASSURED');
+  const evidence=property.reviewedRuntime.tests.map(x=>x.evidence);
+  assert.deepEqual(evidence.map(e=>e.evidenceKind).sort(),['TRUSTED_NATIVE_NUMERICAL_FIXTURE','TRUSTED_NATIVE_TRANSLATION_FIXTURE']);assert.ok(evidence.every(e=>e.executedTrustedFixture===true&&e.executedCustomerSource===false));
+  assert.equal((await run()).execution.attempts,0);
+  translation.governance.apply(signed({...translation.enrollment.manifest,generation:2,state:'REVOKED'}));
+  const revoked=await run();assert.equal(revoked.propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');assert.equal(revoked.execution.attempts,0);
+ }finally{journal.close();}
+});

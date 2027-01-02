@@ -180,29 +180,39 @@ export function inspectSandboxLifecyclePairing(db,{tenantId,providerEvidence}={}
  // Even total stripping of its tables cannot downgrade it to legacy.
  if(tables.length===0)return sandboxId(tenantId)||sandboxId(providerEvidence?.expectedProvider)?mismatch():undefined;
  if(tables.length!==3)return mismatch();
- if(providerEvidence===undefined)return {status:'SANDBOX_TRANSACTION_PAIRING_REVIEW_REQUIRED',...flags};
- if(providerEvidence?.body?.schemaVersion!==2)return mismatch();
+ if(providerEvidence!==undefined&&providerEvidence?.body?.schemaVersion!==2)return mismatch();
  try{
   const scope=JSON.parse(db.prepare('SELECT value FROM api_provider_sandbox_enrollment WHERE id=1').get().value);
-  const {collectorKey,reviewerKey,body:statement}=providerEvidence;
   if(!exact(scope,'collectorKeySha256,provider,reviewerKeySha256,sandboxId,tenantId')||
-     ![scope.sandboxId,scope.tenantId,scope.provider].every(sandboxId)||scope.tenantId!==tenantId||scope.provider!==statement.provider||
+     ![scope.sandboxId,scope.tenantId,scope.provider].every(sandboxId)||scope.tenantId!==tenantId||
+     !sha(scope.collectorKeySha256)||!sha(scope.reviewerKeySha256)||scope.collectorKeySha256===scope.reviewerKeySha256)return mismatch();
+  const reviewed=providerEvidence!==undefined;
+  const {collectorKey,reviewerKey,body:statement}=providerEvidence??{};
+  if(reviewed&&(scope.provider!==statement.provider||
      ![collectorKey,reviewerKey].every(k=>k?.type==='public'&&k.asymmetricKeyType==='ed25519')||collectorKey.equals(reviewerKey)||
-     scope.collectorKeySha256!==keyDigest(collectorKey)||scope.reviewerKeySha256!==keyDigest(reviewerKey))return mismatch();
+     scope.collectorKeySha256!==keyDigest(collectorKey)||scope.reviewerKeySha256!==keyDigest(reviewerKey)))return mismatch();
   const rows=db.prepare('SELECT * FROM api_provider_sandbox_transactions ORDER BY rowid LIMIT 513').all();
-  if(rows.length>512||rows.length!==statement.entries.length)return mismatch();
-  const byTransaction=new Map(statement.entries.map(entry=>[entry.transactionId,entry]));
+  if(rows.length>512||(reviewed&&rows.length!==statement.entries.length))return mismatch();
+  const byTransaction=reviewed?new Map(statement.entries.map(entry=>[entry.transactionId,entry])):null;
   const event=db.prepare('SELECT tenant,contents FROM api_credit_events WHERE id=?');
   const binding=db.prepare('SELECT transaction_id,kind FROM api_provider_sandbox_events WHERE event_id=?');
   let count=0;
   for(const row of rows){
-   const body=authenticate({body:JSON.parse(row.body),collectorSignature:row.collector_signature,reviewerSignature:row.reviewer_signature},scope,collectorKey,reviewerKey);
-   if(row.body!==JSON.stringify(body)||row.digest!==hash(payload(body))||row.transaction_id!==body.transactionId)return mismatch();
-   const entry=byTransaction.get(body.transactionId);
-   if(!entry||entry.kind!==body.kind)return mismatch();
-   for(const part of ['credit','entitlement']){
-    if(Boolean(entry[part])!==Boolean(body[part]))return mismatch();
-    if(body[part]&&Object.keys(body[part]).some(key=>entry[part][key]!==body[part][key]))return mismatch();
+   // Local restoration must reject structural drift even without enrolled
+   // public keys. Signature syntax and digest/link consistency are not
+   // authority verification: never promote the local result to reviewed.
+   const envelope={body:JSON.parse(row.body),collectorSignature:row.collector_signature,reviewerSignature:row.reviewer_signature};
+   const body=reviewed?authenticate(envelope,scope,collectorKey,reviewerKey):normalize(envelope.body);
+   if(body.sandboxId!==scope.sandboxId||body.provider!==scope.provider||body.tenantId!==scope.tenantId||
+      ![envelope.collectorSignature,envelope.reviewerSignature].every(sig=>typeof sig==='string'&&/^[A-Za-z0-9+/]{86}==$/.test(sig)&&Buffer.from(sig,'base64').toString('base64')===sig)||
+      row.body!==JSON.stringify(body)||row.digest!==hash(payload(body))||row.transaction_id!==body.transactionId)return mismatch();
+   if(reviewed){
+    const entry=byTransaction.get(body.transactionId);
+    if(!entry||entry.kind!==body.kind)return mismatch();
+    for(const part of ['credit','entitlement']){
+     if(Boolean(entry[part])!==Boolean(body[part]))return mismatch();
+     if(body[part]&&Object.keys(body[part]).some(key=>entry[part][key]!==body[part][key]))return mismatch();
+    }
    }
    for(const expected of ledgerEvents(body)){
     const actual=event.get(expected.id),link=binding.get(expected.id);
@@ -212,6 +222,6 @@ export function inspectSandboxLifecyclePairing(db,{tenantId,providerEvidence}={}
   }
   if(db.prepare('SELECT count(*) count FROM api_provider_sandbox_events').get().count!==count||
      db.prepare("SELECT count(*) count FROM api_credit_events WHERE json_extract(contents,'$.kind') IN ('CREDIT','ENTITLEMENT')").get().count!==count)return mismatch();
-  return {status:'MATCHED_ATOMIC_SANDBOX_TRANSACTION_JOURNAL',transactions:rows.length,events:count,...flags};
+  return reviewed?{status:'MATCHED_ATOMIC_SANDBOX_TRANSACTION_JOURNAL',transactions:rows.length,events:count,...flags}:{status:'SANDBOX_TRANSACTION_PAIRING_REVIEW_REQUIRED',...flags};
  }catch{return mismatch();}
 }
