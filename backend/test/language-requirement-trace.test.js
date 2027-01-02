@@ -294,7 +294,8 @@ test('compiler-resolved C/C++ scalar bindings remain scoped and partial',()=>{
  for(const language of ['c','cpp'])for(const id of ['LANG-05','LANG-06']){
   const row=matrix.languages.find(l=>l.id===language).requirements.find(r=>r.id===id);
   assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
-  assert.equal(row.evidence[0].profileId,'registered-native-compiler-bindings');
-  assert.equal(row.evidence[0].evidence.independentQualification,'NOT_QUALIFIED');
+  const observed=row.evidence.find(e=>e.profileId==='registered-native-compiler-bindings');
+  assert.equal(observed.evidence.independentQualification,'NOT_QUALIFIED');
+  if(id==='LANG-06')assert.ok(row.evidence.some(e=>e.profileId.endsWith('-intra-file-bindings')));
  }
 });
