@@ -62,7 +62,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Observe bounded C, C++, Java and Rust syntax without executing it
+      - name: Observe bounded native syntax and fixed trusted compiled runtime fixtures
         run: |
           if ! command -v gcc || ! command -v g++; then
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
@@ -113,6 +113,37 @@ jobs:
           npm ci --ignore-scripts --prefix backend
           export TESTLAB_SCRIPT_INTERPRETERS=1
           node --test backend/test/scripting-language-frontends.test.js backend/test/script-native-runtime.test.js
+  additional-language-runtimes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - family: compiled
+            packages: gfortran gnat gnucobol
+            languages: fortran,ada,cobol
+          - family: functional
+            packages: ghc ocaml r-base-core elixir erlang-base
+            languages: haskell,ocaml,r,elixir,erlang
+          - family: hardware
+            packages: iverilog ghdl
+            languages: verilog,systemverilog,vhdl
+    name: additional-language-runtimes (${{ matrix.family }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install registered language tools on the standard disposable runner
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends ${{ matrix.packages }}
+          npm ci --ignore-scripts --prefix backend
+      - name: Run actual fixed language fixture execution and rejection controls
+        env:
+          TESTLAB_ADDITIONAL_NATIVE_LANGUAGES: ${{ matrix.languages }}
+        run: node --test backend/test/registered-additional-runtime.test.js
   tlc-formal-verifier:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
