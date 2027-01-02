@@ -2,16 +2,20 @@ import {createHash,createPublicKey,sign,verify} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {fixedSemanticFixture,fixedNegativeSemanticFixture} from './fixed-semantic-fixtures.js';
+import {fixedSemanticFixture,fixedNegativeSemanticFixture,fixedCrossPlatformObjectFixture,fixedGoCrossImageFixture} from './fixed-semantic-fixtures.js';
 import {adapterGovernancePayload} from './language-adapter-governance.js';
 import {normalizeProjectExecutionScope} from './project-execution-scope.js';
 
 const sha=/^[a-f0-9]{64}$/, sig=/^[A-Za-z0-9+/]{86}==$/;
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const digest=x=>hash(JSON.stringify(x));
+import {validateCrossPlatformObjectReport} from './fixed-cross-platform-object.js';
+import {validateFixedGoCrossImageReport} from './fixed-go-cross-image.js';
+const isCrossImage=e=>e.manifest.profileId==='registered-cross-platform-image';
+const isCrossPlatform=e=>e.manifest.profileId==='registered-cross-platform-object';
 const isNegative=e=>e.manifest.profileId==='registered-native-negative-control';
-const fixtureFor=(languageId,suiteId)=>suiteId==='negative'?fixedNegativeSemanticFixture(languageId):fixedSemanticFixture(languageId);
-const enrolledFixture=e=>fixtureFor(e.manifest.languageId,isNegative(e)?'negative':undefined);
+const fixtureFor=(languageId,suiteId)=>suiteId==='cross-platform-image'?fixedGoCrossImageFixture(languageId):suiteId==='cross-platform-object'?fixedCrossPlatformObjectFixture(languageId):suiteId==='negative'?fixedNegativeSemanticFixture(languageId):fixedSemanticFixture(languageId);
+const enrolledFixture=e=>fixtureFor(e.manifest.languageId,isCrossImage(e)?'cross-platform-image':isCrossPlatform(e)?'cross-platform-object':isNegative(e)?'negative':undefined);
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===keys;
 const validSha=x=>typeof x==='string'&&sha.test(x);
 const keyDigest=key=>hash(key.export({type:'spki',format:'der'}));
@@ -45,6 +49,8 @@ function nativeInput(entry,manifest,signal){
  const base={revisionSha256:manifest.revisionSha256,expectedToolchainSha256:manifest.toolchainSha256};
  if(!['web-closed-semantic-bindings','wasm-closed-control-flow'].includes(entry.module))base.signal=signal;
  const f=entry.fixture;
+ if(entry.fixedImage)return base;
+ if(entry.fixedObject)return {...base,language:entry.nativeLanguage};
  if(f.files!==undefined)return {...base,files:structuredClone(f.files)};
  if(entry.nativeLanguage)return {...base,language:entry.nativeLanguage,path:f.path,source:f.source,sourceSha256:hash(f.source)};
  if(f.path!==undefined)return {...base,path:f.path,source:f.source,sourceSha256:hash(f.source)};
@@ -53,6 +59,8 @@ function nativeInput(entry,manifest,signal){
 }
 function validateNative(report,entry,manifest){
  const s=report?.scope,f=entry.fixture;
+ if(entry.fixedImage&&!validateFixedGoCrossImageReport(report,manifest.revisionSha256,manifest.toolchainSha256))throw Error('Cross-platform image evidence invalid');
+ if(entry.fixedObject&&!validateCrossPlatformObjectReport(report,entry.nativeLanguage,manifest.revisionSha256,manifest.toolchainSha256))throw Error('Cross-platform object evidence invalid');
  if(!report||typeof report.status!=='string'||![entry.expectedStatus,entry.positiveStatus,...[entry.rejection].flat()].includes(report.status)||report.executedCustomerSource!==false||
  report.productionReady!==false||report.deploymentAuthorized!==false||report.executed===true||report.invokedCustomerFunctions===true||
  report.instantiated===true||report.applied===true||report.provisioned===true||s?.revisionSha256!==manifest.revisionSha256||s.toolchainSha256!==manifest.toolchainSha256||
@@ -78,7 +86,7 @@ function validateNative(report,entry,manifest){
 export async function prepareGovernedSemanticFixture(input={}){
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['languageId','revisionSha256','generation','scope','reviewerPublicKey','signal','suiteId'].includes(k)))throw Error('Invalid fixed enrollment fields');
  const {languageId,revisionSha256,generation,scope,reviewerPublicKey,signal,suiteId}=input;
- if(suiteId!==undefined&&suiteId!=='negative')throw Error('Unknown semantic fixture suite');
+ if(suiteId!==undefined&&!['negative','cross-platform-object','cross-platform-image'].includes(suiteId))throw Error('Unknown semantic fixture suite');
  assertLive(signal);
  if(!validSha(revisionSha256)||!Number.isSafeInteger(generation)||generation<1||
  reviewerPublicKey?.type!=='public'||reviewerPublicKey.asymmetricKeyType!=='ed25519')throw Error('Invalid semantic enrollment');
@@ -91,7 +99,7 @@ export async function prepareGovernedSemanticFixture(input={}){
  if(!validSha(pin.toolchainSha256))throw Error('Native toolchain unconfirmed');
  const implementationSha256=hash(await readFile(join(root,'src',entry.module+'.js')));
  const fixtureSha256=digest(entry.fixture),reviewerKeySha256=keyDigest(reviewerPublicKey);
- const testId=(suiteId==='negative'?'native-semantic-negative:':'native-semantic:')+languageId,environmentId=(suiteId==='negative'?'fixed-native-negative:':'fixed-native-static:')+languageId;
+ const testId=(suiteId==='cross-platform-image'?'native-cross-platform-image:':suiteId==='cross-platform-object'?'native-cross-platform-object:':suiteId==='negative'?'native-semantic-negative:':'native-semantic:')+languageId,environmentId=(suiteId==='cross-platform-image'?'fixed-native-image:':suiteId==='cross-platform-object'?'fixed-native-object:':suiteId==='negative'?'fixed-native-negative:':'fixed-native-static:')+languageId;
  const configurationSha256=digest({languageId,projectScope,fixtureSha256,expectedStatus:entry.expectedStatus,reviewerKeySha256,testId,environmentId,evidenceKind});
  const dependencyManifest=[
   {name:'backend-source-worker-closure',sha256:before},
@@ -102,12 +110,12 @@ export async function prepareGovernedSemanticFixture(input={}){
  const manifestPayload=adapterGovernancePayload(manifest);
  if(before!==await nativeFixtureSourceClosure())throw Error('Backend source changed during enrollment');
  assertLive(signal);
- const id=(suiteId==='negative'?'semantic-negative-fixture:':'semantic-fixture:')+languageId,definitionSha256=hash(manifestPayload);
+ const id=(suiteId==='cross-platform-image'?'semantic-image-fixture:':suiteId==='cross-platform-object'?'semantic-object-fixture:':suiteId==='negative'?'semantic-negative-fixture:':'semantic-fixture:')+languageId,definitionSha256=hash(manifestPayload);
  return {id,definitionSha256,manifest,scope:projectScope,fixtureSha256,reviewerKeySha256,testId,environmentId};
 }
 async function currentEnrollment(enrollment,key,signal){
  const e=await prepareGovernedSemanticFixture({languageId:enrollment.manifest.languageId,revisionSha256:enrollment.manifest.revisionSha256,
- generation:enrollment.manifest.generation,scope:enrollment.scope,reviewerPublicKey:key,signal,...(isNegative(enrollment)?{suiteId:'negative'}:{})});
+ generation:enrollment.manifest.generation,scope:enrollment.scope,reviewerPublicKey:key,signal,...(isCrossImage(enrollment)?{suiteId:'cross-platform-image'}:isCrossPlatform(enrollment)?{suiteId:'cross-platform-object'}:isNegative(enrollment)?{suiteId:'negative'}:{})});
  if(!same(e,enrollment))throw Error('Semantic enrollment changed');
  return e;
 }

@@ -472,3 +472,13 @@ test('bounded native interval interpretation covers only the three supported lan
   if(entry){assert.equal(row.status,'PARTIALLY_IMPLEMENTED');assert.equal(entry.qualification,'PARTIAL');}
  }
 });
+
+test('cross-platform native metadata evidence stays scoped to fixed binary fixtures',()=>{
+ const m=languageRequirementTrace(),row=(l,id)=>m.languages.find(x=>x.id===l).requirements.find(x=>x.id===id);
+ for(const l of ['c','cpp','go'])for(const id of ['LANG-24','LANG-26','LANG-27']){
+  const r=row(l,id);assert.equal(r.status,'PARTIALLY_IMPLEMENTED');
+  assert.ok(r.evidence.some(x=>x.profileId===(l==='go'?'registered-cross-platform-image':'registered-cross-platform-object')&&x.evidence.independentQualification==='NOT_QUALIFIED'));
+ }
+ assert.ok(!row('python','LANG-26').evidence.some(x=>x.profileId.startsWith('registered-cross-platform')));
+ assert.equal(m.summary.verified.numerator,0);
+});
