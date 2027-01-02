@@ -1,5 +1,19 @@
 # Language evidence at the integrated source revision
 
+## Native Elixir quoted and backend compiler intelligence (candidate)
+
+[Actual Elixir quoted parser and backend abstract code](ELIXIR_CLOSED_COMPILER.md)
+bind distinct scoped variables and local calls, with exact native parser
+positions and checked backend stamps. Actual 1.14/OTP25 and 1.18/OTP27
+positive/undefined-variable controls passed. Legacy backend lines are
+matched to native parser columns without invented backend positions.
+39 focused trace/closure/strategy/native tests passed; integrated actual
+Elixir/OTP/Clang/GHC/OCaml/Terraform/Icarus/GHDL/COBOL/GNAT/Fortran/
+Zig/F#/SDK/GCC/Kotlin/Java/Go/solver: 1,415 passed, 78 gated, zero
+failed (1,493). Elixir LANG-06 advances to scoped partial; LANG-05
+remains missing. Candidate 847 partial, 99 missing, 1,404 unassessed,
+946 assessed, zero fully verified.
+
 ## Native Erlang Core compiler scope intelligence (candidate)
 
 [Actual Erlang parser, lint and Core compiler](ERLANG_CLOSED_COMPILER.md)
