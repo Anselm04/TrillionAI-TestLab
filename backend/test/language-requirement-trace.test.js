@@ -288,3 +288,13 @@ test('fixed C/C++ interface evidence is partial and does not claim runtime ABI o
     } else assert.equal(evidence,undefined);
   }
 });
+
+test('compiler-resolved C/C++ scalar bindings remain scoped and partial',()=>{
+ const matrix=languageRequirementTrace();
+ for(const language of ['c','cpp'])for(const id of ['LANG-05','LANG-06']){
+  const row=matrix.languages.find(l=>l.id===language).requirements.find(r=>r.id===id);
+  assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
+  assert.equal(row.evidence[0].profileId,'registered-native-compiler-bindings');
+  assert.equal(row.evidence[0].evidence.independentQualification,'NOT_QUALIFIED');
+ }
+});

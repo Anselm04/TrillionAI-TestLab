@@ -269,3 +269,52 @@ export async function observeRegisteredNativeInterface(input = {}) {
   } catch { return blocked('INTERFACE_EVIDENCE_UNCONFIRMED',compilerInvoked); }
   finally { await rm(root,{recursive:true,force:true}); }
 }
+
+// Compiler-resolved declarations and direct calls from approved fixed scalar
+// fixtures. No arbitrary source, compilation artifact, object launch or ABI
+// claim. Local replay does not qualify independent production hosts.
+const bindingFixtures=Object.freeze({
+ c:Object.freeze({
+  'direct-call':'int choose(int value){return value+1;}\nint run(int input){int selected=choose(input);return selected;}\n',
+  'invalid-type':'int choose(int value){return value+1;}\nint run(int input){int selected=choose();return selected;}\n',
+ }),
+ cpp:Object.freeze({
+  'overload-long':'int choose(int value){return value+1;}\nlong choose(long value){return value+2;}\nlong run(long input){long selected=choose(input);return selected;}\n',
+  'overload-int':'int choose(int value){return value+1;}\nlong choose(long value){return value+2;}\nint run(int input){int selected=choose(input);return selected;}\n',
+  'invalid-type':'int choose(int value){return value+1;}\nint run(int input){int selected=choose();return selected;}\n',
+ }),
+});
+export async function observeRegisteredNativeBindings(input={}){
+ if(!input||Object.keys(input).some(k=>!allowedInput.has(k))||!Object.hasOwn(bindingFixtures,input.language)||
+    !Object.hasOwn(bindingFixtures[input.language],input.fixtureId)||typeof input.revisionSha256!=='string'||
+    typeof input.expectedToolchainSha256!=='string'||!sha.test(input.revisionSha256)||!sha.test(input.expectedToolchainSha256))return blocked('UNREGISTERED_BINDING_INPUT');
+ const {language,fixtureId,revisionSha256,expectedToolchainSha256,signal}=input;
+ if(signal?.aborted)return blocked('CANCELLED');
+ let enrolled;try{enrolled=await registerNativeObjectToolchain(language,{signal});}catch{return blocked('TOOLCHAIN_UNAVAILABLE');}
+ if(enrolled.toolchainSha256!==expectedToolchainSha256)return blocked('TOOLCHAIN_MISMATCH');
+ const profile=profiles[language],source=bindingFixtures[language][fixtureId];
+ const args=['-std='+profile.standard,'-nostdinc','-fno-builtin',...(language==='cpp'?['-nostdinc++','-fno-exceptions','-fno-rtti']:[]),'-fsyntax-only','-fdump-tree-original-raw=tree.txt',profile.filename];
+ const scope={revisionSha256,sourceSha256:digest(source),toolchainSha256:enrolled.toolchainSha256,configurationSha256:digest(JSON.stringify(args)),target:enrolled.target};
+ const directory=await mkdtemp(join(tmpdir(),'testlab-native-binding-'));let invoked=false;
+ try{
+  const sourcePath=join(directory,profile.filename);
+  await writeFile(sourcePath,source,{mode:0o600,flag:'wx'});
+  if(signal?.aborted)return blocked('CANCELLED');
+  invoked=true;
+  const result=await runBoundedProcess({binary:enrolled.components[0].path,args,cwd:directory,timeoutMs:15000,outputLimit:16000,signal});
+  if(signal?.aborted)return blocked('CANCELLED',true);
+  if(await trustedDigest(sourcePath,65536)!==scope.sourceSha256)return blocked('SOURCE_CHANGED',true);
+  if((await registerNativeObjectToolchain(language,{signal})).toolchainSha256!==enrolled.toolchainSha256)return blocked('TOOLCHAIN_CHANGED',true);
+  if(!completed(result)){
+   if(result.status==='COMMAND_FAILED'&&result.terminationConfirmed&&!result.outputTruncated&&Number.isInteger(result.exitCode)&&result.exitCode!==0&&/error:/i.test(result.output))
+    return {status:'COMPILER_REJECTED',reason:'REGISTERED_SOURCE_REJECTED',scope,compilerInvoked:true,executed:false,productionReady:false,deploymentAuthorized:false};
+   return blocked('COMPILER_OBSERVATION_UNCONFIRMED',true);
+  }
+  const dump=await readBoundedObject(join(directory,'tree.txt'));
+  const {decodeNativeBindingDump}=await import('./native-compiler-binding-evidence.js');
+  const bindings=decodeNativeBindingDump(dump,profile.filename);
+  if(signal?.aborted)return blocked('CANCELLED',true);
+  return {status:'BINDINGS_OBSERVED',language,fixtureId,scope,bindings,bindingsSha256:digest(JSON.stringify(bindings)),compilerInvoked:true,executed:false,proof:'NOT_A_PROOF',productionReady:false,deploymentAuthorized:false,limitations:['Registered scalar functions only','No exact source columns, general name resolution, indirect calls or host-independent qualification']};
+ }catch{return blocked('BINDING_EVIDENCE_UNCONFIRMED',invoked);}
+ finally{await rm(directory,{recursive:true,force:true});}
+}

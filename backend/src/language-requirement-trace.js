@@ -259,6 +259,11 @@ traceShared(['c', 'cpp', 'java', 'rust'], 'native-compiler-observation',
     'LANG-04': 'Compiler diagnostics on eligible bounded source only. No native execution.',
     'LANG-31': 'Parser and host compiler observations include agreement and source-bound rejection cases.',
   });
+traceShared(['c', 'cpp'], 'registered-native-compiler-bindings',
+  'backend/src/native-object-replay.js', ['backend/test/native-compiler-binding-evidence.test.js'], {
+    'LANG-05': 'Fixed scalar compiler tree records identify parameter, local and return types and reject invalid call arity. No general type analysis.',
+    'LANG-06': 'Compiler-resolved direct calls bind to source line and signature, including distinct C++ overloads; clean local replay is bounded to registered fixtures. General symbol resolution, indirect calls and independent host qualification remain open.',
+  });
 traceShared(['c', 'cpp'], 'registered-native-object-replay',
   'backend/src/native-object-replay.js', ['backend/test/systems-language-frontends.test.js', 'backend/test/reproducible-build-evidence.test.js'], {
     'LANG-26': 'Inspect compiled relocatable ELF objects for fixed C and C++ fixtures. No native artifact execution or arbitrary binary understanding.',
