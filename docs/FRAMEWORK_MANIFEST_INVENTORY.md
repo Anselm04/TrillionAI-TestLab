@@ -21,3 +21,13 @@ and no framework runtime or general compatibility is claimed.
 
 This is partial registered language identification and framework
 intelligence (LANG-01/12).
+
+The native C/C++ declaration profiles cover vcpkg JSON, Conan literal
+requires and closed CMake find-package declarations. They retain explicit
+version constraints and unpinned declarations without inferring resolved
+versions. Feature/platform conditions, overrides, dynamic build scripts
+and ambiguous nearest package-manager context remain partial or blocked.
+Literal external header candidates bind to the nearest unambiguous
+manifest; raw strings, comments, line splices and conditional context
+cannot be represented as verified native imports. The inventory never
+executes CMake, installs packages, or loads or verifies framework runtime.

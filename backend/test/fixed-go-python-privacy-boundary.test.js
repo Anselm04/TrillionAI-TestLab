@@ -14,5 +14,5 @@ test('actual compiled native Go to CPython JSON privacy boundary uses independen
  assert.equal((await observeFixedGoPythonPrivacyBoundary({...req,expectedToolchainSha256:'b'.repeat(64)})).reason,'GO_PYTHON_BOUNDARY_TOOLCHAIN_MISMATCH');
 });
 test('native Go and Python boundary trace remains limited to participating languages and criteria',()=>{
- for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const p=row.evidence.find(e=>e.profileId==='registered-fixed-go-python-privacy-boundary');assert.equal(Boolean(p),['go','python'].includes(l.id)&&['LANG-16','LANG-25','LANG-46'].includes(row.id));}
+ for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const p=row.evidence.find(e=>e.profileId==='registered-fixed-go-python-privacy-boundary');assert.equal(Boolean(p),['go','python'].includes(l.id)&&['LANG-09','LANG-16','LANG-25','LANG-46'].includes(row.id));}
 });

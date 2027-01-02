@@ -963,3 +963,22 @@ identity before and after collection, and explicitly states that no
 qualification is inferred. Untracked new source cannot masquerade as
 a clean committed trace. A clean checkout identity is still not
 independent qualification.
+
+Native C/C++ framework manifest coverage now records bounded literal
+vcpkg, Conan and CMake declarations, including unpinned dependencies,
+version constraints, conditional and override context. Literal angle
+header candidates bind to the nearest unambiguous native project
+manifest. No compiler external header is opened, no package is installed
+or resolved, and no framework runtime is qualified. Raw strings,
+multiline comment ambiguity and generated include directives are not
+promoted to active references.
+
+An exact source review reconciled two already implemented scoped
+capabilities without rebuilding them: the actual native Go-to-CPython
+JSON packet transport also supplies cross-language interoperability
+evidence (LANG-09); the existing native coverage-guided mutation drivers
+and independently expressed declarative oracle supply scoped test
+generation/independence evidence (LANG-47). Existing fixture and trace
+tests cover the additional correctly attributed criteria. Neither
+mapping marks a criterion fully qualified or authorizes arbitrary
+customer execution.

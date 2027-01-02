@@ -1,5 +1,11 @@
 # TestLab engineering completion register
 
+## 2027-01-03 NZDT exact qualified main after #515 and #516
+
+Main [6f4595a](https://github.com/Anselm04/TrillionAI-TestLab/commit/6f4595ad4a55c27910eedddc6752036e113c5b47) matches qualified combined tree `97e1b750041434c994318774d7272f066e8099ff`. The exact ancestor of [#515](https://github.com/Anselm04/TrillionAI-TestLab/pull/515) is incorporated by [#516](https://github.com/Anselm04/TrillionAI-TestLab/pull/516). The combined stack passed [30 core checks](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53342015329), [three VM checks](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53342015240) and [three platform checks including iOS simulator](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53342015287). 1,926 native local tests passed, 105 gated, zero failures before the dashboard test-only correction, and the affected actual Identity API test passed on the corrected tree. Flutter 82 widget tests, release web and extended actual Node/Flutter loopback passed. The older intermediate simulator queue was not used as qualification.
+
+[#517](https://github.com/Anselm04/TrillionAI-TestLab/pull/517) passed 1,952 native local tests, 110 gated, zero failures in the exact controlled-concurrency run; hosted qualification is in progress. The following candidate contains actual native resource protocols and virtual deadlines, native framework declaration inventory, and reconciled existing interoperability/test-generation evidence. No general language, physical device or production acceptance is inferred.
+
 ## 2027-01-03 NZDT exact checkpoint after #513
 
 Main [401e1b6](https://github.com/Anselm04/TrillionAI-TestLab/commit/401e1b6c29e9e8b4aa8ef3f5cc8b8997e85e9e6b) matches tree `0b56517f8be6d3149259de4e0b3dbeebdec2c609`.

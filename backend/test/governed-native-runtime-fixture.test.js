@@ -250,7 +250,7 @@ for(const languageId of ['javascript','python','c','cpp','go'])test('actual trus
 test('native coverage-guided fixture evidence is limited to five registered languages and requirements',()=>{
  for(const l of languageRequirementTrace().languages)for(const row of l.requirements){
   const e=row.evidence.find(x=>x.profileId==='registered-fixed-native-coverage-fuzz');
-  assert.equal(Boolean(e),['javascript','python','c','cpp','go'].includes(l.id)&&['LANG-31','LANG-32'].includes(row.id));
+  assert.equal(Boolean(e),['javascript','python','c','cpp','go'].includes(l.id)&&['LANG-31','LANG-32','LANG-47'].includes(row.id));
   if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
  }
 });
@@ -336,6 +336,29 @@ test('actual trusted Go-Python privacy boundary independently reproduces signed 
   f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});
   assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_CROSS_LANGUAGE_FLOW_FIXTURE');assert.equal(o.executedCustomerSource,false);
   assert.deepEqual(o.reports[0].result.records.map(v=>v.classification),['LEAK','AUTHORIZED','PUBLIC','PUBLIC']);assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
+
+for(const languageId of ['c','cpp','go','java'])test('actual trusted '+languageId+' native runtime protocol trace independently reproduces fixed resource controls',{skip:!(languageId==='go'?env.TESTLAB_GO_DEPENDENCY_BIN:languageId==='java'?env.TESTLAB_JAVA_BIN:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS),timeout:180000},async t=>{
+ const f=await setup(t,languageId,'native-runtime-protocol'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{
+  f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});
+  const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
+  assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_NATIVE_RUNTIME_PROTOCOL_FIXTURE');assert.equal(o.executedCustomerSource,false);
+  assert.equal(o.reports[0].result.records.at(-1).monitorStatus,'REJECTED');assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});
+
+for(const languageId of ['c','cpp','python','go','java'])test('actual trusted '+languageId+' native virtual deadline trace independently reproduces fixed artifacts',{skip:!(languageId==='python'?env.TESTLAB_PYTHON_SCALAR_BIN:languageId==='go'?env.TESTLAB_GO_DEPENDENCY_BIN:languageId==='java'?env.TESTLAB_JAVA_BIN:env.TESTLAB_OBJC_CLANG_BIN),timeout:240000},async t=>{
+ const f=await setup(t,languageId,'native-deadline'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{
+  f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});
+  const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
+  assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_NATIVE_DEADLINE_TRACE_FIXTURE');assert.equal(o.executedCustomerSource,false);
+  assert.deepEqual(o.reports[0].result.records.map(v=>v.missedDeadlines),[0,2]);assert.ok(o.reports[0].result.records.every(v=>v.armObjectExecuted===false));
+  assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
   f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
  }finally{journal.close();}
 });
