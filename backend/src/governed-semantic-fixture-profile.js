@@ -13,6 +13,7 @@ const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).
 const validSha=x=>typeof x==='string'&&sha.test(x);
 const keyDigest=key=>hash(key.export({type:'spki',format:'der'}));
 const root=fileURLToPath(new URL('../',import.meta.url));
+const evidenceKind='STATIC_NATIVE_SEMANTIC_FIXTURE';
 const flags={executedCustomerSource:false,executionAuthorized:false,productionReady:false,deploymentAuthorized:false};
 const assertLive=signal=>{if(signal?.aborted)throw Error('Semantic fixture cancelled');};
 
@@ -74,7 +75,8 @@ export async function prepareGovernedSemanticFixture(input={}){
  if(!validSha(pin.toolchainSha256))throw Error('Native toolchain unconfirmed');
  const implementationSha256=hash(await readFile(join(root,'src',entry.module+'.js')));
  const fixtureSha256=digest(entry.fixture),reviewerKeySha256=keyDigest(reviewerPublicKey);
- const configurationSha256=digest({languageId,projectScope,fixtureSha256,expectedStatus:entry.expectedStatus,reviewerKeySha256});
+ const testId='native-semantic:'+languageId,environmentId='fixed-native-static:'+languageId;
+ const configurationSha256=digest({languageId,projectScope,fixtureSha256,expectedStatus:entry.expectedStatus,reviewerKeySha256,testId,environmentId,evidenceKind});
  const dependencyManifest=[
   {name:'backend-source-worker-closure',sha256:before},
   {name:'backend-package-lock',sha256:hash(await readFile(join(root,'package-lock.json')))},
@@ -85,7 +87,7 @@ export async function prepareGovernedSemanticFixture(input={}){
  if(before!==await codeBundle())throw Error('Backend source changed during enrollment');
  assertLive(signal);
  const id='semantic-fixture:'+languageId,definitionSha256=hash(manifestPayload);
- return {id,definitionSha256,manifest,scope:projectScope,fixtureSha256,reviewerKeySha256};
+ return {id,definitionSha256,manifest,scope:projectScope,fixtureSha256,reviewerKeySha256,testId,environmentId};
 }
 async function currentEnrollment(enrollment,key,signal){
  const e=await prepareGovernedSemanticFixture({languageId:enrollment.manifest.languageId,revisionSha256:enrollment.manifest.revisionSha256,
@@ -103,7 +105,7 @@ async function collect(enrollment,signal){
 }
 const receiptPayload=body=>Buffer.from('TestLab fixed native semantic review v1\0'+JSON.stringify(body));
 const enrolledManifestDigest=manifest=>{const bytes=adapterGovernancePayload(manifest);return hash(bytes.subarray(bytes.indexOf(0)+1));};
-const receiptBody=(context,e,report,manifestSha256)=>({schemaVersion:1,context,scope:e.scope,manifestSha256,
+const receiptBody=(context,e,report,manifestSha256)=>({schemaVersion:1,context,scope:e.scope,manifestSha256,testId:e.testId,environmentId:e.environmentId,evidenceKind,
  fixtureSha256:e.fixtureSha256,reviewerKeySha256:e.reviewerKeySha256,reportSha256:digest(report),nativeStatus:report.status,...flags});
 
 // The reviewer is provisioned with the fixed enrollment and signing key,
@@ -136,7 +138,7 @@ export function createGovernedSemanticFixtureProfile({enrollment,governance,revi
   typeof receipt.signature!=='string'||!sig.test(receipt.signature)||Buffer.from(receipt.signature,'base64').toString('base64')!==receipt.signature)return false;
   return verify(null,receiptPayload(receipt.body),reviewerPublicKey,Buffer.from(receipt.signature,'base64'));
  };
- return Object.freeze({id:e.id,definitionSha256:e.definitionSha256,scope,
+ return Object.freeze({id:e.id,definitionSha256:e.definitionSha256,scope,testId:e.testId,environmentId:e.environmentId,evidenceKind,
   async execute(context,signal){
    const c=profileContext(context,e);await currentEnrollment(e,reviewerPublicKey,signal);
    const manifestSha256=active(),report=await collect(e,signal);
@@ -144,13 +146,13 @@ export function createGovernedSemanticFixtureProfile({enrollment,governance,revi
    const receipt=await review({enrollment:structuredClone(e),context:c,manifestSha256},signal);
    assertLive(signal);
    if(!receiptValid(receipt,c,report,manifestSha256)||active()!==manifestSha256)throw Error('Independent replay mismatch');
-   return {...c,evidenceId:'semantic:'+c.runId,status:report.status===entry.expectedStatus?'PASSED':'FAILED',report,receipt,...flags};
+   return {...c,testId:e.testId,environmentId:e.environmentId,evidenceKind,evidenceId:'semantic:'+c.runId,status:report.status===entry.expectedStatus?'PASSED':'FAILED',report,receipt,...flags};
   },
   async verify(observation,context,signal){
    try{
     const c=profileContext(context,e);await currentEnrollment(e,reviewerPublicKey,signal);
     const manifestSha256=active(),report=validateNative(observation?.report,entry,e.manifest);
-    const expected={...c,evidenceId:'semantic:'+c.runId,status:report.status===entry.expectedStatus?'PASSED':'FAILED',report,receipt:observation.receipt,...flags};
+    const expected={...c,testId:e.testId,environmentId:e.environmentId,evidenceKind,evidenceId:'semantic:'+c.runId,status:report.status===entry.expectedStatus?'PASSED':'FAILED',report,receipt:observation.receipt,...flags};
     return same(observation,expected)&&receiptValid(observation.receipt,c,report,manifestSha256)&&active()===manifestSha256&&!signal?.aborted;
    }catch{return false;}
   }

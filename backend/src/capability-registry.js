@@ -131,6 +131,8 @@ export function createReviewedCapabilityRegistry({revisionSha256, registrations,
         typeof profile.execute !== 'function' || typeof profile.verify !== 'function' ||
         !validRegistration(testId, registrationId) || testIds.has(testId) ||
         !validRegistration(environmentId, registrationId) ||
+        (profile.testId !== undefined && profile.testId !== testId) ||
+        (profile.environmentId !== undefined && profile.environmentId !== environmentId) ||
         !validRegistration(componentId, registrationId) || !domains.has(domain) ||
         entry.revisionSha256 !== revisionSha256 || !sameProjectExecutionScope(projectScope,normalizeProjectExecutionScope(entry.scope)) ||
         (profile.scope !== undefined && !sameProjectExecutionScope(projectScope,normalizeProjectExecutionScope(profile.scope))) || !Array.isArray(requirementIds) ||

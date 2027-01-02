@@ -305,6 +305,7 @@ export async function runWholeSystemAssurance(input, {
         runId: observation.runId,
         evidenceId: observation.evidenceId,
         evidenceSha256: createHash('sha256').update(JSON.stringify(observation)).digest('hex'),
+        ...(observation.evidenceKind==='STATIC_NATIVE_SEMANTIC_FIXTURE'&&observation.executedCustomerSource===false?{evidenceKind:observation.evidenceKind,executedCustomerSource:false}:{}),
       });
       return true;
     },
