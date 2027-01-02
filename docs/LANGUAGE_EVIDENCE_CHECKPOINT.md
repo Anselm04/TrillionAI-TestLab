@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native PowerShell static scope and type intelligence (candidate)
+
+[Actual native PowerShell compiler analysis](POWERSHELL_CLOSED_ANALYSIS.md)
+verifies source-bound scoped tuple slots, typed parameter/local
+constraints and actual native integer AST inference with runtime permissions
+None. Native unresolved scope and malformed parser diagnostics passed.
+39 focused trace/closure/strategy/native tests; integrated actual
+PowerShell/R/Elixir/OTP/Clang/GHC/OCaml/Terraform/Icarus/GHDL/COBOL/
+GNAT/Fortran/Zig/F#/SDK/GCC/Kotlin/Java/Go/solver regression: 1,421
+passed, 78 gated, zero failed (1,499). PowerShell LANG-05/06 advance
+from missing to scoped partial: candidate 850 partial, 96 missing,
+1,404 unassessed, 946 assessed, zero fully verified.
+
 ## Native R lexical scope and bytecode intelligence (candidate)
 
 [Actual R parser, codetools and bytecode compiler](R_CLOSED_BYTECODE.md)

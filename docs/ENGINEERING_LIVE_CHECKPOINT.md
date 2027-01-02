@@ -136,16 +136,19 @@ Objective-C class/selector and bindings merged at
 `f677cbb9cc492866941978508c61b0fa7ee9f679`, qualified tree
 `9f50c7f6d2a79958ce556c545decdd1b046a80b1`; all 33 passed.
 [#465](https://github.com/Anselm04/TrillionAI-TestLab/pull/465) native
-Erlang lint/Core candidate passed 1,412 local, 78 gated, zero failed;
-hosted native functional qualification passed; unrelated Swift version
-query failed in hosted qualification and exact retry is required.
-[#466](https://github.com/Anselm04/TrillionAI-TestLab/pull/466) native Elixir
-quoted/backend AST candidate advances LANG-06, not inferred type checking;
-39 focused, 1,415 local passed, 78 gated, zero failed; all 30 core hosted
-checks passed. Current R parser/codetools/bytecode candidate advances
-LANG-06, not type inference; 39 focused, 1,418 integrated passed, 78
-gated, zero failed. Candidate 848 partial, 98 missing, 1,404
-unassessed, 946 assessed, zero fully verified.
+Erlang lint/Core merged `33c6eead4e7d8998631b38e506f3740431b77686`,
+qualified tree `9a7474cd7621985e2a2e102f9bfb05c67d72a25c`; all 33 hosted
+checks after rerunning unrelated hosted Swift version-query timeout.
+[#466](https://github.com/Anselm04/TrillionAI-TestLab/pull/466) native
+Elixir quoted/backend AST merged `0159ec1ca9663c4067a16317a597ae204dbde4ba`,
+qualified tree `56f7ff384a4366d269010a561e5f64574a1b188f`; all 33
+hosted checks. [#467](https://github.com/Anselm04/TrillionAI-TestLab/pull/467)
+native R lexical scope advanced LANG-06, local 1,418 passed, 78 gated,
+zero failed; all 30 core hosted checks passed, VM pending. Current
+PowerShell actual static scope and type inference candidate advances
+LANG-05/06, 39 focused, 1,421 integrated passed, 78 gated, zero failed.
+Candidate 850 partial, 96 missing, 1,404 unassessed, 946 assessed,
+zero fully verified.
 
 ## Outstanding engineering workstreams
 
