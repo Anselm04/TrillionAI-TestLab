@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native Objective-C semantic AST intelligence (candidate)
+
+[Actual Clang Objective-C semantic AST](OBJECTIVE_C_CLOSED_AST.md) links
+class interface and implementation, native typed parameter declarations
+and scoped references, and static class receiver/selector to its unique
+admitted declaration. Native wrong scalar return and unknown selector/
+class/header admission controls passed. 39 focused trace/closure/strategy/
+native tests passed. Integrated actual Clang/GHC/OCaml/Terraform/Icarus/
+GHDL/COBOL/GNAT/Fortran/Zig/F#/SDK/GCC/Kotlin/Java/Go/solver regression:
+1,409 passed, 78 gated, zero failed (1,487). Objective-C LANG-06 advances
+from missing to scoped partial: candidate 845 partial, 101 missing,
+1,404 unassessed, 946 assessed, zero fully verified.
+
 ## Native GHC renamer/typechecker intelligence (candidate)
 
 [Actual GHC renamer and native typechecker](HASKELL_CLOSED_RENAMER.md)
