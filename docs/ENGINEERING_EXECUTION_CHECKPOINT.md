@@ -856,3 +856,18 @@ HTTP legacy regressions. The existing hosted separately provisioned Python
 controller fixture uses this same protected configuration loader, actual
 role replays and synthetic usage credits. No real environment variable,
 production service, payment integration or public deployment is activated.
+
+## Reviewed Python project catalog and evidence screen
+
+The Flutter reviewed-job flow now accepts the distinct protected Python
+catalog and validates its actual fixed QEMU guest resource/test limits and
+mandatory credit hold. It retains the Node catalog behavior, exact per-profile
+approval and retry IDs. Verified Python responses are decoded separately from
+Node results: the displayed bounded test count and worker/reviewer guest meter
+must agree with both signed role summaries, exact run/profile/revision/scope,
+settlement evidence, and server-authenticated status. Substituted evidence,
+signature identity, scope, count or charge fails closed; raw signatures/logs
+are not exported. The widget test selects the actual Python offer, sends the
+approved profile and request ID, and displays only the reviewed result. The
+pinned hosted Flutter suite and platform builds qualify the change; no public
+runtime config or payment activation is changed.

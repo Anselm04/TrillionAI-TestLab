@@ -12,17 +12,19 @@ class ReviewedOffer {
     this.approval,
     this.hold,
     this.timeout,
+    this.isPython,
   );
 
   final String project, profile, revision, definition, approval;
   final int hold, timeout;
+  final bool isPython;
 
   String get requestKey => [project, profile, revision, definition, approval].join('|');
 
   static List<ReviewedOffer> catalog(Object? data) {
     if (data is! Map ||
         data['schemaVersion'] != 1 ||
-        data['scope'] != 'REGISTERED_REVIEWED_NODE_PROFILES' ||
+        !['REGISTERED_REVIEWED_NODE_PROFILES','REGISTERED_REVIEWED_PYTHON_PROJECT_PROFILES'].contains(data['scope']) ||
         data['productionReady'] != false ||
         data['deploymentAuthorized'] != false ||
         data['profiles'] is! List ||
@@ -30,20 +32,23 @@ class ReviewedOffer {
       throw const FormatException('Invalid VM catalog');
     }
     final profiles = <String>{};
+    final isPython = data['scope'] == 'REGISTERED_REVIEWED_PYTHON_PROJECT_PROFILES';
     return [
       for (final raw in data['profiles'] as List)
-        _parse(raw, profiles),
+        _parse(raw, profiles, isPython),
     ];
   }
 
   static ReviewedOffer _parse(
     Object? value,
     Set<String> profiles,
+    bool isPython,
   ) {
     if (value is! Map ||
-        value['environmentId'] != 'qemu-node-v1' ||
+        value['environmentId'] != (isPython ? 'qemu-python-project-v1' : 'qemu-node-v1') ||
         value['runStatus'] != 'NOT_EXECUTED' ||
-        value['memoryMiB'] != 1024 ||
+        value['memoryMiB'] != (isPython ? 512 : 1024) ||
+        (isPython && (value['childMemoryMiB'] != 256 || value['testKind'] != 'python-standard-library-unittest')) ||
         value['cpus'] != 1) {
       throw const FormatException('Invalid VM configuration');
     }
@@ -64,7 +69,8 @@ class ReviewedOffer {
         hold > 180000 ||
         timeout is! int ||
         timeout < 100 ||
-        timeout > 120000) {
+        timeout > 120000 ||
+        (isPython && (hold != 180000 || timeout != 15000))) {
       throw const FormatException('Invalid VM limits or duplicate entry');
     }
     return ReviewedOffer._(
@@ -75,6 +81,7 @@ class ReviewedOffer {
       field('approvalSha256', _digest),
       hold,
       timeout,
+      isPython,
     );
   }
 }
@@ -123,7 +130,9 @@ class ReviewedSelection extends StatelessWidget {
             'Project: ${offer.project}\nRevision: ${offer.revision}\nProfile: ${offer.profile}\nDefinition: ${offer.definition}',
           ),
           Text(
-            'Node.js tests · QEMU · 1 CPU · 1024 MiB · network disabled\nTest timeout: ${offer.timeout} ms',
+            offer.isPython
+                ? 'Approved Python unittest project · QEMU · 1 CPU · 512 MiB VM / 256 MiB child · network disabled\nTest timeout: ${offer.timeout} ms'
+                : 'Node.js tests · QEMU · 1 CPU · 1024 MiB · network disabled\nTest timeout: ${offer.timeout} ms',
           ),
           Text(
             offer.hold == 0
