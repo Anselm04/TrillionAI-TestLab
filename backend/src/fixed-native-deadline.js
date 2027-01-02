@@ -7,9 +7,10 @@ import {registerNativeInterfaceToolchain} from './native-object-replay.js';
 import {registerObjectiveCClosedToolchain} from './objective-c-closed-ast.js';
 import {inspectElfArtifact} from './elf-artifact.js';
 import {registerFixedPythonBytecodeToolchain,inspectFixedPythonPycHeader} from './fixed-python-bytecode.js';
+import {fixedNodeLanguages,registerFixedNodeArtifact,runFixedNodeArtifact,emitFixedNodeArtifact} from './fixed-node-runtime-artifact.js';
 import {runBoundedProcess} from './bounded-process.js';
 const hash=x=>createHash('sha256').update(x).digest('hex'),sha=/^[a-f0-9]{64}$/;
-export const nativeDeadlineLanguages=Object.freeze(['c','cpp','python','go','java']);
+export const nativeDeadlineLanguages=Object.freeze(['c','cpp','python','go','java',...fixedNodeLanguages]);
 const variants=['baseline','delayed'],delay=id=>id==='baseline'?2:3;
 const flags={executedCustomerSource:false,physicalHardwareQualified:false,hardRealtimeQualified:false,productionReady:false,deploymentAuthorized:false,proof:'NOT_A_PROOF'};
 const blocked=reason=>({status:'BLOCKED',reason,...flags});
@@ -72,10 +73,23 @@ const javaSource=id=>`public final class Fixture {
  }
 }
 `;
-const hostOnly=language=>['python','go','java'].includes(language);
-const fixtureSource=(language,id)=>language==='python'?pythonSource(id):language==='go'?goSource(id):javaSource(id);
+function nodeSource(language,id){
+ const typed=language==='typescript',t=type=>typed?': '+type:'';
+ return (typed?'declare const console: { log(message: string): void };\n':'')+`let remaining=0;
+ function step(incoming${t('boolean')})${t('number')}{
+  let flags=0;if(remaining>0){remaining--;if(remaining===0)flags|=2;}
+  if(incoming&&remaining===0){remaining=${delay(id)};flags|=1;}return flags;
+ }
+ for(let tick=1;tick<=10;tick++){
+  const flags=step(tick===2||tick===6);
+  console.log(tick+'|'+(flags&1)+'|'+((flags>>1)&1)+'|'+remaining);
+ }
+ `;
+}
+const hostOnly=language=>['python','go','java',...fixedNodeLanguages].includes(language);
+const fixtureSource=(language,id)=>language==='python'?pythonSource(id):language==='go'?goSource(id):language==='java'?javaSource(id):nodeSource(language,id);
 const sourceSha=language=>hash(JSON.stringify(hostOnly(language)?variants.map(v=>fixtureSource(language,v)):[harness(language),...variants.map(v=>core(language,v))]));
-const configuration=language=>hash(JSON.stringify(hostOnly(language)?[language==='python'?'CPYTHON_3128_CHECKED_HASH_PYC_OPT0':language==='go'?['GO_BUILD_TRIMPATH',hash(goModule)]:'JAVAC_NO_DEBUG',[2,6],10,2,'VIRTUAL_TICKS_NOT_REAL_TIME']: [nativeArgs(language),armArgs(language),[2,6],10,2,'VIRTUAL_TICKS_HOST_NOT_REAL_TIME_ARM_OBJECT_NOT_EXECUTED']));
+const configuration=language=>hash(JSON.stringify(hostOnly(language)?[language==='python'?'CPYTHON_3128_CHECKED_HASH_PYC_OPT0':language==='go'?['GO_BUILD_TRIMPATH',hash(goModule)]:language==='java'?'JAVAC_NO_DEBUG':['NODE_CHECK_AND_EXECUTE_FIXED_COMMONJS',language==='typescript'?'STRICT_CLOSED_TYPECHECK':'DIRECT_JS'],[2,6],10,2,'VIRTUAL_TICKS_NOT_REAL_TIME']: [nativeArgs(language),armArgs(language),[2,6],10,2,'VIRTUAL_TICKS_HOST_NOT_REAL_TIME_ARM_OBJECT_NOT_EXECUTED']));
 const good=r=>r.status==='COMMAND_SUCCEEDED'&&r.exitCode===0&&r.terminationConfirmed&&!r.outputTruncated;
 async function digestFile(path,limit=2*1024*1024){
  const resolved=await realpath(path),before=await lstat(resolved,{bigint:true});
@@ -88,6 +102,10 @@ export async function registerNativeDeadlineToolchain({language,signal}={}){
  if(!nativeDeadlineLanguages.includes(language))throw Error('Unregistered native deadline fixture');
  if(language==='python'){
   const python=await registerFixedPythonBytecodeToolchain({signal}),body={language,python,sourceSha256:sourceSha(language),configurationSha256:configuration(language)};
+  return {...body,toolchainSha256:hash(JSON.stringify(body))};
+ }
+ if(fixedNodeLanguages.includes(language)){
+  const host=await registerFixedNodeArtifact(language,signal),body={language,host,sourceSha256:sourceSha(language),configurationSha256:configuration(language)};
   return {...body,toolchainSha256:hash(JSON.stringify(body))};
  }
  if(['go','java'].includes(language)){
@@ -111,6 +129,11 @@ function summarize(rows){
 }
 async function runOne(tool,id,cwd,signal){
  const l=tool.language;
+ if(fixedNodeLanguages.includes(l)){
+  const source=nodeSource(l,id),runtime=await runFixedNodeArtifact({language:l,source,tool:tool.host,cwd,signal,outputLimit:4096}),rows=parse(runtime.output);
+  if(JSON.stringify(rows)!==JSON.stringify(oracle(id)))throw Error('Tick oracle mismatch');
+  return {id,hostArtifactSha256:runtime.artifactSha256,armArtifactSha256:null,armTarget:null,armObjectExecuted:false,rows,...summarize(rows)};
+ }
  if(l==='python'){
   const file=join(cwd,'fixture.py'),out=join(cwd,'fixture.pyc'),fixture=pythonSource(id),binary=tool.python.base.python.path;
   await writeFile(file,fixture,{mode:0o600,flag:'wx'});
@@ -171,5 +194,5 @@ export async function observeNativeDeadline(input={}){
 }
 export function validateNativeDeadlineReport(r,language,revisionSha256,toolchainSha256){
  if(!r||r.status!=='FIXED_NATIVE_DEADLINE_MATCHED'||!nativeDeadlineLanguages.includes(language)||r.language!==language||r.scope?.fixtureId!=='fixed-native-deadline'||r.scope.revisionSha256!==revisionSha256||r.scope.toolchainSha256!==toolchainSha256||r.scope.sourceSha256!==sourceSha(language)||r.scope.configurationSha256!==configuration(language)||!Array.isArray(r.records)||r.records.length!==2||Object.entries(flags).some(([k,v])=>r[k]!==v))return false;
- return r.records[0].hostArtifactSha256!==r.records[1].hostArtifactSha256&&(hostOnly(language)||r.records[0].armArtifactSha256!==r.records[1].armArtifactSha256)&&r.records.every((record,i)=>Object.keys(record).sort().join(',')==='armArtifactSha256,armObjectExecuted,armTarget,hostArtifactSha256,id,latencies,missedDeadlines,rows'&&record.id===variants[i]&&sha.test(record.hostArtifactSha256??'')&&(hostOnly(language)?record.armArtifactSha256===null&&record.armTarget===null:sha.test(record.armArtifactSha256??'')&&record.armTarget==='aarch64-none-elf')&&record.armObjectExecuted===false&&JSON.stringify(record.rows)===JSON.stringify(oracle(variants[i]))&&JSON.stringify({latencies:record.latencies,missedDeadlines:record.missedDeadlines})===JSON.stringify(summarize(oracle(variants[i]))));
+ return r.records[0].hostArtifactSha256!==r.records[1].hostArtifactSha256&&(hostOnly(language)||r.records[0].armArtifactSha256!==r.records[1].armArtifactSha256)&&r.records.every((record,i)=>Object.keys(record).sort().join(',')==='armArtifactSha256,armObjectExecuted,armTarget,hostArtifactSha256,id,latencies,missedDeadlines,rows'&&record.id===variants[i]&&sha.test(record.hostArtifactSha256??'')&&(!fixedNodeLanguages.includes(language)||record.hostArtifactSha256===hash(emitFixedNodeArtifact(language,nodeSource(language,variants[i]))))&&(hostOnly(language)?record.armArtifactSha256===null&&record.armTarget===null:sha.test(record.armArtifactSha256??'')&&record.armTarget==='aarch64-none-elf')&&record.armObjectExecuted===false&&JSON.stringify(record.rows)===JSON.stringify(oracle(variants[i]))&&JSON.stringify({latencies:record.latencies,missedDeadlines:record.missedDeadlines})===JSON.stringify(summarize(oracle(variants[i]))));
 }

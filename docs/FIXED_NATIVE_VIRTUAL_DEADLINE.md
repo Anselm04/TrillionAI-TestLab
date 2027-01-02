@@ -31,3 +31,10 @@ are signed and replayed against the arithmetic oracle; the finite
 Z3/TLC completed-outcome model checks the same deliberate delayed
 control. These host-only profiles produce no ARM object and make no
 wall-clock or embedded-hardware acceptance claim.
+
+JavaScript and TypeScript also execute the exact fixed ten-tick state
+machine on pinned Node. TypeScript is closed type-checked and emitted
+to CommonJS; its actual emitted artifact digest is bound to each
+observed outcome. Both variants must match the independent tick and
+latency oracle, and are included in the finite Z3 and TLC witness
+checks. These virtual ticks are not physical real-time measurements.

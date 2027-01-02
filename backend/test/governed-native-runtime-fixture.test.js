@@ -76,7 +76,7 @@ test('runtime resource evidence attaches only to exact scoped language criteria'
  }
 });
 
-const dependencyEnabled={javascript:true,python:true,java:env.TESTLAB_JAVA_BIN,go:env.TESTLAB_GO_DEPENDENCY_BIN};
+const dependencyEnabled={javascript:true,typescript:true,python:true,java:env.TESTLAB_JAVA_BIN,go:env.TESTLAB_GO_DEPENDENCY_BIN};
 const dependencyClients={...dependencyEnabled,csharp:env.TESTLAB_DOTNET_BIN,php:env.TESTLAB_PHP_STATIC_BIN,c:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS,cpp:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS};
 for(const languageId of Object.keys(dependencyClients))test('actual trusted '+languageId+' local dependency faults independently replay and retain signed evidence',{skip:!dependencyClients[languageId],timeout:450000},async t=>{
  const f=await setup(t,languageId,'local-dependency'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
@@ -100,8 +100,8 @@ test('local dependency fixture joins a scoped whole-system property with no cust
  }finally{journal.close();}
 });
 
-test('local dependency environment evidence stays within eight participating native languages',()=>{
- for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-dependency-simulation');assert.equal(Boolean(e),['javascript','python','java','go','csharp','php','c','cpp'].includes(l.id)&&['LANG-16','LANG-40'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
+test('local dependency environment evidence stays within nine participating native languages',()=>{
+ for(const l of languageRequirementTrace().languages)for(const row of l.requirements){const e=row.evidence.find(x=>x.profileId==='registered-fixed-dependency-simulation');assert.equal(Boolean(e),['javascript','typescript','python','java','go','csharp','php','c','cpp'].includes(l.id)&&['LANG-16','LANG-40'].includes(row.id));if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');}
 });
 
 test('actual trusted JS/CPython sensitive packet flow independently replays and retains signed evidence',{skip:!env.TESTLAB_PYTHON_SCALAR_BIN,timeout:120000},async t=>{
@@ -112,7 +112,7 @@ test('actual trusted JS/CPython sensitive packet flow independently replays and 
  }finally{journal.close();}
 });
 
-const numericalEnabled={...dependencyEnabled,c:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_OBJC_CLANG_BIN,cpp:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_OBJC_CLANG_BIN};
+const numericalEnabled={javascript:true,typescript:true,python:true,java:env.TESTLAB_JAVA_BIN,go:env.TESTLAB_GO_DEPENDENCY_BIN,c:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_OBJC_CLANG_BIN,cpp:env.TESTLAB_SYSTEMS_COMPILERS==='1'||env.TESTLAB_OBJC_CLANG_BIN};
 for(const languageId of Object.keys(numericalEnabled))test('actual trusted '+languageId+' numeric oracle independently replays and retains signed evidence',{skip:!numericalEnabled[languageId],timeout:450000},async t=>{
  const f=await setup(t,languageId,'numerical-contract'),p=f.profile();f.governance.apply(signed(f.enrollment.manifest));const journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;
@@ -211,7 +211,8 @@ test('actual trusted Verilog HDL cycle deadline whole-system check remains scope
  }finally{journal.close();}
 });
 
-const concurrencyEnabled={...dependencyEnabled,c:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS,cpp:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS};
+const concurrencyEnabled={javascript:true,python:true,java:env.TESTLAB_JAVA_BIN,go:env.TESTLAB_GO_DEPENDENCY_BIN,c:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS,cpp:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS};
+test('concurrency test enrollment matches actual native concurrency toolchains',async()=>{const {nativeConcurrencyLanguages}=await import('../src/fixed-native-concurrency.js');assert.deepEqual(Object.keys(concurrencyEnabled).sort(),[...nativeConcurrencyLanguages].sort());});
 for(const languageId of Object.keys(concurrencyEnabled))test('actual trusted '+languageId+' concurrency independently replays guarded and lost-update controls',{skip:!concurrencyEnabled[languageId],timeout:240000},async t=>{
  const f=await setup(t,languageId,'native-concurrency'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{
@@ -236,7 +237,7 @@ test('actual trusted Go race detector independently reproduces the native diagno
  }finally{journal.close();}
 });
 
-for(const languageId of ['javascript','python','c','cpp','go','java'])test('actual trusted '+languageId+' native coverage-guided mutation independently reproduces complete cases and coverage',{skip:languageId==='java'&&!env.TESTLAB_JAVA_BIN||languageId==='go'&&!env.TESTLAB_GO_DEPENDENCY_BIN||['c','cpp'].includes(languageId)&&env.TESTLAB_C_BINDINGS_NATIVE!=='1'&&env.TESTLAB_SYSTEMS_COMPILERS!=='1',timeout:240000},async t=>{
+for(const languageId of ['javascript','typescript','python','c','cpp','go','java'])test('actual trusted '+languageId+' native coverage-guided mutation independently reproduces complete cases and coverage',{skip:languageId==='java'&&!env.TESTLAB_JAVA_BIN||languageId==='go'&&!env.TESTLAB_GO_DEPENDENCY_BIN||['c','cpp'].includes(languageId)&&env.TESTLAB_C_BINDINGS_NATIVE!=='1'&&env.TESTLAB_SYSTEMS_COMPILERS!=='1',timeout:240000},async t=>{
  const f=await setup(t,languageId,'native-coverage-fuzz'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{
   f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});
@@ -247,10 +248,10 @@ for(const languageId of ['javascript','python','c','cpp','go','java'])test('actu
  }finally{journal.close();}
 });
 
-test('native coverage-guided fixture evidence is limited to six registered languages and requirements',()=>{
+test('native coverage-guided fixture evidence is limited to seven registered languages and requirements',()=>{
  for(const l of languageRequirementTrace().languages)for(const row of l.requirements){
   const e=row.evidence.find(x=>x.profileId==='registered-fixed-native-coverage-fuzz');
-  assert.equal(Boolean(e),['javascript','python','c','cpp','go','java'].includes(l.id)&&['LANG-31','LANG-32','LANG-47'].includes(row.id));
+  assert.equal(Boolean(e),['javascript','typescript','python','c','cpp','go','java'].includes(l.id)&&['LANG-31','LANG-32','LANG-47'].includes(row.id));
   if(e)assert.equal(row.status,'PARTIALLY_IMPLEMENTED');
  }
 });
@@ -340,7 +341,7 @@ test('actual trusted Go-Python privacy boundary independently reproduces signed 
  }finally{journal.close();}
 });
 
-for(const languageId of ['c','cpp','go','java'])test('actual trusted '+languageId+' native runtime protocol trace independently reproduces fixed resource controls',{skip:!(languageId==='go'?env.TESTLAB_GO_DEPENDENCY_BIN:languageId==='java'?env.TESTLAB_JAVA_BIN:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS),timeout:180000},async t=>{
+for(const languageId of ['c','cpp','go','java','javascript','typescript'])test('actual trusted '+languageId+' native runtime protocol trace independently reproduces fixed resource controls',{skip:!(['javascript','typescript'].includes(languageId)?true:languageId==='go'?env.TESTLAB_GO_DEPENDENCY_BIN:languageId==='java'?env.TESTLAB_JAVA_BIN:env.TESTLAB_C_BINDINGS_NATIVE||env.TESTLAB_SYSTEMS_COMPILERS),timeout:180000},async t=>{
  const f=await setup(t,languageId,'native-runtime-protocol'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{
   f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});
@@ -351,7 +352,7 @@ for(const languageId of ['c','cpp','go','java'])test('actual trusted '+languageI
  }finally{journal.close();}
 });
 
-for(const languageId of ['c','cpp','python','go','java'])test('actual trusted '+languageId+' native virtual deadline trace independently reproduces fixed artifacts',{skip:!(languageId==='python'?env.TESTLAB_PYTHON_SCALAR_BIN:languageId==='go'?env.TESTLAB_GO_DEPENDENCY_BIN:languageId==='java'?env.TESTLAB_JAVA_BIN:env.TESTLAB_OBJC_CLANG_BIN),timeout:240000},async t=>{
+for(const languageId of ['c','cpp','python','go','java','javascript','typescript'])test('actual trusted '+languageId+' native virtual deadline trace independently reproduces fixed artifacts',{skip:!(['javascript','typescript'].includes(languageId)?true:languageId==='python'?env.TESTLAB_PYTHON_SCALAR_BIN:languageId==='go'?env.TESTLAB_GO_DEPENDENCY_BIN:languageId==='java'?env.TESTLAB_JAVA_BIN:env.TESTLAB_OBJC_CLANG_BIN),timeout:240000},async t=>{
  const f=await setup(t,languageId,'native-deadline'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
  try{
   f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});

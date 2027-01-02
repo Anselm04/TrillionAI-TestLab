@@ -56,3 +56,14 @@ case is evaluated by the independent declarative oracle. The exact
 instrumented classfile digest and all 23 observed branch markers are
 independently replayed and signed. This provides scoped Java coverage-led
 test generation evidence, not arbitrary application branch coverage.
+
+The TypeScript decoder is a repository-owned closed typed source,
+checked with the pinned native compiler and emitted as CommonJS.
+The existing fixed V8 campaign supervisor loads that exact artifact
+and measures its actual V8 precise block coverage, not the supervisor's
+source or an inferred TypeScript coverage map. Two 96-case campaigns
+each observed 43 emitted-artifact positions and zero oracle mismatches
+in the local controlled qualification. Source, emitted digest and
+supervisor digest are bound to the enrolled toolchain, and the signed
+review independently reproduces the campaigns. Scope remains fixed
+generated data only, not arbitrary submitted-source fuzzing.
