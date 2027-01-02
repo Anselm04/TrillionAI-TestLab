@@ -1,5 +1,13 @@
 # TestLab engineering completion register
 
+## 2027-01-03 NZDT exact checkpoint after #513
+
+Main [401e1b6](https://github.com/Anselm04/TrillionAI-TestLab/commit/401e1b6c29e9e8b4aa8ef3f5cc8b8997e85e9e6b) matches tree `0b56517f8be6d3149259de4e0b3dbeebdec2c609`.
+[PR #512](https://github.com/Anselm04/TrillionAI-TestLab/pull/512) passed 1,886 native local tests, 100 gated, zero failures and all 33 hosted jobs.
+[PR #513](https://github.com/Anselm04/TrillionAI-TestLab/pull/513) passed 1,896 native local tests, 100 gated, zero failures, [30 core checks](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53335892943) and [three VM checks](https://github.com/Anselm04/TrillionAI-TestLab/actions/runs/53335893027).
+[PR #514](https://github.com/Anselm04/TrillionAI-TestLab/pull/514) passed 1,904 native local tests, 100 gated, zero failures; hosted checks are pending at this checkpoint.
+The dashboard candidate passed 82 actual Flutter widget tests and a local Node/Flutter mobile loopback. Full backend and web release qualification remained pending. The next candidate adds [fixed Zig and Fortran artifact provenance](FIXED_SYSTEMS_OBJECT_PROVENANCE.md), scoped to native object symbols and repeatable bytes. No arbitrary source execution or production qualification is inferred.
+
 
 ## 2027-01-03 NZDT exact engineering checkpoint after #511
 

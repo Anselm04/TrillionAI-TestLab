@@ -42,7 +42,7 @@ export async function evaluateFixedNativeTranslationModel({report,language,revis
  catch{return unconfirmed('SOLVER_UNCONFIRMED');}
  if(results[0]!=='unsat'||results[1]!=='sat')return unconfirmed('SOLVER_AND_DOMAIN_WITNESS_DISAGREE');
  return {status:'PROVEN_WITHIN_STATED_ASSUMPTIONS',scope:'FIXED_FINITE_UINT32_RECURRENCE_ONLY',revisionSha256,language,toolchainSha256,
-  assumptions:['Both inputs are integers in the inclusive range 0..15.','Arithmetic uses the declared unsigned 32-bit operations.','The registered native reports exhaustively cover the same finite domain. No proof of compiler correctness.'],
+  assumptions:['Both inputs are integers in the inclusive range 0..15.',language==='python'?'All fixed CPython intermediate integer values in this domain fit unsigned 32-bit range, so the declared bitvector operations agree with exact integers.':'Arithmetic uses the declared unsigned 32-bit operations.','The registered native reports exhaustively cover the same finite domain. No proof of compiler correctness.'],
   nativeReportSha256:hash(JSON.stringify(report)),oracleSha256:report.oracleSha256,querySha256:queries.map(hash),
   solver:{name:'Z3',version:config.version,librarySha256:config.librarySha256,results},counterexample:report.variants[2].firstMismatch,domainCount:256,
   productionReady:false,deploymentAuthorized:false};

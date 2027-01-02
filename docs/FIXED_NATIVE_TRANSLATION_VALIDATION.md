@@ -49,3 +49,19 @@ translation component, each with its own signed native replay and
 current authority manifest. Revoking either component leaves the
 property unresolved and cannot be masked by the other passing fixture.
 No additional customer execution or global whole-system pass is implied.
+
+## CPython optimization profile
+
+The fixed Python source now compiles as checked-hash CPython 3.12.8 bytecode
+at optimization levels 0 and 2, using a pinned native runtime and library
+inventory. A trusted native disassembly check confirms assertion and
+docstring retention in the baseline and removal in the optimized form.
+Only the just-produced, header-checked fixed bytecode is decoded and run.
+Every one of the 256 fixed integer input pairs is observed in both
+variants; the deliberately changed output at (7, 11) remains independently
+detectable. The exact domain stays within unsigned 32-bit bounds, allowing
+the separately pinned Z3 fixed recurrence check to verify the declared
+closed form and identify the mutation. The signed runtime review replays
+both artifact and observation identities; revocation invalidates the
+stored report. None of these checks is general compiler correctness,
+arbitrary Python source execution or production authorization.

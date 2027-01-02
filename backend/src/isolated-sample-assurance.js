@@ -301,19 +301,23 @@ export async function createIsolatedSampleRuntime({
     dart:{id:'isolated-fixed-dart-aot-provenance',mode:'fixed-dart-aot-provenance',status:'DART_AOT_PROVENANCE_MATCHED'},
     java:{id:'isolated-fixed-java-classfile-provenance',mode:'fixed-classfile-provenance',status:'CLASSFILE_PROVENANCE_MATCHED'},
     python:{id:'isolated-fixed-python-bytecode',mode:'fixed-bytecode-provenance',status:'PYTHON_BYTECODE_MATCHED'},
+    zig:{id:'isolated-fixed-zig-object-provenance',mode:'fixed-elf-object-provenance',status:'SYSTEMS_OBJECT_MATCHED'},
+    fortran:{id:'isolated-fixed-fortran-object-provenance',mode:'fixed-elf-object-provenance',status:'SYSTEMS_OBJECT_MATCHED'},
     rust:{id:'isolated-fixed-rust-object-provenance',mode:'fixed-elf-object-provenance',status:'RUST_OBJECT_PROVENANCE_MATCHED'}
   };
   const artifactProfile=Object.hasOwn(artifactProfiles,active.language)?artifactProfiles[active.language]:null;
+  const fixedPrivacyTrace=['c','cpp'].includes(active.language)&&active.id==='isolated-fixed-'+active.language+'-privacy'&&active.mode==='fixed-native-privacy-controls'&&active.passingStatuses.length===1&&active.passingStatuses[0]==='FIXED_C_PRIVACY_MATCHED';
+  const generatedTrace=active.language==='python'&&active.id==='isolated-fixed-python-generated-ast'&&active.mode==='fixed-generated-ast-origin'&&active.passingStatuses.length===1&&active.passingStatuses[0]==='PYTHON_GENERATED_ORIGIN_MATCHED';
   const artifactTrace=artifactProfile&&active.id===artifactProfile.id&&active.mode===artifactProfile.mode&&active.passingStatuses.length===1&&active.passingStatuses[0]===artifactProfile.status;
   if (traceTestId !== undefined && (typeof traceTestId !== 'string' ||
-      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(traceTestId) || !(submittedTypeTrace||intervalTrace||pipelineTrace||loopTrace||finiteTrace||artifactTrace))) {
+      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(traceTestId) || !(submittedTypeTrace||intervalTrace||pipelineTrace||loopTrace||finiteTrace||artifactTrace||generatedTrace||fixedPrivacyTrace))) {
     throw Error('Invalid trace registration for a registered static evidence check');
   }
   const trace = traceTestId === undefined ? null : Object.freeze({
     testId: traceTestId, environmentId: executionEnvironment(active),
   });
-  const traceEligible = report => !trace || (intervalTrace?report?.status==='INTERVAL_BOUND_CONFIRMED':pipelineTrace?report?.status==='PIPELINE_MODELS_COMPOSED':loopTrace?report?.status==='LOOP_BOUND_CONFIRMED':finiteTrace?['FINITE_SOURCE_SPEC_MATCHED','FINITE_SOURCE_SPEC_MISMATCH'].includes(report?.status):artifactTrace?report?.status===artifactProfile.status:['CHECKED','FAILED'].includes(report?.status));
-  const intervalEvidence=trace&&(intervalTrace||pipelineTrace||loopTrace||finiteTrace||artifactTrace)?{evidenceKind:intervalTrace?'STATIC_REVIEWED_INTEGER_INTERVAL':pipelineTrace?'STATIC_REVIEWED_INTEGER_PIPELINE_MODELS':loopTrace?'STATIC_REVIEWED_MONOTONE_LOOP_BOUND':finiteTrace?'STATIC_REVIEWED_FINITE_SOURCE_SPECIFICATION':'STATIC_REVIEWED_FIXED_ARTIFACT_PROVENANCE',executedCustomerSource:false}:null;
+  const traceEligible = report => !trace || (intervalTrace?report?.status==='INTERVAL_BOUND_CONFIRMED':pipelineTrace?report?.status==='PIPELINE_MODELS_COMPOSED':loopTrace?report?.status==='LOOP_BOUND_CONFIRMED':finiteTrace?['FINITE_SOURCE_SPEC_MATCHED','FINITE_SOURCE_SPEC_MISMATCH'].includes(report?.status):fixedPrivacyTrace?report?.status==='FIXED_C_PRIVACY_MATCHED':generatedTrace?report?.status==='PYTHON_GENERATED_ORIGIN_MATCHED':artifactTrace?report?.status===artifactProfile.status:['CHECKED','FAILED'].includes(report?.status));
+  const intervalEvidence=trace&&(intervalTrace||pipelineTrace||loopTrace||finiteTrace||artifactTrace||generatedTrace||fixedPrivacyTrace)?{evidenceKind:intervalTrace?'STATIC_REVIEWED_INTEGER_INTERVAL':pipelineTrace?'STATIC_REVIEWED_INTEGER_PIPELINE_MODELS':loopTrace?'STATIC_REVIEWED_MONOTONE_LOOP_BOUND':finiteTrace?'STATIC_REVIEWED_FINITE_SOURCE_SPECIFICATION':fixedPrivacyTrace?'STATIC_REVIEWED_FIXED_PRIVACY_CONTROLS':generatedTrace?'STATIC_REVIEWED_GENERATED_AST_ORIGIN':'STATIC_REVIEWED_FIXED_ARTIFACT_PROVENANCE',executedCustomerSource:false}:null;
   if (!Number.isSafeInteger(roleTimeoutMs) || roleTimeoutMs < 1000 || roleTimeoutMs > 180000) {
     throw Error('Invalid sample role timeout');
   }
