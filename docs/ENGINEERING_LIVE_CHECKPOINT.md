@@ -116,13 +116,19 @@ qualification pending. [#459](https://github.com/Anselm04/TrillionAI-TestLab/pul
 advances LANG-06 to scoped partial, actual native 31 focused and
 1,393 integrated pass, 78 gated, zero failed; all 30 core checks passed including actual GHDL 4.1.
 All 33 hosted checks passed; awaiting preceding exact qualification.
-[#460](https://github.com/Anselm04/TrillionAI-TestLab/pull/460) combined Icarus native Verilog and
-SystemVerilog packed-net candidate advances both LANG-05/06, local
-1,397 passed, 78 gated, zero failed, actual hosted hardware job passed.
-Current Terraform provider-free graph and planned numeric output candidate
-advances LANG-06; local 39 focused, 1,400 integrated passed, 78 gated,
-zero failed. Candidate 842 partial, 104 missing, 1,404 unassessed,
-946 assessed, zero fully verified.
+[#460](https://github.com/Anselm04/TrillionAI-TestLab/pull/460) combined Icarus
+Verilog/SystemVerilog typed connectivity merged at
+`4cfad51bb99186a36f89eb3ca26f45005bc2aa73`, exact qualified tree
+`2fe0e4b4c3fbef7d0536240ccdb733c57242cc0f`; all 33 hosted checks.
+[#461](https://github.com/Anselm04/TrillionAI-TestLab/pull/461) native
+provider-free Terraform graph and plan merged at
+`5d9c8de3f7de2456b44d8daebbc9d2b5daa54f6b`, exact qualified tree
+`a6083a6e55aaa7f38e4dadf3c7ba325173c54ed6`; all 33 hosted checks.
+Main strict trace 842 partial, 104 missing, 1,404 unassessed, 946
+assessed, zero fully verified. Current native OCaml typedtree candidate
+advances LANG-06; 39 focused, 1,403 integrated pass, 78 gated, zero
+failed. Candidate 843 partial, 103 missing, 1,404 unassessed, 946
+assessed, zero fully verified.
 
 ## Outstanding engineering workstreams
 

@@ -1,5 +1,19 @@
 # Language evidence at the integrated source revision
 
+## Native OCaml typedtree intelligence (candidate)
+
+[Actual OCaml stamped typedtree](OCAML_CLOSED_TYPEDTREE.md) binds
+closed integer functions, scoped parameters, locals, direct calls and
+physical source ranges to native identities, with actual inferred
+function signatures, wrong scalar type diagnostics and unknown/foreign
+mechanism refusal. Both actual 4.14.1 and 5.3.0 passed native controls;
+39 focused trace/closure/strategy/native tests passed. Integrated real
+OCaml/Terraform/Icarus/GHDL/COBOL/GNAT/Fortran/Zig/F#/SDK/GCC/Kotlin/
+Java/Go/solver regression: 1,403 passed, 78 gated, zero failed (1,481).
+OCaml LANG-06 advances from missing to scoped partial: candidate 843
+partial, 103 missing, 1,404 unassessed, 946 assessed of 2,350, zero
+fully verified.
+
 ## Native provider-free Terraform dependency intelligence (candidate)
 
 [Actual pinned Terraform 1.13.5 graph and plan](TERRAFORM_CLOSED_DEPENDENCIES.md)
