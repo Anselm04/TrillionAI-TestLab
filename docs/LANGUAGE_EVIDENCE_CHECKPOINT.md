@@ -1,5 +1,19 @@
 # Language evidence at the integrated source revision
 
+## Broader Java submitted multi-file semantics (candidate)
+
+[Native javac closed semantics](JAVA_CLOSED_SEMANTICS.md) supersede the
+fixed-fixture-only scope for scoped submitted static scalar analysis.
+Actual JDK native overload attribution, inference, symbol references,
+widening, exact physical ranges and cross-file dependency edges were
+qualified on a checksum-verified Temurin 21 JDK. Invalid arguments and
+missing provider were rejected by the real compiler; outside calls,
+members, imports and admission errors fail closed. Thirty focused
+compiler/trace tests passed. Local actual Java/Go/SDK/solver regression:
+1,359 passed, 78 gated, zero failed (1,437). The existing Java cells LANG-05/06/08/21
+remain partial but substantially widen; trace totals remain 822 partial,
+117 missing, 1,411 unassessed, 939 assessed; zero verified language-wide.
+
 ## Dart Future intelligence (candidate)
 
 [Actual native Dart Future lint observations](DART_FUTURE_INTELLIGENCE.md)

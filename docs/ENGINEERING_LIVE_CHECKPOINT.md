@@ -60,16 +60,23 @@ percentage, as engineering truth. The historical
 `982ee73a77414c8a161d76910d74c7581d9d0b7a`; all 33 hosted checks.
 Main now also contains actual CPython coroutine intelligence. Main strict
 trace: 819 partial, 117 missing, 1,414 unassessed, zero fully verified.
-[#446](https://github.com/Anselm04/TrillionAI-TestLab/pull/446) corrected
-head `8504473553695184be6422bd711e6a4775a7ef20`, tree
-`5f1fd75c5faf0e45325a08355f4f9b8a50a7a4ad` contains actual native Go
-channel observations; moved pinned backend dependency installation before
-Go adapter qualification after reproducing missing TypeScript package.
-[#447](https://github.com/Anselm04/TrillionAI-TestLab/pull/447) is
-actual Roslyn Task intelligence. Current Dart candidate adds actual native
-Future lint and binding observations. 1,356 local backend passes, 78 gated,
-zero failures. Candidate strict trace 822 partial, 117 missing, 1,411
-unassessed, 939 assessed, zero fully verified. No individual fixture or PR completes TestLab.
+- [#446](https://github.com/Anselm04/TrillionAI-TestLab/pull/446) merged
+  `ae0675baf9f83e6feaf119f479d885cafe0f2c11`, exact tree
+  `5f1fd75c5faf0e45325a08355f4f9b8a50a7a4ad`; all 33 hosted checks.
+- [#447](https://github.com/Anselm04/TrillionAI-TestLab/pull/447) merged
+  `e93d617f3aa68f92b642875fdc7f85da4dcd9b45`, exact tree
+  `e4b32533b5ed546517f1a3601b42a739701879a5`; all 33 hosted checks.
+  Main now contains actual C# Task and Go channel observations in addition
+  to JS/TS and Python. Strict trace 821 partial, 117 missing, 1,412
+  unassessed, zero fully verified.
+
+[#448](https://github.com/Anselm04/TrillionAI-TestLab/pull/448) actual Dart
+Future lint and binding observations retargeted main, core checks passed,
+VM qualification pending. Current Java candidate broadens actual native
+javac from fixed registered examples to closed submitted multi-file
+overloads, types, references, argument widening and cross-file call edges.
+Candidate 822 partial, 117 missing, 1,411 unassessed, 939 assessed, zero
+fully verified. See language evidence checkpoint for actual qualification.
 
 ## Outstanding engineering workstreams
 
