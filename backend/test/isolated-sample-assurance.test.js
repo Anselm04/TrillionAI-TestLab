@@ -1,3 +1,7 @@
+import {prepareSubmittedIntegerIntervalCheck} from '../src/submission-interval-check.js';
+import {registeredScriptIntervalToolchainSha256} from '../src/integer-interval-sample-adapter.js';
+import {registerPythonIntervalToolchain} from '../src/python-interval-analysis.js';
+import {registerGoIntervalToolchain} from '../src/go-interval-analysis.js';
 import {discoverReviewedPythonTests} from '../src/python-test-discovery.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -501,7 +505,7 @@ test('script plan selects only approved analyses for immutable admitted componen
   assert.throws(() => prepareSubmittedScriptCheck({...input, files}), /integrity mismatch/);
 });
 
-test('distinct accounts isolate keys and reproduce registered source observations', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 60000}, async t => {
+test('distinct accounts isolate keys and reproduce registered source observations', {skip: process.env.TESTLAB_SEPARATED_SAMPLE_E2E !== '1', timeout: 90000}, async t => {
   assert.equal(process.getuid(), 0);
   const root = await mkdtemp(join(tmpdir(), 'isolated-sample-'));
   t.after(() => rm(root, {recursive: true, force: true}));
@@ -549,7 +553,7 @@ test('distinct accounts isolate keys and reproduce registered source observation
       workerConfig, reviewerConfig, workerDirectory: workerDir, reviewerDirectory: reviewerDir, bundleRoot,
       traceTestId: outcome.traceTestId,
     });
-    const journal = new DurableExecution(join(root, `${adapter.id}-${observationStatus}.sqlite`), {profiles: runtime.profiles});
+    const journal = new DurableExecution(join(root, `${adapter.id}-${observationStatus}-${outcome.blockedTrace?'blocked':'normal'}.sqlite`), {profiles: runtime.profiles});
     try {
       let queued, completed;
       if (outcome.traceTestId) {
@@ -558,7 +562,7 @@ test('distinct accounts isolate keys and reproduce registered source observation
         const requirementId = 'typed-component-interface';
         const {revisionSha256} = input;
         const plan = createTraceabilityPlan({revisionSha256, requirements: [
-          {id: requirementId, title: 'Submitted module interface type checks'},
+          {id: requirementId, title: outcome.requirementTitle??'Submitted module interface type checks'},
         ], tests: [{id: trace.testId, environmentId: trace.environmentId, definitionSha256, requirementIds: [requirementId]}]});
         const report = await runWholeSystemAssurance({catalogSemanticAnalysis: 'NOT_IMPLEMENTED', components: [
           {id: componentId, revisionSha256, semanticAnalysis: 'NOT_IMPLEMENTED',
@@ -568,6 +572,9 @@ test('distinct accounts isolate keys and reproduce registered source observation
           cycleId: 'submitted-types', journal, checkCapacity: () => true,
         });
         const property = report.propertyTrace.properties[0];
+        assert.equal(report.wholeSystem,'NOT_ASSURED');
+        if(outcome.blockedTrace){assert.equal(property.evidenceStatus,'UNRESOLVED');assert.equal(property.reviewedRuntime.tests[0].evidence,null);return;}
+        if(outcome.evidenceKind){assert.equal(property.reviewedRuntime.tests[0].evidence.evidenceKind,outcome.evidenceKind);assert.equal(property.reviewedRuntime.tests[0].evidence.executedCustomerSource,false);}
         assert.equal(property.reviewedRuntime.status, observationStatus,
           runtime.lastRoleError()?.message ?? JSON.stringify(report.execution.events));
         assert.equal(property.evidenceStatus, observationStatus === 'PASSED' ? 'DECLARED_CHECKS_REVIEWED' : 'REVIEWED_FINDING');
@@ -629,6 +636,39 @@ test('distinct accounts isolate keys and reproduce registered source observation
     path: 'sample.mjs', revisionSha256: digest('javascript-sample'),
     source: Buffer.from('export const answer = 1;\nexport const next = answer + 1;\n')
   }, {indexGrammar: true});
+  const intervalOptions={inputs:{x:{min:-2,max:7}},expectedInterval:{min:-2,max:8},expectedToolchainSha256:registeredScriptIntervalToolchainSha256};
+  const intervalIntake=await stageScriptComponent(root,{'src/interval.ts':'function probe(x:number):number{let y=x+1;if(y<5){y=y*2;}else{y=y-1;}return y;}', 'other.txt':'irrelevant'});
+  try{
+    const intervalRequest={...intervalIntake,componentPath:'src/interval.ts',approvedAdapters:['typescript-closed-integer-interval'],adapterOptions:intervalOptions};
+    const selected=prepareSubmittedIntegerIntervalCheck(intervalRequest);
+    assert.equal(selected.status,'SELECTED');assert.equal(selected.executionAuthorized,false);
+    assert.equal(prepareSubmittedIntegerIntervalCheck({...intervalRequest,approvedAdapters:[]}).status,'NO_APPROVED_ADAPTER');
+    const changed=structuredClone(intervalIntake.files);changed[0].source[0]^=1;
+    assert.throws(()=>prepareSubmittedIntegerIntervalCheck({...intervalRequest,files:changed}),/integrity mismatch/);
+    await runAdapter(selected.adapter,selected.adapterName,intervalOptions,selected.sample,{reportStatus:'INTERVAL_BOUND_CONFIRMED',traceTestId:'submitted-interval-review',requirementTitle:'Closed integer interval observation',evidenceKind:'STATIC_REVIEWED_INTEGER_INTERVAL'});
+    const unsupportedIntake=await stageScriptComponent(root,{'src/unsupported.ts':'function probe(x:number){return unknown(x);}'});
+    try{
+      const unsupported=prepareSubmittedIntegerIntervalCheck({...unsupportedIntake,componentPath:'src/unsupported.ts',approvedAdapters:['typescript-closed-integer-interval'],adapterOptions:intervalOptions});
+      assert.equal(unsupported.status,'SELECTED');
+      await runAdapter(unsupported.adapter,unsupported.adapterName,intervalOptions,unsupported.sample,{traceTestId:'unsupported-interval-review',blockedTrace:true,requirementTitle:'Unsupported interval cannot prove coverage'});
+    }finally{unsupportedIntake.admission.close();}
+  }finally{intervalIntake.admission.close();}
+  if(process.env.TESTLAB_GO_SYNTAX){
+    const binary=process.env.TESTLAB_GO_SYNTAX,pin=await registerGoIntervalToolchain({workerPath:binary}),options={inputs:{x:{min:-2,max:7}},expectedToolchainSha256:pin.toolchainSha256,binary};
+    const id='go-closed-integer-interval';
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'fixture.go',revisionSha256:digest('go-closed-interval-separated'),source:Buffer.from('package probe\nfunc probe(x int64) int64 { var y int64=x+1; if y<5 { y=y*2 } else { y=y-1 }; return y }')},{reportStatus:'INTERVALS_OBSERVED'});
+  }
+  if(process.env.TESTLAB_PYTHON_SCALAR_BIN){
+    const binary=process.env.TESTLAB_PYTHON_SCALAR_BIN,pin=await registerPythonIntervalToolchain({pythonPath:binary}),options={inputs:{x:{min:-2,max:7}},expectedToolchainSha256:pin.toolchainSha256,binary};
+    const id='python-closed-integer-interval';
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'fixture.py',revisionSha256:digest('python-closed-interval-separated'),source:Buffer.from('def probe(x: int) -> int:\n    return x+1\n')},{reportStatus:'INTERVALS_OBSERVED'});
+  }
+  if(process.env.TESTLAB_Z3_LIBRARY){
+    const id='closed-integer-pipeline',solver={library:process.env.TESTLAB_Z3_LIBRARY,librarySha256:process.env.TESTLAB_Z3_SHA256,version:process.env.TESTLAB_Z3_VERSION},options={solver,toolchains:{}};
+    const revisionSha256=digest('closed-pipeline-separated'),first='function increment(x){return x+1;}',second='function scale(x:number):number{return x*2;}';
+    const source=Buffer.from(JSON.stringify({revisionSha256,components:[{id:'first',language:'javascript',path:'first.js',source:first,sourceSha256:digest(first),inputs:{x:{min:0,max:4}}},{id:'second',language:'typescript',path:'second.ts',source:second,sourceSha256:digest(second),inputs:{x:{min:1,max:5}},from:{component:'first',parameter:'x'}}]}));
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'closed-pipeline.json',revisionSha256,source},{reportStatus:'PIPELINE_MODELS_COMPOSED',traceTestId:'reviewed-pipeline-model',requirementTitle:'Declared integer model interface containment',evidenceKind:'STATIC_REVIEWED_INTEGER_PIPELINE_MODELS'});
+  }
   const typedTypeScript = typeScriptSubmittedTypesSampleAdapter();
   const typeScriptLibrary = 'export function read(value: number): number { return value; }\n';
   await runAdapter(typedTypeScript, 'typescript-submitted-types', {}, submittedTypeScriptSample('isolated-typescript-types-checked', {

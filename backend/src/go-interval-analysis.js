@@ -18,27 +18,27 @@ async function pin(path){
  const after=await lstat(p);if(n!==before.size||['dev','ino','size','mtimeMs','ctimeMs'].some(k=>before[k]!==after[k]))throw Error('Worker artifact changed');
  return {path:p,sha256:h.digest('hex')};
 }
-export async function registerGoIntervalToolchain({signal}={}){
+export async function registerGoIntervalToolchain({signal,workerPath=process.env.TESTLAB_GO_INTERVAL_WORKER??process.env.TESTLAB_GO_SYNTAX}={}){
  if(signal?.aborted)throw Error('Cancelled');
- const worker=await pin(process.env.TESTLAB_GO_INTERVAL_WORKER??process.env.TESTLAB_GO_SYNTAX);
+ const worker=await pin(workerPath);
  const sources=[];for(const f of (await readdir(dir)).filter(x=>x.endsWith('.go')&&!x.endsWith('_test.go')).sort())sources.push({path:f,sha256:hash(await readFile(join(dir,f)))});
  const body={worker,sources,version:'go1.27.5'};return {...body,toolchainSha256:hash(JSON.stringify(body))};
 }
-export async function analyzeGoIntegerIntervals(input={}){
- return observeGoIntervals(input);
+export async function analyzeGoIntegerIntervals(input={},options={}){
+ return observeGoIntervals(input,undefined,undefined,false,options);
 }
 // The second solver checks only the exact admitted, normalized loop-free
 // integer model. It never invokes the submitted Go function.
-export async function verifyGoIntegerInterval(input={},solver,{claimedInterval}={}){
- return observeGoIntervals(input,solver,claimedInterval,true);
+export async function verifyGoIntegerInterval(input={},solver,{claimedInterval,workerPath}={}){
+ return observeGoIntervals(input,solver,claimedInterval,true,{workerPath});
 }
-async function observeGoIntervals(input={},solver,claimedInterval,verifyModel=false){
+async function observeGoIntervals(input={},solver,claimedInterval,verifyModel=false,{workerPath}={}){
  if(!input||Object.keys(input).some(k=>!['source','sourceSha256','revisionSha256','path','inputs','expectedToolchainSha256','signal'].includes(k))||typeof input.source!=='string'||Buffer.byteLength(input.source)>32768||input.source.length<1||
  typeof input.path!=='string'||input.path.length>256||! /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.go$/.test(input.path)||
  ![input.sourceSha256,input.revisionSha256,input.expectedToolchainSha256].every(v=>typeof v==='string'&&sha.test(v))||hash(input.source)!==input.sourceSha256||
  !input.inputs||typeof input.inputs!=='object'||Array.isArray(input.inputs)||input.signal?.aborted)return block('INVALID_INTERVAL_REQUEST');
  const {source,path,sourceSha256,revisionSha256,expectedToolchainSha256,signal}=input;let tool;
- try{tool=await registerGoIntervalToolchain({signal});}catch{return block('GO_INTERVAL_TOOLCHAIN_UNAVAILABLE');}
+ try{tool=await registerGoIntervalToolchain({signal,workerPath});}catch{return block('GO_INTERVAL_TOOLCHAIN_UNAVAILABLE');}
  if(tool.toolchainSha256!==expectedToolchainSha256)return block('GO_INTERVAL_TOOLCHAIN_MISMATCH');
  const cwd=await mkdtemp(join(tmpdir(),'testlab-go-interval-'));
  try{
@@ -48,12 +48,12 @@ async function observeGoIntervals(input={},solver,claimedInterval,verifyModel=fa
   const n=JSON.parse(r.output);if(n.status==='BLOCKED')return block(n.reason);
   if(n.status!=='NORMALIZED'||n.toolchain!=='go1.27.5'||n.executed!==false||n.sourceSha256!==sourceSha256||n.revisionSha256!==revisionSha256||typeof n.normalized!=='string'||Buffer.byteLength(n.normalized)>32768||
    !n.parameterMap||typeof n.parameterMap!=='object'||Array.isArray(n.parameterMap)||!n.symbolMap||typeof n.symbolMap!=='object'||Array.isArray(n.symbolMap)||!Array.isArray(n.ranges)||n.ranges.length>512)return block('GO_INTERVAL_REPORT_INVALID');
-  if(signal?.aborted||(await registerGoIntervalToolchain({signal})).toolchainSha256!==expectedToolchainSha256)return block('GO_INTERVAL_TOOLCHAIN_CHANGED');
+  if(signal?.aborted||(await registerGoIntervalToolchain({signal,workerPath})).toolchainSha256!==expectedToolchainSha256)return block('GO_INTERVAL_TOOLCHAIN_CHANGED');
   const observed=analyzeNormalizedIntegerEvidence(n,input,'GO');
   if(!verifyModel||observed.status!=='INTERVALS_OBSERVED')return observed;
   const generated={source:n.normalized,sourceSha256:hash(n.normalized),revisionSha256,path:'generated.js',inputs:Object.fromEntries(Object.keys(n.parameterMap).map(k=>[n.parameterMap[k],input.inputs[k]]))};
   const formal=await verifyClosedIntegerInterval(generated,solver,{signal,claimedInterval});
-  if(signal?.aborted||(await registerGoIntervalToolchain({signal})).toolchainSha256!==expectedToolchainSha256)return block('GO_INTERVAL_TOOLCHAIN_CHANGED');
+  if(signal?.aborted||(await registerGoIntervalToolchain({signal,workerPath})).toolchainSha256!==expectedToolchainSha256)return block('GO_INTERVAL_TOOLCHAIN_CHANGED');
   if(formal.status!=='CLOSED_INTERVAL_MODEL_VERIFIED')return {status:'INCONCLUSIVE',reason:formal.reason??'GO_INTERVAL_MODEL_UNCONFIRMED',scope:observed.scope,...flags,sourceProved:false};
   return {status:'CLOSED_GO_INTERVAL_MODEL_VERIFIED',scope:observed.scope,returnInterval:formal.returnInterval,abstractReturnInterval:observed.returnInterval,querySha256:formal.querySha256,arithmeticChecks:formal.arithmeticChecks,solver:formal.solver,sourceProved:false,...flags};
 

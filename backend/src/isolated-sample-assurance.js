@@ -288,15 +288,18 @@ export async function createIsolatedSampleRuntime({
   traceTestId,
 } = {}) {
   const active = adapterShape(adapter);
+  const submittedTypeTrace=active.mode==='submitted-set-types'&&['typescript','javascript-typescript'].includes(active.language);
+  const intervalTrace=active.mode==='closed-integer-interval'&&['javascript','typescript','go','python'].includes(active.language)&&active.id==='isolated-'+active.language+'-closed-integer-interval'&&active.passingStatuses.includes('INTERVAL_BOUND_CONFIRMED');
+  const pipelineTrace=active.mode==='declared-integer-model-composition'&&active.language==='closed-integer-pipeline'&&active.id==='isolated-closed-integer-pipeline-model'&&active.passingStatuses.includes('PIPELINE_MODELS_COMPOSED');
   if (traceTestId !== undefined && (typeof traceTestId !== 'string' ||
-      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(traceTestId) ||
-      active.mode !== 'submitted-set-types' || !['typescript', 'javascript-typescript'].includes(active.language))) {
-    throw Error('Invalid trace registration for a submitted-set type check');
+      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(traceTestId) || !(submittedTypeTrace||intervalTrace||pipelineTrace))) {
+    throw Error('Invalid trace registration for a submitted-set type, closed integer interval or declared pipeline check');
   }
   const trace = traceTestId === undefined ? null : Object.freeze({
     testId: traceTestId, environmentId: executionEnvironment(active),
   });
-  const traceEligible = report => !trace || ['CHECKED', 'FAILED'].includes(report?.status);
+  const traceEligible = report => !trace || (intervalTrace?report?.status==='INTERVAL_BOUND_CONFIRMED':pipelineTrace?report?.status==='PIPELINE_MODELS_COMPOSED':['CHECKED','FAILED'].includes(report?.status));
+  const intervalEvidence=trace&&(intervalTrace||pipelineTrace)?{evidenceKind:intervalTrace?'STATIC_REVIEWED_INTEGER_INTERVAL':'STATIC_REVIEWED_INTEGER_PIPELINE_MODELS',executedCustomerSource:false}:null;
   if (!Number.isSafeInteger(roleTimeoutMs) || roleTimeoutMs < 1000 || roleTimeoutMs > 180000) {
     throw Error('Invalid sample role timeout');
   }
@@ -332,6 +335,7 @@ export async function createIsolatedSampleRuntime({
       const stored = bundle ?? await readBundle(bundleRoot, expected.runId);
       const canonical = active.canonicalize(stored.report, bound);
       return traceEligible(canonical) &&
+        (!intervalEvidence||(observation?.evidenceKind===intervalEvidence.evidenceKind&&observation.executedCustomerSource===false))&&
         (!trace || (observation?.testId === trace.testId && observation.environmentId === trace.environmentId)) &&
         observation?.runId === expected.runId && observation.profileId === active.id &&
         observation.definitionSha256 === definitionSha256 && observation.revisionSha256 === bound.revisionSha256 &&
@@ -372,7 +376,7 @@ export async function createIsolatedSampleRuntime({
         if (!traceEligible(report)) throw Error('Static check is outside the approved coverage');
         await writeBundle(bundleRoot, expected.runId, {report, attestation: produced.attestation});
         return {
-          ...expected, ...trace, evidenceId: expected.runId,
+          ...expected, ...trace, ...intervalEvidence, evidenceId: expected.runId,
           status: active.passingStatuses.includes(report.status) ? 'PASSED' : 'FAILED',
           reportSha256: digest(JSON.stringify(report)), attestationSha256: digest(JSON.stringify(produced.attestation))
         };

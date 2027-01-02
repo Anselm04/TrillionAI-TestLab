@@ -268,3 +268,13 @@ test('actual trusted native coverage-guided mutation remains scoped in whole-sys
   assert.equal((await run()).propertyTrace.properties[0].evidenceStatus,'UNRESOLVED');
  }finally{journal.close();}
 });
+
+test('actual trusted four-language integer pipeline replays exact native transport and independently signed model witnesses',{skip:!env.TESTLAB_GO_DEPENDENCY_BIN||!(env.TESTLAB_GO_INTERVAL_WORKER||env.TESTLAB_GO_SYNTAX)||!env.TESTLAB_PYTHON_SCALAR_BIN||!env.TESTLAB_Z3_LIBRARY,timeout:240000},async t=>{
+ const f=await setup(t,'javascript','integer-pipeline-runtime'),p=f.profile(),journal=new DurableExecution(f.path,{profiles:[p],scope});
+ try{
+  f.governance.apply(signed(f.enrollment.manifest));const run=journal.submit({profileId:p.id,revisionSha256});const r=await journal.runNext({expectedRunId:run.runId,checkCapacity:()=>true});
+  assert.equal(r.state,'VERIFIED',JSON.stringify(r));const o=r.result.observation;assert.equal(o.status,'PASSED');assert.equal(o.evidenceKind,'TRUSTED_INTEGER_PIPELINE_RUNTIME_FIXTURE');assert.equal(o.executedCustomerSource,false);
+  assert.deepEqual(o.reports[0].result.records.map(v=>v.mismatches),[0,4]);assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),true);
+  f.governance.apply(signed({...f.enrollment.manifest,generation:2,state:'REVOKED'}));assert.equal(await journal.verifyStoredObservation({runId:run.runId,observation:o}),false);
+ }finally{journal.close();}
+});

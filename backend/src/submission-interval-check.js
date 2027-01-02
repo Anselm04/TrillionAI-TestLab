@@ -1,0 +1,56 @@
+import {createHash} from 'node:crypto';
+import {identifySourceLanguage} from './language-intelligence.js';
+import {sampleAssuranceAdapter} from './sample-assurance-adapters.js';
+import {validateSubmissionManifest} from './submission-manifest.js';
+const maxBytes=1024*1024,hash=x=>createHash('sha256').update(x).digest('hex');
+const suffixes={javascript:'.js',typescript:'.ts',python:'.py',go:'.go'};
+// Select a single operator-approved source from the exact immutable staged
+// manifest. Never accept a replacement source or parameter range from a
+// customer file. No host execution and no execution authorization.
+function boundStagedFiles({admission,tenantId,submissionId,files}){
+ const row=admission?.get(tenantId,submissionId);
+ if(row?.state!=='STAGED'||row.tenantId!==tenantId||!Array.isArray(files)||files.length!==row.fileCount||files.length>100)throw Error('Staged submission and approved interval component required');
+ let total=0;const byPath=new Map();
+ const entries=files.map(file=>{
+  if(!(file?.source instanceof Uint8Array)||file.source.length>maxBytes-total)throw Error('Interval check source budget exceeded');
+  const source=Buffer.from(file.source);total+=source.length;byPath.set(file.path,source);
+  return {type:'file',path:file.path,sha256:hash(source),bytes:source.length};
+ });
+ const manifest=validateSubmissionManifest({tenantId,entries,maxFiles:100,maxTotalBytes:maxBytes});
+ if(manifest.revisionSha256!==row.revisionSha256||manifest.totalBytes!==row.totalBytes)throw Error('Submission source integrity mismatch');
+ return {row,byPath};
+}
+export function prepareSubmittedIntegerIntervalCheck({admission,tenantId,submissionId,files,componentPath,approvedAdapters,adapterOptions}={}){
+ if(typeof componentPath!=='string'||!Array.isArray(approvedAdapters)||!adapterOptions)throw Error('Staged submission and approved interval component required');
+ const {row,byPath}=boundStagedFiles({admission,tenantId,submissionId,files});
+ const selected=byPath.get(componentPath);if(!selected)throw Error('Interval component missing from submission');
+ const language=identifySourceLanguage({path:componentPath,bytes:selected}),{revisionSha256}=row;
+ if(language.status!=='IDENTIFIED'||!Object.hasOwn(suffixes,language.language)||!componentPath.endsWith(suffixes[language.language])||selected.length<1||selected.length>32768)return {status:'UNSUPPORTED_COMPONENT',revisionSha256};
+ const adapterName=language.language+'-closed-integer-interval';
+ if(!approvedAdapters.includes(adapterName))return {status:'NO_APPROVED_ADAPTER',revisionSha256};
+ const adapter=sampleAssuranceAdapter(adapterName,adapterOptions),sample={path:componentPath,revisionSha256,source:selected};
+ try{adapter.bind(sample);}catch{return {status:'UNSUPPORTED_COMPONENT',revisionSha256};}
+ return {status:'SELECTED',revisionSha256,adapterName,adapter,sample,executed:false,executionAuthorized:false};
+}
+
+// Bind the explicit operator-declared linear component interface to the
+// exact staged inventory. No submitted metadata chooses its own adapter,
+// language, dependency relation or solver.
+export function prepareSubmittedIntegerPipelineCheck({admission,tenantId,submissionId,files,components,approvedAdapters,adapterOptions}={}){
+ if(!Array.isArray(components)||components.length<2||components.length>8||!Array.isArray(approvedAdapters)||!adapterOptions)throw Error('Approved staged integer pipeline required');
+ const {row,byPath}=boundStagedFiles({admission,tenantId,submissionId,files}),revisionSha256=row.revisionSha256;
+ if(!approvedAdapters.includes('closed-integer-pipeline'))return {status:'NO_APPROVED_ADAPTER',revisionSha256};
+ const paths=new Set(),bound=[];
+ for(let i=0;i<components.length;i++){
+  const c=components[i];
+  if(!c||Object.keys(c).sort().join(',')!==(i?'from,id,inputs,path':'id,inputs,path')||typeof c.path!=='string'||paths.has(c.path))throw Error('Invalid selected pipeline components');
+  paths.add(c.path);const bytes=byPath.get(c.path);if(!bytes)throw Error('Pipeline component missing from submission');
+  const found=identifySourceLanguage({path:c.path,bytes});
+  if(found.status!=='IDENTIFIED'||!Object.hasOwn(suffixes,found.language)||!c.path.endsWith(suffixes[found.language])||bytes.length<1||bytes.length>32768)return {status:'UNSUPPORTED_COMPONENT',revisionSha256};
+  let source;try{source=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);}catch{return {status:'UNSUPPORTED_COMPONENT',revisionSha256};}
+  bound.push({id:c.id,path:c.path,language:found.language,source,sourceSha256:hash(bytes),inputs:structuredClone(c.inputs),...(i?{from:structuredClone(c.from)}:{})});
+ }
+ const adapterName='closed-integer-pipeline',adapter=sampleAssuranceAdapter(adapterName,adapterOptions),sample={path:'closed-pipeline.json',revisionSha256,source:Buffer.from(JSON.stringify({revisionSha256,components:bound}))};
+ try{adapter.bind(sample);}catch{return {status:'UNSUPPORTED_COMPONENT',revisionSha256};}
+ return {status:'SELECTED',revisionSha256,adapterName,adapter,sample,executed:false,executionAuthorized:false};
+}
