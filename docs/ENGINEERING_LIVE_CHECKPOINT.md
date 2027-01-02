@@ -41,30 +41,32 @@ percentage, as engineering truth. The historical
   Native Dart submitted analysis, all-language strategy selection, managed
   grant proof, project/component/cycle scoped evidence and rack admission.
 
-## In qualification when this candidate was prepared
+## Recent verified merges and current qualification
 
-[#442](https://github.com/Anselm04/TrillionAI-TestLab/pull/442) corrected
-head `5fbcea94ed48153cb32755e55b47556c24fac219`, tree
-`b000ba4a6fa91da405013ecabeb393b1a2bc9718`. Actual Rust ownership,
-advisory strategy, signed cancellation and final formal custody, mobile
-cancellation. Earlier 30 core checks passed; actual Python VM project
-qualification exposed absent TypeScript package before the previous late
-dependency install. The pinned backend install now precedes all Python VM
-project checks. Exact corrected core/VM/platform qualification pending.
+- [#442](https://github.com/Anselm04/TrillionAI-TestLab/pull/442) merged
+  `c977a7a2a2002fed5391d23e88a9d595fcee2623`, exact tree
+  `b000ba4a6fa91da405013ecabeb393b1a2bc9718`; all 36 hosted checks.
+- [#443](https://github.com/Anselm04/TrillionAI-TestLab/pull/443) merged
+  `ca178cf1ac04918cfc0b849982e717b5e8110d61`, exact tree
+  `359471d9d9c3a2a0ea8e030b0df95a4595de2cfd`; all 33 hosted checks.
+- [#444](https://github.com/Anselm04/TrillionAI-TestLab/pull/444) merged
+  `a04f06111d56d4941d679112a17214e6abb3593c`, exact tree
+  `ed068b01f5612c213b614309943bd7c198ce7707`; all 33 hosted checks.
+  Main now contains actual JS/TS async compiler observations and registered
+  independent review. Main strict trace: 818 partial, 117 missing,
+  1,415 unassessed; zero fully verified language-wide cells.
 
-[#443](https://github.com/Anselm04/TrillionAI-TestLab/pull/443) corrected
-head `d23f61bb286fcf1d97629017f67e0f1cb5e2559d`, tree
-`359471d9d9c3a2a0ea8e030b0df95a4595de2cfd`. Actual C/Rust aggregate
-ABI, signed adapter governance, bounded proof composition, scoped
-whole-system rechecking, authenticated retention binding. Same early
-dependency-install correction integrated; exact hosted checks pending.
-
-This language-focused candidate adds actual pinned compiler asynchronous
-promise attribution for JS/TS and a registered independently reviewed
-sample adapter. Real local integrated tests: 1,345 passed, 80 gated,
-zero failures. Strict trace: 818 partial, 117 missing, 1,415 unassessed,
-935 assessed, zero fully verified. Scope is static, not runtime or
-language-wide proof; no individual fixture or PR completes TestLab.
+[#445](https://github.com/Anselm04/TrillionAI-TestLab/pull/445) contains
+actual CPython coroutine intelligence, in qualification against main.
+[#446](https://github.com/Anselm04/TrillionAI-TestLab/pull/446) corrected
+head `8504473553695184be6422bd711e6a4775a7ef20`, tree
+`5f1fd75c5faf0e45325a08355f4f9b8a50a7a4ad` contains actual native Go
+channel observations; moved pinned backend dependency installation before
+Go adapter qualification after reproducing missing TypeScript package.
+Current C# candidate is additional actual compiler Task evidence,
+1,353 local backend passes, 78 gated, zero failures. Candidate strict
+trace 821 partial, 117 missing, 1,412 unassessed, 938 assessed, zero
+fully verified. No individual fixture or PR completes TestLab.
 
 ## Outstanding engineering workstreams
 
