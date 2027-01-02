@@ -143,11 +143,15 @@ checks after rerunning unrelated hosted Swift version-query timeout.
 Elixir quoted/backend AST merged `0159ec1ca9663c4067a16317a597ae204dbde4ba`,
 qualified tree `56f7ff384a4366d269010a561e5f64574a1b188f`; all 33
 hosted checks. [#467](https://github.com/Anselm04/TrillionAI-TestLab/pull/467)
-native R lexical scope advanced LANG-06, local 1,418 passed, 78 gated,
-zero failed; all 30 core hosted checks passed, VM pending. Current
-PowerShell actual static scope and type inference candidate advances
-LANG-05/06, 39 focused, 1,421 integrated passed, 78 gated, zero failed.
-Candidate 850 partial, 96 missing, 1,404 unassessed, 946 assessed,
+native R lexical scope merged `73c7bd853c19992c1bd1b902b6f2ab28b6c65ce8`,
+qualified tree `68d9158834489387c448b6d031d7ab479f25f76c`, all 33 hosted
+checks. [#468](https://github.com/Anselm04/TrillionAI-TestLab/pull/468)
+PowerShell actual static scope and type inference advanced LANG-05/06,
+39 focused, 1,421 integrated passed, 78 gated, zero failed; all 30 core
+hosted passed, VM qualification pending. Current native Clojure analyzer
+candidate advances LANG-05/06 with compiler binding identities and long
+type tags; 39 focused, 1,424 integrated passed, 78 gated, zero failed.
+Candidate 852 partial, 94 missing, 1,404 unassessed, 946 assessed,
 zero fully verified.
 
 ## Outstanding engineering workstreams
