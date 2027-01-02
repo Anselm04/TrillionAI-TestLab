@@ -151,7 +151,7 @@ test('trace records bounded Wasm type and binding semantics without general qual
  for(const id of ['LANG-05','LANG-06','LANG-20']){
   const cell=row.requirements.find(r=>r.id===id);
   assert.equal(cell.status,'PARTIALLY_IMPLEMENTED');
-  assert.equal(cell.evidence.find(e=>e.profileId==='wasm-numeric-function-signatures').qualification,'PARTIAL');
+  assert.equal(cell.evidence.find(e=>e.profileId==='wasm-numeric-function-signatures').qualification,'FIXTURE_QUALIFIED');
  }
  assert.equal(row.customerRunStatus,'NOT_EXECUTED');
 });

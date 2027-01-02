@@ -140,3 +140,47 @@ test('source-linked verification independently authenticates signed evidence rat
     assert.equal(links.assessVerified(linked,source(first),trusted).evidenceCurrent,false);
   }finally{worker.close();reviewer.close();links.close();}
 });
+
+test('formal dependency impact invalidates exact old links while prioritizing actual reverse dependencies',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'testlab-formal-dependency-impact-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const db=join(root,'links.sqlite'),links=openSourceLinkedModels(db);
+ const {createHash}=await import('node:crypto'),hash=v=>createHash('sha256').update(v).digest('hex');
+ const snapshot=(rev,changed=false,partial=false)=>{
+  const files=[{path:'main.mjs',source:"import {value} from './shared.mjs'; export {value};"},{path:'shared.mjs',source:'export const value = '+(changed?2:1)+';'},{path:'other.mjs',source:'export const other = 7;'}];
+  const inventory=files.map(f=>({path:f.path,sourceSha256:hash(f.source)}));
+  if(partial)inventory.push({path:'unknown.rkt',sourceSha256:hash('unknown')});
+  return {revisionSha256:rev,inventory,scripts:{files}};
+ };
+ const first=hash('first'),second=hash('second'),third=hash('third');
+ const before=snapshot(first),after=snapshot(second,true),thirdSnapshot=snapshot(third,true,true);
+ const left=model(first,{id:'left'}),right=model(first,{id:'right'}),legacy=model(first,{id:'legacy'});
+ const foreign={...source(first),tenantId:'tenant-b'};
+ try{
+  links.link(left,source(first));links.link(right,source(first));links.link(legacy,source(first));
+  links.link(left,foreign);
+  assert.equal(links.bindDependencyRoots(left,source(first),{snapshot:before,roots:['main.mjs']}).status,'BOUND');
+  assert.equal(links.bindDependencyRoots(right,source(first),{snapshot:before,roots:['other.mjs']}).status,'BOUND');
+  assert.equal(links.bindDependencyRoots(left,source(first),{snapshot:before,roots:['main.mjs']}).status,'BOUND');
+  assert.throws(()=>links.bindDependencyRoots(left,source(first),{snapshot:before,roots:['other.mjs']}),/dependency manifest changed/i);
+  assert.throws(()=>links.bindDependencyRoots(left,source(first),{snapshot:before,roots:['missing.mjs']}),/root not in/i);
+  assert.throws(()=>links.invalidateDependencyRevision({source:source(first),before:after,after:before}),/revision mismatch/i);
+  const report=links.invalidateDependencyRevision({source:source(first),before,after});
+  assert.equal(report.status,'OLD_REVISION_INVALIDATED');assert.deepEqual(report.affected,['left']);
+  assert.deepEqual(report.relinkRequired,['right']);assert.deepEqual(report.unresolved,['legacy']);
+  assert.equal(report.cacheReuseAuthorized,false);assert.equal(report.sourceProved,false);
+  assert.equal(links.assess(left,source(first)).evidenceCurrent,false);
+  assert.equal(links.assess(right,source(first)).reason,'SOURCE_REVISION_RETIRED');
+  assert.equal(links.link(model(first,{id:'new-old-model'}),source(first)).reason,'SOURCE_REVISION_RETIRED');
+  assert.equal(links.assess(left,foreign).status,'CURRENT');
+  const next=model(second,{id:'left'});
+  links.link(next,source(second));links.bindDependencyRoots(next,source(second),{snapshot:after,roots:['main.mjs']});
+  assert.equal(links.invalidateDependencyRevision({source:source(first),before,after}).status,'NO_CURRENT_OLD_LINKS');
+  assert.equal(links.assess(next,source(second)).status,'CURRENT');
+  const incomplete=links.invalidateDependencyRevision({source:source(second),before:after,after:thirdSnapshot});
+  assert.deepEqual(incomplete.unresolved,['left']);assert.deepEqual(incomplete.affected,[]);
+  assert.equal(incomplete.cacheReuseAuthorized,false);
+ }finally{links.close();}
+ const reopened=openSourceLinkedModels(db);
+ try{assert.equal(reopened.assess(model(second,{id:'left'}),source(second)).reason,'SOURCE_REVISION_RETIRED');}
+ finally{reopened.close();}
+});

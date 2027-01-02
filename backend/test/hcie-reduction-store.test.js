@@ -6,7 +6,8 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {HcieReductionStore} from '../src/hcie-reduction-store.js';
+import {HcieReductionStore,reductionNodeBudget} from '../src/hcie-reduction-store.js';
+import {DatabaseSync} from 'node:sqlite';
 const hash=x=>createHash('sha256').update(x).digest('hex'),revisionSha256='a'.repeat(64),policySha256='b'.repeat(64);
 function fixture(t,count=9){
  const dir=mkdtempSync(join(tmpdir(),'hcie-reduce-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
@@ -94,4 +95,73 @@ test('full reduction replay revisits every sealed leaf and stops on rejection or
    maxNodes:1,checkCapacity:()=>true,reviewLeaf:()=>true
   }),/Coverage review paused/);
  }finally{store.close();}
+});
+
+
+function finish(store,queue){
+ while(store.ingest({queue,limit:256}).status!=='READY_TO_SEAL'){}
+ store.seal();
+ let report;do{report=store.reduceStep({maxGroups:256});}while(report.status==='PROGRESS');
+ return report;
+}
+
+test('large SQLite reduction reopens and independently rechecks over 20,000 canonical nodes',async t=>{
+ const f=fixture(t,10001);
+ let s=new HcieReductionStore(f.db,f.options);
+ try{
+  const result=finish(s,f.queue),budget=reductionNodeBudget(f.rows.length,f.options.fanout);
+  assert.ok(budget>20000);
+  s.close();s=new HcieReductionStore(f.db,f.options);
+  let visited=0;
+  const checked=await s.verifyCoverage(result.rootId,{maxNodes:budget,checkCapacity:()=>true,
+   reviewLeaf:node=>node.taskId===f.rows[visited++].taskId});
+  assert.equal(visited,f.rows.length);
+  assert.equal(checked.analyzed,10000);assert.equal(checked.incomplete,1);
+  assert.equal(checked.outcomeSha256,hash(f.rows.map(row=>JSON.stringify([row.taskId,row.state,row.result.summary])+'\n').join('')));
+  await assert.rejects(s.verifyCoverage(result.rootId,{maxNodes:budget-1,checkCapacity:()=>true}),/Coverage review paused/);
+ }finally{s.close();}
+});
+
+test('coverage refuses a hash-consistent false intermediate count even when root and leaf count agree',async t=>{
+ const f=fixture(t,9),s=new HcieReductionStore(f.db,f.options);
+ try{
+  const result=finish(s,f.queue),db=new DatabaseSync(f.db);
+  let forgedRoot;
+  try{
+   // Rehash a corrupted group and every ancestor; a verifier checking
+   // only leaf and root totals would accept this new digest graph.
+   const rows=db.prepare('SELECT level,position,id,body FROM reduce_nodes ORDER BY level,position').all();
+   const replacements=new Map();
+   for(const row of rows.filter(row=>row.level>0)){
+    const body=JSON.parse(row.body);
+    if(row.level===1&&row.position===0){body.analyzed=999;body.incomplete=17;}
+    else body.children=body.children.map(id=>replacements.get(id)??id);
+    const encoded=JSON.stringify(body),id=hash(encoded);
+    if(id!==row.id){db.prepare('UPDATE reduce_nodes SET id=?,body=? WHERE level=? AND position=?').run(id,encoded,row.level,row.position);replacements.set(row.id,id);}
+   }
+   forgedRoot=replacements.get(result.rootId);
+   assert.ok(forgedRoot);
+   db.prepare('UPDATE reduce_meta SET root=? WHERE id=1').run(forgedRoot);
+  }finally{db.close();}
+  await assert.rejects(s.verifyCoverage(forgedRoot,{maxNodes:100,checkCapacity:()=>true}),/group count mismatch/);
+ }finally{s.close();}
+});
+
+test('coverage rejects orphan coordinates and concurrent changes to its SQLite read snapshot',async t=>{
+ const f=fixture(t,9),s=new HcieReductionStore(f.db,f.options);
+ try{
+  const result=finish(s,f.queue),db=new DatabaseSync(f.db);
+  try{
+   db.prepare('INSERT INTO reduce_nodes(level,position,id,body) VALUES(?,?,?,?)').run(0,100,hash('{}'),'{}');
+   await assert.rejects(s.verifyCoverage(result.rootId,{checkCapacity:()=>true}),/coordinate coverage mismatch/);
+   db.prepare('DELETE FROM reduce_nodes WHERE level=0 AND position=100').run();
+   let changed=false;
+   await assert.rejects(s.verifyCoverage(result.rootId,{checkCapacity:()=>true,reviewLeaf:()=>{
+    if(!changed){changed=true;db.prepare("UPDATE reduce_nodes SET body='{}' WHERE level=0 AND position=5").run();}
+    return true;
+   }}),/changed during coverage review/);
+   assert.equal(changed,true);
+   await assert.rejects(s.verifyCoverage(result.rootId,{checkCapacity:()=>true}),/integrity mismatch/);
+  }finally{db.close();}
+ }finally{s.close();}
 });

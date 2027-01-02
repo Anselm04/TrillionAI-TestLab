@@ -1,5 +1,29 @@
 # Language evidence at the integrated source revision
 
+## Four-workstream integrated follow-on (candidate)
+
+The previously qualified numeric Wasm signature, pinned CPython scalar and
+rustc MIR jobs now have exact successful hosted job links. New Solidity
+compiler AST observations bind actual scalar overload and declaration
+identifiers, types and source spans. The candidate moves LANG-06 for
+Solidity to partial; the actual pinned Vyper annotated AST also attributes scalar internal calls and declaration/type references, moving Vyper LANG-06 to partial. No arbitrary customer execution or full language claim.
+
+In parallel, [formal proof dependency invalidation](FORMAL_DEPENDENCY_INVALIDATION.md)
+prioritizes captured reverse dependencies and retires every old-revision
+link. [Scalable coverage replay](HCIE_SCALABLE_COVERAGE_REPLAY.md) bounds
+memory with canonical coordinate traversal and paged evidence, tested with
+10,001 leaves and independent 1,025-task loops. [Provider lifecycle reconciliation](PROVIDER_LIFECYCLE_RECONCILIATION.md)
+extends signed credit-only comparisons to normalized renewal/entitlement
+history and verifies exact restored SQLite ledger records. No live payment,
+physical-scale acceptance or unsupported product-completion claim.
+
+Candidate 717 partial, 119 missing, 1,514 unassessed, 836 assessed of
+2,350; zero fully verified language-wide cells.
+Integrated local suite with actual pinned Solidity/Vyper and Z3 tools: 1,280
+passed, 84 environment-gated skips, zero failures (1,364 tests). Hosted
+qualification, independently operated physical topology and other requirement
+cells remain open.
+
 ## Rust compiler MIR type observation (candidate)
 
 Use already enrolled rustc compiler and driver digests to compile only fixed
