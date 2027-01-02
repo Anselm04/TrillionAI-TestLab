@@ -198,10 +198,18 @@ or payment connection; ordinary databases remain unchanged.
 `688eda933dfc41b4544de8d2ae7dc0ee51b94411`, exact qualified tree
 `7240da61d837daef9e2c6c171ee4c7daafd8e675`; 33 checks. Formal #476 merged
 at `7136982cae8ef364fbb686673648c4cf8fa40638`, exact tree
-`26055cb8eda3e89beeb3e5246d5edc3d3b817b17`; 33 checks. #478 qualifying.
+`26055cb8eda3e89beeb3e5246d5edc3d3b817b17`; 33 checks. [#478](https://github.com/Anselm04/TrillionAI-TestLab/pull/478) merged
+at `6a226b04f52f0f2f5087ede0b21707ae0ca26ca3`, exact qualified tree
+`42cc38c02aa79e77b76ff6d88c158013ef240ed9`; all 33 checks.
 Governed native fixture expansion covers 28 registered scopes, with actual
 ordered multi-file evidence, scoped HDL and reproducible Rust metadata.
 1,486 integrated passed, 78 gated, zero failed; no trace promotion.
+[#479](https://github.com/Anselm04/TrillionAI-TestLab/pull/479) qualifying.
+[Dynamic native static observations](DYNAMIC_NATIVE_STATIC.md) add actual
+PHP OPcache compiled operand kinds, Ruby AST and Lua bytecode native scalar
+literal types and binding, GNU Octave native function arity. All 32 fixed
+review profiles, 1,495 integrated passed, 78 gated, zero failed. Candidate
+867 partial, 80 missing, 1,403 unassessed, zero fully verified.
 
 ## Outstanding engineering workstreams
 

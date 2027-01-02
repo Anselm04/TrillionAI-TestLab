@@ -80,7 +80,7 @@ export async function prepareGovernedSemanticFixture(input={}){
  const entry=fixedSemanticFixture(languageId);
  const before=await codeBundle();
  const module=await import('./'+entry.module+'.js');
- const pin=await module[entry.register]({signal});
+ const pin=await module[entry.register]({signal,...(entry.registerLanguage?{language:entry.nativeLanguage}:{})});
  if(!validSha(pin.toolchainSha256))throw Error('Native toolchain unconfirmed');
  const implementationSha256=hash(await readFile(join(root,'src',entry.module+'.js')));
  const fixtureSha256=digest(entry.fixture),reviewerKeySha256=keyDigest(reviewerPublicKey);
