@@ -62,6 +62,7 @@ type report struct {
 	Flow           *syntacticFlow         `json:"flow,omitempty"`
 	Initialization *packageInitialization `json:"initialization,omitempty"`
 	TestDiscovery  *testDiscovery         `json:"testDiscovery,omitempty"`
+	Concurrency    *concurrencyEvidence   `json:"concurrency,omitempty"`
 }
 
 func blank() report {
@@ -209,13 +210,17 @@ func emit(result report) []byte {
 		return data
 	}
 	result.Status, result.Reason = "TRUNCATED", "OUTPUT_BUDGET_EXCEEDED"
-	result.Flow, result.Initialization, result.TestDiscovery = nil, nil, nil
+	result.Flow, result.Initialization, result.TestDiscovery, result.Concurrency = nil, nil, nil, nil
 	result.Declarations, result.Imports, result.Package = []declaration{}, []string{}, ""
 	data, _ = json.Marshal(result)
 	return data
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--concurrency" {
+		_, _ = os.Stdout.Write(append(emit(runConcurrency(os.Stdin)), '\n'))
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--test-discovery" {
 		_, _ = os.Stdout.Write(append(emit(runTestDiscovery(os.Stdin)), '\n'))
 		return

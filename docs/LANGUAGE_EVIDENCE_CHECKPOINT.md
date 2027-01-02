@@ -1,5 +1,19 @@
 # Language evidence at the integrated source revision
 
+## Go typed concurrency (candidate)
+
+[Native Go channel observations](GO_CHANNEL_INTELLIGENCE.md) use the actual
+checksum-verified Go 1.27.5 toolchain and go/types compiler checker for
+channel directions and types, make/send/receive/close, select, direct
+goroutine declarations and exact physical source ranges. Invalid channel
+operations and unresolved indirect launches remain negative/partial.
+All 28 native Go tests passed, as did 29 focused JavaScript adapter and
+trace tests on the built pinned worker. Integrated local real Go, SDK and
+solver regression: 1,350 passed, 78 gated, zero failed (1,428 tests).
+Independent hosted role
+qualification remains pending. Candidate 820 partial, 117 missing,
+1,413 unassessed, 937 assessed of 2,350; zero fully verified.
+
 ## Python coroutine intelligence (candidate)
 
 [Native CPython coroutine observations](PYTHON_ASYNC_INTELLIGENCE.md) use

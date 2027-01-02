@@ -703,6 +703,14 @@ test('distinct accounts isolate keys and reproduce registered source observation
         ...graphSample, path: 'submitted-go-dependencies.json'
       }, {reportStatus: status, observationStatus: status === 'RECORDED' ? 'PASSED' : 'FAILED'});
     }
+    const channelId='go-typed-channel-concurrency';
+    for(const [text,reportStatus] of [
+      ['package sample\nfunc worker(c chan<- int){c <- 1}\nfunc f(){c:=make(chan int,1);go worker(c);<-c}', 'OBSERVED'],
+      ['package sample\nfunc wrong(c <-chan int){c <- 1}', 'TYPE_ERRORS'],
+      ['package sample\nfunc worker(){}; func f(){x:=worker;go x()}', 'PARTIAL'],
+    ]) await runAdapter(sampleAssuranceAdapter(channelId,{binary:goBinary}),channelId,{binary:goBinary},{
+      path:'channel.go',revisionSha256:digest(text),source:Buffer.from(text),
+    },{reportStatus,observationStatus:reportStatus==='OBSERVED'?'PASSED':'FAILED'});
     const flowId = 'go-syntactic-control-flow';
     const flow = sampleAssuranceAdapter(flowId, {binary: goBinary});
     await runAdapter(flow, flowId, {binary: goBinary}, {

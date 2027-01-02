@@ -589,7 +589,7 @@ jobs:
       - name: Resolve Go imports and compare parser candidates with the executed fixture suite
         run: node backend/test/go-parser-imports-e2e.mjs "$RUNNER_TEMP/testlab-go-syntax" "$(command -v go)"
       - name: Register one immutable Go sample, review it independently and sign the internal decision
-        run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test backend/test/go-sample-assurance.test.js
+        run: TESTLAB_GO_SYNTAX="$RUNNER_TEMP/testlab-go-syntax" node --test backend/test/go-sample-assurance.test.js backend/test/go-channel-intelligence.test.js
       - name: Isolate sample worker and reviewer on distinct accounts
         run: |
           npm ci --ignore-scripts --prefix backend
