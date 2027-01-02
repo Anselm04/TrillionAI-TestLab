@@ -18,13 +18,48 @@ function integers(database, sql) {
   return query;
 }
 
+// Inactive imports can lose their original UNIQUE/PRIMARY KEY constraints.
+// Counter sums alone therefore cannot establish that one reservation, event,
+// credit request or account represents one genuine ledger identity.
+function ambiguousLedgerIdentity(database,tenantId){
+  const relevant=`
+    WITH relevant_jobs AS (
+      SELECT job_id FROM api_credit_jobs WHERE tenant=?1
+      UNION SELECT id FROM api_ownership WHERE kind='execution' AND tenant=?1
+      UNION SELECT j.job_id FROM api_execution_jobs j JOIN api_run_reservations r ON r.id=j.reservation_id WHERE r.tenant=?1
+    ), relevant_reservations AS (
+      SELECT reservation_id FROM api_execution_jobs WHERE job_id IN (SELECT job_id FROM relevant_jobs)
+    )
+  `;
+  const checks=[
+    "SELECT 1 FROM api_credit_events WHERE id IN (SELECT id FROM api_credit_events WHERE tenant=?1) GROUP BY id HAVING COUNT(*)>1 LIMIT 1",
+    "SELECT 1 FROM api_credit_events WHERE tenant=?1 AND (typeof(id)<>'text' OR length(id)<1 OR length(id)>128) LIMIT 1",
+    "SELECT 1 FROM api_credit_jobs WHERE tenant=?1 GROUP BY request_id HAVING COUNT(*)>1 LIMIT 1",
+    "SELECT 1 FROM api_credit_jobs WHERE tenant=?1 AND (typeof(job_id)<>'text' OR length(job_id)<1 OR length(job_id)>128 OR typeof(request_id)<>'text' OR length(request_id)<1 OR length(request_id)>128) LIMIT 1",
+    relevant+"SELECT 1 FROM api_credit_jobs WHERE job_id IN (SELECT job_id FROM relevant_jobs) GROUP BY job_id HAVING COUNT(*)>1 LIMIT 1",
+    relevant+"SELECT 1 FROM api_execution_jobs WHERE job_id IN (SELECT job_id FROM relevant_jobs) GROUP BY job_id HAVING COUNT(*)>1 LIMIT 1",
+    relevant+"SELECT 1 FROM api_execution_jobs WHERE reservation_id IN (SELECT reservation_id FROM relevant_reservations) GROUP BY reservation_id HAVING COUNT(*)>1 LIMIT 1",
+    relevant+"SELECT 1 FROM api_run_reservations WHERE id IN (SELECT reservation_id FROM relevant_reservations) GROUP BY id HAVING COUNT(*)>1 LIMIT 1",
+    relevant+"SELECT 1 FROM api_ownership WHERE kind='execution' AND id IN (SELECT job_id FROM relevant_jobs) GROUP BY id HAVING COUNT(*)>1 LIMIT 1"
+  ];
+  for(const sql of checks)if(database.prepare(sql).get({'?1':tenantId}))return true;
+  for(const table of ['api_execution_outbox','api_credit_profile_bindings','api_execution_authority','api_execution_session']){
+    if(database.prepare("SELECT 1 FROM pragma_table_list WHERE schema='main' AND type='table' AND name=?").get(table)&&
+       database.prepare(relevant+"SELECT 1 FROM "+table+" WHERE job_id IN (SELECT job_id FROM relevant_jobs) GROUP BY job_id HAVING COUNT(*)>1 LIMIT 1").get({'?1':tenantId}))return true;
+  }
+  // Missing irreversible mode marker remains separately diagnosed below.
+  return Boolean(database.prepare("SELECT 1 FROM pragma_table_list WHERE schema='main' AND type='table' AND name='api_credit_mode'").get()&&database.prepare('SELECT COUNT(*) AS count FROM api_credit_mode').get().count>1);
+}
+
 function inspect(database, tenantId, snapshotSha256) {
   const report = {schemaVersion: 1, tenantId, snapshotSha256,
     scope: 'INACTIVE_EXECUTION_CREDIT_COUNTERS', unit: 'VM_MILLISECOND', settlementAuthorized: false};
-  const account = integers(database, `
-    SELECT balance,held,spent,generation,expires,spend_limit,simultaneous FROM api_credit_accounts WHERE tenant=?
-  `).get(tenantId);
-  if (!account) return {...report, status: 'ACCOUNT_UNAVAILABLE'};
+  const accounts = integers(database, `
+    SELECT balance,held,spent,generation,expires,spend_limit,simultaneous FROM api_credit_accounts WHERE tenant=? LIMIT 2
+  `).all(tenantId);
+  if (!accounts.length) return {...report, status: 'ACCOUNT_UNAVAILABLE'};
+  if(accounts.length!==1||ambiguousLedgerIdentity(database,tenantId))return {...report,status:'MISMATCH',issues:['AMBIGUOUS_CREDIT_LEDGER_IDENTITY']};
+  const [account]=accounts;
   const events = database.prepare(`
     SELECT id,contents FROM api_credit_events WHERE tenant=? ORDER BY rowid LIMIT ?
   `).all(tenantId, maximumLedgerRows + 1);

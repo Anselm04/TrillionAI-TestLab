@@ -688,11 +688,21 @@ test('distinct accounts isolate keys and reproduce registered source observation
     const id='java-native-security-api-review',options={binary,expectedToolchainSha256:pin.toolchainSha256},source=Buffer.from('class Fixture {void f(String input)throws Exception{Runtime.getRuntime().exec(input);}}');
     await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.java',revisionSha256:digest('java-security-api-role'),source},{reportStatus:'OBSERVED'});
   }
+  if(process.env.TESTLAB_JAVA_BIN){
+    const binary=process.env.TESTLAB_JAVA_BIN,{registerFixedJavaClassfileToolchain,FIXED_JAVA_CLASSFILE_SOURCE}=await import('../src/fixed-java-classfile.js'),pin=await registerFixedJavaClassfileToolchain({javaPath:binary});
+    const id='fixed-java-classfile-provenance',options={binary,expectedToolchainSha256:pin.toolchainSha256};
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.java',revisionSha256:digest('java-classfile-provenance-role'),source:Buffer.from(FIXED_JAVA_CLASSFILE_SOURCE)},{reportStatus:'CLASSFILE_PROVENANCE_MATCHED'});
+  }
   if(process.env.TESTLAB_DOTNET_BIN){
     const binary=process.env.TESTLAB_DOTNET_BIN,pin=await registerCSharpIntervalToolchain({dotnetPath:binary});
     const options={inputs:{x:{min:-2,max:7}},expectedInterval:{min:-2,max:8},expectedToolchainSha256:pin.toolchainSha256,binary};
     const id='csharp-closed-integer-interval',source=Buffer.from('static class Fixture {static long F(long x){long y=x+1;if(y<5){y=y*2L;}else{y=y-1;}return y;}}');
     await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.cs',revisionSha256:digest('csharp-closed-interval-separated'),source},{reportStatus:'INTERVAL_BOUND_CONFIRMED'});
+  }
+  if(process.env.TESTLAB_DOTNET_BIN){
+    const binary=process.env.TESTLAB_DOTNET_BIN,{registerCSharpSecurityToolchain}=await import('../src/csharp-security-intelligence.js'),pin=await registerCSharpSecurityToolchain({dotnetPath:binary});
+    const id='csharp-native-security-api-review',options={binary,expectedToolchainSha256:pin.toolchainSha256},source=Buffer.from('using System.Diagnostics;class Fixture {void F(string input){Process.Start(input);}}');
+    await runAdapter(sampleAssuranceAdapter(id,options),id,options,{path:'Fixture.cs',revisionSha256:digest('csharp-security-api-role'),source},{reportStatus:'OBSERVED'});
   }
   if(process.env.TESTLAB_Z3_LIBRARY){
     const id='closed-integer-pipeline',solver={library:process.env.TESTLAB_Z3_LIBRARY,librarySha256:process.env.TESTLAB_Z3_SHA256,version:process.env.TESTLAB_Z3_VERSION},options={solver,toolchains:{}};
