@@ -124,7 +124,15 @@ export async function reconcileInactiveExecutionCredits({database, workspaceRoot
   if (typeof tenantId !== 'string' || !tenantPattern.test(tenantId)) throw Error('Valid tenant required');
   const {credits, entitlements, sandboxPairing, ...report} = await readInactiveDatabase(database, workspaceRoot,
     (snapshot, sha256) => ({...inspect(snapshot, tenantId, sha256),sandboxPairing:inspectSandboxLifecyclePairing(snapshot,{tenantId,providerEvidence})}), {temporarySnapshot: true});
-  if (providerEvidence === undefined || !credits) return report;
+  if (providerEvidence === undefined || !credits) {
+    if(sandboxPairing!==undefined){
+      report.sandboxTransactionEvidence=sandboxPairing;
+      if(sandboxPairing.status==='SANDBOX_TRANSACTION_PAIRING_MISMATCH'){
+        report.issues=[...(report.issues??[]),'SANDBOX_TRANSACTION_PAIRING_MISMATCH'];report.status='MISMATCH';
+      }
+    }
+    return report;
+  }
   const provider = compareReviewedProviderCredits(providerEvidence, {
     tenantId, snapshotSha256: report.snapshotSha256, credits, entitlements
   });

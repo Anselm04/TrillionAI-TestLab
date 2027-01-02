@@ -255,7 +255,9 @@ and value oracles, signed replay, schema drift and malformed bytes.
 1,523 integrated tests passed, 78 gated, zero failed. Candidate
 887 partial, 74 missing, 1,389 unassessed, zero fully verified.
 
-[#485](https://github.com/Anselm04/TrillionAI-TestLab/pull/485) qualifying.
+[#485](https://github.com/Anselm04/TrillionAI-TestLab/pull/485) merged
+`5c2c5de37ad3036a684ba772d3d028fd1f79cb68`, exact tree
+`08706b994ff2dafea56925b2365fdca6e78f7ad5`; 33 checks passed.
 [Wasm host contract and mixed evidence composition](WASM_HOST_CONTRACT.md)
 actual typed JS/Wasm callbacks, linear memory readback, growth and trap,
 host error and missing import, wrong oracle; signed independent replay,
@@ -263,6 +265,14 @@ mixed-cycle recovery/revocation. Real 30 SQLite transition witnesses,
 Z3 and TLC check finite model and three faults. Actual integrated
 regression 1,531 passed, 78 gated, zero failed. Candidate 891 partial,
 74 missing, 1,385 unassessed; no fully verified cells.
+
+[#486](https://github.com/Anselm04/TrillionAI-TestLab/pull/486) qualifying.
+[Sandbox payment reconciliation and encrypted restoration](SANDBOX_PROVIDER_RESTORE.md)
+closes actual credit-only statement downgrade and removed enrollment
+false-pass, binds local counters versus independently reviewed journal,
+and compares two protected encrypted restorations with adversarial
+transaction pairing and backup digest controls. Integrated 1,533 passed,
+78 gated, zero failed. No live settlement.
 
 ## Outstanding engineering workstreams
 
