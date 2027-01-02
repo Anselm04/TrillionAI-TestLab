@@ -8,7 +8,7 @@ intermediate safe integer bounds and the proposed output interval.
 A narrower false bound is refused by a satisfiable query. This is
 not a proof of arbitrary source, compiler correctness or termination.
 
-A bounded declared pipeline has two to nine components in linear
+A bounded declared pipeline has two to eleven components in linear
 order. The first component may have multiple declared integer inputs;
 each subsequent component must take exactly one declared integer
 value from its immediate predecessor. Each component's original
@@ -165,3 +165,59 @@ language chain now additionally admits Dart as a ninth declared
 stage. Actual runtime transport remains independently qualified only
 for the distinct fixed four-language case. LANG-17/33/34/35 remain
 partial for this admitted scope.
+
+
+### Rust MIR-confirmed submitted semantics
+
+The closed Rust integer profile admits a small ASCII single-function
+signed i64 grammar before running the enrolled compiler. No imports,
+macros, attributes, calls, external crates, arbitrary types or customer
+execution are admitted. Native rustc emits only MIR with overflow checks
+enabled; its actual signature, debug bindings and local i64 types must
+match every restricted declaration. Original statement byte positions
+come from the restricted grammar, not a claimed native MIR source map.
+The common bounded integer interpreter and independently pinned Z3
+check loop-free intervals and the scoped monotone loop ranking.
+Unsupported syntax, malformed MIR, native type disagreement and
+possible unsafe intermediate arithmetic stay inconclusive.
+
+Protected review and staged intake bind the exact revision and enrolled
+toolchain. The declared linear model can include Rust as a tenth stage;
+the actual fixed four-language runtime transport remains separate.
+LANG-17/33/34/35 remain partial for the admitted scope.
+
+
+### Swift native AST straight-line integer subset
+
+The existing native Swift typechecked AST is reused to admit one
+straight-line Int function, optional immutable local and a return.
+Every accepted value or plus/minus operator must match actual native
+source coordinates and resolved Int identity. Restricted source ranges
+are retained for the abstract statements, without emitting or running
+the submitted program. Pinned Z3 verifies the safe integer model
+and scoped output interval. Protected submitted intake can enroll
+the same source and independent review pins the domain and approved
+bound. The declared model can include Swift as an eleventh stage.
+No Swift loop ranking, mutable control flow, general semantics or
+runtime interface qualification is claimed. LANG-17/33/34 remain partial.
+
+## Separate native systems runtime witness
+
+The existing four-language scripting/native transport profile stays
+unchanged. A separate registered systems fixture composes four actual
+closed source models: C signed long long, C++ signed long long,
+Java signed long and Rust signed i64. An independent Z3 query checks
+each bounded model and the declared interfaces. On the trusted
+synthetic fixture only, actual GNU C/C++ executables, javac21
+classfiles and a rustc native executable carry four distinct signed
+integers across completed processes using canonical decimal JSON.
+The independent arithmetic oracle checks every stage, including
+negative and zero input. A separately compiled final Rust +1 mutant
+produces exactly four detected output mismatches. Both runs preserve
+each artifact and source digest; independent replay reproduces the
+exact artifacts and transport transcript. The source model and
+compiled fixture are not arbitrary customer code and do not qualify
+a general cross-language ABI or production runtime. The protected
+review journal carries scoped evidence and revocation invalidates
+prior accepted records. LANG-16/34/49 remain partial only for the
+four enrolled participating languages.

@@ -101,6 +101,20 @@ test('actual Roslyn signed long model completes an eight-language declared close
   const end=component('dartStage','dart','fixture.dart','int f(int x){return x*2;}',{x:{min:7,max:43}},{component:'csharpStage',parameter:'x'});
   const nine=await verifyClosedIntegerPipeline({revisionSha256,components:[root,ts,py,golang,cstage,cppstage,jstage,last,end]},{solver,toolchains:{...toolchains,dart:{binary:dart.native.components.binary.path,toolchainSha256:dart.toolchainSha256}}});
   assert.equal(nine.status,'CLOSED_INTEGER_PIPELINE_MODELS_COMPOSED',JSON.stringify(nine));assert.deepEqual(nine.returnInterval,{min:14,max:86});assert.equal(nine.interfaces.length,8);assert.equal(nine.interfaceRuntimeQualified,false);
+  if(process.env.TESTLAB_RUSTC){
+   const {registerRustIntervalToolchain}=await import('../src/rust-interval-analysis.js'),rust=await registerRustIntervalToolchain();
+   const rs=component('rustStage','rust','fixture.rs','pub fn f(x:i64)->i64 {return x-1;}',{x:{min:14,max:86}},{component:'dartStage',parameter:'x'});
+   const ten=await verifyClosedIntegerPipeline({revisionSha256,components:[root,ts,py,golang,cstage,cppstage,jstage,last,end,rs]},{solver,toolchains:{...toolchains,dart:{binary:dart.native.components.binary.path,toolchainSha256:dart.toolchainSha256},rust:{binary:rust.native.components[0].path,toolchainSha256:rust.toolchainSha256}}});
+   assert.equal(ten.status,'CLOSED_INTEGER_PIPELINE_MODELS_COMPOSED',JSON.stringify(ten));assert.deepEqual(ten.returnInterval,{min:13,max:85});assert.equal(ten.interfaces.length,9);assert.equal(ten.interfaceRuntimeQualified,false);
+   if(process.env.TESTLAB_SWIFT_BIN){
+    const {registerSwiftIntervalToolchain}=await import('../src/swift-interval-analysis.js'),swift=await registerSwiftIntervalToolchain();
+    const sw=component('swiftStage','swift','fixture.swift','func f(_ x: Int) -> Int {\n    return x + 2\n}\n',{x:{min:13,max:85}},{component:'rustStage',parameter:'x'});
+    const eleven=await verifyClosedIntegerPipeline({revisionSha256,components:[root,ts,py,golang,cstage,cppstage,jstage,last,end,rs,sw]},{solver,toolchains:{...toolchains,dart:{binary:dart.native.components.binary.path,toolchainSha256:dart.toolchainSha256},rust:{binary:rust.native.components[0].path,toolchainSha256:rust.toolchainSha256},swift:{binary:swift.native.launcher,toolchainSha256:swift.toolchainSha256}}});
+    assert.equal(eleven.status,'CLOSED_INTEGER_PIPELINE_MODELS_COMPOSED',JSON.stringify(eleven));assert.deepEqual(eleven.returnInterval,{min:15,max:87});assert.equal(eleven.interfaces.length,10);assert.equal(eleven.interfaceRuntimeQualified,false);
+   }
+
+  }
+
  }
 
 });

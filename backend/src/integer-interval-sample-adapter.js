@@ -1,3 +1,5 @@
+import {analyzeSwiftIntegerIntervals} from './swift-interval-analysis.js';
+import {analyzeRustIntegerIntervals} from './rust-interval-analysis.js';
 import {analyzeDartIntegerIntervals} from './dart-interval-analysis.js';
 import {analyzeCSharpIntegerIntervals} from './csharp-interval-analysis.js';
 import {analyzeJavaIntegerIntervals} from './java-interval-analysis.js';
@@ -10,7 +12,7 @@ import {registerPythonIntervalToolchain,analyzePythonIntegerIntervals} from './p
 import {PINNED_TYPESCRIPT_VERSION,PINNED_TYPESCRIPT_IMPLEMENTATION_SHA256} from './typescript-syntax.js';
 const sha=/^[a-f0-9]{64}$/,hash=x=>createHash('sha256').update(x).digest('hex'),digest=x=>hash(JSON.stringify(x));
 const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===k;
-const pathExt={javascript:'js',typescript:'ts',python:'py',go:'go',c:'c',cpp:'cpp',java:'java',csharp:'cs',dart:'dart'};
+const pathExt={javascript:'js',typescript:'ts',python:'py',go:'go',c:'c',cpp:'cpp',java:'java',csharp:'cs',dart:'dart',rust:'rs',swift:'swift'};
 const name=/^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const reasons=/^[A-Z][A-Z0-9_]{0,79}$/;
 const interval=v=>exact(v,'max,min')&&Number.isSafeInteger(v.min)&&Number.isSafeInteger(v.max)&&v.min<=v.max;
@@ -33,7 +35,7 @@ export function createIntegerIntervalSampleAdapter(language,options={}){
  const within=v=>expectedInterval!==null&&v.min>=expectedInterval.min&&v.max<=expectedInterval.max;
  const expected=options.expectedToolchainSha256;
  if(typeof expected!=='string'||!sha.test(expected))throw Error('Pinned interval toolchain required');
- const clang=['c','cpp'].includes(language),native=clang||['go','python','java','csharp','dart'].includes(language),binary=options.binary,library=options.library;
+ const clang=['c','cpp'].includes(language),native=clang||['go','python','java','csharp','dart','rust','swift'].includes(language),binary=options.binary,library=options.library;
  if(library!==undefined&&(!clang||typeof library!=='string'||!isAbsolute(library)||library.includes('\0')||library.split('/').includes('..')))throw Error('Invalid native interval library');
  if(native?(typeof binary!=='string'||!isAbsolute(binary)||binary.includes('\0')||binary.split('/').includes('..')):binary!==undefined||expected!==scriptPin)throw Error('Invalid interval toolchain registration');
  const configurationSha256=digest({language,inputs,expectedInterval,expectedToolchainSha256:expected}),toolchain='interval:'+configurationSha256;
@@ -75,6 +77,8 @@ export function createIntegerIntervalSampleAdapter(language,options={}){
    let result;
    if(language==='go')result=await analyzeGoIntegerIntervals({...input,expectedToolchainSha256:expected},{workerPath:binary});
    else if(language==='python')result=await analyzePythonIntegerIntervals({...input,expectedToolchainSha256:expected},{pythonPath:binary});
+   else if(language==='swift')result=await analyzeSwiftIntegerIntervals({...input,expectedToolchainSha256:expected},{swiftPath:binary});
+   else if(language==='rust')result=await analyzeRustIntegerIntervals({...input,expectedToolchainSha256:expected},{rustcPath:binary});
    else if(language==='dart')result=await analyzeDartIntegerIntervals({...input,expectedToolchainSha256:expected},{dartPath:binary});
    else if(language==='csharp')result=await analyzeCSharpIntegerIntervals({...input,expectedToolchainSha256:expected},{dotnetPath:binary});
    else if(language==='java')result=await analyzeJavaIntegerIntervals({...input,expectedToolchainSha256:expected},{javaPath:binary});

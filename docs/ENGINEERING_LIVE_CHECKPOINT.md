@@ -492,3 +492,21 @@ Actual focused regression: 53 passed, zero failed. The cross-store
 collection checks all included private file identities through backup
 verification; this does not establish independently current topology or
 release actual retained custody. Full and hosted qualification pending.
+
+### Rust, Swift and separate native systems transport (candidate)
+
+The native Rust signed i64 restricted source grammar is checked by
+actual rustc MIR signatures and typed debug variables before the
+independent Z3 interval and monotone loop query. The separate Swift
+straight-line immutable Int profile reuses native AST source
+coordinates, with no Swift loop ranking claim. Protected samples
+bind approved bounds and exact staged sources. The declared linear
+source-model test exercises eleven native language frontends.
+Rust focus: 46 passed/one gated, then all three actual staged
+profile tests and both actual ownership tests passed; Swift focus:
+49 passed, zero gated or failed. A different native systems fixture
+compiles C and C++ with GNU, Java with javac21 and Rust with rustc,
+then exercises four actual canonical signed-integer interfaces and
+four detected final-mutant mismatches. Three actual focused tests
+passed including independent exact signed replay, whole-system
+projection and revocation. Full native and hosted qualification pending.
