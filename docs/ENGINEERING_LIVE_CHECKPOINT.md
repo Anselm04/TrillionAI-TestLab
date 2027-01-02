@@ -94,16 +94,19 @@ unassessed, 945 assessed, zero fully verified.
 [#453](https://github.com/Anselm04/TrillionAI-TestLab/pull/453) merged
 `840fc9763e8b32340ba09b03154410cd188d1f46`, exact tree
 `d5b60a7645d0627792543f63442b33dc5f4f4e98`; all 33 hosted checks.
-Main native Python security source observations. #454 merged
+Main native Python security observations. #454 merged
 `34b7122b30f230b73b7a337daf377c3b37c7dc7c`, exact tree
 `35825e742da49478516b22c6c662202f403e4ff2`; all 33 hosted checks.
-Actual F# compiler service ordered multi-file symbols move missing LANG-06
-to scoped partial. Main strict trace 831 partial, 115 missing, 1,404
-unassessed, 946 assessed, zero fully verified. #455 actual native Zig
-LLVM symbol/type intelligence retargeted main, core passed and VM
-qualification pending. Current Fortran native frontend namespace candidate
-advances missing LANG-06 to scoped partial, candidate 833 partial, 113
-missing, 1,404 unassessed, 946 assessed, zero fully verified.
+#455 merged `e43226f396ab63d61794323d3b63f67c4010b845`, exact tree
+`afe9ed6cd95380aaa175c4311587fd3fed102a93`; all 33 hosted checks.
+Actual F# native compiler service and Zig LLVM symbol/type observations
+advance missing LANG-06 to scoped partial. Main strict trace 832 partial,
+114 missing, 1,404 unassessed, 946 assessed, zero fully verified.
+#456 native Fortran frontend namespace observations retargeted main,
+qualification in progress. Current Ada native GNAT ALI declaration,
+reference and call evidence moves missing Ada LANG-06 to partial.
+Candidate 834 partial, 112 missing, 1,404 unassessed, 946 assessed,
+zero fully verified.
 
 ## Outstanding engineering workstreams
 

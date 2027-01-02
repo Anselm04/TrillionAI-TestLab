@@ -1,5 +1,18 @@
 # Language evidence at the integrated source revision
 
+## Native Ada compiler cross-reference intelligence (candidate)
+
+[Actual GNAT check-only ALI cross references](ADA_CLOSED_XREF.md) bind
+closed nested functions, typed parameters and local/root objects, direct
+call events and read/write references with exact ASCII/UTF-8 source ranges.
+Actual integer and long-integer type metadata, incompatible argument
+diagnostics and foreign/unknown call rejection passed. Thirty-one focused
+native/trace tests passed. Integrated real GNAT/Fortran/Zig/F#/SDK/
+GCC/Kotlin/Java/Go/solver regression: 1,387 passed, 78 gated, zero
+failed (1,465). Ada LANG-06 moves from missing to scoped
+partial. Candidate 834 partial, 112 missing, 1,404 unassessed, 946
+assessed of 2,350, zero fully verified.
+
 ## Native Fortran submitted namespace intelligence (candidate)
 
 [Actual GNU Fortran original frontend namespace](FORTRAN_CLOSED_SYMBOLS.md)
