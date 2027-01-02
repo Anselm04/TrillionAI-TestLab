@@ -527,6 +527,12 @@ function withRustCAbiEvidence(language,row){
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'registered-rust-c-aggregate-abi',implementation:'backend/src/rust-c-abi-layout.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/rust-c-abi-layout.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
 }
 
+function withJavaClosedEvidence(language,row){
+  if(language.id!=='java'||!['LANG-05','LANG-06','LANG-08','LANG-21'].includes(row.id))return row;
+  const scope='Actual native javac compiler attribution for bounded closed submitted multi-file static scalar methods: overload targets, local/parameter symbols and inferred types, argument widening, declaration/reference ranges and cross-file call dependency edges. No arbitrary packages, annotation processors, source generation or execution.';
+  return {...row,status:'PARTIALLY_IMPLEMENTED',scope:row.evidence.length?row.scope+' '+scope:scope,evidence:[...row.evidence,{profileId:'submitted-java-native-closed-semantics',implementation:'backend/src/java-closed-semantics.js',qualification:'PARTIAL',evidence:{fixtures:['backend/test/java-closed-semantics.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
+}
+
 function withDartFutureEvidence(language,row){
   if(language.id!=='dart'||row.id!=='LANG-11')return row;
   return {...row,status:'PARTIALLY_IMPLEMENTED',scope:'Actual Dart analyzer Future<T> direct call type/navigation attribution, exact source and target ranges, native unawaited_futures and discarded_futures findings with fixed lint configuration and pinned SDK async library. No-lint observations are not safety proofs; suppression/external calls refused.',evidence:[...row.evidence,{profileId:'submitted-dart-future-lints',implementation:'backend/tools/dart-closed-analysis.mjs',qualification:'PARTIAL',evidence:{fixtures:['backend/test/dart-future-intelligence.test.js'],independentQualification:'NOT_QUALIFIED'}}]};
@@ -621,7 +627,7 @@ export function languageRequirementTrace({languageId} = {}) {
   if (!selected.length) throw new TypeError('Unregistered language');
   const languages = selected.map(language => ({
     id: language.id, family: language.kind, customerRunStatus: 'NOT_EXECUTED',
-    requirements: ids.map(id => withHostedFixtureEvidence(withDartFutureEvidence(language,withCSharpAsyncEvidence(language,withGoConcurrencyEvidence(language,withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id)))))))))))))))))),language.id)),
+    requirements: ids.map(id => withHostedFixtureEvidence(withJavaClosedEvidence(language,withDartFutureEvidence(language,withCSharpAsyncEvidence(language,withGoConcurrencyEvidence(language,withPythonAsyncEvidence(language,withAsyncPromiseEvidence(language,withRustCAbiEvidence(language,withAdapterGovernanceEvidence(language,withRustOwnershipEvidence(language,withDartClosedEvidence(language,withVerificationStrategyEvidence(language,withCSharpClosedEvidence(language,withSolidityAstEvidence(language,withRustMirEvidence(language,withPythonScalarTypeEvidence(language,withWasmFunctionEvidence(language,withConfigRuntimeEvidence(language,withReviewEvidence(language, requirementRow(language, id))))))))))))))))))),language.id)),
   }));
   return structuredClone({
     schemaVersion: 1, scope: 'REGISTERED_LANGUAGE_REQUIREMENT_TRACE',
