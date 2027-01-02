@@ -1,5 +1,15 @@
 # Language evidence at the integrated source revision
 
+## Native Swift typed AST intelligence (candidate)
+
+[Actual Swift native typecheck and typed AST](SWIFT_CLOSED_AST.md) binds
+parameters, local variables and direct calls with exact source coordinates.
+Native type and unresolved-symbol errors and closed-source controls passed.
+39 focused and 1,440 integrated actual-toolchain tests passed, 78 gated,
+zero failed (1,518). Swift LANG-06 advances from missing to scoped partial;
+candidate 863 partial, 84 missing, 1,403 unassessed, 947 assessed, zero
+fully verified. No executable output or source execution.
+
 ## Native WebAssembly structured control-flow intelligence (candidate)
 
 [Actual WABT assembled and V8-validated core control flow](WASM_CLOSED_CONTROL_FLOW.md)

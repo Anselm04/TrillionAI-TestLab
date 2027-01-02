@@ -156,15 +156,20 @@ assembly object relocation and operand width merged
 `4458c17e674f8cf812a8b506667683dbb2a4190b`, qualified tree
 `b7bdbf0c76837ddcd065b98c208ce3af5c7d1e80`; all 33 passed.
 [#471](https://github.com/Anselm04/TrillionAI-TestLab/pull/471) native Julia
-syntax and typed IR candidate advances LANG-05/06, 39 focused, 1,430
-integrated passed, 78 gated, zero failed; qualification pending.
+syntax and typed IR merged at `7a727d2e9ecc44875ddfa324b9c9f99998bf6706`,
+qualified tree `1634089ee622584b63d7dff4ca2b389c13010c4d`; all 33 hosted checks.
 [#472](https://github.com/Anselm04/TrillionAI-TestLab/pull/472) static
 HTML/CSS typed attributes and selector-binding advances both LANG-05/06;
 40 focused, 1,434 integrated passed, 78 gated, zero failed. Current native
 WABT/V8-validated structured control-flow observation advances Wasm
 LANG-07 and reporting; 39 focused, 1,437 integrated passed, 78 gated,
 zero failed. Candidate 862 partial, 85 missing, 1,403 unassessed,
-947 assessed, zero fully verified.
+947 assessed, zero fully verified. Swift native typecheck and AST candidate
+adds real typed bindings and negative compiler controls: 39 focused, 1,440
+integrated passed, 78 gated, zero failed. Candidate 863 partial, 84 missing,
+1,403 unassessed, 947 assessed, zero fully verified. Next integrate these
+static observations into governed independently reviewed durable fixture
+profiles without introducing public customer execution.
 
 ## Outstanding engineering workstreams
 
