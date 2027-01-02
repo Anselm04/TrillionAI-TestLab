@@ -157,19 +157,19 @@ export function validateSqlJoinedQuery(parsed,input){
     limitations:['Declared table and column names only','No runtime cardinality, nullability, query execution, planner or production database qualification']};
 }
 
-function sdlLimit(input, {Lexer, Source, TokenKind}) {
+function sdlLimit(input, {Lexer, Source, TokenKind}, target='SCHEMA') {
   const lexer = new Lexer(new Source(input));
   let depth = 0;
   let count = 0;
   for (let token = lexer.advance(); token.kind !== TokenKind.EOF; token = lexer.advance()) {
     count += 1;
     if (count > MAX_SCHEMA_TOKENS) {
-      return diagnostic('SCHEMA_TOKEN_LIMIT', 'SDL tokens exceed the analysis budget', token, 'SCHEMA');
+      return diagnostic(target+'_TOKEN_LIMIT', 'GraphQL tokens exceed the analysis budget', token, target);
     }
     if (['{', '(', '['].includes(token.kind)) depth += 1;
     if (['}', ')', ']'].includes(token.kind)) depth = Math.max(0, depth - 1);
     if (depth > MAX_DEPTH) {
-      return diagnostic('SCHEMA_DEPTH_LIMIT', 'SDL nesting exceeds the analysis budget', token, 'SCHEMA');
+      return diagnostic(target+'_DEPTH_LIMIT', 'GraphQL nesting exceeds the analysis budget', token, target);
     }
   }
   return null;
@@ -182,7 +182,54 @@ function graphDiagnostic(error, code, target) {
   return diagnostic(code, error.message.slice(0, 512), span, target);
 }
 
-export function validateGraphqlQuery(source, parsed, input) {
+// Bound fragment expansion before running GraphQL.js validation. A compact
+// repeated-spread DAG can otherwise describe an enormous expanded selection.
+function inspectGraphqlDocument(document, {Kind, visit}) {
+  const operations=document.definitions.filter(node=>node.kind===Kind.OPERATION_DEFINITION);
+  const fragments=document.definitions.filter(node=>node.kind===Kind.FRAGMENT_DEFINITION);
+  const issue=(code,message,node)=>diagnostic(code,message,node?.loc??{start:0,end:0});
+  if(operations.length!==1||operations[0].operation!=='query'||operations.length+fragments.length!==document.definitions.length)
+    return {status:'QUERY_UNSUPPORTED',finding:issue('READ_ONLY_DOCUMENT_REQUIRED','One query operation and local fragments are required',operations[0]??document)};
+  if(fragments.length>16||(operations[0].variableDefinitions?.length??0)>32)
+    return {status:'QUERY_LIMIT',finding:issue('DOCUMENT_INVENTORY_LIMIT','Fragment or variable budget exceeded',document)};
+  let unsupported=null,spreads=0;
+  visit(document,{
+    Directive(node){if(!['skip','include'].includes(node.name.value))unsupported??=issue('DIRECTIVE_UNSUPPORTED','Only built-in conditional directives are analyzed',node.name);},
+    Field(node){if(['__schema','__type'].includes(node.name.value))unsupported??=issue('INTROSPECTION_UNSUPPORTED','Schema introspection is not analyzed',node.name);},
+    FragmentSpread(){spreads++;},
+  });
+  if(unsupported)return {status:'QUERY_UNSUPPORTED',finding:unsupported};
+  if(spreads>64)return {status:'QUERY_LIMIT',finding:issue('FRAGMENT_SPREAD_LIMIT','Fragment spread budget exceeded',document)};
+  const byName=new Map(fragments.map(node=>[node.name.value,node]));
+  const memo=new Map(),active=new Set();
+  const cost=selection=>{
+    let count=0;
+    for(const node of selection.selections){
+      count++;
+      if(node.kind===Kind.FRAGMENT_SPREAD){
+        const name=node.name.value,fragment=byName.get(name);
+        if(fragment)count+=fragmentCost(name,fragment);
+      }else if(node.selectionSet)count+=cost(node.selectionSet);
+      if(count>4096)throw issue('FRAGMENT_EXPANSION_LIMIT','Expanded selection budget exceeded',node);
+    }
+    return count;
+  };
+  const fragmentCost=(name,fragment)=>{
+    if(active.has(name))throw issue('FRAGMENT_CYCLE','Cyclic fragment reference',fragment.name);
+    if(memo.has(name))return memo.get(name);
+    active.add(name);
+    const count=cost(fragment.selectionSet);
+    active.delete(name);memo.set(name,count);
+    return count;
+  };
+  try{
+    cost(operations[0].selectionSet);
+    for(const [name,fragment] of byName)fragmentCost(name,fragment);
+  }catch(finding){return {status:finding.code==='FRAGMENT_CYCLE'?'INVALID_QUERY':'QUERY_LIMIT',finding};}
+  return {status:'PARSED',operation:operations[0],fragments:byName};
+}
+
+export function validateGraphqlQuery(source, parsed, input, {documentProfile=false}={}) {
   if (typeof input !== 'string' || input.length > MAX_SCHEMA_BYTES || /[^\x09\x0a\x0d\x20-\x7e]/.test(input)) {
     throw new TypeError('GraphQL schema must be bounded ASCII SDL');
   }
@@ -212,11 +259,21 @@ export function validateGraphqlQuery(source, parsed, input) {
   } catch (error) {
     return {...base, ...result('INVALID_SCHEMA', [graphDiagnostic(error, 'SCHEMA_SDL', 'SCHEMA')])};
   }
-  if (!parsed) return {...base, ...result('QUERY_NOT_PARSED')};
+  if (!parsed && !documentProfile) return {...base, ...result('QUERY_NOT_PARSED')};
 
-  let operation;
+  let operation,inventory;
+  if(documentProfile && /^\s*#\s*import\b/im.test(source))return {...base,...result('QUERY_UNSUPPORTED',[
+    diagnostic('IMPORT_UNSUPPORTED','External fragment imports are not followed',{start:0,end:0})])};
   try {
+    if(documentProfile){
+      const limit=sdlLimit(source,graphql,'QUERY');
+      if(limit)return {...base,...result('QUERY_LIMIT',[limit])};
+    }
     operation = parse(source, {maxTokens: MAX_SCHEMA_TOKENS});
+    if(documentProfile){
+      inventory=inspectGraphqlDocument(operation,graphql);
+      if(inventory.status!=='PARSED')return {...base,...result(inventory.status,[inventory.finding])};
+    }
   } catch (error) {
     return {...base, ...result('INVALID_QUERY', [graphDiagnostic(error, 'QUERY_GRAMMAR', 'QUERY')])};
   }
@@ -230,15 +287,27 @@ export function validateGraphqlQuery(source, parsed, input) {
 
   const bindings = [];
   const typeInfo = new TypeInfo(schema);
+  const variableTypes=new Map((inventory?.operation.variableDefinitions??[]).map(node=>[node.variable.name.value,String(graphql.typeFromAST(schema,node.type))]));
   visit(operation, visitWithTypeInfo(typeInfo, {
     Field(node) {
       bindings.push({kind: 'FIELD', name: node.name.value, parentType: typeInfo.getParentType().name,
         returnType: String(typeInfo.getType()), ...location(node.name.loc)});
     },
     Argument(node) {
-      bindings.push({kind: 'ARGUMENT', name: node.name.value, field: typeInfo.getFieldDef().name,
+      const directive=typeInfo.getDirective();
+      bindings.push({kind: 'ARGUMENT', name: node.name.value, ...(directive?{directive:directive.name}:{field:typeInfo.getFieldDef().name}),
         inputType: String(typeInfo.getInputType()), ...location(node.name.loc)});
     },
+    ...(documentProfile?{
+      VariableDefinition(node){bindings.push({kind:'VARIABLE_DECLARATION',name:node.variable.name.value,declaredType:variableTypes.get(node.variable.name.value),...location(node.variable.name.loc)});},
+      Variable(node,key,parent){
+        if(parent?.kind===Kind.VARIABLE_DEFINITION)return;
+        bindings.push({kind:'VARIABLE_REFERENCE',name:node.name.value,declaredType:variableTypes.get(node.name.value),inputType:String(typeInfo.getInputType()),...location(node.name.loc)});
+      },
+      FragmentDefinition(node){bindings.push({kind:'FRAGMENT_DECLARATION',name:node.name.value,typeCondition:node.typeCondition.name.value,...location(node.name.loc)});},
+      FragmentSpread(node){bindings.push({kind:'FRAGMENT_REFERENCE',name:node.name.value,typeCondition:inventory.fragments.get(node.name.value).typeCondition.name.value,...location(node.name.loc)});},
+      InlineFragment(node){if(node.typeCondition)bindings.push({kind:'INLINE_FRAGMENT_TYPE',typeCondition:node.typeCondition.name.value,...location(node.typeCondition.name.loc)});},
+    }:{}),
   }));
-  return {...base, ...result('VALIDATED', [], bindings)};
+  return {...base, ...result('VALIDATED', [], bindings),...(documentProfile?{operation:inventory.operation.name?.value??null,limitations:['Static query and SDL validation only','No runtime variable values, resolver execution, authorization or remote schema access']}: {})};
 }
